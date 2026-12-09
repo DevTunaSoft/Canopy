@@ -149,6 +149,90 @@ MERGED_SHA256 = {
     # Pin resolved from a merge conflict by tools/qa/pin_merge_resolve.py:
     # merge of trunk dbae33e4 into the refusal-truth branch: digest recomputed
     # from the merged bytes
+    # Pin refreshed by tools/qa/pin_refresh.py: the launch line reports
+    # launch_window=pending with its 2000 ms bound instead of claiming
+    # launch_window=not_found; no QML,
+    # geometry, colour, artwork or launcher bytes change
+    # Pin conflict comments merged by tools/qa/pin_merge_resolve.py: merge of
+    # trunk 4bb3cfe7 into the hidden-entry arm: digests recomputed from the
+    # merged bytes
+    # Pin refreshed by tools/qa/pin_refresh.py: Refusal::HiddenEntry adds one
+    # arm and one sentence: the four surfaces that render the token
+    # (LauncherOverlay, PreviewWindow, SettingsPanel, QuickControlsOverlay)
+    # and main.cpp's machine-fact guards changed, so their pinned digests move
+    # with them.
+    # Pin refreshed by tools/qa/pin_refresh.py: main.cpp merged: #1193 renamed
+    # the launch-window outcomes while this branch added the host-panel
+    # warmer; digests recomputed against the merged bytes
+    # Pin refreshed by tools/qa/pin_refresh.py: main.cpp gained the Trash
+    # location context property and its compiled click fixture;
+    # PreviewWindow.qml gained the row's status line and heading binding. No
+    # other measured input moved.
+    # Pin refreshed by tools/qa/pin_refresh.py: main.cpp gained the five
+    # per-step keyboard markers on top of the integration head
+    # Pin refreshed by tools/qa/pin_refresh.py: the launch window now
+    # resolves: main.cpp gains the derived observation bound, the
+    # found/late/not_found vocabulary and the observer-cadence watcher instead
+    # of a permanent pending
+    # Pin refreshed by tools/qa/pin_refresh.py: merge of trunk b67dce97 into
+    # the Files-escape branch: the integration head rewrote main.cpp and
+    # PreviewWindow.qml around the Files close key; digests recomputed from
+    # the merged bytes
+    # Pin refreshed by tools/qa/pin_refresh.py: the unreachable
+    # launch_window=unattributable arm and canAttribute() are removed: every
+    # dock tile has a token, so the window detail is the observation's own
+    # ending and a launch no tile performed writes no activation line
+    # Pin refreshed by tools/qa/pin_refresh.py: the refusal-text sweep merged
+    # onto integration 375aa505: main.cpp gains the Settings, Files-preview
+    # and Trash refusal sentences while #1220 removed the canAttribute and
+    # unattributable arm from the same file
+    # per-step keyboard markers on top of the integration head: the launcher
+    # search-field, first-tile grid, dismissal, reopen and dock Browser-focus
+    # markers now emit at the state each keyboard step asserts
+    # Pin resolved from a merge conflict by tools/qa/pin_merge_resolve.py:
+    # merge of trunk 4bb3cfe7 into the hidden-entry arm: digests recomputed
+    # from the merged bytes
+    # Pin conflict comments merged by tools/qa/pin_merge_resolve.py: merge of
+    # trunk a6e2e1d6 into the offscreen overlay/menu contract branch: main.cpp
+    # gains #1005's session-row reason field beside the source field and
+    # refuses tty, and both merged bytes carry the lazy-panel overlay fix; no
+    # display-response, dock geometry, QML or approved-art byte changed
+    # Pin refreshed by tools/qa/pin_refresh.py: merge of trunk 85e51734 into
+    # the offscreen overlay/menu contract branch adds two self-test dispatch
+    # blocks and their helpers to main.cpp; no display-response, dock
+    # geometry, QML or approved-art byte changed
+    # Pin refreshed by tools/qa/pin_refresh.py: Rebase of #1005 onto 85e51734:
+    # main.cpp gains the session-row reason field beside the trunk's source
+    # field and refuses tty as a desktop session type; no display-response,
+    # geometry, QML or approved-art byte changed.
+    # Pin conflict comments merged by tools/qa/pin_merge_resolve.py: merge
+    # origin/integration/canopy-plasma6-20261127 (6397b5ce) into
+    # fix/938-deepen-20261207; the merged main.cpp carries #872's overlay/menu
+    # bytes beside the power-status block
+    # Pin refreshed by tools/qa/pin_refresh.py: the branch is re-deepened onto
+    # integration 15bae618 as part of the main.cpp serial chain, so main.cpp
+    # holds integration's file plus the power-status mapping block and the
+    # three main.cpp digests moved
+    # Pin refreshed by tools/qa/pin_refresh.py: probePower now carries full
+    # and not_charging onto the widened vocabulary, so the main.cpp bytes
+    # moved again and its three digests follow
+    # Pin refreshed by tools/qa/pin_refresh.py: opening the page-sized QBuffer
+    # before the read-bound proof moves main.cpp bytes, so its three recorded
+    # digests follow
+    # Pin resolved from a merge conflict by tools/qa/pin_merge_resolve.py:
+    # merge of trunk a6e2e1d6 into the offscreen overlay/menu contract branch:
+    # main.cpp gains #1005's session-row reason field beside the source field
+    # and refuses tty, and both merged bytes carry the lazy-panel overlay fix;
+    # no display-response, dock geometry, QML or approved-art byte changed
+    # Pin resolved from a merge conflict by tools/qa/pin_merge_resolve.py:
+    # merge origin/integration/canopy-plasma6-20261127 (6397b5ce) into
+    # fix/938-deepen-20261207; the merged main.cpp carries #872's overlay/menu
+    # bytes beside the power-status block
+    # Pin refreshed by tools/qa/pin_refresh.py: Lane 5 second re-sync of #1035
+    # onto trunk 99761609: the union keeps trunk's
+    # readBounded->readDeviceBounded delegation and carries the
+    # truncated-but-usable policy into readDeviceBounded; digests recomputed
+    # from the merged bytes, not chosen.
     "prototype/classic/main.cpp":
         # Pin refreshed for the host row self-test fix: both fixtures now derive
         # their verdict from the fact a row reports (a shared fact-derived
@@ -300,9 +384,20 @@ MERGED_SHA256 = {
         # Old pin: 090110359cba7348576e4143a950465919ed86babaeda810c210fc78af717426
         # Old pin (HEAD): c15716b88beab11bc2f0bcfac00deb926fb27bf46fc0d7db93eaaf48b960503f
         # Old pin (origin/integration/canopy-plasma6-20261127): d1b85676576ca09741ec9e66686d685cd130c93c2b1aed91e7157e71c8d25e74
-        # Old pin (dock accessible-name pass base 0f1827ca):
-        # e644a4b5df699697c48283b0c5dcf2ecc2870e40a200da64ee80dcec45f6b3b2
-        "4d5c717f9d0aa426714d578add7fd0a17d5ad6f4106fac645549e2436d3bd6a9",
+# Rebased 2026-12-09: dock accessible-name pass kept beside the window-token
+# fix; digest recomputed from the merged bytes by tools/qa/pin_refresh.py.
+# Old pin (dock accessible-name pass): 4d5c717f9d0aa426714d578add7fd0a17d5ad6f4106fac645549e2436d3bd6a9
+        # Old pin (window-token fix): e644a4b5df699697c48283b0c5dcf2ecc2870e40a200da64ee80dcec45f6b3b2
+        # The window-token fix adds derived WM_CLASS/executable tokens and an
+        # Elisa window to the compiled observer fixture; the settings-target
+        # one-path input from trunk 0f1827ca is already in these bytes.
+        # Old pin (HEAD): 00303d1e9c1f1d6d868178266d1a549b428e7c335e3c4795fb9a54ee81f06269
+        # Old pin (origin/integration/canopy-plasma6-20261127): 27a2a8696b400099c98aba1d92062059cac1b96bf1aa3cf873211d3707d3fdc0
+        # Old pin (this branch): 5f707b42b85eef145f5c22a3384a7f604e5cc0f2a6173c6966881dbcd278e64e
+        # Old pin (trunk a6e2e1d6): 3d396b7bd82e64b56a5272a5879aaea702fc35a9c3e1933c7cf5c504e6a0962b
+        # Old pin (HEAD): 06688619899de0e09a0831862760e21447601c6c3ce77efc894ca09ed0a80717
+        # Old pin (origin/integration/canopy-plasma6-20261127): e7129673d1c58718024299da5e19b3092befc157193a15751507c28245cafffa
+        "93b722a1c07b201f0b150ce40efc8645189192c19d0d2a3c1540c78572df0b0d",
     "tests/test_native_display_contract.py":
         "440118874a8c53a8817d2f161101b97d5e717b1eb1a1e9b6c0f4cd3e15e24432",
     "scratch/native_host_wiring/canonical_vectors.json":

@@ -78,11 +78,11 @@ from tests.notification_support import FakeClock, FakeStore
 
 try:  # direct execution: tests/ is sys.path[0], tests is not importable
     from tests.test_c100_subprocess_bounds import run_required
+    from tests.qml_source_support import CLASSIC, ROOT, function_body
 except ImportError:  # pragma: no cover - only the direct-script path
     from test_c100_subprocess_bounds import run_required
+    from qml_source_support import CLASSIC, ROOT, function_body
 
-ROOT = Path(__file__).resolve().parents[1]
-CLASSIC = ROOT / "prototype" / "classic"
 CENTRE_QML = CLASSIC / "NotificationCenter.qml"
 QML_TEXT = CENTRE_QML.read_text(encoding="utf-8")
 
@@ -120,25 +120,6 @@ def clock_label(epoch):
     hour = moment.hour % 12 or 12
     return "%d:%02d %s" % (hour, moment.minute,
                            "AM" if moment.hour < 12 else "PM")
-
-
-def function_body(source, header):
-    """Balanced-brace body of one QML/JS function."""
-    if source.count(header) != 1:
-        raise AssertionError("header %r found %d times"
-                             % (header, source.count(header)))
-    start = source.index(header)
-    brace = source.index("{", start)
-    depth = 0
-    for index in range(brace, len(source)):
-        char = source[index]
-        if char == "{":
-            depth += 1
-        elif char == "}":
-            depth -= 1
-            if depth == 0:
-                return source[brace + 1:index]
-    raise AssertionError("unbalanced function body for " + header)
 
 
 # ---------------------------------------------------------------------------

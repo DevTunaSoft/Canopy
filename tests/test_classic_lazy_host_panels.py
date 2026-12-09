@@ -89,6 +89,43 @@ RECORDED_SETTINGS_REFUSAL = (
 
 TIMEOUT_S = 180.0
 
+# The four stages the warm-up must publish, two per panel: without them the
+# evidence claim could not be reproduced from a run.
+WARM_MARKS = ("settings_warm_begin", "settings_warm_end",
+              "quick_controls_warm_begin", "quick_controls_warm_end")
+
+# The arguments every compiled fixture is invoked with: the spike refuses to
+# run without an approved art dir, and the panels need the system-apps path.
+FIXTURE_ARGS = ("--enable-system-apps", "--approved-art-dir",
+                str(CLASSIC / "assets" / "approved"))
+
+# The registration line the mutation table inserts its bait before: a plain
+# statement in main(), so an eager build placed above it must be caught.
+MARKER = ('    qInfo() << "CANOPY_QUICK_CONTROLS_REGISTERED: hidden '
+          'until requested, "')
+
+# The pointer read and the shortcut press in --self-test-quick-controls-host,
+# in the order the contract requires, and swapped, for the mutation that moves
+# the read above the press.
+PRESS_ORIGINAL = chr(10).join([
+    '        if (!QMetaObject::invokeMethod(quickControlsShortcut, "activated",',
+    '                                       Qt::DirectConnection)) {',
+    '            qCritical() << "QUICK_CONTROLS_HOST_FIXTURE_FAIL: opener not invokable";',
+    '            return 1;',
+    '        }',
+    '        QQuickItem *quickControlsOverlay = quickControlsPanel.get();'])
+PRESS_SWAPPED = chr(10).join([
+    '        QQuickItem *quickControlsOverlay = quickControlsPanel.get();',
+    '        if (!quickControlsOverlay) {',
+    '            qCritical() << "QUICK_CONTROLS_HOST_FIXTURE_FAIL: overlay missing after first open";',
+    '            return 1;',
+    '        }',
+    '        if (!QMetaObject::invokeMethod(quickControlsShortcut, "activated",',
+    '                                       Qt::DirectConnection)) {',
+    '            qCritical() << "QUICK_CONTROLS_HOST_FIXTURE_FAIL: opener not invokable";',
+    '            return 1;',
+    '        }'])
+
 
 def normalized(source: str) -> str:
     return source.replace("\r\n", "\n")
@@ -437,6 +474,48 @@ def lazy_contract_violations(source_text: str) -> list[str]:
     return problems
 
 
+def warmup_violations(source_text: str) -> list[str]:
+    """Every way main.cpp breaks the after-the-first-frame warm-up contract.
+
+    ``HostPanelWarmer`` is the third option between building the panels before
+    ``app.exec()`` (which charged the first frame) and building them inside the
+    first open (which charged the keystroke). It has four ways to be quietly
+    wrong: a second construction site, a build before the event loop, the
+    heavier panel first, or a claim with no stage to measure it.
+    """
+    source = Source(source_text)
+    body = source.main()
+    warmer = source.function("class HostPanelWarmer final : public QObject")
+    step = source.function("void step(bool postponed)")
+    arm = source.function("void arm(int firstDelayMs, int gapMs)")
+    problems: list[str] = []
+    if "panel->get()" not in step:
+        problems.append("HostPanelWarmer::step() does not build through "
+                        "LazyHostPanel::get(), the only build site")
+    if "built()" not in step or step.index("built()") > step.index("panel->get()"):
+        problems.append("HostPanelWarmer::step() builds without asking built(), "
+                        "so an open that arrived first would be built twice")
+    if re.search(r"QQmlComponent|createWithInitialProperties|setFactory", warmer):
+        problems.append("HostPanelWarmer constructs or registers a panel; the "
+                        "factories must stay the only construction path")
+    if "&QQuickWindow::frameSwapped" not in arm or "get()" in arm:
+        problems.append("HostPanelWarmer::arm() must only watch frameSwapped; "
+                        "it must never build")
+    if "QEvent::KeyPress" not in warmer or "QEvent::MouseButtonPress" not in warmer:
+        problems.append("HostPanelWarmer does not yield to user input")
+    if body.count("panelWarmer.arm(") != 1:
+        problems.append("main() arms the warm-up %d times, expected once"
+                        % body.count("panelWarmer.arm("))
+    adds = re.findall(r"panelWarmer\.add\(&(\w+Panel)", body)
+    if adds != ["settingsPanel", "quickControlsPanel"]:
+        problems.append("the warm-up order is %r; the cheaper panel (settings) "
+                        "must go first" % (adds,))
+    for mark in WARM_MARKS:
+        if '"%s"' % mark not in body:
+            problems.append("startup stage %r is missing" % mark)
+    return problems
+
+
 class LazyPanelSourceContractTests(unittest.TestCase):
     """The structural half: main.cpp can only build these panels on demand."""
 
@@ -451,93 +530,83 @@ class LazyPanelSourceContractTests(unittest.TestCase):
             "prototype/classic/main.cpp breaks the build-on-first-open "
             "contract:\n" + "\n".join(problems))
 
-    def test_a_panel_built_before_its_first_open_is_reported(self) -> None:
-        # Negative control: removing the `built()` guard from
-        # --self-test-settings must be caught.
-        mutated = self.raw.replace(
-            "if (settingsPanel.built()) {", "if (false) {", 1)
-        self.assertNotEqual(mutated, self.raw, "mutation did not apply")
-        problems = lazy_contract_violations(mutated)
-        self.assertTrue(
-            any("does not prove the panel was absent" in problem
-                for problem in problems),
-            "the guard did not notice a removed built() check: %r" % problems)
+    # One mutation table instead of five near-identical tests: every mutation
+    # and every expected message is kept, at a third of the suite-cost lines.
+    # Each entry is (name, mutate(raw) -> raw, substring the guard must emit).
+    MUTATIONS = (
+        ("a removed built() guard",
+         lambda raw: raw.replace(
+             "if (settingsPanel.built()) {", "if (false) {", 1),
+         "does not prove the panel was absent"),
+        ("an eager instantiation in main()",
+         lambda raw: raw.replace(
+             MARKER,
+             Source(raw).factory_bodies()["settingsPanel"].replace(
+                 "QQmlComponent component(",
+                 "QQmlComponent eagerComponent(").replace(
+                 "component.createWithInitialProperties",
+                 "eagerComponent.createWithInitialProperties")
+             + chr(10) + MARKER, 1),
+         "outside its LazyHostPanel factory"),
+        ("a get() in the startup path",
+         lambda raw: raw.replace(
+             MARKER, "    quickControlsPanel.get();" + chr(10) + MARKER, 1),
+         "builds a panel before the event loop"),
+        ("a removed fail-loud exit",
+         lambda raw: raw.replace(
+             "QCoreApplication::exit(EXIT_FAILURE);", "", 1),
+         "end the process non-zero"),
+        ("a pointer read before the shortcut press",
+         lambda raw: raw.replace(PRESS_ORIGINAL, PRESS_SWAPPED, 1),
+         "reads the panel before pressing the shortcut"),
+    )
 
-    def test_an_eager_instantiation_is_reported(self) -> None:
-        # Negative control for the core claim: one instantiation left in main()
-        # outside its factory must fail the contract.
-        source = Source(self.raw)
-        factory = source.factory_bodies()["settingsPanel"]
-        eager = factory.replace("QQmlComponent component(",
-                                "QQmlComponent eagerComponent(").replace(
-            "component.createWithInitialProperties",
-            "eagerComponent.createWithInitialProperties")
-        self.assertIn("createWithInitialProperties", eager)
-        marker = ('    qInfo() << "CANOPY_QUICK_CONTROLS_REGISTERED: hidden '
-                  'until requested, "')
-        mutated = self.raw.replace(marker, eager + "\n" + marker, 1)
-        self.assertNotEqual(mutated, self.raw, "mutation did not apply")
-        problems = lazy_contract_violations(mutated)
-        self.assertTrue(
-            any("outside its LazyHostPanel factory" in problem
-                for problem in problems),
-            "the guard did not notice an eager instantiation in main(): %r"
-            % problems)
+    def test_each_mutation_of_the_contract_is_reported(self) -> None:
+        # Five negative controls, one test: a removed `built()` check, an eager
+        # instantiation left in main(), a get() in the startup path, a removed
+        # fail-loud exit, and a pointer read moved above the shortcut press.
+        for name, mutate, expected in self.MUTATIONS:
+            with self.subTest(name):
+                mutated = mutate(self.raw)
+                self.assertNotEqual(mutated, self.raw, "mutation did not apply")
+                problems = lazy_contract_violations(mutated)
+                self.assertTrue(
+                    any(expected in problem for problem in problems),
+                    "the guard did not notice %s: %r" % (name, problems))
 
-    def test_a_build_before_the_event_loop_is_reported(self) -> None:
-        # Negative control for the whole point: a get() in the startup path is
-        # exactly how this change would be undone without breaking anything
-        # else, so the guard has to name it.
-        marker = ('    qInfo() << "CANOPY_QUICK_CONTROLS_REGISTERED: hidden '
-                  'until requested, "')
-        mutated = self.raw.replace(
-            marker, "    quickControlsPanel.get();\n" + marker, 1)
-        self.assertNotEqual(mutated, self.raw, "mutation did not apply")
-        problems = lazy_contract_violations(mutated)
-        self.assertTrue(
-            any("builds a panel before the event loop" in problem
-                for problem in problems),
-            "the guard did not notice an eager get() in the startup path: %r"
-            % problems)
+    def test_the_warm_up_contract_holds(self) -> None:
+        problems = warmup_violations(self.raw)
+        self.assertEqual(
+            [], problems,
+            "prototype/classic/main.cpp breaks the after-the-first-frame "
+            "warm-up contract:\n" + "\n".join(problems))
 
-    def test_a_missing_fail_loud_exit_is_reported(self) -> None:
-        mutated = self.raw.replace(
-            "QCoreApplication::exit(EXIT_FAILURE);", "", 1)
-        self.assertNotEqual(mutated, self.raw, "mutation did not apply")
-        problems = lazy_contract_violations(mutated)
-        self.assertTrue(
-            any("end the process non-zero" in problem for problem in problems),
-            "the guard did not notice the removed fail-loud exit: %r"
-            % problems)
-
-    def test_a_pointer_read_before_the_shortcut_is_reported(self) -> None:
-        # Negative control for risk 1: move the accessor read above the press.
-        original = (
-            '        if (!QMetaObject::invokeMethod(quickControlsShortcut, "activated",\n'
-            '                                       Qt::DirectConnection)) {\n'
-            '            qCritical() << "QUICK_CONTROLS_HOST_FIXTURE_FAIL: opener not invokable";\n'
-            '            return 1;\n'
-            '        }\n'
-            '        QQuickItem *quickControlsOverlay = quickControlsPanel.get();')
-        swapped = (
-            '        QQuickItem *quickControlsOverlay = quickControlsPanel.get();\n'
-            '        if (!quickControlsOverlay) {\n'
-            '            qCritical() << "QUICK_CONTROLS_HOST_FIXTURE_FAIL: overlay missing after first open";\n'
-            '            return 1;\n'
-            '        }\n'
-            '        if (!QMetaObject::invokeMethod(quickControlsShortcut, "activated",\n'
-            '                                       Qt::DirectConnection)) {\n'
-            '            qCritical() << "QUICK_CONTROLS_HOST_FIXTURE_FAIL: opener not invokable";\n'
-            '            return 1;\n'
-            '        }')
-        mutated = self.raw.replace(original, swapped, 1)
-        self.assertNotEqual(mutated, self.raw, "mutation did not apply")
-        problems = lazy_contract_violations(mutated)
-        self.assertTrue(
-            any("reads the panel before pressing the shortcut" in problem
-                for problem in problems),
-            "the guard did not notice a pointer read before the shortcut: %r"
-            % problems)
+    def test_each_mutation_of_the_warm_up_contract_is_reported(self) -> None:
+        # Negative controls for the warm-up half. Each mutation is a plausible
+        # way to recover the first-open cost and lose the invariant that makes
+        # it safe: build twice, build outside the factory, build the wrong
+        # panel first.
+        for name, old, new, expected in (
+            ("a build that never asks built()",
+             "        if (entry.panel->built()) {",
+             "        if (false) {",
+             "would be built twice"),
+            ("a second construction site",
+             "            m_stage->mark(entry.beginMark);",
+             "            new QQmlComponent(nullptr);",
+             "only construction path"),
+            ("the heavier panel first",
+             'panelWarmer.add(&settingsPanel, "settings",',
+             'panelWarmer.add(&quickControlsPanel, "settings",',
+             "cheaper panel"),
+        ):
+            with self.subTest(name):
+                mutated = self.raw.replace(old, new, 1)
+                self.assertNotEqual(mutated, self.raw, "mutation did not apply")
+                problems = warmup_violations(mutated)
+                self.assertTrue(
+                    any(expected in problem for problem in problems),
+                    "the guard did not notice %s: %r" % (name, problems))
 
 
 def find_binary() -> Path | None:
@@ -587,13 +656,15 @@ class CompiledLazyPanelTests(unittest.TestCase):
             import shutil
             shutil.rmtree(work, ignore_errors=True)
 
-    def run_fixture(self, arguments: list[str]) -> tuple[int, str]:
+    def run_fixture(self, arguments: list[str],
+                    extra_env: dict[str, str] | None = None) -> tuple[int, str]:
         environment = dict(os.environ)
         environment["PATH"] = f"{self.qt_bin}{os.pathsep}{environment.get('PATH', '')}"
         environment.setdefault("QT_QPA_PLATFORM", "offscreen")
         environment.setdefault("QT_FORCE_STDERR_LOGGING", "1")
         environment["LOCALAPPDATA"] = str(self.work / "LocalAppData")
         environment["XDG_DATA_HOME"] = str(self.work / "data")
+        environment.update(extra_env or {})
         # The binary under test launches applications, so its child can spawn:
         # a plain subprocess.run(timeout=) leaves grandchildren running past the
         # deadline (the tree-bound contract in test_c100_subprocess_tree_bound).
@@ -660,6 +731,37 @@ class CompiledLazyPanelTests(unittest.TestCase):
         if "SETTINGS_FIXTURE_PASS" not in output:
             # The pre-existing Windows-host refusal (rows 8 8 8 6 6).
             self.assertIn(RECORDED_SETTINGS_REFUSAL, output, output[-2000:])
+
+    def test_an_open_that_arrives_before_the_warm_up_wins_and_builds_once(self) -> None:
+        # The click lands at 0 ms, i.e. long before the 120 ms idle deadline, so
+        # the open has to win: either the warmer sees built() and stands down,
+        # or it runs first and the open only opens. Never two builds.
+        _code, output = self.run_fixture(
+            list(FIXTURE_ARGS),
+            {"CANOPY_STARTUP_TIMING": "1",
+             "CANOPY_STARTUP_OPEN_PANEL": "settings",
+             "CANOPY_STARTUP_OPEN_DELAY_MS": "0"})
+        self.assertIn("CANOPY_HOST_PANEL_ALREADY_BUILT: settings", output)
+        self.assertNotIn("CANOPY_HOST_PANEL_WARM_BEGIN: settings", output)
+        for stage in ("settings_created", "quick_controls_created"):
+            self.assertEqual(
+                1, output.count("CANOPY_STARTUP_STAGE " + stage),
+                "%s ran more than once:\n%s" % (stage, output[-2000:]))
+
+    def test_a_quiet_window_warms_both_panels_after_the_first_frame(self) -> None:
+        _code, output = self.run_fixture(
+            list(FIXTURE_ARGS),
+            {"CANOPY_STARTUP_TIMING": "1",
+             "CANOPY_STARTUP_OPEN_PANEL": "settings",
+             "CANOPY_STARTUP_OPEN_DELAY_MS": "1200"})
+        self.assertNotIn("CANOPY_HOST_PANEL_WARM_LEFT_LAZY", output)
+        frame = re.search(r"CANOPY_STARTUP_STAGE frame\.first (\d+)", output)
+        self.assertIsNotNone(frame, output[-2000:])
+        for mark in WARM_MARKS:
+            found = re.search(r"CANOPY_STARTUP_STAGE %s (\d+)" % mark, output)
+            self.assertIsNotNone(found, "%s missing:\n%s" % (mark, output[-2000:]))
+            self.assertGreater(int(found.group(1)), int(frame.group(1)),
+                               "%s ran before the first frame" % mark)
 
 
 if __name__ == "__main__":

@@ -17,9 +17,18 @@ What it reuses
     and leaves the functions outside the table untouched -- and imports that.
     The audit and this tool therefore cannot disagree about the projection.
 
-What it refuses
+What it resolves, and what it leaves
+    Every module in the conflict set is attempted on its own.  A module this
+    tool owns is rewritten and written; a module it does not own -- a test file
+    that is not a pin table, or a pin table whose conflict cannot be proved --
+    is left exactly as git left it, still carrying its markers, and named on a
+    machine-readable line.  One module it cannot handle therefore no longer
+    costs the caller the modules it can, which is the difference between
+    "these two files need a human" and "the tool broke".
+
+What it refuses, per module
     - a pinned file that still carries conflict markers: a digest over markers
-      is meaningless, so nothing is written and the tool exits non-zero;
+      is meaningless, so that module stays unresolved;
     - a conflict outside a pin table this tool may rewrite (git-blob and
       protected-asset pins are owner-gated, see docs/PIN_WORKFLOW.md);
     - a conflict block that carries anything other than comments, one key line
@@ -27,6 +36,10 @@ What it refuses
     - a block that records a value where its key already records one, or two
       conflicting blocks for the same entry, or a table that would not parse
       after the rewrite.
+
+    A module that fails any of these is not written; the other modules in the
+    same set still are.  When no module in the set can be resolved the tool
+    refuses as a whole: nothing is written anywhere.
 
 A block whose sides are only provenance comments records no value, so there is
 nothing to recompute: those comments are merged in place, above the key they
@@ -36,23 +49,35 @@ would be a bare string literal in the dict, not a value.
 
 Every rewrite is proved before it is written: no marker survives, the file
 parses, each written entry reads back as the digest that was written, and every
-comment line the merge preserved is still present.  If any module fails, no
-file is left changed: the files already written are restored from the text read
-before the merge.
+comment line the merge preserved is still present.  A module that fails any
+proof is never written.  If a write fails part-way, every file this run already
+wrote is restored from the text read before the merge, byte for byte.
 
 It never decides whether the change was approved.  It proves only that the
 recorded digest equals the merged bytes; a reviewer still needs the diff of the
-pinned file and the merge's own review (docs/PIN_WORKFLOW.md).
+pinned file and the merge's own review (docs/PIN_WORKFLOW.md).  It also never
+stages, commits or aborts the merge: resolved files are left clean on disk for
+the caller to stage, and unresolved ones keep their markers for a human.
 
 Usage
     python tools/qa/pin_merge_resolve.py [--root PATH] [--reason "..."]
-                                         [--dry-run] [MODULE ...]
+                                         [--dry-run] [PATH ...]
+
+    A PATH need not be a pin module.  Whatever this tool does not own is
+    reported rather than rejected, so the caller may hand it the whole
+    conflict set.
 
 Exit codes
-    0  every conflicted pin entry was resolved (or none was found)
-    1  refused: a pinned file is conflicted, or a block/table cannot be
-       resolved mechanically; nothing was written
-    2  fail closed: a module or pinned file is missing/unreadable
+    0  every conflicted module in the set was resolved (or there was nothing
+       to resolve)
+    1  refused as a whole: no module in the set could be resolved, so nothing
+       was written.  stderr names every path still carrying markers and why
+    2  fail closed: a module could not be read, or a write failed and was
+       rolled back
+    3  partial: the modules this tool owns were resolved and written, and the
+       rest are still conflicted.  stdout ends with
+       ``PIN-RESOLVE REMAINING: <path> ...`` naming them, so a caller can
+       distinguish "a human must finish these files" from "the tool broke"
 """
 from __future__ import annotations
 
@@ -80,6 +105,13 @@ ROOT = Path(__file__).resolve().parents[2]
 EXIT_OK = 0
 EXIT_REFUSED = 1
 EXIT_ERROR = 2
+# Some modules were written and the rest are still conflicted.  Distinct from
+# EXIT_REFUSED so a caller can tell a job for a human from a broken tool.
+EXIT_PARTIAL = 3
+
+# One stable line each, so a caller never has to parse prose.
+RESULT_TAG = "PIN-RESOLVE RESULT:"
+REMAINING_TAG = "PIN-RESOLVE REMAINING:"
 
 TOOL = "tools/qa/pin_merge_resolve.py"
 
@@ -88,12 +120,21 @@ TOOL = "tools/qa/pin_merge_resolve.py"
 COMMENT_ONLY_LEAD = "Pin conflict comments merged by "
 PROMOTION_LEAD = "Pin resolved from a merge conflict by "
 
-# Only the three plain sha256 tables are mechanically resolvable.  The map is
-# built from pin_audit.KINDS, not copied, so a new pin kind cannot be edited
-# here by accident.
+# The tables a merge conflict can be resolved in.  Named as module *and* table,
+# because a pin kind can now cover more than one table and whether a conflict
+# can be proved is a per-table question: the dock-intent module's whole-file
+# pin is ``pin_refresh.py``'s job, not this tool's.  Still built from
+# ``pin_audit.KINDS`` rather than copied, so a table that stops existing cannot
+# linger here as a stale permission.
+RESOLVABLE: frozenset[tuple[str, str]] = frozenset({
+    ("tests/test_classic_status_a11y.py", "BASE_VISUAL_PROJECTION_SHA256"),
+    ("tests/test_nd041_native_settings_controls_wiring.py",
+     "RENDERED_VISUAL_SHA256"),
+    ("tests/test_native_display_response.py", "MERGED_SHA256"),
+})
 REWRITABLE_KINDS: dict[str, pin_audit.PinKind] = {
     kind.key: kind for kind in pin_audit.KINDS
-    if kind.key in ("visual_projection", "rendered_visual", "file_sha256")
+    if (kind.module, kind.table) in RESOLVABLE
 }
 MODULE_TABLES: dict[str, dict[str, pin_audit.PinKind]] = {}
 for _kind in REWRITABLE_KINDS.values():
@@ -126,6 +167,10 @@ DOES_NOT = (
 
 class ResolveError(RuntimeError):
     """The conflict was refused.  Nothing is written when this is raised."""
+
+
+class WriteError(RuntimeError):
+    """A planned rewrite did not land as planned; every write was rolled back."""
 
 
 @dataclass
@@ -176,13 +221,31 @@ class ModuleEdit:
 
 
 @dataclass
+class Unresolved:
+    """One module in the conflict set this tool left for a human, and why."""
+
+    module: str
+    reason: str
+
+
+@dataclass
 class Result:
     modules: list[ModuleEdit]
     applied: list[Entry]
     dry_run: bool = False
+    unresolved: list[Unresolved] = field(default_factory=list)
+    already_clean: list[str] = field(default_factory=list)
+
+    @property
+    def remaining(self) -> list[str]:
+        return [item.module for item in self.unresolved]
 
     @property
     def exit_code(self) -> int:
+        if self.unresolved:
+            # Something was resolved and written, something was not: the
+            # caller needs a human for the named paths only.
+            return EXIT_PARTIAL if self.modules else EXIT_REFUSED
         return EXIT_OK
 
 
@@ -800,30 +863,56 @@ def _table_values(source: str, table: str, module: str) -> dict[str, str]:
 # Driver
 # ---------------------------------------------------------------------------
 
-def _candidate_modules(root: Path, paths: Sequence[str]) -> list[str]:
-    if paths:
-        modules: list[str] = []
-        for raw in paths:
-            candidate = Path(raw)
-            if candidate.is_absolute():
-                try:
-                    relative = candidate.resolve().relative_to(
-                        Path(root).resolve()).as_posix()
-                except ValueError as error:
-                    raise ResolveError(
-                        "%s is outside the worktree %s" % (raw, root)) from error
-            else:
-                relative = raw.replace("\\", "/")
-            while relative.startswith("./"):
-                relative = relative[2:]
-            if relative not in MODULE_TABLES:
-                raise ResolveError(
-                    "%s is not a pin module this tool may rewrite (%s)"
-                    % (relative, ", ".join(sorted(MODULE_TABLES))))
-            modules.append(relative)
-        return modules
-    return [module for module in sorted(MODULE_TABLES)
-            if (Path(root) / module).is_file()]
+def _relative_module(root: Path, raw: str) -> str:
+    """Repo-relative POSIX path for a CLI argument, or refuse if outside."""
+
+    candidate = Path(raw)
+    if candidate.is_absolute():
+        try:
+            relative = candidate.resolve().relative_to(
+                Path(root).resolve()).as_posix()
+        except ValueError as error:
+            raise ResolveError(
+                "%s is outside the worktree %s" % (raw, root)) from error
+    else:
+        relative = raw.replace("\\", "/")
+    while relative.startswith("./"):
+        relative = relative[2:]
+    return relative
+
+
+def _candidate_modules(root: Path, paths: Sequence[str]
+                       ) -> tuple[list[str], list[str]]:
+    """Split the conflict set into modules this tool may rewrite and the rest.
+
+    A caller hands over the whole conflict set, so a path that is not a pin
+    module is *reported*, not rejected: refusing the set because of one file it
+    never owned is what made the tool abort a merge it could mostly finish.
+    """
+
+    if not paths:
+        return ([module for module in sorted(MODULE_TABLES)
+                 if (Path(root) / module).is_file()], [])
+    owned: list[str] = []
+    foreign: list[str] = []
+    for raw in paths:
+        relative = _relative_module(Path(root), raw)
+        bucket = owned if relative in MODULE_TABLES else foreign
+        if relative not in bucket:
+            bucket.append(relative)
+    return owned, foreign
+
+
+def _marker_state(path: Path) -> bool | None:
+    """True if conflicted, False if clean, None if it cannot be read."""
+
+    if not path.is_file():
+        return None
+    try:
+        return bool(detect_markers(
+            path.read_bytes().decode("utf-8", "replace")))
+    except OSError:
+        return None
 
 
 def resolve(root: Path = ROOT, paths: Sequence[str] = (), reason: str = "",
@@ -838,17 +927,60 @@ def resolve(root: Path = ROOT, paths: Sequence[str] = (), reason: str = "",
         raise ResolveError("--reason must be a sentence, not an option: %r"
                            % reason)
 
+    candidates, foreign = _candidate_modules(Path(root), paths)
+
     plans: list[ModuleEdit] = []
-    for module in _candidate_modules(Path(root), paths):
-        plan = _plan_module(Path(root), module, reason)
-        if plan is not None:
+    unresolved: list[Unresolved] = []
+    already_clean: list[str] = []
+
+    # Every module is attempted on its own: one module this tool cannot prove
+    # must not cost the caller the modules it can.
+    for module in candidates:
+        try:
+            plan = _plan_module(Path(root), module, reason)
+        except ResolveError as error:
+            unresolved.append(Unresolved(module, str(error)))
+            continue
+        if plan is None:
+            already_clean.append(module)
+        else:
             plans.append(plan)
 
-    applied: list[Entry] = []
+    for module in foreign:
+        state = _marker_state(Path(root) / module)
+        if state is None:
+            unresolved.append(Unresolved(
+                module,
+                "absent or unreadable in the worktree (a delete/modify "
+                "conflict, or the path is wrong); this tool cannot resolve it"))
+        elif state:
+            unresolved.append(Unresolved(
+                module,
+                "not a pin module this tool may rewrite (%s); left conflicted"
+                % ", ".join(sorted(MODULE_TABLES))))
+        else:
+            already_clean.append(module)
+
+    result = Result(modules=plans, applied=[], dry_run=dry_run,
+                    unresolved=unresolved, already_clean=already_clean)
+
+    if unresolved and not plans:
+        # Nothing anywhere: refuse as a whole, exactly as before, so a caller
+        # that only understands "refused" is never given a half result.
+        raise ResolveError(_nothing_resolved(unresolved))
+
     if not dry_run:
         _commit(Path(root), plans)
-        applied = [entry for plan in plans for entry in plan.entries]
-    return Result(modules=plans, applied=applied, dry_run=dry_run)
+        result.applied = [entry for plan in plans for entry in plan.entries]
+    return result
+
+
+def _nothing_resolved(unresolved: Sequence[Unresolved]) -> str:
+    lines = ["no module in the conflict set could be resolved; nothing was "
+             "written. Resolve these by hand and rerun:"]
+    for item in unresolved:
+        lines.append("  %s: %s" % (item.module, item.reason))
+    return "\n".join(lines)
 
 
 def _commit(root: Path, plans: Sequence[ModuleEdit]) -> None:
@@ -875,7 +1007,7 @@ def _commit(root: Path, plans: Sequence[ModuleEdit]) -> None:
             for entry in plan.entries:
                 values = _table_values(on_disk, entry.table, plan.module)
                 if values.get(entry.entry) != entry.digest:
-                    raise ResolveError(
+                    raise WriteError(
                         "%s: on-disk %s[%r] is %r after the write, expected %r"
                         % (plan.module, entry.table, entry.entry,
                            values.get(entry.entry), entry.digest))
@@ -904,7 +1036,7 @@ def render(result: Result) -> str:
         "tools/qa/pin_audit.py computes them",
         "",
     ]
-    if not entries and not comments:
+    if not entries and not comments and not result.unresolved:
         lines.append("No conflicted pin entries found; nothing to resolve.")
         return "\n".join(lines)
 
@@ -952,6 +1084,36 @@ def render(result: Result) -> str:
         lines.append("%d comment-only block(s) merged; run " % comments
                      + "python tools/qa/pin_audit.py check to prove the table "
                        "is current.")
+
+    for item in result.unresolved:
+        lines.append("")
+        lines.append("left conflicted for a human: %s" % item.module)
+        for reason in _wrap(item.reason, 72):
+            lines.append("  " + reason)
+    for module in result.already_clean:
+        lines.append("already clean, nothing to do: %s" % module)
+
+    lines.append("")
+    if result.unresolved:
+        if result.modules:
+            lines.append(
+                "%s partial resolved=%d remaining=%d"
+                % (RESULT_TAG, len(result.modules), len(result.unresolved)))
+            if result.dry_run:
+                lines.append("  (dry run: the resolved modules were not written)")
+        else:
+            lines.append("%s declined remaining=%d"
+                         % (RESULT_TAG, len(result.unresolved)))
+        lines.append("%s %s" % (REMAINING_TAG, " ".join(result.remaining)))
+        if not result.dry_run and result.modules:
+            lines.append(
+                "Resolved files are clean on disk and NOT staged; the remaining "
+                "files still carry markers. Staging, committing and finishing "
+                "the merge are the caller's.")
+    else:
+        lines.append("%s ok resolved=%d remaining=0"
+                     % (RESULT_TAG, len(result.modules)))
+
     lines.append("")
     lines.append("Note - the pin is not an approval:")
     lines.extend("  " + line for line in _wrap(DOES_NOT, 74))
@@ -977,9 +1139,11 @@ def _wrap(text: str, width: int) -> list[str]:
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Resolve a pin-table merge conflict from the merged bytes.")
-    parser.add_argument("modules", nargs="*", metavar="MODULE",
-                        help="pin module(s) to resolve (default: every pin "
-                             "module that carries conflict markers)")
+    parser.add_argument("modules", nargs="*", metavar="PATH",
+                        help="module(s) or file(s) in the conflict set "
+                             "(default: every pin module that carries "
+                             "conflict markers). A path this tool does not "
+                             "own is reported, not rejected")
     parser.add_argument("--root", default=str(ROOT),
                         help="worktree to resolve (default: this repository)")
     parser.add_argument("--reason", default=None,
@@ -999,6 +1163,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     except ResolveError as error:
         print("%s: REFUSED: %s" % (TOOL, error), file=sys.stderr)
         return EXIT_REFUSED
+    except WriteError as error:
+        print("%s: ERROR: %s (every write was rolled back)" % (TOOL, error),
+              file=sys.stderr)
+        return EXIT_ERROR
     except OSError as error:
         print("%s: ERROR: %s" % (TOOL, error), file=sys.stderr)
         return EXIT_ERROR

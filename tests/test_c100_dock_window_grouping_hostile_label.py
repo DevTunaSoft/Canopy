@@ -30,29 +30,23 @@ def assert_label_rejected(testcase, label):
 class HostileLabelTests(unittest.TestCase):
     """A bounded label is not automatically a displayable trusted label."""
 
-    def test_c0_control_label_rejected(self):
-        assert_label_rejected(self, "Browser\x1b[31m")
+    # One row per former sibling method; the label is that method's name.
+    NONCHARACTER_LABEL_ROWS_CASES = (
+        # label, v0
+        ('test_c0_control_label_rejected', 'Browser\x1b[31m'),
+        ('test_embedded_nul_label_rejected', 'Browser\x00'),
+        ('test_format_character_label_rejected', 'Browser\u200b'),
+        ('test_line_separator_label_rejected', 'Browser\u2028'),
+        ('test_paragraph_separator_label_rejected', 'Browser\u2029'),
+        ('test_private_use_label_rejected', 'Browser\ue000'),
+        ('test_noncharacter_label_rejected', 'Browser\ufdd0'),
+        ('test_surrogate_label_rejected', 'Browser\ud800'),
+    )
 
-    def test_embedded_nul_label_rejected(self):
-        assert_label_rejected(self, "Browser\x00")
-
-    def test_format_character_label_rejected(self):
-        assert_label_rejected(self, "Browser\u200b")
-
-    def test_line_separator_label_rejected(self):
-        assert_label_rejected(self, "Browser\u2028")
-
-    def test_paragraph_separator_label_rejected(self):
-        assert_label_rejected(self, "Browser\u2029")
-
-    def test_private_use_label_rejected(self):
-        assert_label_rejected(self, "Browser\ue000")
-
-    def test_noncharacter_label_rejected(self):
-        assert_label_rejected(self, "Browser\ufdd0")
-
-    def test_surrogate_label_rejected(self):
-        assert_label_rejected(self, "Browser\ud800")
+    def test_noncharacter_label_rows(self):
+        for label, v0 in self.NONCHARACTER_LABEL_ROWS_CASES:
+            with self.subTest(label):
+                assert_label_rejected(self, v0)
 
     def test_hostile_label_never_yields_a_group(self):
         with self.assertRaises(WindowGroupingError):

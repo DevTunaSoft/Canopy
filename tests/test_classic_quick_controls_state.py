@@ -7,6 +7,7 @@ or perform any host action. See docs/classic-quick-controls-workstream.md.
 import ast
 import json
 import math
+import operator
 import re
 import unittest
 from pathlib import Path
@@ -50,11 +51,47 @@ def _backend_class(cpp):
 HOST_STATUS_BACKEND = _backend_class(MAIN)
 
 
+def assert_each_in(case, values, haystack, label="marker"):
+    """Assert every marker appears in ``haystack``, one subtest per marker.
+
+    The subtest keyword is ``label`` so each caller keeps the identifier its
+    row used before (``marker``, ``text`` or ``kind``): a failure still names
+    the exact string and still fails that row alone.
+    """
+    for value in values:
+        with case.subTest(**{label: value}):
+            case.assertIn(value, haystack)
+
+
+def assert_none_in(case, values, haystack, label="forbidden"):
+    """Assert no marker appears in ``haystack``, one subtest per marker."""
+    for value in values:
+        with case.subTest(**{label: value}):
+            case.assertNotIn(value, haystack)
+
+
+def assert_rows(case, *rows):
+    """Assert ``(label, reading, expected)`` rows as one table.
+
+    Every row keeps its own ``subTest`` label and its own ``assertEqual``, and
+    the reading is evaluated *inside* the row, so a row that raises or
+    disagrees fails that row alone.  Expected values are literals written at the
+    call site, never a recomputation of the code under test.
+    """
+    for label, reading, expected in rows:
+        with case.subTest(reading=label):
+            case.assertEqual(reading(), expected)
+
+
 class DefaultFailClosedTests(unittest.TestCase):
     def test_empty_state_has_four_known_domains(self):
-        self.assertEqual(DOMAINS, ("network", "audio", "power", "session"))
         snapshot = empty_state().snapshot()
-        self.assertEqual(tuple(snapshot), DOMAINS)
+        assert_rows(
+            self,
+            ("domains", lambda: DOMAINS,
+             ("network", "audio", "power", "session")),
+            ("snapshot_order", lambda: tuple(snapshot), DOMAINS),
+        )
         for domain, view in snapshot.items():
             with self.subTest(domain=domain):
                 self.assertEqual(view.status, "unknown")
@@ -75,14 +112,20 @@ class DefaultFailClosedTests(unittest.TestCase):
 
     def test_unknown_domain_and_action_fail_closed_without_raising(self):
         state = empty_state()
-        self.assertEqual(state.view("bluetooth").domain, "unknown")
-        self.assertEqual(state.view(7).control.reason, REASON_INVALID_DOMAIN)
-        self.assertEqual(state.decide("network", "reboot").reason,
-                         REASON_INVALID_ACTION)
-        self.assertEqual(state.decide(["network"], "toggle_wifi").reason,
-                         REASON_INVALID_DOMAIN)
-        self.assertEqual(state.decide("network", None).reason,
-                         REASON_INVALID_ACTION)
+        assert_rows(
+            self,
+            ("unknown_domain", lambda: state.view("bluetooth").domain, "unknown"),
+            ("int_domain",
+             lambda: state.view(7).control.reason, REASON_INVALID_DOMAIN),
+            ("unknown_action",
+             lambda: state.decide("network", "reboot").reason,
+             REASON_INVALID_ACTION),
+            ("list_domain",
+             lambda: state.decide(["network"], "toggle_wifi").reason,
+             REASON_INVALID_DOMAIN),
+            ("none_action",
+             lambda: state.decide("network", None).reason, REASON_INVALID_ACTION),
+        )
 
     def test_disclosures_are_fixed_and_never_echo_caller_text(self):
         for reason, text in DISCLOSURES.items():
@@ -100,8 +143,11 @@ class DefaultFailClosedTests(unittest.TestCase):
 
     def test_to_dict_is_json_serializable_bounded_and_frozen_at_source(self):
         payload = empty_state().to_dict()
-        self.assertEqual(len(payload), 4)
-        self.assertEqual(set(payload), set(DOMAINS))
+        assert_rows(
+            self,
+            ("payload_size", lambda: len(payload), 4),
+            ("payload_domains", lambda: set(payload), set(DOMAINS)),
+        )
         self.assertLess(len(json.dumps(payload, ensure_ascii=True)), 8192)
         self.assertIsInstance(payload["network"]["control"]["allowed"], bool)
         with self.assertRaises(TypeError):
@@ -116,11 +162,15 @@ class ObservationTests(unittest.TestCase):
             Observation("power", "discharging"),
             Observation("session", "locked", "host-events"),
         ))
-        self.assertEqual(state.view("network").status_label, "Connected")
-        self.assertEqual(state.view("audio").status_label, "Muted")
-        self.assertEqual(state.view("power").status_label, "On battery")
-        self.assertEqual(state.view("session").status_label, "Locked")
-        self.assertEqual(state.view("session").source, "host-events")
+        assert_rows(
+            self,
+            ("network", lambda: state.view("network").status_label, "Connected"),
+            ("audio", lambda: state.view("audio").status_label, "Muted"),
+            ("power", lambda: state.view("power").status_label, "On battery"),
+            ("session", lambda: state.view("session").status_label, "Locked"),
+            ("session_source", lambda: state.view("session").source,
+             "host-events"),
+        )
         self.assertTrue(all(view.observed for view in state.snapshot().values()))
 
     def test_unknown_status_token_is_rejected(self):
@@ -128,19 +178,17 @@ class ObservationTests(unittest.TestCase):
             Observation("network", "connected-to-mars")
 
     def test_wrong_types_are_rejected(self):
-        for args in (("network", 1), (7, "connected"), (None, "connected")):
+        for args in (("network", 1), (7, "connected"), (None, "connected"),
+                     ("session", "locked", 123),
+                     ("session", "locked", "bad source")):
             with self.subTest(args=args), self.assertRaises(QuickControlsStateError):
                 Observation(*args)
-        with self.assertRaises(QuickControlsStateError):
-            Observation("session", "locked", 123)
-        with self.assertRaises(QuickControlsStateError):
-            Observation("session", "locked", "bad source")
 
     def test_oversized_and_non_ascii_sources_are_rejected(self):
-        with self.assertRaises(QuickControlsStateError):
-            Observation("audio", "muted", "s" * 65)
-        with self.assertRaises(QuickControlsStateError):
-            Observation("audio", "muted", "hôst")
+        for source in ("s" * 65, "hôst"):
+            with self.subTest(source=source), \
+                    self.assertRaises(QuickControlsStateError):
+                Observation("audio", "muted", source)
 
     def test_duplicate_domain_observation_is_rejected(self):
         with self.assertRaises(QuickControlsStateError):
@@ -150,11 +198,9 @@ class ObservationTests(unittest.TestCase):
             ))
 
     def test_wrong_observation_container_is_rejected(self):
-        for value in (None, {}, iter(()), 7):
+        for value in (None, {}, iter(()), 7, (("network", "connected"),)):
             with self.subTest(value=value), self.assertRaises(QuickControlsStateError):
                 QuickControlsState(observations=value)
-        with self.assertRaises(QuickControlsStateError):
-            QuickControlsState(observations=(("network", "connected"),))
 
     def test_observe_returns_new_state_without_mutating_original(self):
         before = empty_state()
@@ -166,12 +212,15 @@ class ObservationTests(unittest.TestCase):
         self.assertEqual(after.view("audio").status, "unmuted")
 
     def test_session_state_reuses_existing_lock_session_contract(self):
-        self.assertEqual(observation_from_session(
-            SessionState(False, True)).status, "locked")
-        self.assertEqual(observation_from_session(
-            SessionState(True, True)).status, "suspended")
-        self.assertEqual(observation_from_session(
-            SessionState(False, False)).status, "active")
+        assert_rows(
+            self,
+            ("locked", lambda: observation_from_session(
+                SessionState(False, True)).status, "locked"),
+            ("suspended", lambda: observation_from_session(
+                SessionState(True, True)).status, "suspended"),
+            ("active", lambda: observation_from_session(
+                SessionState(False, False)).status, "active"),
+        )
         with self.assertRaises(QuickControlsStateError):
             observation_from_session({"suspended": False, "locked": False})
         with self.assertRaises(ValueError):
@@ -219,23 +268,24 @@ class GrantAndBridgeTests(unittest.TestCase):
                 self.assertIn("privileged", decision.disclosure)
 
     def test_grant_validation_is_strict(self):
-        with self.assertRaises(QuickControlsStateError):
-            Grant("network", {"toggle_wifi"})
-        with self.assertRaises(QuickControlsStateError):
-            Grant("network", frozenset({"reboot"}))
-        with self.assertRaises(QuickControlsStateError):
-            Grant("bluetooth", frozenset())
-        with self.assertRaises(QuickControlsStateError):
-            Grant("network", frozenset({7}))
-        with self.assertRaises(QuickControlsStateError):
-            QuickControlsState(grants=(Grant("audio", frozenset()),) * 2)
+        for build in (lambda: Grant("network", {"toggle_wifi"}),
+                      lambda: Grant("network", frozenset({"reboot"})),
+                      lambda: Grant("bluetooth", frozenset()),
+                      lambda: Grant("network", frozenset({7})),
+                      lambda: QuickControlsState(
+                          grants=(Grant("audio", frozenset()),) * 2)):
+            with self.subTest(grants=build), \
+                    self.assertRaises(QuickControlsStateError):
+                build()
 
     def test_host_interfaces_require_exact_bools(self):
         for value in (1, "true", None):
             with self.subTest(value=value), self.assertRaises(QuickControlsStateError):
                 HostInterfaces(settings_bridge=value)
-        with self.assertRaises(QuickControlsStateError):
-            QuickControlsState(interfaces={"settings_bridge": True})
+        for interfaces in ({"settings_bridge": True},):
+            with self.subTest(interfaces=interfaces), \
+                    self.assertRaises(QuickControlsStateError):
+                QuickControlsState(interfaces=interfaces)
 
     def test_no_service_process_or_privileged_api_in_policy(self):
         tree = ast.parse(MODEL_SOURCE)
@@ -245,51 +295,52 @@ class GrantAndBridgeTests(unittest.TestCase):
                 imported.update(alias.name.split(".")[0] for alias in node.names)
             elif isinstance(node, ast.ImportFrom) and node.module:
                 imported.add(node.module.split(".")[0])
-        for forbidden in ("subprocess", "socket", "os", "shutil", "asyncio",
-                          "threading", "multiprocessing", "signal", "ctypes"):
-            with self.subTest(forbidden=forbidden):
-                self.assertNotIn(forbidden, imported)
+        assert_none_in(self, ("subprocess", "socket", "os", "shutil", "asyncio",
+                              "threading", "multiprocessing", "signal", "ctypes"),
+                             imported, label="forbidden")
         code_only = "\n".join(
             line for line in MODEL_SOURCE.splitlines()
             if not line.lstrip().startswith("#")
         )
-        for forbidden in ("QProcess", "pkexec", "sudo ", "systemctl"):
-            with self.subTest(forbidden=forbidden):
-                self.assertNotIn(forbidden, code_only)
+        assert_none_in(self, ("QProcess", "pkexec", "sudo ", "systemctl"),
+                             code_only, label="forbidden")
         self.assertEqual(ACTIONS, frozenset({
             "open_settings", "toggle_wifi", "toggle_mute", "suspend", "lock"}))
 
 
 class QmlOverlayContractTests(unittest.TestCase):
     def test_overlay_is_self_contained_and_fail_closed(self):
-        self.assertIn('objectName: "canopyQuickControlsOverlay"', QML)
-        self.assertIn('readonly property var domains: ["network", "audio", '
-                      '"power", "session"]', QML)
-        self.assertIn("property var controller: null", QML)
-        self.assertIn("property var actionBridge: null", QML)
-        self.assertIn('status: "unknown"', QML)
-        self.assertIn('availability: ready ? "AVAILABLE" : "UNAVAILABLE"', QML)
-        self.assertIn("Unknown — no host status", QML)
-        self.assertIn("Unavailable — no host control interface", QML)
-        self.assertIn("Unavailable — privileged host changes are not performed",
-                      QML)
+        assert_each_in(self, (
+            'objectName: "canopyQuickControlsOverlay"',
+            'readonly property var domains: ["network", "audio", '
+            '"power", "session"]',
+            "property var controller: null",
+            "property var actionBridge: null",
+            'status: "unknown"',
+            'availability: ready ? "AVAILABLE" : "UNAVAILABLE"',
+            "Unknown — no host status",
+            "Unavailable — no host control interface",
+            "Unavailable — privileged host changes are not performed",
+        ), QML, label="marker")
         # control_request and settings_launch_failure were declared here with
         # no consumer (#1069). Each failure site already writes its bounded
         # selectionMessage, so ADR-0007 deletes the declarations rather than
         # leaving a promise nothing receives.
-        self.assertNotIn("signal controlRequested", QML)
-        self.assertNotIn("signal settingsLaunchFailed", QML)
+        assert_none_in(self, ("signal controlRequested",
+                              "signal settingsLaunchFailed"), QML,
+                       label="forbidden")
 
     def test_settings_use_existing_host_bridge_only(self):
-        self.assertIn('typeof canopySystemLaunchEnabled !== "undefined"', QML)
-        self.assertIn('typeof canopySystemLauncher !== "undefined"', QML)
-        self.assertIn('canopySystemLauncher.canLaunch(settingsApp)', QML)
-        self.assertIn('canopySystemLauncher.launch(settingsApp)', QML)
-        for forbidden in ("Qt.createQmlObject", "Process {", "QProcess",
-                          "NetworkRequest", "Timer {", "XmlHttp",
-                          "Qt.openUrlExternally"):
-            with self.subTest(forbidden=forbidden):
-                self.assertNotIn(forbidden, QML)
+        assert_each_in(self, (
+            'typeof canopySystemLaunchEnabled !== "undefined"',
+            'typeof canopySystemLauncher !== "undefined"',
+            'canopySystemLauncher.canLaunch(settingsApp)',
+            'canopySystemLauncher.launch(settingsApp)',
+        ), QML, label="marker")
+        assert_none_in(self, ("Qt.createQmlObject", "Process {", "QProcess",
+                              "NetworkRequest", "Timer {", "XmlHttp",
+                              "Qt.openUrlExternally"),
+                             QML, label="forbidden")
 
     def test_every_visible_control_has_a_named_action_or_disclosure(self):
         for name in ("canopyQuickControlRow", "canopyQuickStatus",
@@ -297,13 +348,14 @@ class QmlOverlayContractTests(unittest.TestCase):
                      "canopyQuickControlButton", "canopyQuickControlsMessage"):
             with self.subTest(name=name):
                 self.assertIn('objectName: "%s"' % name, QML)
-        self.assertIn("enabled: quickControls.canOpenSettings(modelData)", QML)
-        self.assertIn("enabled: quickControls.canControl(modelData)", QML)
-        self.assertIn("Accessible.description: quickControls.disclosureFor(modelData)",
-                      QML)
-        self.assertIn("Keys.onEscapePressed: quickControls.closeControls()", QML)
-        self.assertIn("function canControl(domain)", QML)
-        self.assertIn("function canOpenSettings(domain)", QML)
+        assert_each_in(self, (
+            "enabled: quickControls.canOpenSettings(modelData)",
+            "enabled: quickControls.canControl(modelData)",
+            "Accessible.description: quickControls.disclosureFor(modelData)",
+            "Keys.onEscapePressed: quickControls.closeControls()",
+            "function canControl(domain)",
+            "function canOpenSettings(domain)",
+        ), QML, label="marker")
 
     def test_python_and_qml_disclosures_agree(self):
         for reason in (REASON_NO_HOST_INTERFACE, REASON_BRIDGE_DISABLED,
@@ -373,10 +425,12 @@ def qml_state_table(source):
 
 class ControlStateMappingTests(unittest.TestCase):
     def test_qml_reason_table_matches_the_host_reason_contract(self):
-        self.assertEqual(qml_state_table(QML), STATE_BY_REASON)
-        self.assertEqual(
-            set(STATE_BY_REASON.values()),
-            {STATE_AVAILABLE, STATE_UNAVAILABLE})
+        assert_rows(
+            self,
+            ("table", lambda: qml_state_table(QML), STATE_BY_REASON),
+            ("states", lambda: set(STATE_BY_REASON.values()),
+             {STATE_AVAILABLE, STATE_UNAVAILABLE}),
+        )
 
     def test_every_reason_and_input_combination_is_total(self):
         for reason, mapped in STATE_BY_REASON.items():
@@ -395,16 +449,24 @@ class ControlStateMappingTests(unittest.TestCase):
                             expected)
 
     def test_available_requires_both_a_grant_and_an_observation(self):
-        self.assertEqual(control_state(False, REASON_OK, True), STATE_PENDING)
-        self.assertEqual(control_state(True, REASON_OK, False),
-                         STATE_AVAILABLE)
+        assert_rows(
+            self,
+            ("unobserved", lambda: control_state(False, REASON_OK, True),
+             STATE_PENDING),
+            ("observed", lambda: control_state(True, REASON_OK, False),
+             STATE_AVAILABLE),
+        )
 
     def test_pending_needs_an_observation_interface(self):
-        self.assertEqual(
-            control_state(False, "no-host-observation", True), STATE_PENDING)
-        self.assertEqual(
-            control_state(False, "no-host-observation", False),
-            STATE_UNAVAILABLE)
+        assert_rows(
+            self,
+            ("with_adapter",
+             lambda: control_state(False, "no-host-observation", True),
+             STATE_PENDING),
+            ("without_adapter",
+             lambda: control_state(False, "no-host-observation", False),
+             STATE_UNAVAILABLE),
+        )
 
     def test_no_host_backend_never_becomes_available(self):
         for reason in (REASON_NO_HOST_INTERFACE, REASON_PRIVILEGED_HOST_CHANGE,
@@ -431,39 +493,39 @@ class ControlStateMappingTests(unittest.TestCase):
                               % ("state" + state.capitalize(), label), QML)
 
     def test_qml_mapping_is_the_same_pure_function(self):
-        for marker in (
-                "readonly property string stateAvailable: \"available\"",
-                "readonly property string statePending: \"pending\"",
-                "readonly property string stateUnavailable: \"unavailable\"",
-                "function controlState(observed, reason, hasAdapter)",
-                'if (reason === "ok")',
-                "return observed === true ? stateAvailable : statePending",
-                'if (hasAdapter && observed !== true '
-                '&& reason === "no-host-observation")',
-                "var mapped = stateByReason[reason]",
-                "return mapped === undefined ? stateUnavailable : mapped",
-                "function stateFor(domain)",
-        ):
-            with self.subTest(marker=marker):
-                self.assertIn(marker, QML)
+        assert_each_in(self, (
+            "readonly property string stateAvailable: \"available\"",
+            "readonly property string statePending: \"pending\"",
+            "readonly property string stateUnavailable: \"unavailable\"",
+            "function controlState(observed, reason, hasAdapter)",
+            'if (reason === "ok")',
+            "return observed === true ? stateAvailable : statePending",
+            'if (hasAdapter && observed !== true '
+            '&& reason === "no-host-observation")',
+            "var mapped = stateByReason[reason]",
+            "return mapped === undefined ? stateUnavailable : mapped",
+            "function stateFor(domain)",
+        ), QML, label="marker")
         # A control can only be enabled with a real host backend.
-        self.assertIn("&& actionBridge && typeof actionBridge.request "
-                      '=== "function"', QML)
-        self.assertIn("function adapterPresentFor(domain)", QML)
+        assert_each_in(self, (
+            "&& actionBridge && typeof actionBridge.request "
+            '=== "function"',
+            "function adapterPresentFor(domain)",
+        ), QML, label="marker")
 
     def test_row_renders_the_state_badge_and_panel_summarises_it(self):
-        self.assertIn('objectName: "canopyQuickState"', QML)
-        self.assertIn("text: quickControls.stateLabel(", QML)
-        self.assertIn("Accessible.description:", QML)
-        self.assertIn("quickControls.stateDetailFor(modelData)", QML)
-        self.assertIn("text: quickControls.stateSummary()", QML)
-        self.assertIn("function stateSummary()", QML)
-        self.assertIn("No host control backend · every control is unavailable",
-                      QML)
-        # The static sentence stays as the no-adapter fallback rather than
-        # being deleted: with no host at all it is still the honest summary.
-        self.assertIn("Status comes from the host; unavailable controls stay "
-                      "disabled", QML)
+        assert_each_in(self, (
+            'objectName: "canopyQuickState"',
+            "text: quickControls.stateLabel(",
+            "Accessible.description:",
+            "quickControls.stateDetailFor(modelData)",
+            "text: quickControls.stateSummary()",
+            "function stateSummary()",
+            "No host control backend · every control is unavailable",
+            # The static sentence stays as the no-adapter fallback rather than
+            # being deleted: with no host at all it is still the honest summary.
+            "Status comes from the host; unavailable controls stay disabled",
+        ), QML, label="marker")
 
     def test_scrim_covers_the_panel_and_stays_legible(self):
         self.assertIn('objectName: "canopyQuickControlsScrim"', QML)
@@ -519,11 +581,15 @@ class WallpaperGeometryTests(unittest.TestCase):
 
     def test_window_on_screen_is_a_translated_viewport(self):
         geometry = artwork_geometry(360, 152, 1200, 750, 1920, 1080)
-        self.assertEqual(geometry["x"], -360)
-        self.assertEqual(geometry["y"], -152)
-        self.assertEqual((geometry["sourceX"], geometry["sourceY"]), (360, 152))
-        self.assertEqual((geometry["revealedWidth"],
-                          geometry["revealedHeight"]), (1200, 750))
+        assert_rows(
+            self,
+            ("x", lambda: geometry["x"], -360),
+            ("y", lambda: geometry["y"], -152),
+            ("source", lambda: (geometry["sourceX"], geometry["sourceY"]),
+             (360, 152)),
+            ("revealed", lambda: (geometry["revealedWidth"],
+                                  geometry["revealedHeight"]), (1200, 750)),
+        )
         self.assertTrue(geometry["visible"])
 
     def test_offset_is_continuous_across_the_window_edge(self):
@@ -537,8 +603,11 @@ class WallpaperGeometryTests(unittest.TestCase):
             with self.subTest(local=(local_x, local_y)):
                 image_x = local_x - geometry["x"]
                 image_y = local_y - geometry["y"]
-                self.assertEqual(image_x, 360 + local_x)
-                self.assertEqual(image_y, 152 + local_y)
+                assert_rows(
+                    self,
+                    ("image_x", lambda: image_x, 360 + local_x),
+                    ("image_y", lambda: image_y, 152 + local_y),
+                )
                 if local_x >= 0 and local_y >= 0:
                     self.assertGreaterEqual(image_x, geometry["sourceX"])
                     self.assertLess(image_x, geometry["sourceX"]
@@ -546,31 +615,45 @@ class WallpaperGeometryTests(unittest.TestCase):
 
     def test_negative_window_origin_clamps_without_shifting_the_image(self):
         geometry = artwork_geometry(-120, -80, 1200, 750, 1920, 1080)
-        self.assertEqual((geometry["x"], geometry["y"]), (120, 80))
-        self.assertEqual((geometry["sourceX"], geometry["sourceY"]), (0, 0))
-        self.assertEqual((geometry["revealedWidth"],
-                          geometry["revealedHeight"]), (1080, 670))
+        assert_rows(
+            self,
+            ("origin", lambda: (geometry["x"], geometry["y"]), (120, 80)),
+            ("source", lambda: (geometry["sourceX"], geometry["sourceY"]), (0, 0)),
+            ("revealed", lambda: (geometry["revealedWidth"],
+                                  geometry["revealedHeight"]), (1080, 670)),
+        )
         self.assertTrue(geometry["visible"])
 
     def test_window_larger_than_the_artwork_reveals_all_of_it(self):
         geometry = artwork_geometry(0, 0, 1200, 750, 800, 600)
-        self.assertEqual((geometry["x"], geometry["y"]), (0, 0))
-        self.assertEqual((geometry["revealedWidth"],
-                          geometry["revealedHeight"]), (800, 600))
+        assert_rows(
+            self,
+            ("origin", lambda: (geometry["x"], geometry["y"]), (0, 0)),
+            ("revealed", lambda: (geometry["revealedWidth"],
+                                  geometry["revealedHeight"]), (800, 600)),
+            # Never stretched beyond the artwork: the drawn size stays the source.
+            ("drawn", lambda: (geometry["width"], geometry["height"]),
+             (800, 600)),
+        )
         self.assertTrue(geometry["visible"])
-        # Never stretched beyond the artwork: the drawn size stays the source.
-        self.assertEqual((geometry["width"], geometry["height"]), (800, 600))
 
     def test_window_larger_and_offset_reveals_the_remaining_artwork(self):
         geometry = artwork_geometry(100, 50, 1000, 700, 800, 600)
-        self.assertEqual((geometry["sourceX"], geometry["sourceY"]), (100, 50))
-        self.assertEqual((geometry["revealedWidth"],
-                          geometry["revealedHeight"]), (700, 550))
+        assert_rows(
+            self,
+            ("source", lambda: (geometry["sourceX"], geometry["sourceY"]),
+             (100, 50)),
+            ("revealed", lambda: (geometry["revealedWidth"],
+                                  geometry["revealedHeight"]), (700, 550)),
+        )
 
     def test_window_fully_off_the_artwork_paints_nothing(self):
         geometry = artwork_geometry(2000, 0, 200, 200, 1920, 1080)
-        self.assertEqual(geometry["x"], -2000)
-        self.assertEqual(geometry["revealedWidth"], 0)
+        assert_rows(
+            self,
+            ("x", lambda: geometry["x"], -2000),
+            ("revealed_width", lambda: geometry["revealedWidth"], 0),
+        )
         self.assertFalse(geometry["visible"])
 
     def test_zero_sized_window_before_layout_is_not_visible(self):
@@ -579,38 +662,39 @@ class WallpaperGeometryTests(unittest.TestCase):
 
     def test_exact_fit_is_untranslated(self):
         geometry = artwork_geometry(0, 0, 1920, 1080, 1920, 1080)
-        self.assertEqual((geometry["x"], geometry["y"]), (0, 0))
-        self.assertEqual((geometry["revealedWidth"],
-                          geometry["revealedHeight"]), (1920, 1080))
+        assert_rows(
+            self,
+            ("origin", lambda: (geometry["x"], geometry["y"]), (0, 0)),
+            ("revealed", lambda: (geometry["revealedWidth"],
+                                  geometry["revealedHeight"]), (1920, 1080)),
+        )
 
     def test_qml_uses_the_window_global_position_not_the_window_origin(self):
-        for marker in (
-                "import QtQuick.Window",
-                "readonly property var hostWindow: Window.window",
-                "readonly property int windowGlobalX: hostWindow "
-                "? Math.round(hostWindow.x) : 0",
-                "readonly property int windowGlobalY: hostWindow "
-                "? Math.round(hostWindow.y) : 0",
-                "readonly property int screenWidth: Math.max(1, "
-                "Math.round(Screen.width))",
-                "function artworkGeometry(windowX, windowY, windowWidth, "
-                "windowHeight,",
-                "var originX = Math.max(0, Math.min(windowX, artworkWidth))",
-                "var endX = Math.min(windowX + Math.max(0, windowWidth), "
-                "artworkWidth)",
-                "x: -windowX,",
-                "y: -windowY,",
-                "x: wallpaper.artwork.x",
-                "y: wallpaper.artwork.y",
-                "clip: true",
-                "readonly property bool screenFramed: width <= screenWidth",
-                "readonly property int artworkOriginX: screenFramed ? 0 "
-                ": windowGlobalX",
-                "windowGlobalX - artworkOriginX, windowGlobalY - "
-                "artworkOriginY,",
-        ):
-            with self.subTest(marker=marker):
-                self.assertIn(marker, self.wallpaper)
+        assert_each_in(self, (
+            "import QtQuick.Window",
+            "readonly property var hostWindow: Window.window",
+            "readonly property int windowGlobalX: hostWindow "
+            "? Math.round(hostWindow.x) : 0",
+            "readonly property int windowGlobalY: hostWindow "
+            "? Math.round(hostWindow.y) : 0",
+            "readonly property int screenWidth: Math.max(1, "
+            "Math.round(Screen.width))",
+            "function artworkGeometry(windowX, windowY, windowWidth, "
+            "windowHeight,",
+            "var originX = Math.max(0, Math.min(windowX, artworkWidth))",
+            "var endX = Math.min(windowX + Math.max(0, windowWidth), "
+            "artworkWidth)",
+            "x: -windowX,",
+            "y: -windowY,",
+            "x: wallpaper.artwork.x",
+            "y: wallpaper.artwork.y",
+            "clip: true",
+            "readonly property bool screenFramed: width <= screenWidth",
+            "readonly property int artworkOriginX: screenFramed ? 0 "
+            ": windowGlobalX",
+            "windowGlobalX - artworkOriginX, windowGlobalY - "
+            "artworkOriginY,",
+        ), self.wallpaper, label="marker")
 
     def test_image_is_a_direct_child_so_the_host_binding_still_finds_it(self):
         # Main.qml rebinds the source on a *direct* child named
@@ -638,19 +722,17 @@ class WallpaperGeometryTests(unittest.TestCase):
         self.assertIn("fillMode: Image.PreserveAspectCrop", block)
 
     def test_qrc_and_approved_fallbacks_are_unchanged(self):
-        for marker in (
-                'objectName: "canopyWallpaper"',
-                "canopyApprovedMode ? canopyApprovedWallpaperUrl",
-                '"qrc:/Canopy/Classic/assets/wallpapers/blue-current.svg"',
-                "readonly property bool imageReady: blueCurrent.status "
-                "=== Image.Ready",
-                "readonly property bool landscapeActive: "
-                "canopyLandscapeWallpaperUrl.length > 0",
-        ):
-            with self.subTest(marker=marker):
-                self.assertIn(marker, self.wallpaper)
-        self.assertNotIn("ShaderEffect", self.wallpaper)
-        self.assertNotIn("Canvas {", self.wallpaper)
+        assert_each_in(self, (
+            'objectName: "canopyWallpaper"',
+            "canopyApprovedMode ? canopyApprovedWallpaperUrl",
+            '"qrc:/Canopy/Classic/assets/wallpapers/blue-current.svg"',
+            "readonly property bool imageReady: blueCurrent.status "
+            "=== Image.Ready",
+            "readonly property bool landscapeActive: "
+            "canopyLandscapeWallpaperUrl.length > 0",
+        ), self.wallpaper, label="marker")
+        assert_none_in(self, ("ShaderEffect", "Canvas {"), self.wallpaper,
+                       label="forbidden")
 
 
 # ---------------------------------------------------------------------------
@@ -678,6 +760,8 @@ OBSERVED_LABELS = {
                 "suspended": "Suspended", "unknown": "Unknown — no host status"},
 }
 DISCLOSURE_BY_REASON = dict(DISCLOSURES)
+# The one disclosure a row falls back to when its reason has no bounded text.
+NO_HOST_DISCLOSURE = DISCLOSURES[REASON_NO_HOST_INTERFACE]
 
 
 def observed_sentence(observed_label, detail_kind=None, detail_value=None):
@@ -804,44 +888,71 @@ def _js_add(left, right):
     return left + right
 
 
-def _js_prepare(text):
-    """Drop comments and rewrite /regex/ literals as __regex__("...")."""
-    out = []
+# The JavaScript operators the status functions can use, as the functions that
+# implement them.  One table instead of a chain of ``if operator ==`` branches:
+# the strict/loose equality pair and the arithmetic/comparison set are each
+# named once, and an operator that is not listed still raises KeyError rather
+# than silently falling through to a wrong answer.
+_JS_BINARY_OPS = {
+    "===": _js_strict_equal,
+    "!==": lambda left, right: not _js_strict_equal(left, right),
+    "==": lambda left, right: _js_strict_equal(left, right) or left == right,
+    "!=": lambda left, right: not (
+        _js_strict_equal(left, right) or left == right),
+    "+": _js_add,
+    "-": operator.sub,
+    "*": operator.mul,
+    "/": operator.truediv,
+    "%": operator.mod,
+    "<": operator.lt,
+    ">": operator.gt,
+    "<=": operator.le,
+    ">=": operator.ge,
+}
+
+
+def _js_spans(text):
+    """Yield ``(start, end, kind, payload)`` for every literal and comment.
+
+    ``kind`` is ``string``, ``comment`` or ``regex``; a regex payload is the
+    pattern without its slashes and flags.  Both readers of JavaScript text use
+    this one scanner, so a quote or a slash can only ever be classified once.
+    """
     index = 0
     while index < len(text):
         char = text[index]
         if char in "\"'":
-            quote = char
-            out.append(char)
+            start, quote = index, char
             index += 1
             while index < len(text):
-                out.append(text[index])
                 if text[index] == "\\" and index + 1 < len(text):
-                    out.append(text[index + 1])
                     index += 2
                     continue
                 if text[index] == quote:
                     index += 1
                     break
                 index += 1
+            yield start, index, "string", text[start:index]
             continue
         if text.startswith("//", index):
             newline = text.find("\n", index)
-            index = len(text) if newline < 0 else newline
+            end = len(text) if newline < 0 else newline
+            yield index, end, "comment", text[index:end]
+            index = end
             continue
         if text.startswith("/*", index):
             close = text.find("*/", index + 2)
-            index = len(text) if close < 0 else close + 2
+            end = len(text) if close < 0 else close + 2
+            yield index, end, "comment", text[index:end]
+            index = end
             continue
         if char == "/":
+            start = index
             cursor = index + 1
             in_class = False
-            pattern = []
             while cursor < len(text):
                 current = text[cursor]
                 if current == "\\" and cursor + 1 < len(text):
-                    pattern.append(current)
-                    pattern.append(text[cursor + 1])
                     cursor += 2
                     continue
                 if current == "[":
@@ -852,18 +963,47 @@ def _js_prepare(text):
                     break
                 elif current == "\n":
                     raise ValueError("unterminated regular expression")
-                pattern.append(current)
                 cursor += 1
             if cursor >= len(text):
                 raise ValueError("unterminated regular expression")
-            out.append("__regex__(%r)" % "".join(pattern).replace("\\/", "/"))
-            index = cursor + 1
-            while index < len(text) and text[index].isalpha():
-                index += 1
+            pattern = text[start + 1:cursor]
+            cursor += 1
+            while cursor < len(text) and text[cursor].isalpha():
+                cursor += 1
+            yield start, cursor, "regex", pattern
+            index = cursor
             continue
-        out.append(char)
         index += 1
+
+
+def _js_prepare(text):
+    """Drop comments and rewrite /regex/ literals as __regex__("...")."""
+    out = []
+    cursor = 0
+    for start, end, kind, payload in _js_spans(text):
+        out.append(text[cursor:start])
+        if kind == "regex":
+            out.append("__regex__(%r)" % payload.replace("\\/", "/"))
+        elif kind == "string":
+            out.append(payload)
+        cursor = end
+    out.append(text[cursor:])
     return "".join(out)
+
+
+def _js_mask(text):
+    """``text`` with every literal and comment blanked, at the same offsets.
+
+    Brace counting runs on the mask, so a brace inside a string, a comment or a
+    regular expression can never close a function body; slicing still uses the
+    original text, which keeps its offsets.
+    """
+    masked = list(text)
+    for start, end, _kind, _payload in _js_spans(text):
+        for index in range(start, end):
+            if masked[index] != "\n":
+                masked[index] = " "
+    return "".join(masked)
 
 
 _JS_TOKEN = re.compile(
@@ -1090,34 +1230,12 @@ def _js_eval(node, env):
             return -_js_eval(node[2], env)
         return _js_typeof(_js_eval(node[2], env))
     if tag == "binary":
-        operator = node[1]
-        if operator == "&&":
-            left = _js_eval(node[2], env)
-            return _js_eval(node[3], env) if _js_truthy(left) else left
-        if operator == "||":
-            left = _js_eval(node[2], env)
-            return left if _js_truthy(left) else _js_eval(node[3], env)
         left = _js_eval(node[2], env)
-        right = _js_eval(node[3], env)
-        if operator == "===":
-            return _js_strict_equal(left, right)
-        if operator == "!==":
-            return not _js_strict_equal(left, right)
-        if operator in ("==", "!="):
-            equal = _js_strict_equal(left, right) or left == right
-            return equal if operator == "==" else not equal
-        if operator == "+":
-            return _js_add(left, right)
-        if operator == "-":
-            return left - right
-        if operator == "*":
-            return left * right
-        if operator == "/":
-            return left / right
-        if operator == "%":
-            return left % right
-        return {"<": left < right, ">": left > right,
-                "<=": left <= right, ">=": left >= right}[operator]
+        if node[1] == "&&":
+            return _js_eval(node[3], env) if _js_truthy(left) else left
+        if node[1] == "||":
+            return left if _js_truthy(left) else _js_eval(node[3], env)
+        return _JS_BINARY_OPS[node[1]](left, _js_eval(node[3], env))
     if tag == "ternary":
         return (_js_eval(node[2], env) if _js_truthy(_js_eval(node[1], env))
                 else _js_eval(node[3], env))
@@ -1161,61 +1279,17 @@ def _qml_function_ast(text, name):
     head = re.search(r"function\s+%s\s*\(([^)]*)\)\s*\{" % re.escape(name), text)
     if head is None:
         raise KeyError(name)
+    masked = _js_mask(text)
     depth = 0
-    quote = None
-    index = head.end() - 1
-    while index < len(text):
-        char = text[index]
-        if quote:
-            if char == "\\":
-                index += 2
-                continue
-            if char == quote:
-                quote = None
-            index += 1
-            continue
-        if text.startswith("//", index):
-            newline = text.find("\n", index)
-            index = len(text) if newline < 0 else newline
-            continue
-        if text.startswith("/*", index):
-            close = text.find("*/", index + 2)
-            index = len(text) if close < 0 else close + 2
-            continue
-        if char in "\"'":
-            quote = char
-            index += 1
-            continue
-        if char == "/":
-            cursor = index + 1
-            in_class = False
-            while cursor < len(text):
-                current = text[cursor]
-                if current == "\\" and cursor + 1 < len(text):
-                    cursor += 2
-                    continue
-                if current == "[":
-                    in_class = True
-                elif current == "]":
-                    in_class = False
-                elif current == "/" and not in_class:
-                    break
-                elif current == "\n":
-                    raise SyntaxError("unterminated regex in " + name)
-                cursor += 1
-            index = cursor + 1
-            while index < len(text) and text[index].isalpha():
-                index += 1
-            continue
-        if char == "{":
+    for index in range(head.end() - 1, len(masked)):
+        if masked[index] == "{":
             depth += 1
-        elif char == "}":
+        elif masked[index] == "}":
             depth -= 1
             if depth == 0:
                 params = [part.strip() for part in head.group(1).split(",")
                           if part.strip()]
                 return params, _JsParser(text[head.end():index]).program()
-        index += 1
     raise SyntaxError("unbalanced function " + name)
 
 
@@ -1233,11 +1307,8 @@ def qml_status_env(text):
     for match in re.finditer(
             r'readonly property string (\w+):\s*\n?\s*"([^"]*)"', text):
         env[match.group(1)] = match.group(2)
-    table = re.search(
-        r"readonly property var stateByReason:\s*\(\{(.*?)\}\)", text, re.S)
-    if table:
-        env["stateByReason"] = dict(
-            re.findall(r'"([^"]+)":\s*"([^"]+)"', table.group(1)))
+    if "stateByReason" in text:
+        env["stateByReason"] = qml_state_table(text)
     env["Math"] = {"floor": math.floor}
     env["__regex__"] = _JsRegex
     for name in _QML_STATUS_FUNCTIONS:
@@ -1313,20 +1384,21 @@ class RowTextAgreesWithBadgeTests(unittest.TestCase):
         self.assertEqual(
             row_output(QML, row_case("observed healthy")),
             ("available", "AVAILABLE", "Connected \u00b7 enp0s3"))
-        self.assertNotIn("viewFor(", status)
-        self.assertNotIn("status_label", status)
+        assert_none_in(self, ("viewFor(", "status_label"), status,
+                       label="forbidden")
         sentence = qml_function(QML, "sentenceFor(state, domain)")
-        self.assertIn("if (state === stateUnavailable) {", sentence)
-        self.assertIn("if (view.observed === true)\n"
-                      "                return observedSentence(domain, view)",
-                      sentence)
+        assert_each_in(self, (
+            "if (state === stateUnavailable) {",
+            "if (view.observed === true)\n"
+            "                return observedSentence(domain, view)",
+        ), sentence, label="marker")
         # A denied control with an observed status states the observation; it
         # never borrows the control's disclosure. The states only the fixed row
         # can paint are enumerated in the table test below.
         self.assertEqual(row_output(QML, row_case("observed read-only"))[2],
                          "Connected \u00b7 enp0s3")
         self.assertIn('return "Pending — waiting for the host to report a status"',
-                      sentence)
+                      sentence)  # noqa: E501 - one marker, kept as its own read
         observed = qml_function(QML, "observedSentence(domain, view)")
         self.assertIn("var label = labelForStatus(view.status)", observed)
         for kind in ("audio_card", "battery", "volume", "brightness",
@@ -1335,10 +1407,14 @@ class RowTextAgreesWithBadgeTests(unittest.TestCase):
                 self.assertIn('kind === "%s"' % kind, observed)
         # The badge is still rendered from the same state function.
         badge = qml_function(QML, "stateLabel(state)")
-        self.assertIn('case stateUnavailable: return "UNAVAILABLE"', badge)
-        self.assertIn("text: quickControls.stateLabel(", QML)
-        self.assertIn("quickControls.stateFor(modelData))", QML)
-        self.assertIn("text: quickControls.statusFor(modelData)", QML)
+        assert_each_in(self, (
+            'case stateUnavailable: return "UNAVAILABLE"',
+        ), badge, label="marker")
+        assert_each_in(self, (
+            "text: quickControls.stateLabel(",
+            "quickControls.stateFor(modelData))",
+            "text: quickControls.statusFor(modelData)",
+        ), QML, label="marker")
 
     def test_row_sentence_table_matches_the_host_state(self):
         # The oracle: each row state a user can see, with the exact sentence
@@ -1372,10 +1448,9 @@ class RowTextAgreesWithBadgeTests(unittest.TestCase):
         for reason, observed, has_adapter, domain, token, detail in cases:
             state = control_state(observed, reason, has_adapter)
             badge = STATE_LABELS[state]
-            if reason in DISCLOSURE_BY_REASON and state != STATE_PENDING:
-                disclosure = DISCLOSURE_BY_REASON[reason]
-            else:
-                disclosure = DISCLOSURES[REASON_NO_HOST_INTERFACE]
+            disclosure = DISCLOSURE_BY_REASON.get(
+                reason, NO_HOST_DISCLOSURE) if state != STATE_PENDING \
+                else NO_HOST_DISCLOSURE
             kind, value = (detail if detail else (None, None))
             sentence = row_sentence(state, disclosure,
                                     OBSERVED_LABELS[domain][token], observed,
@@ -1434,22 +1509,19 @@ class RowTextAgreesWithBadgeTests(unittest.TestCase):
 class HostStatusWiringTests(unittest.TestCase):
     def test_backend_is_a_bounded_read_only_probe(self):
         backend = HOST_STATUS_BACKEND
-        for marker in (
-                "class QuickControlsHostStatusBackend final : public QObject",
-                "Q_OBJECT",
-                "Q_INVOKABLE void refresh()",
-                "Q_INVOKABLE QVariantMap view(const QString &domain) const",
-                "void setSettingsBridge(bool ready)",
-                "void viewChanged();",
-                "readingFor(domain)",
-        ):
-            with self.subTest(marker=marker):
-                self.assertIn(marker, backend)
-        for forbidden in ("QProcess", "QNetworkAccessManager", "QTcpSocket",
-                          "QTimer", "QThread", "system(", "popen",
-                          "QFile::WriteOnly", "WriteOnly"):
-            with self.subTest(forbidden=forbidden):
-                self.assertNotIn(forbidden, backend)
+        assert_each_in(self, (
+            "class QuickControlsHostStatusBackend final : public QObject",
+            "Q_OBJECT",
+            "Q_INVOKABLE void refresh()",
+            "Q_INVOKABLE QVariantMap view(const QString &domain) const",
+            "void setSettingsBridge(bool ready)",
+            "void viewChanged();",
+            "readingFor(domain)",
+        ), backend, label="marker")
+        assert_none_in(self, ("QProcess", "QNetworkAccessManager", "QTcpSocket",
+                              "QTimer", "QThread", "system(", "popen",
+                              "QFile::WriteOnly", "WriteOnly"),
+                             backend, label="forbidden")
 
     def test_backend_reads_the_declared_absolute_paths_with_caps(self):
         backend = HOST_STATUS_BACKEND
@@ -1462,17 +1534,15 @@ class HostStatusWiringTests(unittest.TestCase):
         # is not dead: it lives in the Python provider
         # (canopy_features/quick_controls/host_status_provider.py:780,788,
         # `_network_from_operstate`), which this backend does not call.
-        for path in ("/proc/net/route",
-                     "/proc/asound/cards", "/sys/class/power_supply",
-                     "XDG_SESSION_TYPE", "XDG_CURRENT_DESKTOP"):
-            with self.subTest(path=path):
-                self.assertIn(path, backend)
-        # Every read goes through one byte-capped helper.
-        self.assertIn("readBounded(", backend)
-        for cap in ("8192", "4096", "32", "16", "64"):
-            with self.subTest(cap=cap):
-                self.assertIn(cap, backend)
-        self.assertIn("QIODevice::ReadOnly", backend)
+        assert_each_in(self, ("/proc/net/route",
+                              "/proc/asound/cards", "/sys/class/power_supply",
+                              "XDG_SESSION_TYPE", "XDG_CURRENT_DESKTOP"),
+                             backend, label="path")
+        # Every read goes through one byte-capped helper, read-only only.
+        assert_each_in(self, ("readBounded(", "QIODevice::ReadOnly"),
+                       backend, label="marker")
+        assert_each_in(self, ("8192", "4096", "32", "16", "64"),
+                             backend, label="cap")
 
     def test_refresh_is_manual_and_single_pass(self):
         backend = HOST_STATUS_BACKEND
@@ -1484,8 +1554,8 @@ class HostStatusWiringTests(unittest.TestCase):
                 self.assertEqual(refresh.count(domain), 1)
         self.assertIn("emit viewChanged();", refresh)
         # No timer, loop or frame-driven probe exists in the backend.
-        self.assertNotIn("Timer", backend)
-        self.assertNotIn("setInterval", backend)
+        assert_none_in(self, ("Timer", "setInterval"), backend,
+                       label="forbidden")
 
     def test_provider_module_the_backend_mirrors_exists(self):
         provider = (ROOT / "canopy_features" / "quick_controls"
@@ -1497,33 +1567,29 @@ class HostStatusWiringTests(unittest.TestCase):
                 self.assertIn("class " + value, provider)
 
     def test_main_registers_the_probe_and_rebinds_on_refresh(self):
-        for marker in (
-                "QuickControlsHostStatusBackend hostStatusBackend;",
-                'QStringLiteral("canopyHostStatus"), &hostStatusBackend)',
-                'initial.insert(QStringLiteral("hostStatus")',
-                "&QuickControlsHostStatusBackend::viewChanged,",
-                'setProperty("hostStatus", QVariant())',
-                "canopy_features/quick_controls/host_status_provider.py",
-        ):
-            with self.subTest(marker=marker):
-                self.assertIn(marker, MAIN)
+        assert_each_in(self, (
+            "QuickControlsHostStatusBackend hostStatusBackend;",
+            'QStringLiteral("canopyHostStatus"), &hostStatusBackend)',
+            'initial.insert(QStringLiteral("hostStatus")',
+            "&QuickControlsHostStatusBackend::viewChanged,",
+            'setProperty("hostStatus", QVariant())',
+            "canopy_features/quick_controls/host_status_provider.py",
+        ), MAIN, label="marker")
         # Declared before the engine so the context property outlives QML.
         self.assertLess(
             MAIN.index("QuickControlsHostStatusBackend hostStatusBackend;"),
             MAIN.index("QQmlApplicationEngine engine;"))
 
     def test_qml_prefers_an_observed_adapter_and_refreshes_on_open(self):
-        for marker in (
-                "property var hostStatus: null",
-                "function refreshHostStatus()",
-                "probe.refresh()",
-                "refreshHostStatus()\n        opened = true",
-                "trustedView(domain, hostStatus)",
-                "trustedView(domain, canopyHostStatus)",
-                "probe.observed === true",
-        ):
-            with self.subTest(marker=marker):
-                self.assertIn(marker, QML)
+        assert_each_in(self, (
+            "property var hostStatus: null",
+            "function refreshHostStatus()",
+            "probe.refresh()",
+            "refreshHostStatus()\n        opened = true",
+            "trustedView(domain, hostStatus)",
+            "trustedView(domain, canopyHostStatus)",
+            "probe.observed === true",
+        ), QML, label="marker")
         self.assertNotIn("Timer {", QML)
 
     def test_observed_values_reach_the_row_without_enabling_controls(self):
@@ -1531,34 +1597,33 @@ class HostStatusWiringTests(unittest.TestCase):
         backend = HOST_STATUS_BACKEND
         view_start = backend.index("Q_INVOKABLE QVariantMap view(")
         view = backend[view_start:backend.index("signals:", view_start)]
-        self.assertIn('QStringLiteral("control"), false', view)
-        self.assertIn('QStringLiteral("privileged-host-change")', view)
-        self.assertIn('QStringLiteral("no-host-interface")', view)
-        self.assertNotIn('QStringLiteral("control"), true', view)
+        assert_each_in(self, (
+            'QStringLiteral("control"), false',
+            'QStringLiteral("privileged-host-change")',
+            'QStringLiteral("no-host-interface")',
+        ), view, label="marker")
+        assert_none_in(self, ('QStringLiteral("control"), true',), view,
+                       label="forbidden")
         # The provider's facts map onto the bounded detail kinds the row
         # sentence accepts, and unavailable domains keep the existing badge.
-        for marker in (
-                'QStringLiteral("interface")',
-                'QStringLiteral("audio_card")',
-                'QStringLiteral("battery")',
-                'QStringLiteral("desktop")',
-                'QStringLiteral("session_type")',
-                'QStringLiteral("connected")',
-                'QStringLiteral("disconnected")',
-                'QStringLiteral("active")',
-                'QStringLiteral("host-status")',
-        ):
-            with self.subTest(marker=marker):
-                self.assertIn(marker, backend)
+        assert_each_in(self, (
+            'QStringLiteral("interface")',
+            'QStringLiteral("audio_card")',
+            'QStringLiteral("battery")',
+            'QStringLiteral("desktop")',
+            'QStringLiteral("session_type")',
+            'QStringLiteral("connected")',
+            'QStringLiteral("disconnected")',
+            'QStringLiteral("active")',
+            'QStringLiteral("host-status")',
+        ), backend, label="marker")
         # QML renders those four facts with fixed, bounded text.
-        for text in ("Sound card present · ", "Battery present · "):
-            with self.subTest(text=text):
-                self.assertIn(text, QML)
-        for kind in ('kind === "battery"', 'kind === "interface"',
-                     'kind === "audio_card"', 'kind === "desktop"',
-                     'kind === "session_type"'):
-            with self.subTest(kind=kind):
-                self.assertIn(kind, QML)
+        assert_each_in(self, ("Sound card present · ", "Battery present · "),
+                       QML, label="text")
+        assert_each_in(self, ('kind === "battery"', 'kind === "interface"',
+                              'kind === "audio_card"', 'kind === "desktop"',
+                              'kind === "session_type"'),
+                             QML, label="kind")
 
 
 # ---------------------------------------------------------------------------

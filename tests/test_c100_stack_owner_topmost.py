@@ -31,9 +31,14 @@ from itertools import permutations
 from pathlib import Path
 import re
 import unittest
+from tests.qml_source_support import (
+    CLASSIC,
+    ROOT,
+    code_without_comment_lines,
+    function_body_named,
+    normalized,
+)
 
-ROOT = Path(__file__).resolve().parents[1]
-CLASSIC = ROOT / "prototype" / "classic"
 MAIN_CPP = CLASSIC / "main.cpp"
 
 OVERLAY_FILES = {
@@ -51,32 +56,6 @@ FORBIDDEN_TOKENS = (
     "best" + "Priority",
     "{ priority:",
 )
-
-
-def normalized(source: str) -> str:
-    return source.replace("\r\n", "\n")
-
-
-def code_only(source: str) -> str:
-    """Drop full-line comments so a comment cannot satisfy an assertion."""
-    return "\n".join(line for line in normalized(source).split("\n")
-                     if not line.lstrip().startswith("//"))
-
-
-def function_body(source: str, name: str) -> str:
-    match = re.search(r"\bfunction\s+" + re.escape(name) + r"\s*\(", source)
-    if not match:
-        raise AssertionError("missing function " + name)
-    brace = source.index("{", match.end())
-    depth = 0
-    for index in range(brace, len(source)):
-        if source[index] == "{":
-            depth += 1
-        elif source[index] == "}":
-            depth -= 1
-            if depth == 0:
-                return source[brace + 1:index]
-    raise AssertionError("unbalanced function " + name)
 
 
 def block_at(source: str, start: int) -> str:
@@ -105,7 +84,7 @@ def carrier(source: str) -> str:
 
 
 def parse_order(main_source: str) -> list[str]:
-    source = code_only(main_source)
+    source = code_without_comment_lines(main_source)
     match = re.search(
         r"static\s+const\s+QStringList\s*&\s*classicOverlayOrder\(\)\s*\{(.*?)\}",
         source, re.S)
@@ -122,12 +101,12 @@ class OverlaySources(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.text = {name: normalized((CLASSIC / file).read_text(encoding="utf-8"))
                     for name, file in OVERLAY_FILES.items()}
-        cls.code = {name: code_only(text) for name, text in cls.text.items()}
+        cls.code = {name: code_without_comment_lines(text) for name, text in cls.text.items()}
         cls.main_cpp = normalized(MAIN_CPP.read_text(encoding="utf-8"))
         cls.order = parse_order(cls.main_cpp)
 
     def body(self, overlay: str, function: str) -> str:
-        return function_body(self.code[overlay], function)
+        return function_body_named(self.code[overlay], function)
 
 
 class OwnerStackModel:

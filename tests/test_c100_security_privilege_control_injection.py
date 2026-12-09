@@ -41,20 +41,27 @@ class ControlInjectionTests(unittest.TestCase):
                 self.assertFalse(decision.allowed)
                 self.assertEqual(decision.reason, priv.DENIED_ELEVATION)
 
-    def test_nul_embedded_in_longer_argument_is_denied(self):
-        decision = priv.evaluate(["--title=Notes\x00sudo mount /"], euid=EUID)
-        self.assertFalse(decision.allowed)
-        self.assertEqual(decision.reason, priv.DENIED_ELEVATION)
+    NUL_EMBEDDED_IN_LONGER_ARGUMENT_IS_DENIED_ROWS = (
+        (
+            'test_nul_embedded_in_longer_argument_is_denied',
+            '--title=Notes\x00sudo mount /',
+        ),
+        (
+            'test_windows_elevation_wrapper_with_control_is_denied',
+            'runas.exe\x00cmd',
+        ),
+        (
+            'test_double_exe_behavior_unchanged',
+            'sudo.exe.exe',
+        ),
+    )
 
-    def test_windows_elevation_wrapper_with_control_is_denied(self):
-        decision = priv.evaluate(["runas.exe\x00cmd"], euid=EUID)
-        self.assertFalse(decision.allowed)
-        self.assertEqual(decision.reason, priv.DENIED_ELEVATION)
-
-    def test_double_exe_behavior_unchanged(self):
-        decision = priv.evaluate(["sudo.exe.exe"], euid=EUID)
-        self.assertFalse(decision.allowed)
-        self.assertEqual(decision.reason, priv.DENIED_ELEVATION)
+    def test_nul_embedded_in_longer_argument_is_denied_rows(self):
+        for label, *row in self.NUL_EMBEDDED_IN_LONGER_ARGUMENT_IS_DENIED_ROWS:
+            with self.subTest(label):
+                decision = priv.evaluate([row[0]], euid=EUID)
+                self.assertFalse(decision.allowed)
+                self.assertEqual(decision.reason, priv.DENIED_ELEVATION)
 
 
 class ControlRegressionTests(unittest.TestCase):

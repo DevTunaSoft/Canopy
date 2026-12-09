@@ -618,6 +618,14 @@ class TreeSpawningContractTests(unittest.TestCase):
         path.write_text(text, encoding="utf-8-sig" if bom else "utf-8")
         return path
 
+    def sites(self, name: str, source: str):
+        """Write one synthetic module and return its direct, timed call sites."""
+        return timed_direct_sites(self.write(name, source))
+
+    def verdicts(self, name: str, source: str):
+        """The scanner's verdict for every direct, timed call in ``source``."""
+        return [site.verdict for site in self.sites(name, source)]
+
     # -- one question, one answer: this contract is not the other one ------
 
     def test_the_two_contracts_answer_different_questions(self):
@@ -635,11 +643,10 @@ class TreeSpawningContractTests(unittest.TestCase):
 
     def test_a_tree_spawner_nested_in_another_is_one_site(self):
         """``bash -c 'python child.py'`` is one call, not two."""
-        sample = self.write("synthetic_nested.py",
-                            "import subprocess\n"
-                            "subprocess.run(['bash', '-c', 'python child.py'],"
-                            " timeout=30)\n")
-        sites = timed_direct_sites(sample)
+        sites = self.sites("synthetic_nested.py",
+                           "import subprocess\n"
+                           "subprocess.run(['bash', '-c', 'python child.py'],"
+                           " timeout=30)\n")
         self.assertEqual([(site.line, site.verdict) for site in sites],
                          [(2, "tree")])
         self.assertEqual(len(tree_bound_offenders({"synthetic_nested.py": sites})), 1)
@@ -714,76 +721,77 @@ class TreeSpawningContractTests(unittest.TestCase):
         self.assertIn("Windows", message)
 
     def test_scanner_flags_bash_with_a_timeout(self):
-        sample = self.write("synthetic_bash.py",
-                            "import subprocess\n"
-                            "subprocess.run(['bash', '-c', 'true'], timeout=30)\n")
-        sites = timed_direct_sites(sample)
+        sites = self.sites("synthetic_bash.py",
+                           "import subprocess\n"
+                           "subprocess.run(['bash', '-c', 'true'], timeout=30)\n")
         self.assertEqual([(site.line, site.verdict) for site in sites],
                          [(2, "tree")])
         self.assertIn("run_bounded()", tree_bound_offenders({"synthetic_bash.py": sites})[0])
 
-    def test_scanner_flags_the_interpreter_with_a_timeout(self):
-        sample = self.write("synthetic_python.py",
-                            "import subprocess, sys\n"
-                            "subprocess.run([sys.executable, '-c', 'pass'], timeout=30)\n")
-        self.assertEqual([site.verdict for site in timed_direct_sites(sample)], ["tree"])
+    SCANNER_ROWS = (
+        (
+            'test_scanner_flags_the_interpreter_with_a_timeout',
+            'synthetic_python.py',
+            "import subprocess, sys\nsubprocess.run([sys.executable, '-c', 'pass'], timeout=30)\n",
+            'tree',
+        ),
+        (
+            'test_scanner_flags_a_compiler_driver_with_a_timeout',
+            'synthetic_compiler.py',
+            "import subprocess\nsubprocess.run(['g++', '-c', 'a.cpp'], timeout=30)\n",
+            'tree',
+        ),
+        (
+            'test_scanner_follows_a_local_argv_variable',
+            'synthetic_local_argv.py',
+            "import subprocess\ndef probe():\n    command = ['bash', '-c', 'true']\n    return subprocess.run(command, timeout=30)\n",
+            'tree',
+        ),
+        (
+            'test_scanner_follows_a_concatenated_argv',
+            'synthetic_binop_argv.py',
+            "import subprocess\nsubprocess.run(['bash'] + ['-c', 'true'], timeout=30)\n",
+            'tree',
+        ),
+        (
+            'test_scanner_resolves_a_shell_constant_found_by_which',
+            'synthetic_which.py',
+            "import shutil, subprocess\nBASH = shutil.which('bash')\nsubprocess.run([BASH, '-c', 'true'], timeout=30)\n",
+            'tree',
+        ),
+        (
+            'test_scanner_accepts_a_known_leaf_program',
+            'synthetic_git.py',
+            "import subprocess\nsubprocess.run(['git', 'ls-tree', 'HEAD'], timeout=30)\n",
+            'known-leaf',
+        ),
+    )
 
-    def test_scanner_flags_a_compiler_driver_with_a_timeout(self):
-        sample = self.write("synthetic_compiler.py",
-                            "import subprocess\n"
-                            "subprocess.run(['g++', '-c', 'a.cpp'], timeout=30)\n")
-        self.assertEqual([site.verdict for site in timed_direct_sites(sample)], ["tree"])
-
-    def test_scanner_follows_a_local_argv_variable(self):
-        sample = self.write("synthetic_local_argv.py",
-                            "import subprocess\n"
-                            "def probe():\n"
-                            "    command = ['bash', '-c', 'true']\n"
-                            "    return subprocess.run(command, timeout=30)\n")
-        self.assertEqual([site.verdict for site in timed_direct_sites(sample)], ["tree"])
-
-    def test_scanner_follows_a_concatenated_argv(self):
-        sample = self.write("synthetic_binop_argv.py",
-                            "import subprocess\n"
-                            "subprocess.run(['bash'] + ['-c', 'true'], timeout=30)\n")
-        self.assertEqual([site.verdict for site in timed_direct_sites(sample)], ["tree"])
-
-    def test_scanner_resolves_a_shell_constant_found_by_which(self):
-        sample = self.write("synthetic_which.py",
-                            "import shutil, subprocess\n"
-                            "BASH = shutil.which('bash')\n"
-                            "subprocess.run([BASH, '-c', 'true'], timeout=30)\n")
-        self.assertEqual([site.verdict for site in timed_direct_sites(sample)], ["tree"])
-
-    def test_scanner_accepts_a_known_leaf_program(self):
-        sample = self.write("synthetic_git.py",
-                            "import subprocess\n"
-                            "subprocess.run(['git', 'ls-tree', 'HEAD'], timeout=30)\n")
-        self.assertEqual([site.verdict for site in timed_direct_sites(sample)],
-                         ["known-leaf"])
+    def test_scanner_rows(self):
+        for label, *row in self.SCANNER_ROWS:
+            with self.subTest(label):
+                self.setUp()
+                self.assertEqual(self.verdicts(row[0], row[1]), [row[2]])
 
     def test_scanner_requires_a_declaration_for_an_unprovable_child(self):
-        sample = self.write("synthetic_unproven.py",
-                            "import subprocess\n"
-                            "def probe(binary):\n"
-                            "    return subprocess.run([str(binary)], timeout=30)\n")
-        sites = timed_direct_sites(sample)
+        sites = self.sites("synthetic_unproven.py",
+                           "import subprocess\n"
+                           "def probe(binary):\n"
+                           "    return subprocess.run([str(binary)], timeout=30)\n")
         self.assertEqual([site.verdict for site in sites], ["undeclared"])
         offenders = tree_bound_offenders({"synthetic_unproven.py": sites})
         self.assertIn("cannot prove this child is a leaf", offenders[0])
 
     def test_scanner_accepts_a_declared_leaf_child(self):
-        sample = self.write(
+        sites = self.sites(
             "synthetic_declared.py",
             "import subprocess\n"
             "def probe(binary):\n"
             "    # bounds: leaf qtest - the compiled QTest probe cannot spawn: its\n"
             "    # source is fixed in this module and has no process-creation call.\n"
             "    return subprocess.run([str(binary), '-o', 'r.txt'], timeout=30)\n")
-        self.assertEqual([site.verdict for site in timed_direct_sites(sample)],
-                         ["declared-leaf"])
-        self.assertEqual(tree_bound_offenders({"synthetic_declared.py":
-                                               timed_direct_sites(sample)}), [])
+        self.assertEqual([site.verdict for site in sites], ["declared-leaf"])
+        self.assertEqual(tree_bound_offenders({"synthetic_declared.py": sites}), [])
 
     def test_a_declaration_on_the_call_line_is_honoured(self):
         sample = self.write(
@@ -797,13 +805,12 @@ class TreeSpawningContractTests(unittest.TestCase):
                          ["declared-leaf"])
 
     def test_a_declaration_cannot_excuse_a_tree_program(self):
-        sample = self.write(
+        sites = self.sites(
             "synthetic_lying.py",
             "import subprocess\n"
             "# bounds: leaf bash - bash cannot spawn here because the command is\n"
             "# short and the test is in a hurry, which is not a property of bash.\n"
             "subprocess.run(['bash', '-c', 'true'], timeout=30)\n")
-        sites = timed_direct_sites(sample)
         self.assertEqual([site.verdict for site in sites], ["tree"])
         problems = leaf_directive_problems({"synthetic_lying.py": sites})
         self.assertTrue(any("cannot be excused" in problem for problem in problems),

@@ -82,8 +82,8 @@ PROTECTED_FILES: dict[str, tuple[str, int]] = {
     ),
     # Approved dock blobs in QML/Theme (tile geometry plus dock colours/spacing).
     "prototype/classic/DockTile.qml": (
-        "824ed918f92bbd32cdb9a21f045a52b10cb7f5d1879827aad95199ca090ebb86",
-        3466,
+        "841a77a11fa1124a42eb85b130cd969fdcc401fd90597f261e16c75391d0567d",
+        3767,
     ),
     "prototype/classic/Theme.qml": (
         "f79ab1eb44c4ad953c03e17ac2f045dadadb289f89372aa118f7f19f3cffd866",

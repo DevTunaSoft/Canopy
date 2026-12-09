@@ -45,10 +45,21 @@
 # Beyond parsing, the round checks the destination, because "the line says
 # launched" is a claim, not a destination:
 #   * `launched` is verified against a NEW managed window that appeared after
-#     the click, within a bound that covers a cold snap start. The product's
-#     own 2 s window poll can say not_found while Firefox is still starting; a
-#     window that does appear makes the tile pass, and a launch that never
-#     produces a window is PRODUCT_NO_WINDOW.
+#     the click. The product no longer gives up at its 2 s click bound: a
+#     launch it cannot resolve synchronously is watched on the observer's own
+#     2 s cadence for a derived 60 s, and the one line says which of three
+#     things happened -- `launch_window=found ...` (inside the click bound),
+#     `launch_window=late ... latency_ms=N` (seen afterwards) or
+#     `launch_window=not_found waited_ms=N` (the bound elapsed with nothing).
+#     The 2026-12-07 cold-start round measured 6.9-55.9 s for all five windowed
+#     apps, so `late` is the expected cold-start token, not a failure: a window
+#     that does appear makes the tile pass, and only `not_found` with no window
+#     is PRODUCT_NO_WINDOW.
+#   * there is no "cannot attribute" token in the product. Every dock tile's
+#     label carries a compiled token, so a click can never be unobservable and
+#     `launch_window=unattributable` is gone from the build. A launch no tile
+#     performed (kcalc started outside the shell) is not a click and writes no
+#     activation line, so this round has no row to compare it against.
 #   * a refusal is reported with its reason token AND checked against the
 #     session where the claim is mechanical: `no_trash_location` against the
 #     Trash directory, and the "app cannot be reached" family against the
@@ -628,13 +639,17 @@ check_refusal() { # tile role-mime intent-category reason -> REF_CHECK REF_EVIDE
     REF_EVIDENCE="reason=$reason"
     case "$reason" in
         no_trash_location)
-            trash="${XDG_DATA_HOME:-$HOME/.local/share}/Trash"
-            if [ -e "$trash" ]; then
+            # The product refuses when `<data>/Trash/files` is not a directory
+            # (prototype/classic/main.cpp, trashLocation). Checking only for
+            # `Trash` would call an honest refusal a contradiction whenever the
+            # data dir holds a Trash folder without files/.
+            trash="${XDG_DATA_HOME:-$HOME/.local/share}/Trash/files"
+            if [ -d "$trash" ]; then
                 REF_CHECK=contradicted
-                REF_EVIDENCE="reason=$reason trash_exists=$trash"
+                REF_EVIDENCE="reason=$reason trash_files_dir=$trash"
             else
                 REF_CHECK=consistent
-                REF_EVIDENCE="reason=$reason trash_absent=$trash"
+                REF_EVIDENCE="reason=$reason no_trash_files_dir=$trash"
             fi ;;
         unavailable|intent_reject)
             if [ -z "$mime" ] || [ -z "$category" ]; then
@@ -722,17 +737,23 @@ run_round() {
                 else
                     case "$outcome" in
                         launched)
+                            # The product's own claim rides on both verdicts,
+                            # so "not_found and the window arrived late" and
+                            # "not_found and nothing ever arrived" stay one
+                            # comparison apart instead of two vocabularies.
+                            case "$SLICE_DETAIL" in
+                                *launch_window=not_found*) claim=not_found ;;
+                                *launch_window=late*) claim=late ;;
+                                *launch_window=found*) claim=found ;;
+                                *) claim=none ;;
+                            esac
                             if wait_new_window "$OUT_DIR/.before-windows"; then
                                 STATUS=PASS
-                                DETAIL="tile=$name outcome=launched window=$NEW_WINDOW_ID title=$NEW_WINDOW_TITLE class=$NEW_WINDOW_CLASS"
-                                case "$SLICE_DETAIL" in
-                                    *launch_window=not_found*)
-                                        DETAIL="$DETAIL product_claim=not_found" ;;
-                                esac
+                                DETAIL="tile=$name outcome=launched window=$NEW_WINDOW_ID title=$NEW_WINDOW_TITLE class=$NEW_WINDOW_CLASS product_claim=$claim"
                                 xdotool windowactivate --sync "$NEW_WINDOW_ID" >/dev/null 2>&1 || true
                             else
                                 STATUS=PRODUCT_NO_WINDOW
-                                DETAIL="tile=$name outcome=launched no_new_window polls=$WINDOW_POLLS sleep=$POLL_SLEEP"
+                                DETAIL="tile=$name outcome=launched no_new_window product_claim=$claim polls=$WINDOW_POLLS sleep=$POLL_SLEEP"
                             fi ;;
                         focused)
                             got_title=$(xdotool getactivewindow getwindowname 2>/dev/null || true)

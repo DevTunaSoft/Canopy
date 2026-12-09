@@ -20,4 +20,7 @@ pub mod decide;
 
 mod capi;
 
-pub use capi::{canopy_launch_decide, CanopyLaunchRefusal};
+pub use capi::{
+    canopy_launch_candidates, canopy_launch_candidates_reads, canopy_launch_decide,
+    canopy_launch_decide_with_hidden, canopy_launch_last_error, CanopyLaunchRefusal,
+};

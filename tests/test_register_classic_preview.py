@@ -39,8 +39,7 @@ class RegisterClassicPreviewDryRunTests(unittest.TestCase):
         self.binary = self.base / "canopy-classic"
         self.binary.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
         self.binary.chmod(0o755)
-        self.marker = self.base / "binary-was-executed"
-        self.paths = menu.paths(self.home)
+        self.marker, self.paths = self.base / "binary-was-executed", menu.paths(self.home)
 
     def install(self):
         with patch("tools.register_classic_preview._effective_uid",
@@ -116,8 +115,7 @@ class RegisterClassicPreviewDryRunTests(unittest.TestCase):
 
     def test_cli_uninstall_dry_run_preserves_the_entry(self):
         desktop = self.install()
-        before = desktop.read_bytes()
-        result = self.run_cli("uninstall", "--dry-run")
+        before, result = desktop.read_bytes(), self.run_cli("uninstall", "--dry-run")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("CANOPY_PREVIEW_DRY_RUN:", result.stdout)
         self.assertEqual(desktop.read_bytes(), before)
@@ -129,8 +127,7 @@ class RegisterClassicPreviewDryRunTests(unittest.TestCase):
             plan = menu.install(self.home, self.binary, dry_run=True)
         valid = self.base / "valid-plan.json"
         valid.write_text(json.dumps(plan, sort_keys=True), encoding="utf-8")
-        before = valid.read_bytes()
-        result = self.run_cli("verify-plan", "--plan", str(valid))
+        before, result = valid.read_bytes(), self.run_cli("verify-plan", "--plan", str(valid))
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("CANOPY_PREVIEW_VERIFY: PASS", result.stdout)
         corrupt = json.loads(json.dumps(plan))

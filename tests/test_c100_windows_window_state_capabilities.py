@@ -115,25 +115,23 @@ class NegotiationTests(unittest.TestCase):
         self.assertEqual(result.status, "SUPPORTED")
         self.assertEqual(result.backend, "custom")
 
-    def test_empty_request_is_rejected(self):
-        with self.assertRaises(ValueError):
-            negotiate("x11", [])
+    # One row per former sibling method; the label is that method's name.
+    REJECTED_REQUEST_ROWS = (
+        # label, expected error, request that must be refused
+        ('test_empty_request_is_rejected', ValueError, lambda: []),
+        ('test_unknown_requested_feature_is_rejected', TypeError,
+         lambda: {WindowStateFeature.MINIMIZE, "maximize"}),
+        ('test_string_request_is_rejected', TypeError, lambda: "minimize"),
+        ('test_non_iterable_request_is_rejected', TypeError, lambda: 7),
+        ('test_invalid_backend_type_is_rejected', TypeError,
+         lambda: object()),
+    )
 
-    def test_unknown_requested_feature_is_rejected(self):
-        with self.assertRaises(TypeError):
-            negotiate("x11", {WindowStateFeature.MINIMIZE, "maximize"})
-
-    def test_string_request_is_rejected(self):
-        with self.assertRaises(TypeError):
-            negotiate("x11", "minimize")
-
-    def test_non_iterable_request_is_rejected(self):
-        with self.assertRaises(TypeError):
-            negotiate("x11", 7)
-
-    def test_invalid_backend_type_is_rejected(self):
-        with self.assertRaises(TypeError):
-            negotiate(object(), ALL)
+    def test_rejected_request_rows(self):
+        for label, error, request in self.REJECTED_REQUEST_ROWS:
+            with self.subTest(label):
+                with self.assertRaises(error):
+                    negotiate("x11", request())
 
     def test_allows_unhashable_action_is_false(self):
         result = negotiate("x11", ALL)
@@ -212,34 +210,27 @@ class ControllerRejectionTests(unittest.TestCase):
                                  WindowState.NORMAL)
         self.assertIs(controller.state, WindowState.NORMAL)
 
-    def test_invalid_transition_minimize_twice(self):
-        controller = self.controller("x11")
-        controller.apply(MIN)
-        self.assert_rejected(controller.apply(MIN), "INVALID_TRANSITION",
-                             WindowState.MINIMIZED)
+    # One row per former sibling method; the label is that method's name.  The
+    # pre-steps are the actions the original body applied before the rejected one.
+    INVALID_TRANSITION_ROWS = (
+        # label, actions applied first, rejected action, state it stays in
+        ('test_invalid_transition_minimize_twice', (MIN,), MIN, WindowState.MINIMIZED),
+        ('test_invalid_transition_maximize_twice', (MAX,), MAX, WindowState.MAXIMIZED),
+        ('test_invalid_transition_restore_from_normal', (), RES, WindowState.NORMAL),
+        ('test_invalid_transition_maximize_from_minimized',
+         (MIN,), MAX, WindowState.MINIMIZED),
+        ('test_invalid_transition_minimize_from_maximized',
+         (MAX,), MIN, WindowState.MAXIMIZED),
+    )
 
-    def test_invalid_transition_maximize_twice(self):
-        controller = self.controller("x11")
-        controller.apply(MAX)
-        self.assert_rejected(controller.apply(MAX), "INVALID_TRANSITION",
-                             WindowState.MAXIMIZED)
-
-    def test_invalid_transition_restore_from_normal(self):
-        controller = self.controller("x11")
-        self.assert_rejected(controller.apply(RES), "INVALID_TRANSITION",
-                             WindowState.NORMAL)
-
-    def test_invalid_transition_maximize_from_minimized(self):
-        controller = self.controller("x11")
-        controller.apply(MIN)
-        self.assert_rejected(controller.apply(MAX), "INVALID_TRANSITION",
-                             WindowState.MINIMIZED)
-
-    def test_invalid_transition_minimize_from_maximized(self):
-        controller = self.controller("x11")
-        controller.apply(MAX)
-        self.assert_rejected(controller.apply(MIN), "INVALID_TRANSITION",
-                             WindowState.MAXIMIZED)
+    def test_invalid_transition_rows(self):
+        for label, pre_steps, action, state in self.INVALID_TRANSITION_ROWS:
+            with self.subTest(label):
+                controller = self.controller("x11")
+                for step in pre_steps:
+                    controller.apply(step)
+                self.assert_rejected(controller.apply(action),
+                                     "INVALID_TRANSITION", state)
 
     def test_invalid_transition_does_not_mutate_state(self):
         controller = self.controller("x11")
@@ -248,15 +239,15 @@ class ControllerRejectionTests(unittest.TestCase):
         self.assertIs(controller.state, WindowState.MINIMIZED)
         self.assertIs(controller.apply(RES).state, WindowState.NORMAL)
 
-    def test_unknown_action_rejected(self):
-        controller = self.controller("x11")
-        self.assert_rejected(controller.apply("minimize"), "UNKNOWN_ACTION",
-                             WindowState.NORMAL)
-
-    def test_unhashable_action_rejected(self):
-        controller = self.controller("x11")
-        self.assert_rejected(controller.apply(["minimize"]), "UNKNOWN_ACTION",
-                             WindowState.NORMAL)
+    def test_unknown_action_rows(self):
+        for label, action in (
+            ('test_unknown_action_rejected', 'minimize'),
+            ('test_unhashable_action_rejected', ['minimize']),
+        ):
+            with self.subTest(label):
+                controller = self.controller("x11")
+                self.assert_rejected(controller.apply(action), "UNKNOWN_ACTION",
+                                     WindowState.NORMAL)
 
     def test_controller_requires_negotiation(self):
         with self.assertRaises(TypeError):

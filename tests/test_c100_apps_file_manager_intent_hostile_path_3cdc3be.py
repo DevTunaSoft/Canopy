@@ -82,40 +82,40 @@ class HostilePathFailClosedTests(unittest.TestCase):
             form_file_manager_intent(value, home=self.home, **kwargs)
         self.assertEqual(caught.exception.reason, REASON_INVALID_PATH)
 
-    def test_fspath_value_error_is_invalid_path_not_raw_exception(self):
-        hostile = FailingPathLike(ValueError("boom"))
-        self.assert_invalid_path(hostile)
-        self.assertLessEqual(hostile.calls, 2)
+    HOSTILE_PATH_ROWS = (
+        ("test_fspath_value_error_is_invalid_path_not_raw_exception",
+         lambda: FailingPathLike(ValueError("boom"))),
+        ("test_fspath_runtime_error_is_invalid_path_not_raw_exception",
+         lambda: FailingPathLike(RuntimeError("boom"))),
+        ("test_fspath_os_error_is_invalid_path_not_raw_exception",
+         lambda: FailingPathLike(OSError("boom"))),
+        ("test_fspath_generic_exception_is_invalid_path_not_raw_exception",
+         lambda: FailingPathLike(Exception("boom"))),
+        ("test_bytes_from_fspath_is_invalid_path", BytesPathLike),
+    )
 
-    def test_fspath_runtime_error_is_invalid_path_not_raw_exception(self):
-        hostile = FailingPathLike(RuntimeError("boom"))
-        self.assert_invalid_path(hostile)
-        self.assertLessEqual(hostile.calls, 2)
+    def test_hostile_path_rows(self):
+        for label, make_hostile in self.HOSTILE_PATH_ROWS:
+            with self.subTest(label):
+                self.setUp()
+                hostile = make_hostile()
+                self.assert_invalid_path(hostile)
+                self.assertLessEqual(hostile.calls, 2)
 
-    def test_fspath_os_error_is_invalid_path_not_raw_exception(self):
-        hostile = FailingPathLike(OSError("boom"))
-        self.assert_invalid_path(hostile)
-        self.assertLessEqual(hostile.calls, 2)
+    HOSTILE_STR_ROWS = (
+        ("test_str_strip_failure_is_invalid_path_not_raw_exception",
+         lambda: FailingStr("docs", ValueError("boom"))),
+        ("test_str_strip_wrong_type_is_invalid_path",
+         lambda: FailingStr("docs", wrong_type=True)),
+    )
 
-    def test_fspath_generic_exception_is_invalid_path_not_raw_exception(self):
-        hostile = FailingPathLike(Exception("boom"))
-        self.assert_invalid_path(hostile)
-        self.assertLessEqual(hostile.calls, 2)
-
-    def test_str_strip_failure_is_invalid_path_not_raw_exception(self):
-        hostile = FailingStr("docs", ValueError("boom"))
-        self.assert_invalid_path(hostile)
-        self.assertEqual(hostile.calls, 1)
-
-    def test_str_strip_wrong_type_is_invalid_path(self):
-        hostile = FailingStr("docs", wrong_type=True)
-        self.assert_invalid_path(hostile)
-        self.assertEqual(hostile.calls, 1)
-
-    def test_bytes_from_fspath_is_invalid_path(self):
-        hostile = BytesPathLike()
-        self.assert_invalid_path(hostile)
-        self.assertLessEqual(hostile.calls, 2)
+    def test_hostile_str_rows(self):
+        for label, make_hostile in self.HOSTILE_STR_ROWS:
+            with self.subTest(label):
+                self.setUp()
+                hostile = make_hostile()
+                self.assert_invalid_path(hostile)
+                self.assertEqual(hostile.calls, 1)
 
     def test_no_intent_is_returned_for_unreadable_path(self):
         for exc in (ValueError("boom"), RuntimeError("boom"),

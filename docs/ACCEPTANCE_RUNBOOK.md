@@ -322,6 +322,15 @@ cannot state either has nothing to compare against.
     `screenshot_dimension_mismatch` and `screenshot_not_png`. It never reaches
     the guest, SSH or the VM.
 
+    It also compares the manifest's `capture_script_sha256` with the script
+    running the verify, and fails with both digests named on
+    `capture_script_digest_missing` (no digest recorded),
+    `capture_script_digest_mismatch` (a value that is not a sha256, so it was
+    never computed from a file) and `capture_script_digest_stale` (a real digest
+    of a different harness, so the capture is older than the script). A printed
+    `capture_script_sha256=` line is not a check: this comparison is what makes
+    step 45's "repeat after any change" a gate rather than a habit.
+
 35. Check the harness itself before trusting it:
     `bash tools/qa/capture_classic_acceptance.sh --self-check`. It proves the
     dispatch table covers every `cmd_*` verb, that an unknown verb exits `2`,
@@ -572,20 +581,24 @@ cannot state either has nothing to compare against.
      The round keeps the two claims apart on purpose:
 
      ```text
-     TILE Mail index=2 at=797,832 status=PASS tile=Mail outcome=launched window=<id> title=<title> class=<class> product_claim=not_found
+     TILE Mail index=2 at=797,832 status=PASS tile=Mail outcome=launched window=<id> title=<title> class=<class> product_claim=late
      ```
 
      `status=PASS` and `window=<id>` are the round's own proof that a new
      managed window appeared inside a bound that covers a cold snap start;
-     `product_claim=not_found` keeps the product's word beside it so that
-     neither line is read as the other.
+     `product_claim=late` keeps the product's word beside it so that neither
+     line is read as the other.
 
-     In review at this head, #1193 renames the suffix without changing what it
-     says: `launch_window=pending poll_ms=2000` for an app that can be
-     attributed but is slow, `launch_window=unattributable` for an app the
-     compiled token tables can never name. Both are still observations. The
-     bound is not extended: covering Mail means holding the GUI thread for 24 s,
-     the stall class the same round disproved at 250-350 ms.
+     The product's suffix is the fact it observed, not a verdict: `found` is a
+     window inside the 2000 ms click bound, `late` is the same window seen
+     afterwards with its observed `latency_ms`, and `not_found waited_ms=60000`
+     is the derived observation bound expiring with nothing attributed (55.9 s
+     slowest cold start + one 2 s observer tick, rounded up to whole ten
+     seconds). There is no `unattributable` suffix: every dock tile's label has
+     a compiled token (the parity test holds both tables to the launch table),
+     so no click can ever be unobservable, and a launch no tile performed — an
+     app started outside the shell — is not a click and writes no activation
+     line at all. The click itself never holds the GUI thread past 2000 ms.
 
 #### What an attribution failure does look like
 
@@ -613,11 +626,11 @@ cannot state either has nothing to compare against.
      `owners 1 refs 1`. Both token tables are now derived from the compiled
      launch table, and `tests/test_c100_window_token_table_parity.py` holds
      `main.cpp` to them, so an id that gains a desktop entry without a matching
-     window token fails before a guest can. A slow launch and a missing token
-     still need different words — `not_found` answers the poll, and #1193's
-     `unattributable` answers the tables — because a reader who cannot tell them
-     apart files the second as a slow start and waits for a resolution that will
-     never come.
+     window token fails before a guest can. A slow launch and an unmanaged one
+     still need different words — `not_found` answers the observation bound, and
+     a launch no tile performed answers with silence because there is no click
+     to report — because a reader who conflates them files the second as a slow
+     start and waits for a resolution that will never come.
 
 #### The keyboard path, in a fresh process
 
@@ -740,12 +753,17 @@ cannot state either has nothing to compare against.
     quick controls, notification centre): the Escape and stacking states depend
     on which overlay holds focus.
 45. Repeat after any change to `tools/qa/capture_classic_acceptance.sh`,
-    `tools/qa/guest_launch.sh` or either contract test: the manifest names the
-    capture script digest, so an old capture no longer describes the current
-    harness, and a launch that skipped the marker rule is not the current
-    launch.
+    `tools/qa/guest_launch.sh` or either contract test: the verification in
+    step 34 compares the manifest's `capture_script_sha256` with the script, so
+    an old capture fails with `reason=capture_script_digest_stale` instead of
+    passing quietly, and a launch that skipped the marker rule is not the
+    current launch.
 46. Repeat after any change to the pinned package or the binary pin: the
     manifest `binary_sha256` and `git_sha` must match the package under test.
+    No tool checks this at verify time — the binary and the checkout are on the
+    guest, so `acceptance_bundle.py` can only compare the manifest's value with
+    the startup log's and with `--build-sha`. Read both against the package you
+    meant to test; they are recorded, not verified.
 46a. Repeat the dock click round after any change to the dock action table or
     to either window token table: the round's expected outcomes and its
     attribution both come from them, so an old round is evidence for neither.

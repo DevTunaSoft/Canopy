@@ -126,6 +126,13 @@ def viewed(store: FakeStore, *rows) -> PanelView:
     return model.render(list(rows))
 
 
+def require_each(case, container, needles):
+    """Assert every needle appears in ``container`` (one subTest row each)."""
+    for needle in needles:
+        with case.subTest(needle=needle):
+            case.assertIn(needle, container)
+
+
 class RenderSourceTests(unittest.TestCase):
     """The model's rendered rows are the only row source."""
 
@@ -137,35 +144,37 @@ class RenderSourceTests(unittest.TestCase):
 
     def test_rows_are_assigned_only_from_the_model_view(self):
         reload_body = function_body(QML, "function reload() {")
-        self.assertIn("view = panelModel.render(accepted)", reload_body)
-        self.assertIn("panelRows = view.rows", reload_body)
+        require_each(self, reload_body, ("view = panelModel.render(accepted)", "panelRows = view.rows"))
         self.assertEqual(
             len(re.findall(r"^\s*panelRows\s*=", reload_body, re.M)), 1)
 
     def test_the_model_is_called_for_every_read(self):
-        self.assertIn("property var panelModel: null", QML)
-        self.assertIn("typeof panelModel.render === \"function\"", QML)
-        self.assertIn("typeof panelModel.dismiss === \"function\"", QML)
-        self.assertIn('reason = "no-notification-panel-model"', QML)
+        require_each(self, QML, (
+            "property var panelModel: null",
+            "typeof panelModel.render === \"function\"",
+            "typeof panelModel.dismiss === \"function\"",
+            'reason = "no-notification-panel-model"',
+        ))
 
     def test_no_local_filtering_reordering_or_row_store(self):
         offences = local_filtering_offences(QML)
         self.assertEqual(offences, [], "; ".join(offences))
 
     def test_the_view_is_accepted_whole_or_rejected_whole(self):
-        self.assertIn("function validPanelView(view) {", QML)
+        require_each(self, QML, (
+            "function validPanelView(view) {",
+            'reason = "invalid-notification-panel-model"',
+        ))
         body = function_body(QML, "function validPanelView(view) {")
         self.assertIn("Array.isArray(view.rows)", body)
         for field in ("app", "summary", "body", "topic", "reason",
                       "dismiss_available"):
             self.assertIn("row." + field, function_body(
                 QML, "function validPanelRow(row) {"), field)
-        self.assertIn('reason = "invalid-notification-panel-model"', QML)
 
     def test_dismissal_is_asked_of_the_model(self):
         body = function_body(QML, "function dismissNotification(identity) {")
-        self.assertIn("panelModel.dismiss(identity)", body)
-        self.assertIn("notificationCenter.reload()", body)
+        require_each(self, body, ("panelModel.dismiss(identity)", "notificationCenter.reload()"))
         self.assertIn("notificationRow.modelData.identity", QML)
         self.assertIn("visible: notificationRow.modelData.dismiss_available",
                       QML)
@@ -212,14 +221,12 @@ class EmptyStateTests(unittest.TestCase):
 
     def test_state_predicate_is_ordered_by_model_counts(self):
         body = function_body(QML, "readonly property string notificationState: {")
-        self.assertIn("if (itemCount > 0)", body)
-        self.assertIn("if (deliveredCount > 0)", body)
+        require_each(self, body, ("if (itemCount > 0)", "if (deliveredCount > 0)", 'if (reason !== "ok")'))
         self.assertLess(body.index('return "has-items"'),
                         body.index('return "all-dismissed"'))
         self.assertLess(body.index('return "all-dismissed"'),
                         body.rindex('return "empty"'))
         # A failed read is never "all dismissed": there is no model view.
-        self.assertIn('if (reason !== "ok")', body)
 
     def test_all_dismissed_and_nothing_delivered_are_different_sentences(self):
         nothing = function_body(QML, "function emptyStateLine() {")
@@ -243,15 +250,21 @@ class EmptyStateTests(unittest.TestCase):
         self.assertIn(
             'visible: notificationCenter.notificationState === "all-dismissed"',
             gone)
-        self.assertIn('objectName: "canopyNotificationEmptyStateLine"', empty)
-        self.assertIn('objectName: "canopyNotificationAllDismissedLine"', gone)
-        self.assertIn("text: notificationCenter.stateText", empty)
-        self.assertIn("text: notificationCenter.stateText", gone)
+        require_each(self, empty, (
+            'objectName: "canopyNotificationEmptyStateLine"',
+            "text: notificationCenter.stateText",
+        ))
+        require_each(self, gone, (
+            'objectName: "canopyNotificationAllDismissedLine"',
+            "text: notificationCenter.stateText",
+        ))
 
     def test_a_failed_read_keeps_its_own_fail_closed_sentence(self):
-        self.assertIn("Unavailable — no host notification source", QML)
-        self.assertIn("Unavailable — invalid host notification source", QML)
-        self.assertIn("Unavailable — no notification panel model", QML)
+        require_each(self, QML, (
+            "Unavailable — no host notification source",
+            "Unavailable — invalid host notification source",
+            "Unavailable — no notification panel model",
+        ))
         self.assertIn('"No notifications — Classic has no notification service connected yet"',
                       QML)
 
@@ -332,9 +345,10 @@ class ModelContractTests(unittest.TestCase):
         # five-key host-event record `app: undefined` would give the arrival
         # gate a seventh key it refuses, and it refuses the whole batch.
         self.assertEqual(keys, {"id", "title", "body", "source", "topic"})
-        self.assertIn("projected.app = record.app", reload_body)
-        self.assertIn("projected.arrival = record.arrival", reload_body)
-        self.assertIn('typeof record.app !== "undefined"', reload_body)
+        require_each(self, reload_body, (
+            "projected.app = record.app", "projected.arrival = record.arrival",
+            'typeof record.app !== "undefined"',
+        ))
         view = viewed(FakeStore(), row("a"))
         self.assertEqual(view.rows[0].summary, "Catalogue changed")
         self.assertEqual(view.rows[0].app, HOST_EVENT_SOURCE)

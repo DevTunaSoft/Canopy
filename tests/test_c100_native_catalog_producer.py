@@ -16,8 +16,10 @@ from canopy_features.launcher import native_catalog_producer as producer
 
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE = ROOT / "canopy_features" / "launcher" / "native_catalog_producer.py"
-DOC = ROOT / "docs" / "CLASSIC_NATIVE_CATALOG_PRODUCER.md"
+SOURCE, DOC = (
+    ROOT / "canopy_features" / "launcher" / "native_catalog_producer.py",
+    ROOT / "docs" / "CLASSIC_NATIVE_CATALOG_PRODUCER.md",
+)
 
 
 def write_entry(apps: Path, filename: str, title: str = "Files",
@@ -52,9 +54,7 @@ class ProducerBridgeFormatTests(unittest.TestCase):
             apps.mkdir()
             write_entry(apps, "org.example.Files.desktop", "Files")
             write_entry(apps, "org.example.Browser.desktop", "Browser")
-            before = tree_snapshot(Path(folder))
-
-            wire = producer.produce_catalog_bytes(apps)
+            before, wire = tree_snapshot(Path(folder)), producer.produce_catalog_bytes(apps)
 
             self.assertEqual(
                 wire,
@@ -160,8 +160,7 @@ class ProducerSymlinkTests(unittest.TestCase):
             apps = Path(folder) / "applications"
             apps.mkdir()
             real = write_entry(apps, "org.example.Real.desktop", "Files")
-            before = real.read_bytes()
-            link = apps / "org.example.Link.desktop"
+            before, link = real.read_bytes(), apps / "org.example.Link.desktop"
             self._symlink_or_skip(real.name, link)
             with self.assertRaises(producer.NativeCatalogError):
                 producer.produce_catalog_bytes(apps)
@@ -274,10 +273,7 @@ class ProducerBoundedEnumerationTests(unittest.TestCase):
             # before reading any of them, so only the 1000 names matter.
             for index in range(1000):
                 (apps / f"org.example.App{index:04d}.desktop").touch()
-            before = tree_snapshot(Path(folder))
-
-            real_scandir = os.scandir
-            consumed = []
+            before, real_scandir, consumed = tree_snapshot(Path(folder)), os.scandir, []
 
             class CountingScandir:
                 """Finite proxy that records each name the producer consumes."""

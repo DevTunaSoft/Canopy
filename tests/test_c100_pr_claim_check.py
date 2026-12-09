@@ -45,9 +45,11 @@ class FakeClient:
 
 
 def run(name="foundation", status="completed", conclusion="success",
-        sha=HEAD, job=None, summary="", text=""):
+        sha=HEAD, job=None, summary="", text="", started_at=None,
+        completed_at=None):
     return {"name": name, "status": status, "conclusion": conclusion,
-            "head_sha": sha, "job_id": job, "summary": summary, "text": text}
+            "head_sha": sha, "job_id": job, "summary": summary, "text": text,
+            "started_at": started_at, "completed_at": completed_at}
 
 
 def good_checks():
@@ -105,6 +107,64 @@ class GreenAggregateTests(unittest.TestCase):
         claim = claims_of(out, pcc.KIND_CHECK_GREEN)[0]
         self.assertEqual(claim["verdict"], pcc.MATCH)
         self.assertEqual(claim["observed"], "2/2 green")
+
+    def test_older_failed_run_of_a_check_does_not_contradict_its_newer_success(
+            self):
+        checks = [
+            run("foundation", conclusion="success",
+                started_at="2026-12-08T02:24:38Z",
+                completed_at="2026-12-08T02:27:00Z"),
+            run("foundation", conclusion="failure",
+                started_at="2026-12-08T02:20:00Z",
+                completed_at="2026-12-08T02:24:24Z"),
+            run("qt-evidence", started_at="2026-12-08T02:30:00Z",
+                completed_at="2026-12-08T02:38:00Z"),
+        ]
+        out, _ = report("All checks are green.", checks)
+        claim = claims_of(out, pcc.KIND_CHECK_GREEN)[0]
+        self.assertEqual(claim["verdict"], pcc.MATCH)
+        self.assertEqual(claim["observed"], "2/2 green")
+
+    def test_newer_failed_run_of_a_check_still_contradicts(self):
+        checks = [
+            run("foundation", conclusion="failure",
+                started_at="2026-12-08T02:24:38Z",
+                completed_at="2026-12-08T02:27:00Z"),
+            run("foundation", conclusion="success",
+                started_at="2026-12-08T02:20:00Z",
+                completed_at="2026-12-08T02:24:24Z"),
+        ]
+        out, _ = report("All checks are green.", checks)
+        claim = claims_of(out, pcc.KIND_CHECK_GREEN)[0]
+        self.assertEqual(claim["verdict"], pcc.CONTRADICTED)
+        self.assertEqual(claim["observed"], "0/1 green")
+
+    def test_duplicate_check_without_timestamps_keeps_the_first_entry(self):
+        checks = [run("foundation", conclusion="success"),
+                  run("foundation", conclusion="cancelled")]
+        out, _ = report("All checks are green.", checks)
+        claim = claims_of(out, pcc.KIND_CHECK_GREEN)[0]
+        self.assertEqual(claim["verdict"], pcc.MATCH)
+        self.assertEqual(claim["observed"], "1/1 green")
+
+    def test_newest_run_without_a_stamp_keeps_its_place(self):
+        # A run that has not finished carries no completed_at (and a queued
+        # one no started_at), so list order -- newest first -- is its only
+        # signal; an older attempt's stamp must not displace it, or a
+        # failing or queued newest run is read as green from the run before
+        # it.
+        checks = [run("foundation", conclusion="failure"),
+                  run("foundation", conclusion="success",
+                      completed_at="2026-12-08T02:27:00Z")]
+        self.assertEqual(
+            [c["conclusion"] for c in pcc._collapse_latest(checks)],
+            ["failure"])
+        queued = [run("foundation", status="queued", conclusion=None),
+                  run("foundation", conclusion="success",
+                      completed_at="2026-12-08T02:27:00Z")]
+        self.assertEqual(
+            [c["status"] for c in pcc._collapse_latest(queued)],
+            ["queued"])
 
     def test_green_claim_without_any_check_is_unverifiable(self):
         out, _ = report("Every check passed.", [])
@@ -529,6 +589,54 @@ class MergeClaimTests(unittest.TestCase):
         out, _ = report("This PR is merged.", good_checks(), state="MERGED")
         claim = claims_of(out, pcc.KIND_MERGE)[0]
         self.assertEqual(claim["verdict"], pcc.UNVERIFIABLE)
+
+    # #1205: "merged" is a claim only when the PR is the subject of the merge.
+    # The heading below is accurate prose -- there ``merged`` modifies
+    # "vocabulary", so there is no predicate -- and it failed foundation twice,
+    # two ~8 minute runs, before the grammar required a subject.  Both
+    # directions in one table, each row a (text, [(claim text, verdict)]):
+    # no claim for the adjective or for another verb's object, and a
+    # contradiction on an open PR for every copula or merge verb these bodies
+    # use.  The text is pinned so the claim keeps its predicate, not the
+    # neighbourhood the words happen to share.
+    def test_merge_claim_needs_the_pr_as_the_subject_of_the_merge(self):
+        for body, expected in (
+                ("## Every sentence this PR introduces, re-derived against "
+                 "the merged vocabulary", []),
+                ("This PR adds a check for merged symbols in the table.", []),
+                ("This PR's merged vocabulary is re-derived at the head.", []),
+                ("This PR describes the merged-at column.", []),
+                ("This PR merges the two tables into one file.", []),
+                ("This PR merged the two tables into one file.", []),
+                ("The merged vocabulary this PR introduces is derived again.",
+                 []),
+                ("This PR is merged.",
+                 [("This PR is merged", pcc.CONTRADICTED)]),
+                ("This PR has been merged.",
+                 [("This PR has been merged", pcc.CONTRADICTED)]),
+                ("This PR was merged into "
+                 "`integration/canopy-plasma6-20261127`.",
+                 [("This PR was merged", pcc.CONTRADICTED)]),
+                ("This PR has now been merged.",
+                 [("This PR has now been merged", pcc.CONTRADICTED)]),
+                ("This PR had been merged before the cut.",
+                 [("This PR had been merged", pcc.CONTRADICTED)]),
+                ("This pull request is now merged.",
+                 [("This pull request is now merged", pcc.CONTRADICTED)]),
+                ("This PR merged into main at 21:54Z.",
+                 [("This PR merged", pcc.CONTRADICTED)]),
+                ("This PR merged with 3/3 checks and zero reviews.",
+                 [("This PR merged", pcc.CONTRADICTED)]),
+                ("This PR was merged at 2026-12-07.",
+                 [("This PR was merged", pcc.CONTRADICTED)]),
+                ("The dependency bump has now been merged.",
+                 [("has now been merged", pcc.CONTRADICTED)]),
+                ("Merged at 2026-12-07.",
+                 [("Merged at 2026-12-07", pcc.CONTRADICTED)])):
+            out, _ = report(body, good_checks(), state="OPEN")
+            self.assertEqual(
+                [(c["text"], c["verdict"])
+                 for c in claims_of(out, pcc.KIND_MERGE)], expected, body)
 
 
 class BoundsAndReadOnlyTests(unittest.TestCase):

@@ -296,15 +296,17 @@ FocusScope {
 
     // One fixed sentence per outcome. This is the only place the panel names a
     // binary, and every branch is reachable only from the token above, never
-    // from child output: `probe-ok` names the probe, `probe-absent` names the
-    // absent binary as absent, and a run that started but produced no usable
-    // document names what it did instead of blaming the host.
+    // from child output: `probe-ok` names the probe, `probe-absent` names a
+    // binary that never started (absent, not executable, or refused by the
+    // loader -- the run cannot tell those apart), and a run that started but
+    // produced no usable document names what it did instead of blaming the
+    // host.
     function probeSentence(token) {
         switch (token) {
         case "probe-ok":
             return ""
         case "probe-absent":
-            return "canopy-status is not installed — these rows come from the built-in reader"
+            return "canopy-status could not be started — these rows come from the built-in reader"
         case "probe-exit":
             return "canopy-status exited without a document — these rows come from the built-in reader"
         case "probe-timeout":
@@ -495,6 +497,8 @@ FocusScope {
             return "system app launching is off in this session"
         case "not-installed":
             return "no Settings program is installed"
+        case "hidden":
+            return "the Settings program is hidden from this session"
         case "unsupported":
             return "this build has no desktop entry support"
         case "available":

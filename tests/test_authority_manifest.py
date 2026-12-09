@@ -17,10 +17,12 @@ except ImportError:  # pragma: no cover - only the direct-script path
 CHILD_TIMEOUT_SECONDS = 30
 
 REPO = Path(__file__).resolve().parents[1]
-CHECK = REPO / "tools" / "check_authority_manifest.py"
-MANIFEST = REPO / "docs" / "authority" / "MANIFEST.sha256"
-AUTHORITY = "docs/authority/MASTER_EXECUTION_DIRECTIVE_2026-11-28_Rev3.md"
-PROVENANCE = "Downloads/Canopy_LacOS_Master_Execution_Directive_2026-11-28_Rev3.md"
+CHECK, MANIFEST, AUTHORITY, PROVENANCE = (
+    REPO / "tools" / "check_authority_manifest.py",
+    REPO / "docs" / "authority" / "MANIFEST.sha256",
+    "docs/authority/MASTER_EXECUTION_DIRECTIVE_2026-11-28_Rev3.md",
+    "Downloads/Canopy_LacOS_Master_Execution_Directive_2026-11-28_Rev3.md",
+)
 
 
 def run(root):

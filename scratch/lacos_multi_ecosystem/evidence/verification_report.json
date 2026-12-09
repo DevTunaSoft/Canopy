@@ -242,9 +242,9 @@
   "guest_execution": "NOT_RUN",
   "note": "Read-only-first declaration map only. No capability grants, core mutation, paid tiers, accounts, telemetry or duplicate services. No real guest or runtime was executed.",
   "production_sha256": {
-    "__init__.py": "abaee8ead43613f745cb158ef8b2884925610f822540c24e08ef5245dbab201f",
-    "capability_map.py": "df113e1bd5400a2d7a18651650aa16bf9c888048440ba0886e6c0ac9879445f6",
-    "contract.py": "c496883b1296bf808858f8e549d7567337f8950ede47eb9907e23e303aac5f63"
+    "__init__.py": "8aa2b436a0767d661e5e317e9ee159fd559fd0cd8f14057e405e326c2194705a",
+    "capability_map.py": "82eaf2ff47ba57880e6c140575300e372468bda88e8e9795e1f42fe2217b9475",
+    "contract.py": "7bec449e664681d8a3c42e13486886f305103e4d835267d983cdea550fbb08aa"
   },
   "real_guest": {
     "gate": "NOT_RUN",
@@ -260,16 +260,16 @@
     "lacos_sources": "616ce171a7b71f69f19060122f53c97ada346662"
   },
   "source_sha256": {
-    "lacos_app_isolation:F001_valid_flatpak.json": "c2e48613911d140326cd4c566c28d6288031fcf2b3611da54616b19ad2b1738b",
-    "lacos_app_isolation:policy.py": "2c797e671fa8c305bae02c88ed005985914ea864da472aeec82d26cda9bc18d8",
-    "lacos_atomic_updates:F001-ready-handoff.json": "b5c82679ae5f990c8f0baf4717c50a08afbe8984c9a99c8fb12bd28c14da30a4",
-    "lacos_atomic_updates:contract.py": "65d4b2633e0387d6f87fc76f9087bb349011c2e3a8a2a9caa0c8a877f382ba6a",
-    "lacos_backup_recovery:contract.py": "2907afd1ce0183a4417fc4562cb3a875ac29c390f6a3e399995867fb54b1799b",
-    "lacos_backup_recovery:manifest.json": "56d9c543b0ff3662600d0645145c84a768f3d237c58b1131e2cddf02665885cc",
-    "lacos_sources:capability_manifest.py": "91ca6a8bd677c7a584b6c89ada7bb737b5c3a8bbe9da7b1c4cba21344df4d983",
-    "lacos_sources:manifest_valid.json": "f0d656acb162d278a22ad790401e886727e71487df91f0b584314098e1977971",
-    "lacos_sources:probe_guest_synthetic.json": "b10288558f997c4d729539c39e9993883758e2bdface7424ca254794fbf27524",
-    "lacos_sources:source_probe.py": "66685a317e745cddaf33f7c6d92b7d4fe195bc83716b43c55683ac292d981ade"
+    "canopy_features/app_isolation/policy.py": "2c797e671fa8c305bae02c88ed005985914ea864da472aeec82d26cda9bc18d8",
+    "canopy_features/atomic_updates/contract.py": "65d4b2633e0387d6f87fc76f9087bb349011c2e3a8a2a9caa0c8a877f382ba6a",
+    "canopy_features/backup_recovery/contract.py": "2907afd1ce0183a4417fc4562cb3a875ac29c390f6a3e399995867fb54b1799b",
+    "canopy_features/software_sources/capability_manifest.py": "91ca6a8bd677c7a584b6c89ada7bb737b5c3a8bbe9da7b1c4cba21344df4d983",
+    "canopy_features/software_sources/source_probe.py": "66685a317e745cddaf33f7c6d92b7d4fe195bc83716b43c55683ac292d981ade",
+    "scratch/lacos_app_isolation/fixtures/F001_valid_flatpak.json": "c2e48613911d140326cd4c566c28d6288031fcf2b3611da54616b19ad2b1738b",
+    "scratch/lacos_atomic_updates/fixtures/F001-ready-handoff.json": "b5c82679ae5f990c8f0baf4717c50a08afbe8984c9a99c8fb12bd28c14da30a4",
+    "scratch/lacos_backup_recovery/manifest.json": "56d9c543b0ff3662600d0645145c84a768f3d237c58b1131e2cddf02665885cc",
+    "scratch/lacos_sources/fixtures/manifest_valid.json": "f0d656acb162d278a22ad790401e886727e71487df91f0b584314098e1977971",
+    "scratch/lacos_sources/fixtures/probe_guest_synthetic.json": "b10288558f997c4d729539c39e9993883758e2bdface7424ca254794fbf27524"
   },
   "verdict": "PASS"
 }

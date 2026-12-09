@@ -613,6 +613,23 @@ class ShellPackInventoryTests(unittest.TestCase):
 
         self.assertNotIn("subprocess.", source)
 
+    def test_inventory_reuses_the_probe_instead_of_copying_it(self):
+        from canopy_features.shellpack import host as host_module
+        from canopy_features.shellpack import inventory as inventory_module
+
+        self.assertIs(inventory_module.probe, host_module.probe)
+        self.assertIs(inventory_module.PackStatus, host_module.PackStatus)
+        self.assertIs(inventory_module.ProbeReason, host_module.ProbeReason)
+        for name in (
+            "_scan",
+            "_read_bounded",
+            "_manifest_from_journal",
+            "_first_offending_path",
+            "_digest_file",
+            "_hash_tree",
+        ):
+            self.assertFalse(hasattr(inventory_module, name), name)
+
     def test_records_and_duplicates_are_json_safe(self):
         root, _ = build_pack(self.base, "user")
         second, _ = build_pack(self.base, "system")

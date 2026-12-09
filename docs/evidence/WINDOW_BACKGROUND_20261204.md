@@ -31,9 +31,9 @@ The mechanism, line by line:
 
 So for any window smaller than the screen (`screenFramed` true at `:70-71`), the body is the screen picture evaluated at the window's own screen coordinates. Same screen pixel, same colour — inside the window or outside it.
 
-The host adds nothing that could change this. `main.cpp:8777` creates the engine, `:9099` loads `Main.qml`, `:9103-9104` refuse to continue unless the root is a visible `QQuickWindow`. Across `prototype/classic/*.cpp` and `*.h` there is no `WA_TranslucentBackground`, `WA_NoSystemBackground`, `WA_OpaquePaintEvent`, `setAttribute(`, `setFlags(`, `setOpacity(`, `setColor(`, `QSurfaceFormat`, `setGraphicsApi` or `setSceneGraphBackend` — zero occurrences in the tree. The only `Qt::transparent` in the directory is a `QImage` fill for dock icon canvases (`RoundedDockIconProvider.cpp:281,469`), not a window or widget attribute.
+The host adds nothing that could change this. `main.cpp:8791` creates the engine, `:9113` loads `Main.qml`, `:9117-9118` refuse to continue unless the root is a visible `QQuickWindow`. Across `prototype/classic/*.cpp` and `*.h` there is no `WA_TranslucentBackground`, `WA_NoSystemBackground`, `WA_OpaquePaintEvent`, `setAttribute(`, `setFlags(`, `setOpacity(`, `setColor(`, `QSurfaceFormat`, `setGraphicsApi` or `setSceneGraphBackend` — zero occurrences in the tree. The only `Qt::transparent` in the directory is a `QImage` fill for dock icon canvases (`RoundedDockIconProvider.cpp:281,469`), not a window or widget attribute.
 
-Startup flags do not reach the scene either. `--enable-system-apps` is read once at `main.cpp:8427` and every use of it is a launcher/probe/context-property decision (`:8428-8441`, `:8530`, `:8555`, `:8950`); no use touches a window, colour or opacity. The catalogue and system-app self-tests return before the engine exists (`:8395`, `:8498`, `:8538`, all before `:8777`), so no fixture run creates a window at all.
+Startup flags do not reach the scene either. `--enable-system-apps` is read once at `main.cpp:8437` and every use of it is a launcher/probe/context-property decision (`:8438-8451`, `:8544`, `:8569`, `:8964`); no use touches a window, colour or opacity. The catalogue and system-app self-tests return before the engine exists (`:8405`, `:8512`, `:8552`, all before `:8791`), so no fixture run creates a window at all.
 
 ## 2. Two readings this defeats
 
@@ -55,7 +55,7 @@ A window with an alpha surface would have shown the desktop's pixels here instea
 
 Independent confirmation available in the guest without guessing:
 
-- `--self-test-screenshot <png>` captures through `window->grabWindow()` (`main.cpp:11794`), which reads the window's own framebuffer and cannot contain desktop pixels. Its frame showing wallpaper proves the window painted it.
+- `--self-test-screenshot <png>` captures through `window->grabWindow()` (`main.cpp:11818`), which reads the window's own framebuffer and cannot contain desktop pixels. Its frame showing wallpaper proves the window painted it.
 - `xprop -id <window>` showing no `_NET_WM_WINDOW_OPACITY` rules out a compositor-side alpha on the window.
 - Moving the window and recapturing: the artwork must translate with the window (`Wallpaper.qml:52-53`), never restart at the window origin.
 

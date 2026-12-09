@@ -281,8 +281,16 @@ MAIN_CPP_SHA256 = {
     # readBounded->readDeviceBounded delegation and carries the
     # truncated-but-usable policy into readDeviceBounded; digests recomputed
     # from the merged bytes, not chosen.
+    # Pin refreshed by tools/qa/pin_refresh.py: Rebase of the dock
+    # accessible-name pass onto e4a3e273: main.cpp announces each tile's
+    # action (dockTileAction) while keeping trunk's launcher-opt-in two-fact
+    # branch, and DockTile.qml carries #1184's focus ring beside the new tile
+    # text; digests recomputed from the merged bytes
+    # Pin refreshed by tools/qa/pin_refresh.py: rebased 1180: main.cpp keeps
+    # the launcher-opt-in branch explicit (!state.launcherEnabled() first) and
+    # the digests follow the merged bytes
     "prototype/classic/main.cpp":
-        "93b722a1c07b201f0b150ce40efc8645189192c19d0d2a3c1540c78572df0b0d",
+        "c4604c3a59741f30025fe43daf5f155c3dce78b1200ab3f1412e11e63a79cae3",
 }
 MAIN_CPP_GIT_BLOB_SHA1 = {
     # Pin refreshed by tools/qa/pin_refresh.py: the integration head rewrote
@@ -338,7 +346,15 @@ MAIN_CPP_GIT_BLOB_SHA1 = {
     # readBounded->readDeviceBounded delegation and carries the
     # truncated-but-usable policy into readDeviceBounded; digests recomputed
     # from the merged bytes, not chosen.
-    "prototype/classic/main.cpp": "85ad6aad0e35ba6d646cb08fb3c6861da37192f3",
+    # Pin refreshed by tools/qa/pin_refresh.py: Rebase of the dock
+    # accessible-name pass onto e4a3e273: main.cpp announces each tile's
+    # action (dockTileAction) while keeping trunk's launcher-opt-in two-fact
+    # branch, and DockTile.qml carries #1184's focus ring beside the new tile
+    # text; digests recomputed from the merged bytes
+    # Pin refreshed by tools/qa/pin_refresh.py: rebased 1180: main.cpp keeps
+    # the launcher-opt-in branch explicit (!state.launcherEnabled() first) and
+    # the digests follow the merged bytes
+    "prototype/classic/main.cpp": "700147d0c5b35485321c9524cc732a46f33cdb9e",
 }
 
 

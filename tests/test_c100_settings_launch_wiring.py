@@ -93,8 +93,16 @@ PANEL_FUNCTIONS = (
 #: Re-pinned by hand after the merge: tools/qa/pin_audit.py records
 #: rendered-half-sha256 as a kind it does not recompute, so no audit catches
 #: this value and the merge commit is the proof.
+#:
+#: #752 adds six `Accessible.*` lines to SettingsPanel.qml below the boundary
+#: (subheading name + description, row title, option/unavailable button content,
+#: Open system Settings content). This copy is outside pin_refresh's rewritable
+#: tables and is recomputed by tests/test_c100_pin_audit_live.py's GAP roster
+#: (`rendered-half-sha256:prototype/classic/SettingsPanel.qml`); the value below
+#: is what that checker computes over the merged bytes and equals the
+#: `SettingsPanel.qml` entry in tests/test_nd041_native_settings_controls_wiring.py.
 RENDERED_VISUAL_SHA256 = (
-    "4ca07a759f29a151ef4ad7061d240832ef6936fa00f8b49005f1fd5df9624010"
+    "b96eb9753d5e693f290c6dbb83667b2db8d5e4fa51865a8d7b3e17bf28aa3151"
 )
 
 

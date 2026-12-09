@@ -86,7 +86,6 @@ HOST_TOPIC = "app.catalog.changed"
 # Fields the centre's model actually carries, and which of them are drawn.
 MODEL_FIELDS = ("identity", "app", "summary", "body", "topic", "arrival",
                 "dismiss_available", "reason")
-DRAWN_FIELDS = ("app", "summary", "body", "arrival")
 
 
 def _temp_store():

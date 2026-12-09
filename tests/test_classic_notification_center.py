@@ -20,11 +20,7 @@ CMAKE = (CLASSIC / "CMakeLists.txt").read_text(encoding="utf-8")
 MAIN_CPP = (CLASSIC / "main.cpp").read_text(encoding="utf-8")
 
 
-def require_each(case, container, needles):
-    """Assert every needle appears in ``container`` (one subTest row each)."""
-    for needle in needles:
-        with case.subTest(needle=needle):
-            case.assertIn(needle, container)
+from tests.subtest_tables_support import require_each
 
 
 class EventContractTests(unittest.TestCase):

@@ -78,81 +78,88 @@ class PercentileTests(unittest.TestCase):
             percentile([], 0.90)
 
 
+def _stats(rows: list):
+    return summarise("qt-evidence", "classic-qt.yml", rows)
+
+
+AGGREGATION_CASES = [
+    {
+        "label": "even sample: median of 100/200/300/400",
+        "runs": [run(duration=d) for d in (100, 200, 300, 400)],
+        "expect": {"completed": 4, "median_duration_s": 250.0},
+    },
+    {
+        "label": "odd sample: median and nearest-rank p90",
+        "runs": [run(duration=d) for d in (100, 200, 300, 400, 500)],
+        "expect": {"median_duration_s": 300.0, "p90_duration_s": 500.0},
+    },
+    {
+        "label": "queue wait is the median and p90 of started minus created",
+        "runs": [run(duration=100, wait=w) for w in (0, 0, 0, 0, 0, 0, 0, 0, 0, 743)],
+        "expect": {"median_wait_s": 0.0, "p90_wait_s": 0.0},
+    },
+    {
+        "label": "cancelled fraction is over terminal runs",
+        "runs": [run(), run(), run(), run(conclusion="cancelled")],
+        "expect": {"completed": 4, "cancelled": 1, "cancelled_fraction": 0.25},
+    },
+    {
+        "label": "superseded needs a later run on the same branch",
+        "runs": [
+            run(conclusion="cancelled", created=T0),
+            run(conclusion="success", branch="feat/x", created=T0 + timedelta(hours=1)),
+            run(conclusion="cancelled", branch="feat/y", created=T0 + timedelta(hours=2)),
+        ],
+        "expect": {"cancelled": 2, "superseded": 1, "superseded_fraction": 1 / 3},
+    },
+    {
+        "label": "cancelled on a different branch is not superseded",
+        "runs": [run(conclusion="cancelled", branch="feat/a"), run(conclusion="success", branch="feat/b")],
+        "expect": {"superseded": 0},
+    },
+    {
+        "label": "empty history has no durations and no rate",
+        "runs": [],
+        "expect": {
+            "runs": 0,
+            "completed": 0,
+            "median_duration_s": None,
+            "p90_duration_s": None,
+            "runs_per_hour": 0.0,
+            "cancelled_fraction": 0.0,
+        },
+    },
+    {
+        "label": "in-progress runs stay out of duration and rate",
+        "runs": [run(duration=600), run(status="in_progress", conclusion="", duration=9)],
+        "expect": {"runs": 2, "completed": 1, "median_duration_s": 600.0},
+    },
+    {
+        "label": "negative duration is skipped, not averaged in",
+        "runs": lambda: [
+            dict(run(duration=60), updatedAt=(T0 - timedelta(seconds=30)).isoformat()),
+            run(duration=120),
+        ],
+        "expect": {"completed": 1, "skipped": 1, "median_duration_s": 120.0},
+    },
+    {
+        "label": "runs per hour uses the sample window",
+        "runs": [run(duration=0, created=T0), run(duration=0, created=T0 + timedelta(hours=1))],
+        "expect": {"window_hours": 1.0, "runs_per_hour": 2.0},
+    },
+]
+
+
 class AggregationTests(unittest.TestCase):
-    def test_duration_median_even_sample(self):
-        rows = [run(duration=d) for d in (100, 200, 300, 400)]
-        stats = summarise("foundation", "foundation.yml", rows)
-        self.assertEqual(stats.completed, 4)
-        self.assertEqual(stats.median_duration_s, 250.0)
-
-    def test_duration_p90_and_median_odd_sample(self):
-        rows = [run(duration=d) for d in (100, 200, 300, 400, 500)]
-        stats = summarise("foundation", "foundation.yml", rows)
-        self.assertEqual(stats.median_duration_s, 300.0)
-        self.assertEqual(stats.p90_duration_s, 500.0)
-
-    def test_queue_wait_is_median_and_p90_of_started_minus_created(self):
-        rows = [run(duration=100, wait=w) for w in (0, 0, 0, 0, 0, 0, 0, 0, 0, 743)]
-        stats = summarise("fixture", "classic-launch-fixture.yml", rows)
-        self.assertEqual(stats.median_wait_s, 0.0)
-        self.assertEqual(stats.p90_wait_s, 0.0)
-
-    def test_cancelled_fraction_over_terminal_runs(self):
-        rows = [run(), run(), run(), run(conclusion="cancelled")]
-        stats = summarise("qt-evidence", "classic-qt.yml", rows)
-        self.assertEqual(stats.completed, 4)
-        self.assertEqual(stats.cancelled, 1)
-        self.assertAlmostEqual(stats.cancelled_fraction, 0.25)
-
-    def test_superseded_requires_a_later_run_on_the_same_branch(self):
-        first = run(conclusion="cancelled", created=T0)
-        later = run(conclusion="success", branch="feat/x", created=T0 + timedelta(hours=1))
-        other = run(conclusion="cancelled", branch="feat/y", created=T0 + timedelta(hours=2))
-        stats = summarise("qt-evidence", "classic-qt.yml", [first, later, other])
-        self.assertEqual(stats.cancelled, 2)
-        self.assertEqual(stats.superseded, 1)
-        self.assertAlmostEqual(stats.superseded_fraction, 1 / 3)
-
-    def test_cancelled_on_a_different_branch_is_not_superseded(self):
-        rows = [
-            run(conclusion="cancelled", branch="feat/a"),
-            run(conclusion="success", branch="feat/b"),
-        ]
-        stats = summarise("qt-evidence", "classic-qt.yml", rows)
-        self.assertEqual(stats.superseded, 0)
-
-    def test_empty_history_has_no_durations_and_no_rate(self):
-        stats = summarise("qt-evidence", "classic-qt.yml", [])
-        self.assertEqual(stats.runs, 0)
-        self.assertEqual(stats.completed, 0)
-        self.assertIsNone(stats.median_duration_s)
-        self.assertIsNone(stats.p90_duration_s)
-        self.assertEqual(stats.runs_per_hour, 0.0)
-        self.assertEqual(stats.cancelled_fraction, 0.0)
-
-    def test_in_progress_runs_do_not_enter_duration_or_rate(self):
-        rows = [run(duration=600), run(status="in_progress", conclusion="", duration=9)]
-        stats = summarise("foundation", "foundation.yml", rows)
-        self.assertEqual(stats.runs, 2)
-        self.assertEqual(stats.completed, 1)
-        self.assertEqual(stats.median_duration_s, 600.0)
-
-    def test_negative_duration_is_skipped_not_averaged_in(self):
-        bad = run(duration=60)
-        bad["updatedAt"] = (T0 - timedelta(seconds=30)).isoformat()
-        stats = summarise("qt-evidence", "classic-qt.yml", [bad, run(duration=120)])
-        self.assertEqual(stats.completed, 1)
-        self.assertEqual(stats.skipped, 1)
-        self.assertEqual(stats.median_duration_s, 120.0)
-
-    def test_runs_per_hour_uses_the_sample_window(self):
-        rows = [
-            run(duration=0, created=T0),
-            run(duration=0, created=T0 + timedelta(hours=1)),
-        ]
-        stats = summarise("foundation", "foundation.yml", rows)
-        self.assertAlmostEqual(stats.window_hours, 1.0)
-        self.assertAlmostEqual(stats.runs_per_hour, 2.0)
+    def test_aggregation_table(self):
+        for case in AGGREGATION_CASES:
+            with self.subTest(label=case["label"]):
+                stats = _stats(case["runs"]() if callable(case["runs"]) else case["runs"])
+                for field, want in case["expect"].items():
+                    if isinstance(want, float):
+                        self.assertAlmostEqual(getattr(stats, field), want, places=6, msg=field)
+                    else:
+                        self.assertEqual(getattr(stats, field), want, field)
 
 
 class SustainableRateTests(unittest.TestCase):
@@ -209,6 +216,35 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(report["capacity_runs_per_hour"], 6.0)
 
 
+def _write_fixture(raw: str) -> str:
+    handle = tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8")
+    with handle:
+        handle.write(raw)
+    return handle.name
+
+
+FAIL_CLOSED_CASES = [
+    {
+        "label": "fixture missing a requested context",
+        "raw": json.dumps({"foundation": [run(duration=200)]}),
+        "contexts": ("foundation", "qt-evidence"),
+        "expect": "missing context",
+    },
+    {
+        "label": "fixture with an unknown context",
+        "raw": json.dumps({"foundation": [], "surprise": []}),
+        "contexts": ("foundation",),
+        "expect": "unknown context",
+    },
+    {
+        "label": "fixture that is not JSON",
+        "raw": "{not json",
+        "contexts": ("foundation",),
+        "expect": "cannot read fixture file",
+    },
+]
+
+
 class FixtureCliTests(unittest.TestCase):
     def _fixture(self, contexts=("foundation", "qt-evidence")) -> str:
         payload = {
@@ -248,37 +284,17 @@ class FixtureCliTests(unittest.TestCase):
         self.assertIn("CONTEXT", out.getvalue())
         self.assertIn("not computed", out.getvalue())
 
-    def test_fixture_missing_a_context_fails_closed(self):
-        path = self._fixture(contexts=("foundation",))
-        err = io.StringIO()
-        with redirect_stderr(err), redirect_stdout(io.StringIO()):
-            code = main(["--fixtures", path, "--context", "foundation", "--context", "qt-evidence"])
-        self.assertEqual(code, 2)
-        self.assertIn("missing context", err.getvalue())
-
-    def test_fixture_with_unknown_context_fails_closed(self):
-        payload = {"foundation": [], "surprise": []}
-        handle = tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8")
-        with handle:
-            json.dump(payload, handle)
-        self.addCleanup(Path(handle.name).unlink)
-        err = io.StringIO()
-        with redirect_stderr(err), redirect_stdout(io.StringIO()):
-            code = main(["--fixtures", handle.name, "--context", "foundation"])
-        self.assertEqual(code, 2)
-        self.assertIn("unknown context", err.getvalue())
-
-
-    def test_invalid_fixture_json_fails_closed(self):
-        handle = tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8")
-        with handle:
-            handle.write("{not json")
-        self.addCleanup(Path(handle.name).unlink)
-        err = io.StringIO()
-        with redirect_stderr(err), redirect_stdout(io.StringIO()):
-            code = main(["--fixtures", handle.name, "--context", "foundation"])
-        self.assertEqual(code, 2)
-        self.assertIn("cannot read fixture file", err.getvalue())
+    def test_fixture_errors_fail_closed(self):
+        for case in FAIL_CLOSED_CASES:
+            with self.subTest(label=case["label"]):
+                path = _write_fixture(case["raw"])
+                self.addCleanup(Path(path).unlink)
+                err = io.StringIO()
+                args = ["--fixtures", path] + [part for ctx in case["contexts"] for part in ("--context", ctx)]
+                with redirect_stderr(err), redirect_stdout(io.StringIO()):
+                    code = main(args)
+                self.assertEqual(code, 2)
+                self.assertIn(case["expect"], err.getvalue())
 
 
 class WorkflowDiscoveryTests(unittest.TestCase):

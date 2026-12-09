@@ -46,7 +46,6 @@ Run::
 
     python -m unittest tests.test_c100_badge_producer_wiring -v
 """
-import hashlib
 import json
 import re
 import unittest
@@ -64,6 +63,7 @@ from canopy_features.notifications.badge_model import (
     BadgeModelError,
     build_badge,
 )
+from tests.notification_support import ident, row
 
 # The context property the compiled shell publishes and the dock reads.
 PROPERTY = "canopyNotificationBadges"
@@ -110,22 +110,8 @@ CHOSEN_UPDATE_MECHANISM = "reregister-per-update"
 
 APP_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}\Z")
 
-UNSET = object()
-
 
 # -- fixtures ---------------------------------------------------------------
-def ident(label):
-    """A stable 64-hex identity, the shape the panel model emits."""
-    return hashlib.sha256(label.encode("utf-8")).hexdigest()
-
-
-def row(app, label, urgency=UNSET):
-    value = {"app_id": app, "identity": ident(label) if label else label}
-    if urgency is not UNSET:
-        value["urgency"] = urgency
-    return value
-
-
 def render(rows):
     """The panel-style rendered rows for every row in ``rows``."""
     return [{"identity": r["identity"], "app": r["app_id"]} for r in rows]

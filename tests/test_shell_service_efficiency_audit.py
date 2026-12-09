@@ -19,25 +19,7 @@ from canopy_features.security.pack_manifest_metadata import (
 from tools.check_shell_pack import PackValidationError
 from tests.fixture_files_support import valid_pack_manifest
 
-
-
-class CountingMapping(Mapping):
-    """Bounded mapping that records how many items a caller consumes."""
-
-    def __init__(self, size):
-        self._size = size
-        self.consumed = 0
-
-    def __len__(self):
-        return self._size
-
-    def __iter__(self):
-        for index in range(self._size):
-            self.consumed += 1
-            yield "field_%04d" % index, "v"
-
-    def __getitem__(self, key):
-        return "v"
+from tests.hostile_values_support import CountingMapping
 
 
 class OversizedMappingPreBoundTests(unittest.TestCase):

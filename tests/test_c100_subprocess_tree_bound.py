@@ -728,45 +728,50 @@ class TreeSpawningContractTests(unittest.TestCase):
                          [(2, "tree")])
         self.assertIn("run_bounded()", tree_bound_offenders({"synthetic_bash.py": sites})[0])
 
-    def test_scanner_flags_the_interpreter_with_a_timeout(self):
-        self.assertEqual(self.verdicts(
-            "synthetic_python.py",
-            "import subprocess, sys\n"
-            "subprocess.run([sys.executable, '-c', 'pass'], timeout=30)\n"), ["tree"])
+    SCANNER_ROWS = (
+        (
+            'test_scanner_flags_the_interpreter_with_a_timeout',
+            'synthetic_python.py',
+            "import subprocess, sys\nsubprocess.run([sys.executable, '-c', 'pass'], timeout=30)\n",
+            'tree',
+        ),
+        (
+            'test_scanner_flags_a_compiler_driver_with_a_timeout',
+            'synthetic_compiler.py',
+            "import subprocess\nsubprocess.run(['g++', '-c', 'a.cpp'], timeout=30)\n",
+            'tree',
+        ),
+        (
+            'test_scanner_follows_a_local_argv_variable',
+            'synthetic_local_argv.py',
+            "import subprocess\ndef probe():\n    command = ['bash', '-c', 'true']\n    return subprocess.run(command, timeout=30)\n",
+            'tree',
+        ),
+        (
+            'test_scanner_follows_a_concatenated_argv',
+            'synthetic_binop_argv.py',
+            "import subprocess\nsubprocess.run(['bash'] + ['-c', 'true'], timeout=30)\n",
+            'tree',
+        ),
+        (
+            'test_scanner_resolves_a_shell_constant_found_by_which',
+            'synthetic_which.py',
+            "import shutil, subprocess\nBASH = shutil.which('bash')\nsubprocess.run([BASH, '-c', 'true'], timeout=30)\n",
+            'tree',
+        ),
+        (
+            'test_scanner_accepts_a_known_leaf_program',
+            'synthetic_git.py',
+            "import subprocess\nsubprocess.run(['git', 'ls-tree', 'HEAD'], timeout=30)\n",
+            'known-leaf',
+        ),
+    )
 
-    def test_scanner_flags_a_compiler_driver_with_a_timeout(self):
-        self.assertEqual(self.verdicts(
-            "synthetic_compiler.py",
-            "import subprocess\n"
-            "subprocess.run(['g++', '-c', 'a.cpp'], timeout=30)\n"), ["tree"])
-
-    def test_scanner_follows_a_local_argv_variable(self):
-        self.assertEqual(self.verdicts(
-            "synthetic_local_argv.py",
-            "import subprocess\n"
-            "def probe():\n"
-            "    command = ['bash', '-c', 'true']\n"
-            "    return subprocess.run(command, timeout=30)\n"), ["tree"])
-
-    def test_scanner_follows_a_concatenated_argv(self):
-        self.assertEqual(self.verdicts(
-            "synthetic_binop_argv.py",
-            "import subprocess\n"
-            "subprocess.run(['bash'] + ['-c', 'true'], timeout=30)\n"), ["tree"])
-
-    def test_scanner_resolves_a_shell_constant_found_by_which(self):
-        self.assertEqual(self.verdicts(
-            "synthetic_which.py",
-            "import shutil, subprocess\n"
-            "BASH = shutil.which('bash')\n"
-            "subprocess.run([BASH, '-c', 'true'], timeout=30)\n"), ["tree"])
-
-    def test_scanner_accepts_a_known_leaf_program(self):
-        self.assertEqual(self.verdicts(
-            "synthetic_git.py",
-            "import subprocess\n"
-            "subprocess.run(['git', 'ls-tree', 'HEAD'], timeout=30)\n"),
-            ["known-leaf"])
+    def test_scanner_rows(self):
+        for label, *row in self.SCANNER_ROWS:
+            with self.subTest(label):
+                self.setUp()
+                self.assertEqual(self.verdicts(row[0], row[1]), [row[2]])
 
     def test_scanner_requires_a_declaration_for_an_unprovable_child(self):
         sites = self.sites("synthetic_unproven.py",

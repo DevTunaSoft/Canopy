@@ -54,6 +54,7 @@ from canopy_features.settings.preferences_store import (
     encode_document,
     resolve_config_home,
 )
+from tests.subtest_tables_support import assert_rows
 
 ROOT = Path(__file__).resolve().parents[1]
 SETTINGS_QML = ROOT / "prototype" / "classic" / "SettingsPanel.qml"
@@ -137,10 +138,12 @@ class SchemaAndPathTests(StoreTestCase):
 class FirstRunAndRoundTripTests(StoreTestCase):
     def test_first_run_is_defaults_and_writes_nothing(self):
         store = PreferencesStore(self.path)
-        self.assertEqual(store.status, STATUS_MISSING)
-        self.assertEqual(store.get("reduced_motion"), "unset")
-        self.assertEqual(store.get("theme"), "system")
-        self.assertEqual(store.status_records(), ())
+        assert_rows(self, (
+            ('store.status', self.assertEqual, lambda: store.status, lambda: STATUS_MISSING),
+            ("store.get('reduced_motion')", self.assertEqual, lambda: store.get('reduced_motion'), lambda: 'unset'),
+            ("store.get('theme')", self.assertEqual, lambda: store.get('theme'), lambda: 'system'),
+            ('store.status_records()', self.assertEqual, lambda: store.status_records(), lambda: ()),
+        ))
         self.assertFalse(self.path.exists())
         self.assertFalse(self.path.parent.exists())
         self.assertEqual(store.report()["preserved_keys"], ())
@@ -157,10 +160,12 @@ class FirstRunAndRoundTripTests(StoreTestCase):
         self.assertTrue(store.set("reduced_motion", "reduce"))
         self.assertTrue(store.set("theme", "light"))
         reloaded = PreferencesStore(self.path)
-        self.assertEqual(reloaded.get("reduced_motion"), "reduce")
-        self.assertEqual(reloaded.get("theme"), "light")
-        self.assertEqual(reloaded.status, STATUS_OK)
-        self.assertEqual(self.read_document()["version"], SCHEMA_VERSION)
+        assert_rows(self, (
+            ("reloaded.get('reduced_motion')", self.assertEqual, lambda: reloaded.get('reduced_motion'), lambda: 'reduce'),
+            ("reloaded.get('theme')", self.assertEqual, lambda: reloaded.get('theme'), lambda: 'light'),
+            ('reloaded.status', self.assertEqual, lambda: reloaded.status, lambda: STATUS_OK),
+            ("self.read_document()['version']", self.assertEqual, lambda: self.read_document()['version'], lambda: SCHEMA_VERSION),
+        ))
 
     def test_every_save_keeps_the_version_after_a_migration(self):
         store = self.seeded({"theme": "dark"})
@@ -193,10 +198,12 @@ class FirstRunAndRoundTripTests(StoreTestCase):
 class MigrationTests(StoreTestCase):
     def test_unversioned_flat_document_is_read_as_version_one(self):
         store = self.seeded({"theme": "dark", "reduced_motion": "full"})
-        self.assertEqual(store.status, STATUS_MIGRATED)
-        self.assertEqual(store.get("theme"), "dark")
-        self.assertEqual(store.get("reduced_motion"), "full")
-        self.assertEqual(store.report()["path"], str(self.path))
+        assert_rows(self, (
+            ('store.status', self.assertEqual, lambda: store.status, lambda: STATUS_MIGRATED),
+            ("store.get('theme')", self.assertEqual, lambda: store.get('theme'), lambda: 'dark'),
+            ("store.get('reduced_motion')", self.assertEqual, lambda: store.get('reduced_motion'), lambda: 'full'),
+            ("store.report()['path']", self.assertEqual, lambda: store.report()['path'], lambda: str(self.path)),
+        ))
         codes = [record.code for record in store.status_records()]
         self.assertIn(STATUS_MIGRATED, codes)
 
@@ -302,11 +309,12 @@ class UnknownKeyTests(StoreTestCase):
         self.assertEqual(store.extras()["future_accent"], "amber")
         self.assertTrue(store.set("theme", "dark"))
         document = self.read_document()
-        self.assertEqual(document["values"]["future_accent"], "amber")
-        self.assertEqual(document["values"]["future_nested"],
-                         {"rows": 3, "labels": ["a", "b"]})
-        self.assertEqual(document["values"]["reduced_motion"], "full")
-        self.assertEqual(document["values"]["theme"], "dark")
+        assert_rows(self, (
+            ("document['values']['future_accent']", self.assertEqual, lambda: document['values']['future_accent'], lambda: 'amber'),
+            ("document['values']['future_nested']", self.assertEqual, lambda: document['values']['future_nested'], lambda: {'rows': 3, 'labels': ['a', 'b']}),
+            ("document['values']['reduced_motion']", self.assertEqual, lambda: document['values']['reduced_motion'], lambda: 'full'),
+            ("document['values']['theme']", self.assertEqual, lambda: document['values']['theme'], lambda: 'dark'),
+        ))
 
     def test_preserved_unknown_keys_are_reported(self):
         store = self.seeded({
@@ -316,10 +324,12 @@ class UnknownKeyTests(StoreTestCase):
         self.assertEqual(store.preserved_keys(), ("alpha", "zeta"))
         record = [r for r in store.status_records()
                   if r.code == RECORD_UNKNOWN_KEYS]
-        self.assertEqual(len(record), 1)
-        self.assertEqual(record[0].keys, ("alpha", "zeta"))
-        self.assertEqual(record[0].path, str(self.path))
-        self.assertEqual(store.report()["preserved_keys"], ("alpha", "zeta"))
+        assert_rows(self, (
+            ('len(record)', self.assertEqual, lambda: len(record), lambda: 1),
+            ('record[0].keys', self.assertEqual, lambda: record[0].keys, lambda: ('alpha', 'zeta')),
+            ('record[0].path', self.assertEqual, lambda: record[0].path, lambda: str(self.path)),
+            ("store.report()['preserved_keys']", self.assertEqual, lambda: store.report()['preserved_keys'], lambda: ('alpha', 'zeta')),
+        ))
 
     def test_unknown_keys_survive_a_downgrade_write_byte_for_byte(self):
         newer = {
@@ -370,11 +380,12 @@ class CorruptionTests(StoreTestCase):
     def test_corrupt_file_reports_one_record_naming_the_failure_and_path(self):
         store = self.seeded("{not json")
         records = store.status_records()
-        self.assertEqual(len(records), 1)
-        self.assertEqual(records[0].code, STATUS_CORRUPT)
-        self.assertEqual(records[0].path, str(self.path))
-        self.assertIn("corrupt preferences document (invalid_json)",
-                      records[0].detail)
+        assert_rows(self, (
+            ('len(records)', self.assertEqual, lambda: len(records), lambda: 1),
+            ('records[0].code', self.assertEqual, lambda: records[0].code, lambda: STATUS_CORRUPT),
+            ('records[0].path', self.assertEqual, lambda: records[0].path, lambda: str(self.path)),
+            ("'corrupt preferences document (invalid_json)'", self.assertIn, lambda: 'corrupt preferences document (invalid_json)', lambda: records[0].detail),
+        ))
         self.assertTrue(records[0].detail.isascii())
         self.assertEqual(store.report()["reason"], "invalid_json")
 
@@ -420,10 +431,12 @@ class CorruptionTests(StoreTestCase):
         self.assertEqual(store.get("theme"), "system")
         self.assertTrue(self.path.is_dir())
         records = store.status_records()
-        self.assertEqual(len(records), 1)
-        self.assertEqual(records[0].code, STATUS_UNREADABLE)
-        self.assertEqual(records[0].path, str(self.path))
-        self.assertIn("could not be read", records[0].detail)
+        assert_rows(self, (
+            ('len(records)', self.assertEqual, lambda: len(records), lambda: 1),
+            ('records[0].code', self.assertEqual, lambda: records[0].code, lambda: STATUS_UNREADABLE),
+            ('records[0].path', self.assertEqual, lambda: records[0].path, lambda: str(self.path)),
+            ("'could not be read'", self.assertIn, lambda: 'could not be read', lambda: records[0].detail),
+        ))
         self.assertTrue(store.view("theme")["disclosure"].startswith(
             "Unavailable"))
 
@@ -448,17 +461,12 @@ class CorruptionTests(StoreTestCase):
         PreferencesStore(self.path)
         names = sorted(p.name for p in self.path.parent.iterdir())
         quarantines = [name for name in names if QUARANTINE_SUFFIX in name]
-        self.assertEqual(len(quarantines), MAX_QUARANTINE_COPIES)
-        self.assertNotIn(
-            self.path.name + QUARANTINE_SUFFIX + ".3", names)
-        self.assertEqual(
-            self.path.with_name(
-                "%s%s.1" % (self.path.name, QUARANTINE_SUFFIX)).read_bytes(),
-            b"newest-old")
-        self.assertEqual(
-            self.path.with_name(
-                "%s%s.2" % (self.path.name, QUARANTINE_SUFFIX)).read_bytes(),
-            b"older")
+        assert_rows(self, (
+            ('len(quarantines)', self.assertEqual, lambda: len(quarantines), lambda: MAX_QUARANTINE_COPIES),
+            ("self.path.name + QUARANTINE_SUFFIX + '.3'", self.assertNotIn, lambda: self.path.name + QUARANTINE_SUFFIX + '.3', lambda: names),
+            ("self.path.with_name('%s%s.1' % (self.path.n...", self.assertEqual, lambda: self.path.with_name('%s%s.1' % (self.path.name, QUARANTINE_SUFFIX)).read_bytes(), lambda: b'newest-old'),
+            ("self.path.with_name('%s%s.2' % (self.path.n...", self.assertEqual, lambda: self.path.with_name('%s%s.2' % (self.path.name, QUARANTINE_SUFFIX)).read_bytes(), lambda: b'older'),
+        ))
 
     def test_quarantine_failure_blocks_overwrite(self):
         marker = self.path.with_name(
@@ -545,13 +553,14 @@ class AtomicWriteTests(StoreTestCase):
         store_module._atomic_replace = interrupt
         self.addCleanup(setattr, store_module, "_atomic_replace", original)
         self.assertFalse(store.set("theme", "light"))
-        self.assertEqual(self.path.read_bytes(), before)
-        self.assertEqual(store.get("theme"), "dark")
-        self.assertEqual(store.last_error,
-                         "Unavailable — could not save preference")
-        self.assertEqual(store.status_records()[-1].code, RECORD_WRITE_FAILED)
-        self.assertEqual(len(staged), 1)
-        self.assertIn(b'"theme":"light"', staged[0])
+        assert_rows(self, (
+            ('self.path.read_bytes()', self.assertEqual, lambda: self.path.read_bytes(), lambda: before),
+            ("store.get('theme')", self.assertEqual, lambda: store.get('theme'), lambda: 'dark'),
+            ('store.last_error', self.assertEqual, lambda: store.last_error, lambda: 'Unavailable — could not save preference'),
+            ('store.status_records()[-1].code', self.assertEqual, lambda: store.status_records()[-1].code, lambda: RECORD_WRITE_FAILED),
+            ('len(staged)', self.assertEqual, lambda: len(staged), lambda: 1),
+            ("b''theme':'light''", self.assertIn, lambda: b'"theme":"light"', lambda: staged[0]),
+        ))
 
     def test_interrupted_replace_leaves_no_temporary_file(self):
         store = PreferencesStore(self.path)

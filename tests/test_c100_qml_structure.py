@@ -35,8 +35,7 @@ except ImportError:  # pragma: no cover - only the direct-script path
     from test_c100_subprocess_bounds import run_required
 
 ROOT = Path(__file__).resolve().parents[1]
-TOOL = ROOT / "tools" / "qa" / "structural_balance.py"
-CLASSIC = ROOT / "prototype" / "classic"
+TOOL, CLASSIC = ROOT / "tools" / "qa" / "structural_balance.py", ROOT / "prototype" / "classic"
 
 _spec = importlib.util.spec_from_file_location("structural_balance", TOOL)
 assert _spec is not None and _spec.loader is not None
@@ -57,23 +56,21 @@ class TokenizerHidesNonCodeDelimiters(unittest.TestCase):
         report = analyze(source, name)
         self.assertEqual(report.errors, [])
 
-    def test_qml_string_with_closing_brace_does_not_fail(self):
-        self.assert_clean('Item {\n    text: "}"\n}\n')
+    # One row per former sibling method; the label is that method's name.
+    CLEAN_SNIPPET_ROWS_CASES = (
+        # label, source
+        ('test_qml_string_with_closing_brace_does_not_fail', 'Item {\n    text: "}"\n}\n'),
+        ('test_qml_string_with_open_brace_does_not_fail', 'Item {\n    text: "{"\n}\n'),
+        ('test_qml_escaped_quote_does_not_end_the_string', 'Item {\n    text: "a\\" } b"\n}\n'),
+        ('test_qml_line_comment_braces_are_ignored', 'Item {\n    // } } } unbalanced in a comment\n}\n'),
+        ('test_qml_block_comment_braces_are_ignored', 'Item {\n    /* { ( [ */\n}\n'),
+        ('test_qml_template_literal_braces_are_ignored', 'Item {\n    property string s: `{ } ( [`\n}\n'),
+    )
 
-    def test_qml_string_with_open_brace_does_not_fail(self):
-        self.assert_clean('Item {\n    text: "{"\n}\n')
-
-    def test_qml_escaped_quote_does_not_end_the_string(self):
-        self.assert_clean('Item {\n    text: "a\\" } b"\n}\n')
-
-    def test_qml_line_comment_braces_are_ignored(self):
-        self.assert_clean("Item {\n    // } } } unbalanced in a comment\n}\n")
-
-    def test_qml_block_comment_braces_are_ignored(self):
-        self.assert_clean("Item {\n    /* { ( [ */\n}\n")
-
-    def test_qml_template_literal_braces_are_ignored(self):
-        self.assert_clean("Item {\n    property string s: `{ } ( [`\n}\n")
+    def test_clean_snippet_rows(self):
+        for label, source in self.CLEAN_SNIPPET_ROWS_CASES:
+            with self.subTest(label):
+                self.assert_clean(source)
 
     def test_qml_template_interpolation_is_still_code(self):
         source = "Item {\n    property string s: `v ${foo(1}`\n}\n"
@@ -82,34 +79,21 @@ class TokenizerHidesNonCodeDelimiters(unittest.TestCase):
         self.assertIn("closes '('", report.errors[0].message)
         self.assertEqual(report.errors[0].line, 2)
 
-    def test_cpp_raw_string_with_braces_is_ignored(self):
-        self.assert_clean(
-            'const char *qml = R"QML({{{{ ( ( [ )QML";\nint f() { return 0; }\n',
-            "sample.cpp")
+    # One row per former sibling method; the label is that method's name.
+    CLEAN_ROWS_1_CASES = (
+        # label, source, name
+        ('test_cpp_raw_string_with_braces_is_ignored', 'const char *qml = R"QML({{{{ ( ( [ )QML";\nint f() { return 0; }\n', 'sample.cpp'),
+        ('test_cpp_raw_string_with_unbalanced_closers_is_ignored', 'const char *qml = R"QML(}}} ] ) )QML";\nint f() { return 0; }\n', 'sample.cpp'),
+        ('test_prefixed_cpp_raw_string_is_ignored', 'const char8_t *qml = u8R"QML({{ )QML";\nint f() { return 0; }\n', 'sample.cpp'),
+        ('test_cpp_char_literal_brace_is_ignored', "char open = '{';\nchar close = '}';\nint f() { return 0; }\n", 'sample.cpp'),
+        ('test_cpp_line_comment_brace_is_ignored', '// } } } unbalanced in a comment\nint f() { return 0; }\n', 'sample.cpp'),
+        ('test_cpp_string_brace_is_ignored', 'const char *s = "} { ) ]";\nint f() { return 0; }\n', 'sample.cpp'),
+    )
 
-    def test_cpp_raw_string_with_unbalanced_closers_is_ignored(self):
-        self.assert_clean(
-            'const char *qml = R"QML(}}} ] ) )QML";\nint f() { return 0; }\n',
-            "sample.cpp")
-
-    def test_prefixed_cpp_raw_string_is_ignored(self):
-        self.assert_clean(
-            'const char8_t *qml = u8R"QML({{ )QML";\nint f() { return 0; }\n',
-            "sample.cpp")
-
-    def test_cpp_char_literal_brace_is_ignored(self):
-        self.assert_clean(
-            "char open = '{';\nchar close = '}';\nint f() { return 0; }\n",
-            "sample.cpp")
-
-    def test_cpp_line_comment_brace_is_ignored(self):
-        self.assert_clean(
-            "// } } } unbalanced in a comment\nint f() { return 0; }\n",
-            "sample.cpp")
-
-    def test_cpp_string_brace_is_ignored(self):
-        self.assert_clean('const char *s = "} { ) ]";\nint f() { return 0; }\n',
-                          "sample.cpp")
+    def test_clean_rows_1(self):
+        for label, source, name in self.CLEAN_ROWS_1_CASES:
+            with self.subTest(label):
+                self.assert_clean(source, name)
 
     def test_masking_preserves_length_and_line_numbers(self):
         source = 'Item {\n    text: "}" // }\n}\n'
@@ -231,8 +215,10 @@ class SurfaceAndRepository(unittest.TestCase):
 
     def test_default_surface_is_every_classic_qml_cpp_and_header(self):
         discovered = structural.discover(CLASSIC)
-        qml = [path for path in discovered if path.suffix == ".qml"]
-        native = [path for path in discovered if path.suffix in (".cpp", ".h")]
+        qml, native = (
+            [path for path in discovered if path.suffix == ".qml"],
+            [path for path in discovered if path.suffix in (".cpp", ".h")],
+        )
         self.assertEqual(len(discovered), len(qml) + len(native))
         self.assertGreaterEqual(len(qml), 14)
         self.assertGreaterEqual(len(native), 29)
@@ -267,10 +253,8 @@ class SurfaceAndRepository(unittest.TestCase):
         self.assertEqual(duplicates, [])
 
     def test_scan_is_fast_enough_to_run_before_a_commit(self):
-        files = structural.discover(CLASSIC)
-        started = time.perf_counter()
-        reports = structural.analyze_paths(files, ROOT)
-        elapsed = time.perf_counter() - started
+        files, started = structural.discover(CLASSIC), time.perf_counter()
+        reports, elapsed = structural.analyze_paths(files, ROOT), time.perf_counter() - started
         self.assertEqual(len(reports), len(files))
         self.assertLess(elapsed, 5.0)
 
@@ -294,8 +278,7 @@ class MergedCopyNegativeControls(unittest.TestCase):
         mutated = self.main[:last] + self.main[last + 1:]
         report = analyze(mutated, "Main.qml")
         self.assertEqual(len(report.errors), 1)
-        diagnostic = report.errors[0]
-        root_line = self.main[:self.main.find("{")].count("\n") + 1
+        diagnostic, root_line = report.errors[0], self.main[:self.main.find("{")].count("\n") + 1
         self.assertEqual(diagnostic.line, root_line)
         self.assertIn("unclosed", diagnostic.message)
         context = structural.context_block(mutated, diagnostic.line)

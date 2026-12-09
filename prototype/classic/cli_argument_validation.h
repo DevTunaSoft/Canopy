@@ -19,7 +19,7 @@
 
 namespace canopy_classic_cli {
 
-inline constexpr std::array<std::string_view, 10> kValueOptions = {
+inline constexpr std::array<std::string_view, 11> kValueOptions = {
     "--approved-art-dir",
     "--owner-icons-preview",
     "--landscape-wallpaper",
@@ -30,9 +30,13 @@ inline constexpr std::array<std::string_view, 10> kValueOptions = {
     "--self-test-size",
     "--self-test-screenshot",
     "--self-test-launcher-screenshot",
+    "--self-test-settings-entrypoint",
 };
 
-inline constexpr std::array<std::string_view, 36> kFlagOptions = {
+inline constexpr std::array<std::string_view, 48> kFlagOptions = {
+    "--native-host-events",
+    "--native-host-event-json",
+    "--self-test-native-host-events",
     "--native-display-host",
     "--self-test-native-display-host",
     "--native-display-json",
@@ -52,13 +56,19 @@ inline constexpr std::array<std::string_view, 36> kFlagOptions = {
     "--self-test-approved",
     "--require-five-production-icons",
     "--self-test-window-activation-fixture",
+    "--self-test-window-observer-fixture",
+    "--self-test-launch-window-fixture",
     "--self-test-quick-controls",
     "--self-test-quick-controls-host",
+    "--self-test-quick-controls-power-matrix",
+    "--self-test-overlays",
+    "--self-test-menus",
     "--self-test-notification-center",
     "--self-test-settings",
     "--self-test-settings-open",
     "--self-test-files-dock-status",
     "--self-test-files-dock-fixture",
+    "--self-test-files-escape-at-home",
     "--self-test-browser-dock-status",
     "--self-test-browser-dock-fixture",
     "--self-test-mail-dock-status",
@@ -69,6 +79,9 @@ inline constexpr std::array<std::string_view, 36> kFlagOptions = {
     "--self-test-photos-dock-fixture",
     "--self-test-terminal-dock-status",
     "--self-test-terminal-dock-fixture",
+    "--self-test-dock-activation",
+    "--self-test-dock-disclosure-queue",
+    "--self-test-files-trash-row",
 };
 
 struct ValidationResult {
@@ -147,7 +160,7 @@ inline std::string usage() {
            "--landscape-wallpaper, --terminal-refinement, "
            "--export-five-production-icons, --window-activation-snapshot, "
            "--launcher-catalog, --self-test-size, --self-test-screenshot, "
-           "--self-test-launcher-screenshot.\n";
+           "--self-test-launcher-screenshot, --self-test-settings-entrypoint.\n";
 }
 
 }  // namespace canopy_classic_cli

@@ -116,7 +116,7 @@ python -m unittest tests.test_c100_notification_daemon_interop -v
 All 23 tests are **SYNTHETIC** contract tests: trusted in-process sources for
 positives and finite hostile callers for negatives. The targeted and related
 notification suites are **SYNTHETIC** or **CI-SCOPED** evidence only. Real live
-notification delivery, Linux Mint acceptance, screen-reader behaviour and owner
+notification delivery, KDE Plasma 6/KWin acceptance, screen-reader behaviour and owner
 visual approval are **NOT_RUN**. No maturity level above the existing UI /
 contract level is claimed.
 
@@ -127,7 +127,7 @@ contract level is claimed.
   record, a 16-call probe budget and no retained history. No daemon, transport,
   poll, timer, thread or file I/O was started; no runtime memory number is
   claimed.
-- **NOT_RUN:** real Mint desktop PSS/CPU, compiled Qt self-tests, live
+- **NOT_RUN:** real KDE Plasma 6/KWin desktop PSS/CPU, compiled Qt self-tests, live
   notification delivery and screen-reader announcement.
 - **screen-reader:** NOT_RUN — no UI, announcement or accessibility surface is
   touched.

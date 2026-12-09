@@ -24,9 +24,11 @@ before a Qt scene is created.
 
 - Source ZIP: `C:/Users/X1/Downloads/Canopy_Tux_Transparent_Icons.zip`
 - ZIP SHA-256: `d84916fbe66f05821167c73b3fa5bde1a039547fb6f5d7969c666b1f2457415d`
-- Normalization record: scratch `normalization_square.json` — crop alpha bbox
-  at threshold 8, resize to an exact 1120x1120 square, center on a 1254x1254
-  transparent canvas.
+- Normalization record: tracked [normalization_square.json](normalization_square.json)
+  (reconstructed from verified evidence; the originally cited scratch record is
+  `ABSENT`) — crop alpha bbox at threshold 8, resize to an exact 1120x1120
+  square, center on a 1254x1254 transparent canvas. ZIP-to-master byte-level
+  re-derivation is `NOT_PROVEN`; see [visual provenance](VISUAL_REFERENCE_PROVENANCE.md).
 - The eight `prototype/classic/assets/owner_icons_20261126/icons/*.png` files
   are byte-for-byte copies of the normalized source PNGs. Their SHA-256 values
   are pinned in `prototype/classic/assets/owner_icons_20261126/manifest.json`,
@@ -106,8 +108,8 @@ Screenshot bytes are live offscreen Qt captures; they are **not** owner visual a
   2x3 PNG; the byte-level manifest checks are static. They prove the gate's
   predicates, not runtime cost.
 - **SYNTHETIC**: offscreen Qt software-rendered screenshots are deterministic
-  captures of a live compiled window, not a Mint desktop session.
-- **NOT_RUN**: real Mint compositor acceptance, long-duration idle CPU/PSS and
+  captures of a live compiled window, not a KDE Plasma 6/KWin desktop session.
+- **NOT_RUN**: real KDE Plasma 6/KWin compositor acceptance, long-duration idle CPU/PSS and
   owner visual approval were not measured or granted.
 - **screen-reader**: dock tile `Accessible.name`/`description` are unchanged;
   no screen-reader run was performed. This opt-in changes no announcement text.
@@ -132,6 +134,12 @@ Compiled-binary negative controls (same binary, all from actual runs):
 | `--owner-icons-preview DIR` without `--approved-art-dir` | 2 | `OWNER_ICONS_PREVIEW_FAIL: --owner-icons-preview requires --approved-art-dir` |
 | `--owner-icons-preview` with no PATH | 2 | `OWNER_ICONS_PREVIEW_FAIL: missing --owner-icons-preview PATH` |
 | One PNG byte modified in a copied directory | 3 | `OWNER_ICON_SHA256_MISMATCH refusing substitute: icons/Browser.png` |
-| One PNG removed from a copied directory | 3 | `owner icon is missing, unsafe or outside the directory: icons/Settings.png` |
+| One PNG removed from a copied directory | 3 | `owner icon is absent: icons/Settings.png` |
+
+A removed PNG is the absent case. The loader keeps the three refusals distinct:
+`owner icon is absent: <path>`, `owner icon is unsafe (symlink, non-regular or
+outside the directory): <path>` and
+`owner icon exceeds the 4000000-byte limit: <path>`. The too-large verdict is
+taken from the bytes the bounded read returns, not from the file's metadata.
 
 Logs are in the scratch evidence directory alongside the screenshots.

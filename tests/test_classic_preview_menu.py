@@ -2,7 +2,6 @@
 import json
 import os
 from pathlib import Path
-import subprocess
 import sys
 import tempfile
 import unittest
@@ -10,6 +9,18 @@ from unittest.mock import patch
 
 from tools import register_classic_preview as menu
 
+
+try:  # direct execution: tests/ is sys.path[0], tests is not importable
+    from tests.test_c100_subprocess_bounds import run_required
+except ImportError:  # pragma: no cover - only the direct-script path
+    from test_c100_subprocess_bounds import run_required
+
+# Measured per site over three runs of this module at this tip (2026-12-04,
+# loaded host): the slowest child took 0.82 s, the median child
+# 0.72 s.  The bound is six times the median, never less than twice the
+# slowest observation, rounded up to a 30 s multiple; the per-site table is
+# pinned in tests/test_c100_subprocess_bounds.py (MEASUREMENTS).
+CHILD_TIMEOUT_SECONDS = 30
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -68,10 +79,13 @@ class ClassicPreviewMenuTests(unittest.TestCase):
         desktop = self.install(art=self.art, wallpaper=self.wallpaper,
                                terminal=self.terminal, native_apps=True)
         text = desktop.read_text(encoding="utf-8")
-        self.assertIn('Exec="' + str(self.binary) + '"', text)
-        self.assertIn('"--approved-art-dir" "' + str(self.art) + '"', text)
-        self.assertIn('"--landscape-wallpaper" "' + str(self.wallpaper) + '"', text)
-        self.assertIn('"--terminal-refinement" "' + str(self.terminal) + '"', text)
+        def q(value):
+            return '"' + str(value).replace("\\", "\\\\") + '"'
+
+        self.assertIn("Exec=" + q(self.binary), text)
+        self.assertIn(q("--approved-art-dir") + " " + q(self.art), text)
+        self.assertIn(q("--landscape-wallpaper") + " " + q(self.wallpaper), text)
+        self.assertIn(q("--terminal-refinement") + " " + q(self.terminal), text)
         self.assertIn('"--enable-system-apps"', text)
         self.assertNotIn("sh -c", text)
         self.assertEqual(menu.status(self.home), "INSTALLED")
@@ -190,11 +204,14 @@ class ClassicPreviewMenuTests(unittest.TestCase):
                     menu._quote("/tmp/name" + char + "unsafe")
         self.assertEqual(menu.status(self.home), "NOT_INSTALLED")
 
-    def test_windows_drive_path_separators_are_quoted(self):
+    def test_windows_drive_path_separators_are_quoted_and_escaped(self):
         if os.name != "nt":
             self.skipTest("Windows-only path separator semantics")
         value = "C:\\Program Files\\Canopy\\canopy.exe"
-        self.assertEqual(menu._quote(value), '"' + value + '"')
+        # The parser unescapes Desktop Entry backslashes, so the writer must
+        # double them for the generated Exec line to round-trip exactly.
+        self.assertEqual(menu._quote(value),
+                         '"' + value.replace("\\", "\\\\") + '"')
 
     def test_unc_and_embedded_backslashes_still_rejected(self):
         quote = chr(34)
@@ -259,10 +276,10 @@ class ClassicPreviewMenuTests(unittest.TestCase):
 
     def test_cli_status_without_registration_no_side_effect(self):
         with patch.dict(os.environ, {"XDG_DATA_HOME": str(self.home)}, clear=False):
-            process = subprocess.run(
+            process = run_required(
                 [sys.executable, str(ROOT / "tools" / "register_classic_preview.py"),
                  "status"],
-                check=False, capture_output=True, text=True
+                CHILD_TIMEOUT_SECONDS, label="register_classic_preview status",
             )
         self.assertEqual(process.returncode, 0, process.stderr)
         self.assertIn("CANOPY_PREVIEW_NOT_INSTALLED", process.stdout)

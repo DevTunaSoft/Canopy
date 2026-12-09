@@ -10,6 +10,12 @@ manifest and checks that two independent packagings are byte-identical.
 Nothing here installs into a desktop, mutates a VM, changes approved artwork,
 merges a branch or makes a release/visual-approval claim.
 
+The package it stages is a panel launcher applet, not a desktop containment and
+not a shell: plasmashell loads a containment's contents/ui/main.qml as the
+containment root and rejects any other type with "The root item of
+.../contents/ui/main.qml must be of type ContainmentItem". The generated QML
+root is PlasmoidItem, so the package can only ever be a panel applet.
+
 Example (on the Linux reference guest):
     python3 tools/native/build_baseline.py \
         --source /home/canopy/native_build_baseline/source \
@@ -23,6 +29,7 @@ import argparse
 import json
 import os
 import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -50,6 +57,46 @@ TOOL_FILES = ("baseline_common.py", "build_baseline.py", "smoke_test.py",
               "guest_smoke.sh", "__init__.py")
 TEMPLATES = ("metadata.json.template", "main.qml", "install.sh",
              "uninstall.sh", "verify.sh")
+# The applet's panel mark. This is an existing Canopy brand asset, not new
+# artwork: it is byte-identical to the file Canopy Classic's own QML renders
+# (prototype/classic/Main.qml -> qrc:/Canopy/Classic/assets/brand/). The
+# package shipped no Canopy mark before, so its panel item had nothing to show.
+# The SHA-256 is a content identity, not an artwork approval.
+CANOPY_MARK = {
+    "source": "prototype/classic/assets/brand/penguin-launcher.svg",
+    "staged": "contents/approved/brand/penguin-launcher.svg",
+    "sha256": "f18a2123a8ed5b3895deee1595ba471c67780f3b724dd3de722796506fa9c9af",
+}
+# Tokens the generated applet QML must contain: the packaged binary it starts,
+# the in-package mark it paints, and the engine that starts it. A package that
+# loses any of these is a placeholder again (the blocker this gate closes).
+APPLET_QML_REQUIRED = (
+    "../bin/canopy-classic-spike",
+    "../approved/brand/penguin-launcher.svg",
+    'engine: "executable"',
+    # The honest running state: an explicit flag, a visible in-panel state,
+    # a second-click no-op, a one-second single-shot readiness tick, and the
+    # sentence that admits the applet cannot see processes it did not start.
+    "property bool appRunning: false",
+    "canopy-launcher: already running; click ignored",
+    "interval: 1000",
+    "repeat: false",
+    "it cannot see processes it did not start",
+)
+# The QML body must not reach for the process table or poll faster than 1 Hz.
+# Only comments may mention /proc; code that reads it is rejected.
+APPLET_QML_FORBIDDEN_CODE = ("/proc/", "ps -e", "pgrep", "pidof")
+APPLET_TIMER_MIN_INTERVAL_MS = 1000
+
+# FOSS delivery documents are pinned to the exact bytes at the builder tip.
+# They are taken from the tool's own worktree: the older pinned source snapshot
+# predates these files. SHA-256 values are content identities, not approvals.
+LEGAL_FILES = {
+    "LICENSE": "edaef632cbb643e4e7a221717a6c441a4c1a7c918e6e4d56debc3d8739b233f6",
+    "LICENSE.GPL-3.0": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986",
+    "NOTICE": "8561c8f0316bf54d4f5dc038bd82304bc9ee1005e2a5fb1d8fcf3d2842b24816",
+    "SBOM.json": "9e0b0bcd6a4d47c2f9382787028f16ce13755d83aa4410ab2d7daea78f791d52",
+}
 
 
 class BuildError(RuntimeError):
@@ -173,6 +220,78 @@ def _verify_assets(source: Path) -> tuple[dict, list]:
             "wallpaper_sha256": wallpaper_sha}, gates
 
 
+def verify_legal_docs(source: Path) -> dict[str, str]:
+    """Return pinned digests only if all four FOSS documents are byte-exact."""
+    source = Path(source).resolve()
+    checked: dict[str, str] = {}
+    for name, pin in sorted(LEGAL_FILES.items()):
+        candidate = source / name
+        if not candidate.is_file() or candidate.is_symlink():
+            raise BuildError("missing or linked FOSS document: %s" % name)
+        digest = sha256_file(candidate)
+        if canonical_sha256(digest) != canonical_sha256(pin):
+            raise BuildError("FOSS document byte drift: %s %s != %s"
+                             % (name, digest, pin))
+        checked[name] = digest
+    return checked
+
+
+def stage_legal_docs(source: Path, root: Path) -> dict[str, str]:
+    """Copy the four pinned FOSS documents into the package root, fail closed."""
+    checked = verify_legal_docs(source)
+    for name in sorted(checked):
+        shutil.copyfile(Path(source).resolve() / name, Path(root) / name)
+    return checked
+
+
+def stage_canopy_mark(source: Path, root: Path) -> str:
+    """Copy the existing Canopy mark into the package, fail closed on drift."""
+    candidate = Path(source).resolve() / CANOPY_MARK["source"]
+    if not candidate.is_file() or candidate.is_symlink():
+        raise BuildError("missing or linked Canopy mark: %s" % CANOPY_MARK["source"])
+    digest = sha256_file(candidate)
+    if canonical_sha256(digest) != canonical_sha256(CANOPY_MARK["sha256"]):
+        raise BuildError("Canopy mark byte drift: %s != %s"
+                         % (digest, CANOPY_MARK["sha256"]))
+    target = Path(root) / CANOPY_MARK["staged"]
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(candidate, target)
+    return digest
+
+
+def verify_applet_launcher(root: Path) -> int:
+    """Fail closed when the staged applet is a placeholder again."""
+    qml = (Path(root) / "contents/ui/main.qml").read_text(encoding="utf-8")
+    missing = [token for token in APPLET_QML_REQUIRED if token not in qml]
+    if missing:
+        raise BuildError("applet QML lost its launcher wiring: %s" % missing)
+    # Comments may explain why the process table is not read; code must not
+    # read it. Only the executable engine's own exit callback may drive state.
+    code = qml.split("*/", 1)[-1]
+    # Whole-line comments only: a '//' inside a URL or regex string is code.
+    code = "\n".join(line for line in code.splitlines()
+                     if not line.strip().startswith("//"))
+    forbidden = [token for token in APPLET_QML_FORBIDDEN_CODE if token in code]
+    if forbidden:
+        raise BuildError("applet QML reaches for the process table: %s" % forbidden)
+    fast = sorted({int(value) for value in re.findall(r"\binterval\s*:\s*(\d+)", code)
+                   if int(value) < APPLET_TIMER_MIN_INTERVAL_MS})
+    if fast:
+        raise BuildError("applet QML timers poll faster than 1 Hz: %s" % fast)
+    metadata = json.loads((Path(root) / "metadata.json").read_text(encoding="utf-8"))
+    if metadata.get("X-Canopy-Role") != "PANEL_LAUNCHER_APPLET":
+        raise BuildError("metadata does not declare the launcher-applet role")
+    if "X-Plasma-ContainmentType" in metadata:
+        raise BuildError("metadata still claims a containment type")
+    if metadata.get("X-Canopy-Running-Signal") != "LAUNCHED_CHILD_EXIT_CALLBACK":
+        raise BuildError("metadata does not declare the in-session running signal")
+    if "OWN_CHILD_ONLY" not in metadata.get("X-Canopy-Process-Visibility", ""):
+        raise BuildError("metadata does not limit running state to the applet's own child")
+    if metadata.get("X-Canopy-Running-Poll-Max-Hz") != "1":
+        raise BuildError("metadata does not cap running-state polling at 1 Hz")
+    return len(APPLET_QML_REQUIRED)
+
+
 def _stage(source: Path, tools: Path, out: Path, binary: Path,
            binary_sha: str, assets: dict, logs: list) -> Path:
     stage = out / "stage"
@@ -206,10 +325,12 @@ def _stage(source: Path, tools: Path, out: Path, binary: Path,
     for name in (WALLPAPER_NAME, "canopy-wave-preview.png"):
         shutil.copyfile(approved / "wallpaper" / name,
                         root / "contents/approved/wallpaper" / name)
+    stage_canopy_mark(source, root)
     for script in ("install.sh", "uninstall.sh", "verify.sh"):
         target = root / script
         shutil.copyfile(tools / "templates" / script, target)
         os.chmod(target, 0o755)
+    stage_legal_docs(Path(__file__).resolve().parents[2], root)
     (root / "SHA256SUMS").write_text(make_sha256sums(root), encoding="utf-8")
     logs.append({"step": "stage", "files": len(collect_files(root))})
     return root
@@ -287,6 +408,13 @@ def main(argv=None) -> int:
         gates.append(("compiled_binary_present", "PASS", binary_sha))
 
         root = _stage(source, tools, out, binary, binary_sha, assets, logs)
+        legal = verify_legal_docs(root)
+        gates.append(("legal_docs_four_exact", "PASS", "%d files" % len(legal)))
+        mark_sha = sha256_file(root / CANOPY_MARK["staged"])
+        gates.append(("canopy_mark_staged_byte_identical", "PASS", mark_sha))
+        wired = verify_applet_launcher(root)
+        gates.append(("applet_launcher_wired", "PASS", "%d qml tokens" % wired))
+
         dist = out / "dist"
         if dist.exists():
             shutil.rmtree(dist)
@@ -329,8 +457,41 @@ def main(argv=None) -> int:
                               "sha256": assets["wallpaper_sha256"]},
                 "icons": assets["icon_pins"],
             },
+            "legal_docs": {
+                "source": "builder_worktree",
+                "files": legal,
+                "note": ("FOSS delivery documents are byte-pinned from the "
+                         "builder worktree; the older pinned source snapshot "
+                         "predates them. Identity only, not an approval."),
+            },
             "binary": {"path": "contents/bin/canopy-classic-spike",
                        "sha256": binary_sha},
+            "applet": {
+                "role": "PANEL_LAUNCHER_APPLET",
+                "not": "DESKTOP_CONTAINMENT;NOT_A_SHELL",
+                "containment_note": (
+                    "A Plasma desktop containment's contents/ui/main.qml root "
+                    "item must be of type ContainmentItem; this package's root "
+                    "is PlasmoidItem and is only ever installed as a panel applet."
+                ),
+                "mark": {"path": CANOPY_MARK["staged"], "sha256": mark_sha,
+                         "note": ("existing Canopy brand asset copied "
+                                  "byte-identically; not an artwork approval")},
+                "launch_program": "contents/bin/canopy-classic-spike",
+                "launch_argv": ["contents/bin/canopy-classic-spike"],
+                "launch_mechanism": ("Plasma5Support executable data engine "
+                                     "(KProcess::setShellCommand)"),
+                "running": {
+                    "signal": "launched_child_exit_callback",
+                    "visibility": "OWN_CHILD_ONLY;SESSION_LOCAL",
+                    "poll_max_hz": 1,
+                    "timer": "single_shot_readiness_tick",
+                    "note": ("No process-table access. The applet reports Running only "
+                             "for a launch it started in this session, and the running "
+                             "tooltip says it cannot see processes it did not start."),
+                },
+            },
+
             "package": {
                 "id": PACKAGE_ID, "version": PACKAGE_VERSION,
                 "structure": "Plasma/Applet", "plasma_api_minimum": "6.0",
@@ -363,7 +524,8 @@ def main(argv=None) -> int:
         (out / "SHA256SUMS").write_text("\n".join(out_sums) + "\n", encoding="utf-8")
         result = {"verdict": "PASS", "manifest": path_string(out / "MANIFEST.json"),
                   "archive_sha256": archive_sha, "binary_sha256": binary_sha,
-                  "wallpaper_sha256": assets["wallpaper_sha256"], "gates": gates}
+                  "wallpaper_sha256": assets["wallpaper_sha256"],
+                  "legal_files": len(legal), "gates": gates}
         (out / "BUILD_RESULT.json").write_text(
             json.dumps(result, indent=2, sort_keys=True) + "\n", encoding="utf-8")
         for gate in gates:

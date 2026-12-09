@@ -18,17 +18,12 @@ from canopy_features.windows.window_state_capabilities import (
     negotiate,
 )
 
+from tests.hostile_values_support import HostileBackendName
+
 ALL = frozenset(WindowStateFeature)
 MIN = WindowStateAction.MINIMIZE
 MAX = WindowStateAction.MAXIMIZE
 RES = WindowStateAction.RESTORE
-
-
-class HostileBackendName(str):
-    """A bounded label whose hash raises, used to prove no raw TypeError."""
-
-    def __hash__(self):
-        raise TypeError("hostile hash")
 
 
 class BackendGrantContradictionTests(unittest.TestCase):

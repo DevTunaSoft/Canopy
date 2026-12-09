@@ -19,13 +19,24 @@ Owner directive SHA-256: `1fba4b1e7128b6bc33aba577c05fdccfa45fcac56ee714f02e9d8b
 | Known-good build source | `ec910d7a7275296ecbc8b5e5c459d356205165d1` / tree `3c6110a77e9e34be367a4d11b29c3d6a13138bab` |
 | Package | `org.kde.plasma.canopyclassic`, `Plasma/Applet`, `0.1.0-dev-baseline`, Plasma API min `6.0` |
 | Compiled binary inside package | `4950fd793d067aa722a64ea8b09f0c1c65a55263b7f96c8fd418bf579e9f4a32` (2,442,112 bytes) |
-| Installable KPackage archive | `ec9e44cfaa3ba3059aef492b429a6e6c6b94da32a230d4acb6cb28a1ef3ece35` (5,503,210 bytes) |
+| Embedded KPackage archive in this 2026-11-28 dev artifact (historical) | `ec9e44cfaa3ba3059aef492b429a6e6c6b94da32a230d4acb6cb28a1ef3ece35` (5,503,210 bytes; 17 inner `SHA256SUMS` entries) |
+| Current shipped KPackage after PR #806 | `4ff33d0172a3dba30da2af12224e3d4692033b9e45d082fed0123d61deb27e17` (5,523,602 bytes; 21 inner `SHA256SUMS` entries) |
 | Approved wallpaper | `8c6cab50a0977fc129c0d2a20523d9361646f36da66f2f3f2b2436a0d9001381` |
 | Artifact archive | `canopy-native-dev-artifact-20261128.tar.gz`; exact SHA-256 in `scratch/native_dev_artifact/SHA256SUMS.txt` and `DEV_ARTIFACT.json` |
 
 The source commit/tree SHAs are git object identities; all other values are
 SHA-256 content identities. The full per-file content identity of the candidate
 tree is embedded as `SOURCE_ID.json` inside the artifact (git blob bytes, LF).
+
+Scope note: the `ec9e44cf…ece35` KPackage is the archive embedded in this
+2026-11-28 dev artifact, including its rebuilt container `40a2675b…daed9`
+(25,196,020 bytes, 105 inner `SHA256SUMS` entries) after PR #806; that embedded
+archive is unchanged. The current standalone shipped KPackage after PR #806 is
+`4ff33d01…ece17` (28 tar members: 22 regular files plus 6 directories; 21 inner
+`SHA256SUMS` entries) with the same pinned ELF, approved assets and four
+byte-exact FOSS documents. Hashes below marked as guest proof or "shipped here"
+describe the historical embedded artifact and must not be read as claims about
+the current standalone archive.
 
 ## What is in the one archive
 
@@ -135,10 +146,17 @@ uninstall-then-install, and rollback always starts from an uninstall.
 
 ## Rollback to known-good
 
-Known-good means the pinned `0.1.0-dev-baseline` binary at SHA-256
-`ec9e44cfaa3ba3059aef492b429a6e6c6b94da32a230d4acb6cb28a1ef3ece35`, built
+For this 2026-11-28 dev artifact, "known-good" means the pinned
+`0.1.0-dev-baseline` KPackage archive at SHA-256
+`ec9e44cfaa3ba3059aef492b429a6e6c6b94da32a230d4acb6cb28a1ef3ece35` (17 inner
+`SHA256SUMS` entries; the compiled binary inside it is
+`4950fd793d067aa722a64ea8b09f0c1c65a55263b7f96c8fd418bf579e9f4a32`), built
 from `ec910d7a7275` (evidence: `docs/NATIVE_BUILD_BASELINE.md` and
-`docs/NATIVE_ROLLBACK.md` in this branch).
+`docs/NATIVE_ROLLBACK.md` in this branch). That is a historical rollback target
+for the embedded artifact. The current standalone shipped KPackage after PR
+#806 is `4ff33d0172a3dba30da2af12224e3d4692033b9e45d082fed0123d61deb27e17`
+(21 inner `SHA256SUMS` entries); use that archive for current installs and keep
+the hash in this rollback section scoped to the embedded artifact.
 
 1. Stop evaluation of the current package: run `./uninstall.sh <state>` above;
    confirm the package is absent.
@@ -154,7 +172,8 @@ from `ec910d7a7275` (evidence: `docs/NATIVE_BUILD_BASELINE.md` and
    never merged or promoted. No VM snapshot is created or reverted by the
    artifact itself.
 
-Real guest proof for the exact bytes shipped here:
+Real guest proof for the exact bytes shipped here at that time (the historical
+2026-11-28 embedded artifact, not the post-#806 standalone KPackage):
 `scratch/native_dev_artifact/SHIPPED_ROLLBACK_PROOF.json` records **24/24 PASS**
 steps on `Canopy-Test-Plasma6` (`REAL_GUEST_SCOPED`): fresh install,
 `verify.sh`, in-place `--upgrade` of the same package id, uninstall with
@@ -163,7 +182,9 @@ cleanup. It pins `install.sh` = `a4f7ca9ca8fd6a2d4e0a68798b97bacc6a14806553f9829
 `uninstall.sh` = `94324c5eb7708fa884fc9f3c392ece6c0692b20d5246107ab922b5a61d03c9dc`,
 `verify.sh` = `ffa210cd22807db08dfbb7faafd21ef129eb5cca4d928f86f67c496119b7bb61`,
 compiled binary = `4950fd793d067aa722a64ea8b09f0c1c65a55263b7f96c8fd418bf579e9f4a32`
-and KPackage archive = `ec9e44cfaa3ba3059aef492b429a6e6c6b94da32a230d4acb6cb28a1ef3ece35`.
+and KPackage archive = `ec9e44cfaa3ba3059aef492b429a6e6c6b94da32a230d4acb6cb28a1ef3ece35`
+(the historical guest proof's embedded artifact, not the current shipped
+`4ff33d0172a3dba30da2af12224e3d4692033b9e45d082fed0123d61deb27e17`).
 The earlier 67/67 proof in `docs/NATIVE_ROLLBACK.md` is
 `SUPERSEDED_POINT_IN_TIME`: it measured a different script/binary identity and
 does not prove this bundle. Guest wallpaper-D-Bus recovery was required before
@@ -179,7 +200,7 @@ the tester's own log; a checkbox is not evidence.
 - [ ] `sha256sum -c SHA256SUMS.txt` at the artifact root: PASS.
 - [ ] Extract once; `sha256sum -c SHA256SUMS` inside the bundle: PASS.
 - [ ] `ARTIFACT_ID.json` scope begins `DEVELOPMENT_ARTIFACT_ONLY` and verdict is `PASS`.
-- [ ] Embedded KPackage archive SHA-256 equals `ec9e44cf…ece35`; inner 17-member `SHA256SUMS` PASS.
+- [ ] Embedded KPackage archive SHA-256 equals `ec9e44cf…ece35` (this 2026-11-28 dev artifact); inner 17-entry `SHA256SUMS` PASS. The current shipped KPackage after #806 is `4ff33d01…ece17` with a 21-entry inner `SHA256SUMS`.
 - [ ] Approved wallpaper SHA-256 equals `8c6cab50…01381` before and after install.
 - [ ] One active Plasma X11 user session, exactly one `kwin_x11`, at least one `plasmashell`, no second compositor.
 - [ ] `kpackagetool6 --type Plasma/Applet --install` of the exact archive succeeds; `--show` metadata identity OK.

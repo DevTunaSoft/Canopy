@@ -1,5 +1,8 @@
 # Canopy agent engineering contract
 
+> **Controlling operational authority:** Read [`CANOPY_HERMES_AUTHORITY.md`](CANOPY_HERMES_AUTHORITY.md) before assigning or executing Canopy/LacOS work. It is the consolidated repository-backed directive proposed for owner acceptance and supersedes conflicting operational wording in this file once accepted. This file remains the agent entry point and its technical/non-conflicting requirements remain applicable. Historical conflicts are retained as `SUPERSEDED_POINT_IN_TIME`; do not rely on Windows-local directive paths.
+
+
 Read README.md and docs/ARCHITECTURE.md and docs/QUALITY.md completely before making changes. Preserve existing project instructions; this file supplements rather than replaces them.
 
 ## ACTIVE GOAL — Rev3 controlling directive (2026-11-28)
@@ -13,7 +16,7 @@ Sole controlling Canopy/LacOS goal: `C:/Users/X1/Downloads/Canopy_LacOS_Master_E
 
 ## Governing product-completion priority
 
-The governing objective is one coherent, functional, secure, stable, resource-efficient and premium Canopy Classic desktop product. Workstreams are: 1 product integration/functional engineering; 2 premium GUI/artwork engineering; 3 Linux Mint/session/deployment; 4 independent QA/performance/release evidence. Prioritize security/stability/data integrity, explicit owner decisions and approved visual identity, actual product functionality, clean architecture, continuous autonomous execution, and evidence-backed acceptance. Do not optimize for commit, PR, module or test counts. Use `docs/PRODUCT_COMPLETION_MATRIX.md` and `docs/GUI_ENGINEERING_DOSSIER.md` to select dependency-aware work and record verified maturity. Do not continue generating increasingly granular standalone validators while core desktop integration remains incomplete. The 2026-11-25 master product-completion/GUI-takeover directive supersedes earlier lower-priority queues and the prior ChatGPT-exclusive visual ownership rule, but does not weaken security, quality, accessibility, resource, release-gate or final-owner-acceptance requirements.
+The governing objective is one coherent, functional, secure, stable, resource-efficient and premium Canopy Classic desktop product. Workstreams are: 1 product integration/functional engineering; 2 premium GUI/artwork engineering; 3 native Plasma 6/KWin session and deployment; 4 independent QA/performance/release evidence. Prioritize security/stability/data integrity, explicit owner decisions and approved visual identity, actual product functionality, clean architecture, continuous autonomous execution, and evidence-backed acceptance. Do not optimize for commit, PR, module or test counts. Use the current runtime evidence and [execution handoff](docs/EXECUTION_HANDOFF_AND_TASK_QUEUE.md) to select dependency-aware work and record verified maturity. The archived completion matrix and GUI dossier are historical references only. Do not continue generating increasingly granular standalone validators while core desktop integration remains incomplete. The 2026-11-25 master product-completion/GUI-takeover directive supersedes earlier lower-priority queues and the prior ChatGPT-exclusive visual ownership rule, but does not weaken security, quality, accessibility, resource, release-gate or final-owner-acceptance requirements.
 
 ## Authority and continuous execution
 
@@ -28,7 +31,7 @@ the workforce or recover interrupted work when it is not.
 
 > SUPERSEDED_POINT_IN_TIME: the "at least four ... (five agents total)" floor and the automatic reassignment rule above are pre-Rev3 directives. Rev3 (`1fba4b1e`) governs with the project-scoped cap 8+Hermes and A0.1 finish-current-work protection; retained as history, not retracted or erased.
 
-Draft PRs are temporary development states, not permanent holding areas. After exact-SHA checks, dependency/ancestry verification, independent review, green required checks and a post-merge regression run, promote eligible changes to ready and integrate them promptly. Verified nonvisual and bounded non-substantive visual-refinement work may integrate into the designated integration branch; substantial identity changes and final visual acceptance remain owner-gated. Do not leave verified work indefinitely in draft. Do not stop merely because a PR was created, a test completed, a milestone was reached, one agent was blocked, final visual acceptance is pending, or a recoverable error occurred.
+Do not create draft or progress-only PRs. Keep unfinished work in the persistent task queue and owned branch. Propose one coherent reviewable PR only after exact-SHA checks, dependency/ancestry verification, independent review and required checks pass, and only when authorized. Verified changes integrate under the designated branch policy; substantial identity changes and final visual acceptance remain owner-gated. Do not leave verified work indefinitely in draft. Do not stop merely because a PR was created, a test completed, a milestone was reached, one agent was blocked, final visual acceptance is pending, or a recoverable error occurred.
 
 > SUPERSEDED_POINT_IN_TIME: "integrate them promptly" is bounded by the Rev3 integration authority above. Promotion to ready is allowed; merging is blocked until 1 distinct human approving review with `enforce_admins=true` exists and owner gates pass. Green CI alone is never merge authorization.
 
@@ -47,7 +50,7 @@ Build a polished, familiar Linux desktop shell. Classic is macOS-inspired withou
 ## Workflow
 1. Fetch origin/main and the designated integration branch; use the current integration tip for independent Classic engineering, or main for explicitly main-targeted work; inspect existing work, open PRs, tests, and docs before choosing a task.
 2. Select one bounded milestone, avoid duplicated concurrent work, and use an isolated feature branch; reuse an existing scoped PR where appropriate. Draft status never prevents commits or pushes.
-3. Implement tests alongside code. Run available formatting, linting, unit, integration, and packaging checks; distinguish PASS, FAIL, BLOCKED, NOT RUN.
+3. Implement tests alongside code. Run available formatting, linting, unit, integration, and packaging checks; distinguish PASS, FAIL, BLOCKED, NOT RUN. `python tools/check_foundation.py` is the local form of the `foundation` job: it runs the shape checks, the FOSS evidence and asset-pin steps, and then the full suite from the repository root through `tools/run_tests.py`'s shards (same discovery, same test ids, sharded; it holds the merge-train lock so two gates cannot collide), and prints `PASS` only when all of them pass. It exits non-zero and names the failing test otherwise. `--shape-only` prints `SHAPE PASS (suite not run)`: quote it as shape-only, never as green CI and never as evidence a PR can merge. A suite that skips every test is not green.
 4. On failure diagnose root cause, fix it, add regression coverage, and rerun affected tests.
 5. Update README, architecture, quality budgets, and status docs when behavior changes.
 6. Commit and push verified changes to GitHub; never merge failing or unverified work. Continue to the next eligible independent task without waiting for unrelated release gates.
@@ -79,7 +82,7 @@ runtime isolation and capability enforcement.
 Prioritize finish/verify Classic, then Modern, then test switching/recovery
 and a third unrelated presentation, then consider LacOS distribution work.
 Preserve immutable user-selected artwork, original/licensed assets, measured
-performance, reversible Mint integration and human visual acceptance. Green
+performance, reversible Plasma 6/KWin integration and human visual acceptance. Green
 CI never means visually rejected work is merge-ready. Welcome code review without limiting participation to a particular group.
 Do not publish unsolicited reviewer invitations or recruitment issues.
 
@@ -93,7 +96,7 @@ actual environment, reproducible command, logs and screenshots when relevant.
 P0 gaps require explicit resolution or a clearly documented blocked state.
 
 "CI-SCOPED" means tested only in the stated source/Ubuntu Actions context;
-it is not a whole-product success or proof of Mint, compositor, usability,
+it is not a whole-product success or proof of native Plasma session, compositor, usability,
 security or visual correctness. Keep tests honest (all-skipped is not green),
 use negative controls and fail-closed cleanup in every shell lifecycle.
 

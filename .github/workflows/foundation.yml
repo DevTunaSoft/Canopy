@@ -11,17 +11,15 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: '3.12'
-      - name: Check engineering contract
+      - name: Check engineering contract, FOSS evidence, asset pins and the full suite
+        # One command is the whole foundation verdict: shape checks, FOSS
+        # evidence, protected asset pins, fault-injection regressions and the
+        # full suite through `tools/run_tests.py`'s shards (same discovery and
+        # test ids as `python -m unittest discover -s tests`), from this root.
+        # Run the same command locally. `--shape-only` is a fast shape check
+        # and is never the green verdict.
         run: python tools/check_foundation.py
-      - name: Verify protected asset SHA-256 pins (with negative controls)
-        run: |
-          python tools/protected_asset_guard.py verify --root .
-          python tools/protected_asset_guard.py selftest
-      - name: Run deterministic fault-injection regressions
-        run: python -m unittest discover -s tests -p 'test_ci_fault_injection_regressions.py' -v
-      - name: Run regression tests
-        run: python -m unittest discover -s tests -v

@@ -115,7 +115,7 @@ artifact, compiled self-test or full-suite comparison is claimed.
 - `SYNTHETIC` — pure-Python tests with in-memory events and grants, plus a
   scratch source mutation; no network, VM, real session, process spawn or host
   probe.
-- `NOT_RUN` — real Mint logout/shutdown/reboot, D-Bus/logind handoff, VM
+- `NOT_RUN` — real KDE Plasma 6/KWin logout/shutdown/reboot, D-Bus/logind handoff, VM
   session proof, Qt wiring, compiled runtime, real desktop incremental PSS /
   CPU / GPU, screen-reader announcements and owner visual acceptance. No
   acceptance verdict is claimed for any of them.

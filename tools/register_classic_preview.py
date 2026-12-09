@@ -11,9 +11,13 @@ from pathlib import Path
 import re
 import stat
 import sys
+import unicodedata
 
 DESKTOP = "org.canopy.ClassicPreview.desktop"
 HASH = re.compile(r"[0-9a-f]{64}\Z")
+# Keep in step with the launcher reader's category guard: any scalar it
+# refuses in a desktop entry must be refused here before an Exec is written.
+_UNSAFE_CATEGORIES = frozenset({"Cc", "Cf", "Cs", "Co", "Cn", "Zl", "Zp"})
 
 
 class RegistrationError(ValueError):
@@ -169,7 +173,15 @@ def _quote(value):
             raise RegistrationError("unsupported character in desktop Exec path")
     if any(ch in value for ch in banned):
         raise RegistrationError("unsupported character in desktop Exec path")
-    return '"' + value + '"' 
+    if any(unicodedata.category(ch) in _UNSAFE_CATEGORIES for ch in value):
+        # The reader rejects these scalars before it stores any key, so an
+        # entry containing one would never round-trip. Refuse it at write time.
+        raise RegistrationError("unsupported character in desktop Exec path")
+    # The reader treats every backslash as an escape. Double each one so its
+    # tokenizer restores the original Windows path; POSIX paths never contain
+    # a backslash and are rejected above.
+    escaped = value.replace(sep, sep + sep) if sep in value else value
+    return '"' + escaped + '"'
 
 
 def _effective_uid():

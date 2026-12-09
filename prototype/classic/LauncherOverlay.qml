@@ -17,6 +17,40 @@ FocusScope {
     // launcher choices and the Files footer compose their text through this
     // same QML boundary. No colour, icon, geometry or dock behaviour changes.
     readonly property string retryHint: "Check availability, then try again"
+    // Fixed launcher grid arithmetic. Pure function: item count, available
+    // width and tile size in; rows, columns and the last-row offset out. It
+    // reads no live object, so the same inputs always produce the same layout
+    // and a test can pin every branch. The column count stays the frozen
+    // responsive contract (3 under 470 px, otherwise 4); every tile keeps one
+    // size, rows span the full width and a short last row is centred under
+    // them instead of being left-aligned.
+    readonly property int launcherTileWidth: 193
+    function gridMetrics(itemCount, containerWidth, tileWidth) {
+        var count = Math.floor(itemCount)
+        if (!isFinite(count) || count < 0)
+            count = 0
+        var width = Math.floor(containerWidth)
+        if (!isFinite(width) || width < 0)
+            width = 0
+        var tile = Math.floor(tileWidth)
+        if (!isFinite(tile) || tile < 1)
+            tile = 1
+        var columns = width < 470 ? 3 : 4
+        // Tiles never grow past the approved size; they only shrink to fit.
+        var cellWidth = Math.min(tile, width / columns)
+        var rows = count === 0 ? 0 : Math.ceil(count / columns)
+        var lastRowCount = count === 0 ? 0 : count - (rows - 1) * columns
+        var lastRowOffset = count === 0 ? 0
+                : (columns - lastRowCount) * cellWidth / 2
+        return {
+            columns: columns,
+            rows: rows,
+            lastRowCount: lastRowCount,
+            lastRowOffset: lastRowOffset,
+            cellWidth: cellWidth
+        }
+    }
+
     function feedback(message) {
         if (typeof message !== "string" || message.length === 0)
             return ""
@@ -25,10 +59,59 @@ FocusScope {
             return message
         return message + " · " + launcher.retryHint
     }
+    // Real XDG catalogue. The compiled host always registers
+    // canopyLauncherCatalog, so its presence marks a host process; standalone
+    // QML probes load this file without it and keep the fixed fixture the
+    // grid-rule tests pin. The compiled self-test paths (--self-test*) also
+    // stay on the fixture so their counts never depend on installed apps.
+    // The backend is created from a string because a probe without the
+    // Canopy.Classic module must still compile this file.
+    property var launcherDiscovery: null
+    readonly property bool discoveryActive: launcherDiscovery !== null
+        && launcherDiscovery.active
+    // Opt-in startup attribution. canopyStartupClock exists only when the
+    // compiled host is run with CANOPY_STARTUP_TIMING; otherwise this is one
+    // boolean test and nothing is printed.
+    function startupMark(name) {
+        if (typeof canopyStartupClock !== "undefined" && canopyStartupClock.enabled)
+            canopyStartupClock.mark(name)
+    }
+    function startApplicationDiscovery() {
+        if (typeof canopyLauncherCatalog === "undefined"
+                || canopyLauncherCatalog.active)
+            return
+        var args = Qt.application.arguments
+        for (var i = 0; i < args.length; ++i) {
+            if (args[i].indexOf("--self-test") === 0)
+                return
+        }
+        try {
+            launcherDiscovery = Qt.createQmlObject(
+                "import Canopy.Classic 1.0; LauncherBackend {}",
+                launcher, "canopyLauncherDiscovery")
+            // The XDG scan is synchronous. These two marks bound it exactly so
+            // the startup log can say how much of engine.load it accounts for.
+            startupMark("launcher_discovery_start")
+            launcherDiscovery.refresh([])
+            startupMark("launcher_discovery_done")
+            if (typeof canopyStartupClock !== "undefined"
+                    && canopyStartupClock.enabled)
+                canopyStartupClock.count("launcher_entries",
+                                         launcherDiscovery.count)
+        } catch (error) {
+            console.warn("CANOPY_LAUNCHER_DISCOVERY_UNAVAILABLE: " + error)
+            launcherDiscovery = null
+        }
+    }
+    Component.onCompleted: {
+        launcher.startupMark("launcher")
+    }
     readonly property string visibleStatus: {
         const hinted = launcher.feedback(launcher.selectionMessage)
         if (hinted.length > 0)
             return hinted
+        if (launcher.catalogueEmpty)
+            return launcher.launcherDiscovery.emptyMessage
         if (launcher.filteredCount === 0)
             return "No matching applications"
         return canopySystemLaunchEnabled
@@ -59,6 +142,8 @@ FocusScope {
         if (typeof canopyLauncherCatalog !== "undefined" && canopyLauncherCatalog
                 && canopyLauncherCatalog.active)
             return canopyLauncherCatalog.applications()
+        if (launcher.discoveryActive)
+            return launcher.launcherDiscovery.applications
         return approvedMode
             ? [
                 { title: "Browser" }, { title: "Mail" },
@@ -72,6 +157,34 @@ FocusScope {
                 { title: "Terminal" }, { title: "Trash" }
               ]
     }
+    // Bundled icon names. The resource bundle ships exactly these six SVGs
+    // under assets/icons/ (prototype/classic/CMakeLists.txt), and the
+    // catalogue is not closed: with the system-apps bridge it holds whatever
+    // desktop entries the host installed ("System Settings", "Startup Disk
+    // Creator", ...). A URL built from a title alone therefore asks qrc for a
+    // file that was never bundled, and Qt draws a blank tile with a "Cannot
+    // open" warning. Only a name in this list may become a qrc URL; every
+    // other title renders without artwork, which is what a failed load drew
+    // anyway, minus the failed load. tests/test_c100_qrc_asset_references.py
+    // gates this list against the bundle, and every reference built from it.
+    readonly property var bundledIconNames: [
+        "browser", "files", "photos", "settings", "terminal", "trash"
+    ]
+    // Titles that deliberately reuse a bundled glyph. "System Settings" is
+    // the same surface as the dock's Settings tile, so it shows the already
+    // approved settings.svg instead of a second, unapproved mark. No artwork
+    // is invented here: every value must also appear in bundledIconNames.
+    readonly property var bundledIconAliases: ({
+        "system settings": "settings"
+    })
+    function bundledIconUrl(title) {
+        var key = String(title).toLowerCase()
+        if (bundledIconAliases[key] !== undefined)
+            key = bundledIconAliases[key]
+        if (bundledIconNames.indexOf(key) < 0)
+            return ""
+        return "qrc:/Canopy/Classic/assets/icons/" + key + ".svg"
+    }
     readonly property var filteredApps: {
         if (queryState === "browse") return applications.slice()
         if (queryState !== "search") return []
@@ -83,6 +196,10 @@ FocusScope {
     }
     readonly property int catalogCount: applications.length
     readonly property int filteredCount: filteredApps.length
+    // Discovery succeeded but the machine has no usable application: one
+    // status line replaces the grid rather than an empty grid.
+    readonly property bool catalogueEmpty: queryState === "browse"
+        && catalogCount === 0 && launcher.discoveryActive
     readonly property string resultCountText: queryState === "rejected"
         ? "Search input rejected · no results"
         : queryState === "browse"
@@ -120,23 +237,329 @@ FocusScope {
     // Availability comes from the host bridge, never from a local guess.
     signal applicationSelected(string applicationName)
 
-    function isInstalled(name) {
-        return canopySystemLaunchEnabled && canopySystemLauncher.canLaunch(name)
+    // The launcher's own answer for this label. Nothing here is inferred from
+    // a boolean: canLaunch() is false for "not installed", "launching is off"
+    // and "no desktop-entry support", and a sentence composed from it cannot
+    // tell those apart - which is how a tile once said "not installed" for an
+    // installed program and "could not be launched" for one never handed to
+    // GIO. An older host without the refusal() probe answers "" and the panel
+    // falls back to the one true statement it can make: no bridge is connected.
+    function refusalToken(name) {
+        if (typeof canopySystemLauncher === "undefined" || !canopySystemLauncher
+                || typeof canopySystemLauncher.refusal !== "function")
+            return ""
+        var token = canopySystemLauncher.refusal(name)
+        return typeof token === "string" ? token : ""
+    }
+
+    // One visible sentence per refusal, each naming the condition the launcher
+    // actually reported.
+    function launchRefusalLine(name) {
+        switch (refusalToken(name)) {
+        case "not-installed":
+            return name + " is not installed on this system"
+        case "hidden":
+            // The entry exists; the session excludes it. Claiming absence here
+            // would be false about the machine.
+            return name + " is present but hidden from this session"
+        case "disabled":
+            return name + " cannot be launched: system app launching is off in this session"
+        case "unsupported":
+            return name + " cannot be launched: this build has no desktop entry support"
+        case "available":
+            // A candidate exists and the start attempt is what failed.
+            return name + " could not be launched"
+        }
+        return name + " is not connected in this preview"
+    }
+
+    // Spoken form of the same answer, for the tile's own announcement.
+    function launchRefusalDescription(name) {
+        switch (refusalToken(name)) {
+        case "available":
+            return "Launches with the system application bridge"
+        case "not-installed":
+            return "Not installed on this system"
+        case "hidden":
+            return "Present but hidden from this session"
+        case "disabled":
+            return "Cannot launch: system app launching is off in this session"
+        case "unsupported":
+            return "Cannot launch: this build has no desktop entry support"
+        }
+        return "No system application bridge in this preview"
+    }
+
+    // ---- Explicit overlay focus stack ------------------------------------
+    // Escape precedence, topmost first: menu, launcher, quick controls,
+    // settings, notifications. One owner is held by one shared stack
+    // object, so focus is decided by this state, never by z-order.
+    readonly property string overlayId: "launcher"
+    readonly property int escapePrecedence: 2
+    property Item previousFocusItem: null
+    property bool siblingWatchConnected: false
+
+    // Observable handoff: one line per state change, so the acceptance log can
+    // tell "closed because a peer opened" from "never opened". The host
+    // connects this signal for every overlay that declares it and appends the
+    // rank from classicOverlayOrder(); a panel never passes a rank itself.
+    signal overlayStackEvent(string action, string overlay, string target)
+
+    Theme { id: focusTheme }
+
+    // One explicit stack object is shared by every Classic overlay. Any
+    // overlay may be the first to open; the carrier is discovered by
+    // objectName, never by z-order.
+    QtObject {
+        id: localOverlayFocusStack
+        property string owner: ""
+        property var handlers: ({})
+        property var meta: ({})
+    }
+    readonly property QtObject focusStackCarrier: localOverlayFocusStack
+
+    function overlayHost() {
+        return Window.window ? Window.window.contentItem : null
+    }
+
+    function overlayStack() {
+        var host = overlayHost()
+        var names = ["canopyApplicationLauncher", "canopySettingsPanel",
+                     "canopyNotificationCenterOverlay", "canopyQuickControlsOverlay"]
+        for (var i = 0; i < names.length; ++i) {
+            var item = findOverlayItem(host, names[i])
+            if (item && item.focusStackCarrier)
+                return item.focusStackCarrier
+        }
+        return localOverlayFocusStack
+    }
+
+    function findOverlayItem(item, name) {
+        if (!item)
+            return null
+        if (item.objectName === name)
+            return item
+        var children = item.children || []
+        for (var i = 0; i < children.length; ++i) {
+            var found = findOverlayItem(children[i], name)
+            if (found)
+                return found
+        }
+        return null
+    }
+
+    function menusOwner(item) {
+        if (!item)
+            return null
+        if (typeof item.menuFor === "function")
+            return item
+        var children = item.children || []
+        for (var i = 0; i < children.length; ++i) {
+            var found = menusOwner(children[i])
+            if (found)
+                return found
+        }
+        return null
+    }
+
+    function closeShellMenus() {
+        var bar = findOverlayItem(overlayHost(), "canopyShellMenuBar")
+        var owner = menusOwner(bar)
+        if (!owner)
+            return false
+        var names = ["File", "Edit", "View", "Go", "Window", "Help"]
+        var closed = false
+        for (var i = 0; i < names.length; ++i) {
+            var menu = owner.menuFor(names[i])
+            if (menu && menu.visible) {
+                menu.close()
+                closed = true
+            }
+        }
+        return closed
+    }
+
+    function closeUnownedOverlays() {
+        var quick = findOverlayItem(overlayHost(), "canopyQuickControlsOverlay")
+        if (quick && quick !== launcher && quick.opened === true
+                && typeof quick.closeControls === "function")
+            quick.closeControls()
+        closeShellMenus()
+    }
+
+    function watchSiblingOverlays() {
+        var quick = findOverlayItem(overlayHost(), "canopyQuickControlsOverlay")
+        if (!quick || siblingWatchConnected)
+            return
+        siblingWatchConnected = true
+        quick.openedChanged.connect(function() {
+            if (quick.opened && launcher.opened)
+                launcher.dismissLauncher()
+        })
+    }
+
+    function collectFocusTargets(item, out) {
+        if (!item)
+            return out
+        if (item !== launcher && item.visible === true && item.enabled === true
+                && item.activeFocusOnTab === true)
+            out.push(item)
+        var children = item.children || []
+        for (var i = 0; i < children.length; ++i)
+            collectFocusTargets(children[i], out)
+        return out
+    }
+
+    function focusTargets() {
+        return collectFocusTargets(launcher, [])
+    }
+
+    function focusFirst() {
+        var targets = focusTargets()
+        if (targets.length > 0)
+            targets[0].forceActiveFocus()
+        else
+            launcher.forceActiveFocus()
+    }
+
+    function focusCycle(step) {
+        var targets = focusTargets()
+        if (targets.length === 0)
+            return false
+        var current = Window.window ? Window.window.activeFocusItem : null
+        var index = targets.indexOf(current)
+        if (index < 0)
+            index = step > 0 ? -1 : 0
+        var next = (index + step + targets.length) % targets.length
+        targets[next].forceActiveFocus()
+        return true
+    }
+
+    function focusCycleNext() {
+        return focusCycle(1)
+    }
+
+    function focusCyclePrevious() {
+        return focusCycle(-1)
+    }
+
+    function claimOverlayFocus() {
+        var stack = overlayStack()
+        if (stack) {
+            var keys = []
+            for (var key in stack.handlers)
+                keys.push(key)
+            for (var i = 0; i < keys.length; ++i) {
+                if (keys[i] !== overlayId
+                        && typeof stack.handlers[keys[i]] === "function")
+                    stack.handlers[keys[i]]()
+            }
+            delete stack.meta[overlayId]
+            stack.handlers[overlayId] = function() {
+                launcher.dismissLauncher()
+            }
+            stack.meta[overlayId] = { open: true }
+            stack.owner = overlayId
+        }
+        closeUnownedOverlays()
+        previousFocusItem = Window.window ? Window.window.activeFocusItem : null
+        opened = true
+        focusFirst()
+        overlayStackEvent("open", overlayId, "")
+        watchSiblingOverlays()
+    }
+
+    function releaseOverlayFocus() {
+        var stack = overlayStack()
+        if (stack) {
+            delete stack.handlers[overlayId]
+            delete stack.meta[overlayId]
+            if (stack.owner === overlayId)
+                stack.owner = ""
+        }
+        if (previousFocusItem && previousFocusItem.visible === true
+                && previousFocusItem.enabled === true)
+            previousFocusItem.forceActiveFocus()
+        previousFocusItem = null
+    }
+
+    // The one answer to "which overlay is on top" is the owner the claim
+    // wrote. The rank scan this replaces was a second authority: it could
+    // agree with the owner only while exactly one overlay was open, and the
+    // launcher and the notification centre additionally forced quick controls
+    // to a literal rank 3 whenever it was visible, including a copy the host
+    // never ranked. Reading the owner cannot disagree with itself.
+    function topmostOverlay() {
+        var stack = overlayStack()
+        if (!stack || stack.owner === "")
+            return ""
+        var entry = stack.meta[stack.owner]
+        return (entry && entry.open === true) ? stack.owner : ""
+    }
+
+    function closeTopmostOverlay() {
+        if (closeShellMenus())
+            return true
+        var top = topmostOverlay()
+        if (top === overlayId) {
+            launcher.dismissLauncher("topmost")
+            return true
+        }
+        if (top === "quick_controls") {
+            var quick = findOverlayItem(overlayHost(), "canopyQuickControlsOverlay")
+            if (quick && typeof quick.closeControls === "function") {
+                quick.closeControls()
+                return true
+            }
+        }
+        var stack = overlayStack()
+        if (stack && typeof stack.handlers[top] === "function") {
+            stack.handlers[top]()
+            return true
+        }
+        if (launcher.opened) {
+            launcher.dismissLauncher("topmost")
+            return true
+        }
+        return false
     }
 
     visible: opened
     focus: opened
-    Keys.onEscapePressed: closeLauncher()
+    Keys.onEscapePressed: launcher.closeLauncher()
+    Keys.onTabPressed: function(event) {
+        launcher.focusCycleNext()
+        event.accepted = true
+    }
+    Keys.onBacktabPressed: function(event) {
+        launcher.focusCyclePrevious()
+        event.accepted = true
+    }
 
     function openLauncher() {
         searchField.text = ""
         selectionMessage = ""
-        opened = true
-        searchField.forceActiveFocus()
+        // First open pays the one bounded XDG scan. It used to run in
+        // Component.onCompleted, inside engine.load, so every desktop entry
+        // delayed the first frame although the launcher starts hidden. The
+        // scan itself is unchanged; only its moment moved.
+        launcher.startApplicationDiscovery()
+        launcher.claimOverlayFocus()
     }
     function closeLauncher() {
+        return launcher.closeTopmostOverlay()
+    }
+    // One close, one event. The reason names the trigger: "topmost" when
+    // Escape reached this overlay, "peer" when an overlay opened above it.
+    function dismissLauncher(reason) {
+        if (!opened)
+            return
+        if (reason === undefined)
+            reason = "peer"
         opened = false
         searchField.text = ""
+        overlayStackEvent("close", overlayId, reason)
+        launcher.releaseOverlayFocus()
     }
     function toggleLauncher() {
         if (opened) closeLauncher()
@@ -153,10 +576,9 @@ FocusScope {
             closeLauncher()
             return
         }
-        selectionMessage = name + " is not connected in this preview"
-        // Distinguish an installed app that failed from one not present.
-        if (isInstalled(name))
-            selectionMessage = name + " could not be launched"
+        // Distinguish an installed app that failed from one not present, and
+        // both from a launcher that never ran: the host answers which it is.
+        selectionMessage = launchRefusalLine(name)
     }
 
     Rectangle {
@@ -202,16 +624,25 @@ FocusScope {
             font.pixelSize: 15
             color: "#263a4f"
             selectByMouse: true
+            activeFocusOnTab: true
             Accessible.name: "Search available preview applications"
             Accessible.description: launcher.resultCountText +
                 ". Use Up and Down to select, Enter to open"
             background: Rectangle {
                 radius: 12
                 color: "#ffffff"
-                border.width: 1
-                border.color: searchField.activeFocus ? "#5c8fb8" : "#cad7e2"
+                border.width: searchField.activeFocus ? 2 : 1
+                border.color: searchField.activeFocus ? focusTheme.accent : "#cad7e2"
             }
             Keys.onEscapePressed: launcher.closeLauncher()
+            Keys.onTabPressed: function(event) {
+                launcher.focusCycleNext()
+                event.accepted = true
+            }
+            Keys.onBacktabPressed: function(event) {
+                launcher.focusCyclePrevious()
+                event.accepted = true
+            }
             Keys.onDownPressed: {
                 if (grid.count > 0) {
                     grid.currentIndex = 0
@@ -225,7 +656,10 @@ FocusScope {
                     launcher.choose(name)
             }
         }
-        GridView {
+        // Real grid: one fixed column count from the available width, one tile
+        // size, and an explicitly offset last row. Tiles stay top-aligned in
+        // the grid area so their positions are deterministic.
+        Item {
             id: grid
             objectName: "canopyLauncherGrid"
             anchors.top: searchField.bottom
@@ -237,76 +671,147 @@ FocusScope {
             anchors.rightMargin: 21
             anchors.bottomMargin: 6
             clip: true
-            model: launcher.filteredApps
-            readonly property int columns: width < 470 ? 3 : 4
-            cellWidth: width / columns
-            cellHeight: panel.height < 410 ? 98 : 116
-            keyNavigationWraps: true
             activeFocusOnTab: true
+            Rectangle {
+                objectName: "canopyLauncherGridFocusRing"
+                anchors.fill: parent
+                color: "transparent"
+                radius: 10
+                border.width: grid.activeFocus ? 2 : 0
+                border.color: focusTheme.accent
+            }
+            // A focus stop on a bare Item has no implicit role. This grid is
+            // the container the arrow keys move through, so it states that it
+            // groups the results instead of being announced as an untyped
+            // client. The name is the visible caption the panel shows.
+            Accessible.role: Accessible.Grouping
             Accessible.name: "Application results"
             Accessible.description: launcher.resultCountText
+            readonly property var metrics: launcher.gridMetrics(
+                launcher.filteredCount, width, launcher.launcherTileWidth)
+            readonly property int columns: metrics.columns
+            readonly property int cellWidth: metrics.cellWidth
+            readonly property int cellHeight: panel.height < 410 ? 98 : 116
+            readonly property int count: launcher.filteredCount
+            // Same keyboard contract the previous view exposed: arrows stop
+            // at the ends unless wrapping is on.
+            readonly property bool keyNavigationWraps: true
+            property int currentIndex: -1
             onCurrentIndexChanged: launcher.selectIndex(currentIndex)
-            delegate: Button {
-                id: appButton
-                objectName: "canopyLauncherAppButton"
-                required property var modelData
-                required property int index
-                width: grid.cellWidth
-                height: grid.cellHeight
-                padding: 0
-                hoverEnabled: true
-                Accessible.name: "Select " + modelData.title
-                Accessible.description: launcher.isInstalled(modelData.title)
-                        ? "Launches with the system application bridge"
-                        : "Not installed on this system"
-                ToolTip.visible: hovered
-                ToolTip.text: modelData.title
-                onClicked: launcher.choose(modelData.title)
-                background: Rectangle {
-                    anchors.margins: 4
-                    radius: 15
-                    // Hover previews; keyboard focus and grid selection share
-                    // the already-approved focus accent so the active tile is
-                    // unmistakable without introducing a new colour.
-                    color: appButton.hovered || appButton.activeFocus ||
-                           (grid.activeFocus && grid.currentIndex === appButton.index)
-                           ? "#dceaf5" : "transparent"
-                    border.width: appButton.activeFocus ||
-                                  (grid.activeFocus && grid.currentIndex === appButton.index)
-                                  ? 2 : 0
-                    border.color: "#5687b3"
-                }
-                contentItem: Column {
-                    anchors.centerIn: parent
-                    spacing: 7
-                    Image {
-                        objectName: "canopyLauncherIcon"
-                        readonly property bool imageReady: status === Image.Ready
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        width: 54
-                        height: 54
-                        source: launcher.approvedMode
-                                ? (launcher.framingReviewMode
-                                   ? "image://canopy-launcher-review/"
-                                   : "image://canopy-dock/") + appButton.modelData.title.toLowerCase()
-                                : "qrc:/Canopy/Classic/assets/icons/"
-                                  + appButton.modelData.title.toLowerCase() + ".svg"
-                        sourceSize: Qt.size(192, 192)
-                        fillMode: Image.PreserveAspectFit
-                        asynchronous: false
-                        smooth: true
-                        cache: true
+            // A model change clamps the selection exactly like the previous
+            // view did: no selection when empty, otherwise the first result.
+            onCountChanged: {
+                if (count === 0)
+                    currentIndex = -1
+                else if (currentIndex < 0 || currentIndex >= count)
+                    currentIndex = 0
+            }
+            Item {
+                objectName: "canopyLauncherGridSurface"
+                visible: !launcher.catalogueEmpty
+                width: grid.columns * grid.cellWidth
+                height: grid.metrics.rows * grid.cellHeight
+                anchors.horizontalCenter: parent.horizontalCenter
+                Repeater {
+                    model: launcher.filteredApps
+                    delegate: Button {
+                        id: appButton
+                        objectName: "canopyLauncherAppButton"
+                        required property var modelData
+                        required property int index
+                        readonly property int column: index % grid.columns
+                        readonly property int row: Math.floor(index / grid.columns)
+                        width: grid.cellWidth
+                        height: grid.cellHeight
+                        // The last row is shifted by exactly half of its empty
+                        // trailing columns, so a short row is centred under
+                        // the full rows instead of hanging from the left.
+                        x: column * grid.cellWidth + (row === grid.metrics.rows - 1
+                                                      ? grid.metrics.lastRowOffset : 0)
+                        y: row * grid.cellHeight
+                        padding: 0
+                        hoverEnabled: true
+                        activeFocusOnTab: true
+                        Accessible.name: "Select " + modelData.title
+                        Accessible.description: launcher.launchRefusalDescription(modelData.title)
+                        ToolTip.visible: hovered
+                        ToolTip.text: modelData.title
+                        onClicked: launcher.choose(modelData.title)
+                        Keys.onTabPressed: function(event) {
+                            launcher.focusCycleNext()
+                            event.accepted = true
+                        }
+                        Keys.onBacktabPressed: function(event) {
+                            launcher.focusCyclePrevious()
+                            event.accepted = true
+                        }
+                        background: Rectangle {
+                            anchors.margins: 4
+                            radius: 15
+                            // Hover previews; keyboard focus and grid selection share
+                            // the already-approved focus accent so the active tile is
+                            // unmistakable without introducing a new colour.
+                            color: appButton.hovered || appButton.activeFocus ||
+                                   (grid.activeFocus && grid.currentIndex === appButton.index)
+                                   ? "#dceaf5" : "transparent"
+                            border.width: appButton.activeFocus ||
+                                          (grid.activeFocus && grid.currentIndex === appButton.index)
+                                          ? 2 : 0
+                            border.color: focusTheme.accent
+                        }
+                        contentItem: Column {
+                            anchors.centerIn: parent
+                            spacing: 7
+                            Image {
+                                objectName: "canopyLauncherIcon"
+                                readonly property bool imageReady: status === Image.Ready
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                width: 54
+                                height: 54
+                                source: launcher.approvedMode
+                                        ? (launcher.framingReviewMode
+                                           ? "image://canopy-launcher-review/"
+                                           : "image://canopy-dock/") + appButton.modelData.title.toLowerCase()
+                                        : launcher.bundledIconUrl(
+                                              appButton.modelData.title)
+                                sourceSize: Qt.size(192, 192)
+                                fillMode: Image.PreserveAspectFit
+                                asynchronous: false
+                                smooth: true
+                                cache: true
+                            }
+                            Label {
+                                width: appButton.width - 8
+                                text: appButton.modelData.title
+                                color: "#2c4055"
+                                font.pixelSize: 13
+                                font.weight: Font.Medium
+                                horizontalAlignment: Text.AlignHCenter
+                                elide: Text.ElideRight
+                            }
+                        }
                     }
-                    Label {
-                        width: appButton.width - 8
-                        text: appButton.modelData.title
-                        color: "#2c4055"
-                        font.pixelSize: 13
-                        font.weight: Font.Medium
-                        horizontalAlignment: Text.AlignHCenter
-                        elide: Text.ElideRight
-                    }
                 }
+            }
+            Keys.onLeftPressed: {
+                if (currentIndex > 0)
+                    currentIndex = currentIndex - 1
+                else if (keyNavigationWraps && count > 0)
+                    currentIndex = count - 1
+            }
+            Keys.onRightPressed: {
+                if (currentIndex >= 0 && currentIndex < count - 1)
+                    currentIndex = currentIndex + 1
+                else if (keyNavigationWraps && count > 0)
+                    currentIndex = 0
+            }
+            Keys.onDownPressed: {
+                if (count === 0)
+                    return
+                var below = currentIndex + columns
+                currentIndex = currentIndex < 0 ? 0
+                        : below < count ? below
+                        : keyNavigationWraps ? 0 : count - 1
             }
             Keys.onEscapePressed: launcher.closeLauncher()
             Keys.onReturnPressed: {
@@ -319,8 +824,17 @@ FocusScope {
             Keys.onUpPressed: {
                 if (currentIndex < grid.columns)
                     searchField.forceActiveFocus()
+                else
+                    currentIndex = Math.max(0, currentIndex - grid.columns)
             }
-            Keys.onBacktabPressed: searchField.forceActiveFocus()
+            Keys.onTabPressed: function(event) {
+                launcher.focusCycleNext()
+                event.accepted = true
+            }
+            Keys.onBacktabPressed: function(event) {
+                launcher.focusCyclePrevious()
+                event.accepted = true
+            }
         }
         // Static, single-line discoverability strip. Reuses the status colour
         // and the existing middle-dot separator; no timer, effect or artwork.
@@ -359,7 +873,7 @@ FocusScope {
             // A11Y-ANNOUNCE-BEGIN
             property bool a11yAnnounceReady: false
             Component.onCompleted: a11yAnnounceReady = true
-            onTextChanged: {
+            onTextChanged: function(text) {
                 if (text === "" || !a11yAnnounceReady)
                     return;
                 if (canopyStatusAnnouncer.nativeAnnounceAvailable)

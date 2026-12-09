@@ -18,7 +18,7 @@ Dependencies on other PRs:
 - [ ] No new unnecessary daemons, background polling or memory leaks
 - [ ] App/window/session state preservation and rollback checked where relevant
 - [ ] Full-resolution actual compiled Qt screenshots attached for visual changes
-- [ ] Linux Mint VM acceptance completed, or clearly marked NOT RUN/BLOCKED
+- [ ] Native KDE Plasma 6/KWin VM or hardware acceptance completed, or clearly marked NOT RUN/BLOCKED
 - [ ] Documentation/AGENTS.md and independent reviewer comments addressed
 - [ ] A0.1: current assignments finish on their authorized branches; no interrupt/reassign merely to apply a directive
 - [ ] Project-scoped cap 8+Hermes observed; no change to global Hermes settings or other projects (no-global-change)
@@ -32,13 +32,13 @@ Hardware, distro, session/compositor and measurement method:
 ## Visual and architecture signoff
 
 Visual state: **NOT APPLICABLE / VISUAL REVIEW PENDING / REJECTED / APPROVED**
-Mint acceptance: **NOT RUN / BLOCKED / PASS**
+Native Plasma 6/KWin acceptance: **NOT RUN / BLOCKED / PASS**
 Code review: **NOT YET REVIEWED / REVIEW IN PROGRESS / REVIEWED**
 
 ### Merge gate
 
 Green CI **alone never authorizes merging**. Do not merge visually rejected
-work, unverified Mint integration or a stacked PR that would transitively
+work, unverified desktop integration or a stacked PR that would transitively
 merge an unapproved ancestor. Document source changes before changing status
 to ready. Draft status is temporary: promote verified PRs promptly rather
 than leaving them in draft indefinitely.

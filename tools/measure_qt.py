@@ -12,6 +12,14 @@ import subprocess
 import sys
 import time
 
+# A verdict exists to catch a gross regression, not to police a few ticks.
+# Both limits are relative to the recorded baseline: 2x its worst observed
+# value. The baseline file is environment-scoped, so a host that was not
+# measured gets NO_BASELINE instead of an invented threshold.
+CPU_MULTIPLIER = 2.0
+PSS_MULTIPLIER = 2.0
+BASELINE_KIND = "qt-idle-baseline"
+
 
 def read_pss_kib(pid: int) -> int:
     path = Path(f"/proc/{pid}/smaps_rollup")
@@ -29,6 +37,49 @@ def read_cpu_ticks(pid: int) -> int:
         raise ValueError("Malformed process stat")
     fields_after_comm = record[end + 2:].split()
     return int(fields_after_comm[11]) + int(fields_after_comm[12])
+
+
+def load_baseline(path):
+    """Return (baseline, None) or (None, reason). Never raises, never guesses."""
+    if path is None:
+        return None, "no --baseline given"
+    try:
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
+        env = data["environment"]
+        cpu_max = float(data["cpu_percent_one_core"]["max"])
+        pss_max = int(data["pss_kib"]["end_max"])
+        if data.get("kind") != BASELINE_KIND or not isinstance(env, dict):
+            raise ValueError("wrong kind")
+        if cpu_max <= 0 or pss_max <= 0:
+            raise ValueError("non-positive baseline")
+    except (OSError, ValueError, KeyError, TypeError):
+        return None, f"unreadable baseline: {path}"
+    return {"cpu_max": cpu_max, "pss_max": pss_max, "platform": env.get("platform"),
+            "backend": env.get("backend")}, None
+
+
+def verdict(sample, baseline, reason="no baseline", platform=None):
+    """Return (verdict, one printed line). Fail only on a gross regression."""
+    cpu = sample["cpu_percent_one_core"]
+    pss = sample["pss_kib_end"]
+    platform = platform or sample.get("platform") or sys.platform
+    measured = f"cpu={cpu:.3f}% pss_end={pss} KiB"
+    if baseline is None:
+        return "NO_BASELINE", (
+            f"NO_BASELINE: {reason}; {measured} (pass, no threshold)")
+    if baseline["platform"] != platform or baseline["backend"] != sample["backend"]:
+        return "NO_BASELINE", (
+            f"NO_BASELINE: baseline is {baseline['platform']}/{baseline['backend']},"
+            f" this run is {platform}/{sample['backend']}; {measured}"
+            " (pass, no threshold)")
+    cpu_limit = round(baseline["cpu_max"] * CPU_MULTIPLIER, 4)
+    pss_limit = int(baseline["pss_max"] * PSS_MULTIPLIER)
+    detail = (f"cpu={cpu:.3f}% (limit {cpu_limit}% = {CPU_MULTIPLIER:g}x baseline"
+              f" max {baseline['cpu_max']}%) pss_end={pss} KiB (limit {pss_limit}"
+              f" KiB = {PSS_MULTIPLIER:g}x baseline max {baseline['pss_max']} KiB)")
+    if cpu > cpu_limit or pss > pss_limit:
+        return "FAIL", f"QT_IDLE_VERDICT FAIL: gross regression; {detail}"
+    return "PASS", f"QT_IDLE_VERDICT PASS: {detail}"
 
 
 def measure(exe: Path, duration: float) -> dict:
@@ -94,6 +145,8 @@ def main() -> int:
     parser.add_argument("executable", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--seconds", type=float, default=5)
+    parser.add_argument("--baseline", type=Path,
+                        help="recorded qt-idle-baseline.json; absent means NO_BASELINE")
     args = parser.parse_args()
     if not 1 <= args.seconds <= 300:
         parser.error("--seconds must be between 1 and 300")
@@ -105,7 +158,10 @@ def main() -> int:
         print(f"FAIL: {exc}", file=sys.stderr)
         return 1
     print(json.dumps(data, indent=2))
-    return 0
+    baseline, reason = load_baseline(args.baseline)
+    status, line = verdict(data, baseline, reason or "no baseline")
+    print(line)
+    return 1 if status == "FAIL" else 0
 
 
 if __name__ == "__main__":

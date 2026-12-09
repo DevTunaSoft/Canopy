@@ -271,8 +271,13 @@ MAIN_CPP_SHA256 = {
     # and menu self-test bytes beside the power-status mapping block and the
     # opened-buffer read-bound proof, so both main.cpp tables follow the
     # merged bytes
+    # Pin refreshed by tools/qa/pin_refresh.py: Lane 5 second re-sync of #1035
+    # onto trunk 99761609: the union keeps trunk's
+    # readBounded->readDeviceBounded delegation and carries the
+    # truncated-but-usable policy into readDeviceBounded; digests recomputed
+    # from the merged bytes, not chosen.
     "prototype/classic/main.cpp":
-        "e564b8998cf35d93baee55bc5d685d59b3ca47daf368268a271d62157c9d158d",
+        "93b722a1c07b201f0b150ce40efc8645189192c19d0d2a3c1540c78572df0b0d",
 }
 MAIN_CPP_GIT_BLOB_SHA1 = {
     # Pin refreshed by tools/qa/pin_refresh.py: the integration head rewrote
@@ -323,7 +328,12 @@ MAIN_CPP_GIT_BLOB_SHA1 = {
     # and menu self-test bytes beside the power-status mapping block and the
     # opened-buffer read-bound proof, so both main.cpp tables follow the
     # merged bytes
-    "prototype/classic/main.cpp": "b938473db9ab484e3d7b67478f6122af20094767",
+    # Pin refreshed by tools/qa/pin_refresh.py: Lane 5 second re-sync of #1035
+    # onto trunk 99761609: the union keeps trunk's
+    # readBounded->readDeviceBounded delegation and carries the
+    # truncated-but-usable policy into readDeviceBounded; digests recomputed
+    # from the merged bytes, not chosen.
+    "prototype/classic/main.cpp": "85ad6aad0e35ba6d646cb08fb3c6861da37192f3",
 }
 
 

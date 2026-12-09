@@ -237,20 +237,43 @@ if ! grep -q '^Qt6Test_DIR:' "$BUILD_DIR/CMakeCache.txt" 2>/dev/null; then
     exit 0
 fi
 
+# ---------------------------------------------------------------------------
+# Rust launch table: only when the configure actually turned it on. Reading the
+# cache instead of assuming ON means a -DCANOPY_RUST_LAUNCH=OFF tree asks ctest
+# for tests it never registered, which ctest would report as "No tests were
+# found" and this script would fail on - the safe direction.
+# ---------------------------------------------------------------------------
+RUST_BUILD_TARGETS=""
+RUST_BIN_TESTS=""
+RUST_CTEST_NAMES=""
+if grep -qx 'CANOPY_RUST_LAUNCH:BOOL=ON' "$BUILD_DIR/CMakeCache.txt"; then
+    RUST_BIN_TESTS="canopy-rust-launch-probe canopy-rust-launch-table-probe"
+    RUST_BUILD_TARGETS=$RUST_BIN_TESTS
+    # The two crate tests run `cargo test` through CTest: the crates are their
+    # own workspace roots, so the Rust workflow's `cargo test --workspace`
+    # cannot reach them and this gate is the only thing that executes them.
+    RUST_CTEST_NAMES="$RUST_BIN_TESTS canopy-rust-launch-crate-tests canopy-rust-launch-capi-crate-tests"
+    note "RUST_LAUNCH: CANOPY_RUST_LAUNCH=ON; building the two probes and running both crates' cargo tests"
+else
+    note "RUST_LAUNCH: CANOPY_RUST_LAUNCH=OFF in CMakeCache.txt; the launch table, its probes and its crate tests are not configured"
+fi
+
 if [ "$DO_BUILD" -eq 1 ]; then
     # Named targets, not "build everything": an unknown target fails the run, so
     # a Qt6Test-less configure cannot masquerade as a build with no tests.
-    note "BUILD: canopy-safe-uri-open-test canopy-single-instance-test canopy-dock-refusal-text-test canopy-file-manager-backend-test canopy-classic-spike"
+    note "BUILD: canopy-safe-uri-open-test canopy-single-instance-test canopy-dock-refusal-text-test canopy-file-manager-backend-test canopy-classic-spike ${RUST_BUILD_TARGETS}"
     cmake --build "$CMAKE_BUILD" --target canopy-safe-uri-open-test \
         canopy-single-instance-test canopy-dock-refusal-text-test \
-        canopy-file-manager-backend-test canopy-classic-spike --parallel "$JOBS"
+        canopy-file-manager-backend-test $RUST_BUILD_TARGETS \
+        canopy-classic-spike --parallel "$JOBS"
 else
     note "BUILD: skipped (--no-build), verifying the existing binaries are not stale"
 fi
 
 QTESTS=(canopy-safe-uri-open-test canopy-single-instance-test \
         canopy-dock-refusal-text-test canopy-file-manager-backend-test)
-for test_name in "${QTESTS[@]}"; do
+# The Rust probes are binaries too, so --no-build must not hide a stale one.
+for test_name in "${QTESTS[@]}" $RUST_BIN_TESTS; do
     exe="$BUILD_DIR/$test_name"
     [ -f "$exe" ] || exe="$BUILD_DIR/$test_name.exe"
     [ -f "$exe" ] || die "expected binary $test_name was not produced in $BUILD_DIR"
@@ -268,7 +291,9 @@ for test_name in "${QTESTS[@]}"; do
         "$SOURCE_ROOT/prototype/classic/tests/DockRefusalTextTest.cpp" \
         "$SOURCE_ROOT/prototype/classic/SingleInstanceGuard.cpp" \
         "$SOURCE_ROOT/prototype/classic/SingleInstanceGuard.h" \
-        "$SOURCE_ROOT/prototype/classic/tests/SingleInstanceGuardTest.cpp"; do
+        "$SOURCE_ROOT/prototype/classic/tests/SingleInstanceGuardTest.cpp" \
+        "$SOURCE_ROOT/prototype/classic/tests/RustLaunchProbe.cpp" \
+        "$SOURCE_ROOT/prototype/classic/tests/RustLaunchTableProbe.cpp"; do
         if [ -f "$input" ] && [ "$input" -nt "$exe" ]; then
             die "$test_name is older than $input; rerun without --no-build"
         fi
@@ -292,10 +317,16 @@ CTEST_JUNIT="$ARTIFACTS/ctest-junit.xml"
 JUNIT_ARG=$(to_native "$CTEST_JUNIT")
 rm -f "$CTEST_JUNIT"
 
-note "CTEST: canopy-safe-uri-open-test, canopy_single_instance_guard, canopy-dock-refusal-text-test, canopy-file-manager-backend-test"
+CTEST_PATTERN="^(canopy-safe-uri-open-test|canopy_single_instance_guard|canopy-dock-refusal-text-test|canopy-file-manager-backend-test"
+if [ -n "$RUST_CTEST_NAMES" ]; then
+    CTEST_PATTERN="$CTEST_PATTERN|$(printf '%s' "$RUST_CTEST_NAMES" | tr ' ' '|')"
+fi
+CTEST_PATTERN="$CTEST_PATTERN)\$"
+
+note "CTEST: $CTEST_PATTERN"
 ctest_rc=0
 ( cd "$BUILD_DIR" && ctest -V \
-    -R '^(canopy-safe-uri-open-test|canopy_single_instance_guard|canopy-dock-refusal-text-test|canopy-file-manager-backend-test)$' \
+    -R "$CTEST_PATTERN" \
     --output-junit "$JUNIT_ARG" ) >"$CTEST_LOG" 2>&1 || ctest_rc=$?
 cat "$CTEST_LOG"
 
@@ -306,7 +337,8 @@ fi
 
 # ctest names, not binary names: the guard is that every registered test ran.
 CTEST_NAMES=(canopy-safe-uri-open-test canopy_single_instance_guard \
-             canopy-dock-refusal-text-test canopy-file-manager-backend-test)
+             canopy-dock-refusal-text-test canopy-file-manager-backend-test \
+             $RUST_CTEST_NAMES)
 python3 - "$JUNIT_ARG" "${CTEST_NAMES[@]}" \
     <<'PY' || die "ctest results did not satisfy the gate (see $CTEST_LOG)"
 import sys

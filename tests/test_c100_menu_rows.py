@@ -479,21 +479,43 @@ class TraversalTests(unittest.TestCase):
         self.assertEqual(len(rows.rows), 4)
         self.assertEqual(rows.selectable_indices, (0, 3))
 
-    def test_next_skips_separator_and_disabled_row(self):
-        rows = self._rows()
-        self.assertEqual(next_selectable(rows, 0), 3)
+    NEXT_ROWS = (
+        (
+            'test_next_skips_separator_and_disabled_row',
+            0,
+            3,
+        ),
+        (
+            'test_next_wraps_to_first_selectable',
+            3,
+            0,
+        ),
+    )
 
-    def test_previous_skips_separator_and_disabled_row(self):
-        rows = self._rows()
-        self.assertEqual(previous_selectable(rows, 3), 0)
+    def test_next_rows(self):
+        for label, *row in self.NEXT_ROWS:
+            with self.subTest(label):
+                rows = self._rows()
+                self.assertEqual(next_selectable(rows, row[0]), row[1])
 
-    def test_next_wraps_to_first_selectable(self):
-        rows = self._rows()
-        self.assertEqual(next_selectable(rows, 3), 0)
+    PREVIOUS_ROWS = (
+        (
+            'test_previous_skips_separator_and_disabled_row',
+            3,
+            0,
+        ),
+        (
+            'test_previous_wraps_to_last_selectable',
+            0,
+            3,
+        ),
+    )
 
-    def test_previous_wraps_to_last_selectable(self):
-        rows = self._rows()
-        self.assertEqual(previous_selectable(rows, 0), 3)
+    def test_previous_rows(self):
+        for label, *row in self.PREVIOUS_ROWS:
+            with self.subTest(label):
+                rows = self._rows()
+                self.assertEqual(previous_selectable(rows, row[0]), row[1])
 
     def test_first_starts_on_the_first_selectable_row(self):
         rows = self._rows()

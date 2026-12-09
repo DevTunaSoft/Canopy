@@ -267,35 +267,36 @@ class PlanTest(unittest.TestCase):
     def tearDownClass(cls) -> None:
         shutil.rmtree(cls.tmp, ignore_errors=True)
 
-    def test_primary_worktree_is_never_touched(self) -> None:
-        d = self.decisions[path_key(self.fx.repo)]
-        self.assertEqual((d.action, d.rule), (wr.KEEP, "primary"))
+    KEEP_ROWS = (
+        ("test_primary_worktree_is_never_touched",
+         "repo", wr.KEEP, "primary"),
+        ("test_locked_is_kept_even_though_clean_and_merged",
+         "locked", wr.KEEP, "locked"),
+        ("test_local_branch_is_skipped_by_default",
+         "branch", wr.SKIP, "local-branch"),
+        ("test_unmerged_tip_is_kept",
+         "unmerged", wr.KEEP, "unmerged"),
+        ("test_tracked_edit_is_kept",
+         "dirty", wr.KEEP, "dirty-tracked"),
+        ("test_fresh_build_marker_is_kept",
+         "busy", wr.KEEP, "active-build"),
+    )
 
-    def test_locked_is_kept_even_though_clean_and_merged(self) -> None:
-        d = self.decisions[path_key(self.fx.locked)]
-        self.assertEqual((d.action, d.rule), (wr.KEEP, "locked"))
+    def test_keep_rows(self) -> None:
+        for label, attribute, action, rule in self.KEEP_ROWS:
+            with self.subTest(label):
+                d = self.decisions[path_key(getattr(self.fx, attribute))]
+                self.assertEqual((d.action, d.rule), (action, rule))
 
     def test_clean_merged_detached_is_removable(self) -> None:
         d = self.decisions[path_key(self.fx.detached)]
         self.assertEqual((d.action, d.rule), (wr.REMOVE, "clean-merged"))
         self.assertFalse(d.force)
 
-    def test_local_branch_is_skipped_by_default(self) -> None:
-        d = self.decisions[path_key(self.fx.branch)]
-        self.assertEqual((d.action, d.rule), (wr.SKIP, "local-branch"))
-
     def test_local_branch_is_removable_only_with_the_flag(self) -> None:
         allowed = self.fx.plan("--local-branches")
         d = allowed[path_key(self.fx.branch)]
         self.assertEqual((d.action, d.rule), (wr.REMOVE, "clean-merged"))
-
-    def test_unmerged_tip_is_kept(self) -> None:
-        d = self.decisions[path_key(self.fx.unmerged)]
-        self.assertEqual((d.action, d.rule), (wr.KEEP, "unmerged"))
-
-    def test_tracked_edit_is_kept(self) -> None:
-        d = self.decisions[path_key(self.fx.dirty)]
-        self.assertEqual((d.action, d.rule), (wr.KEEP, "dirty-tracked"))
 
     def test_untracked_source_is_kept(self) -> None:
         d = self.decisions[path_key(self.fx.untracked)]
@@ -307,10 +308,6 @@ class PlanTest(unittest.TestCase):
         self.assertEqual((d.action, d.rule), (wr.REMOVE, "clean-merged"))
         self.assertTrue(d.force)
         self.assertIn("build/", d.detail)
-
-    def test_fresh_build_marker_is_kept(self) -> None:
-        d = self.decisions[path_key(self.fx.busy)]
-        self.assertEqual((d.action, d.rule), (wr.KEEP, "active-build"))
 
     def test_crlf_only_difference_is_not_uncommitted_work(self) -> None:
         d = self.decisions[path_key(self.fx.crlf)]

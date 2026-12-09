@@ -261,22 +261,20 @@ class RefusalTests(unittest.TestCase):
 class DismissalInputTests(unittest.TestCase):
     """Every documented dismissal shape is applied, and only when due."""
 
-    def test_set_of_identities(self):
-        decision = tick(one_row(), {ident("m1")}, 100.0)
-        self.assertEqual(decision.document["total"], 0)
+    DISMISSAL_SHAPE_ROWS = (
+        ("test_set_of_identities", lambda: {ident("m1")}, 0),
+        ("test_mapping_of_identity_to_true", lambda: {ident("m1"): True}, 0),
+        ("test_mapping_false_does_not_dismiss", lambda: {ident("m1"): False}, 1),
+        ("test_list_of_records", lambda: [{"identity": ident("m1")}], 0),
+        ("test_mapping_record_value_honours_its_clock",
+         lambda: {ident("m1"): {"at": 200}}, 1),
+    )
 
-    def test_mapping_of_identity_to_true(self):
-        decision = tick(one_row(), {ident("m1"): True}, 100.0)
-        self.assertEqual(decision.document["total"], 0)
-
-    def test_mapping_false_does_not_dismiss(self):
-        decision = tick(one_row(), {ident("m1"): False}, 100.0)
-        self.assertEqual(decision.document["total"], 1)
-
-    def test_list_of_records(self):
-        decision = tick(
-            one_row(), [{"identity": ident("m1")}], 100.0)
-        self.assertEqual(decision.document["total"], 0)
+    def test_dismissal_shape_rows(self):
+        for label, dismissed, expected_total in self.DISMISSAL_SHAPE_ROWS:
+            with self.subTest(label):
+                decision = tick(one_row(), dismissed(), 100.0)
+                self.assertEqual(decision.document["total"], expected_total)
 
     def test_store_like_handle(self):
         class Store:

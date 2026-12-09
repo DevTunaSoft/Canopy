@@ -426,8 +426,9 @@ def main_cpp_read_bounded(path, limit):
     below asserted that refusal still shipped -- a deliberate defect pin whose
     own docstring said it must be inverted, not deleted, once the reader was
     fixed. The reader is fixed (#1035): the path is opened, ``limit + 1`` bytes
-    are read, and the decision is taken on the bytes that came back, so this
-    transcription is inverted with it.
+    are read, and the decision is taken on the bytes that came back -- an
+    over-limit read is truncation with a usable prefix, so this transcription
+    is inverted with it.
     """
     info = os.stat(path)
     if not stat.S_ISREG(info.st_mode):
@@ -435,7 +436,7 @@ def main_cpp_read_bounded(path, limit):
     with open(path, "rb") as handle:
         data = handle.read(limit + 1)
     if len(data) > limit:
-        return "", "file-too-large"
+        return data[:limit].decode("ascii"), "truncated"
     return data.decode("ascii"), ""
 
 
@@ -505,8 +506,8 @@ class FallbackDefectsStillReproduce(ProviderCase):
         source = MAIN_CPP.read_text(encoding="utf-8")
         self.assertIn("const QFileInfo info(path);", source)
         self.assertNotIn("if (info.size() > limit)", source)
-        self.assertIn("if (data.size() > limit)", source)
-        self.assertIn("file-too-large", source)
+        self.assertIn("data.size() > limit", source)
+        self.assertIn("truncated", source)
         value = os.path.join(self.root, "capacity")
         with open(value, "wb") as handle:
             handle.write(b"100\n")
@@ -520,16 +521,19 @@ class FallbackDefectsStillReproduce(ProviderCase):
         self.assertEqual(reason, "")
         self.assertEqual(text, "100\n")
 
-    def test_the_byte_bound_still_refuses_an_over_limit_value(self):
+    def test_the_byte_bound_reports_an_over_limit_value_as_truncation(self):
         # The other half of the inversion: dropping the st_size refusal must not
-        # drop the bound itself. A value longer than the cap is still refused,
-        # on the bytes returned.
+        # drop the bound itself. A value longer than the cap comes back as the
+        # prefix that was read, with truncation on its own reason axis.
         value = os.path.join(self.root, "long-capacity")
         with open(value, "wb") as handle:
             handle.write(b"100\n" + b"0" * 32)
         text, reason = main_cpp_read_bounded(value, 16)
-        self.assertEqual(text, "")
-        self.assertEqual(reason, "file-too-large")
+        # The bound returns the 16-byte prefix that was read, not the whole
+        # 36-byte file and not an empty refusal.
+        self.assertEqual(len(text), 16)
+        self.assertTrue(text.startswith("100\n"))
+        self.assertEqual(reason, "truncated")
 
     def test_the_stat_size_guard_is_absent_from_the_python_mirror(self):
         # Documents the boundary honestly: the Python v1 read counts bytes

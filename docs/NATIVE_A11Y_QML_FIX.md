@@ -38,12 +38,12 @@ Four HOLD causes are closed here without touching `PreviewWindow.qml`,
 | --- | --- | --- |
 | `prototype/classic/ShellMenuBar.qml` | Two non-visual `Shortcut` items (`Alt+W`, `Alt+H`) calling the existing `windowMenu.open()` / `helpMenu.open()` proxies. | None. No geometry, artwork or binding change. |
 | `prototype/classic/ShellMenuPopupSet.qml` | `Accessible.name: text` on the secondary menu-item `Label`. | None. |
-| `prototype/classic/QuickControlsOverlay.qml` | Names/descriptions on the subheading, per-domain title, host-status label and both button content labels. | None. |
+| `prototype/classic/QuickControlsOverlay.qml` | `Accessible.name: text` on the disclosure line; `Accessible.name` + `Accessible.description` on the panel subheading. The state badge keeps the name/description it already shipped, and the per-domain title, host-status line and both button content labels stay unannotated (see "Double announcement" below). | None. |
 | `prototype/classic/SettingsPanel.qml` | Names/descriptions on the subheading, row title and all three button content labels. | None. |
 | `docs/NATIVE_A11Y_QML_FIX.md` | This record. | n/a |
 | `scratch/native_a11y_qml/**` | Static gate, exact blocker probe, root-cause notes, logs. | n/a |
 
-14 accessibility-only lines added; zero visual lines added, removed or
+9 accessibility-only lines added; zero visual lines added, removed or
 reordered. `Theme.qml`, `Main.qml`, `PreviewWindow.qml`, `CMakeLists.txt`,
 `main.cpp` and `prototype/classic/assets/**` are untouched. The approved
 identity markers are `barHeight: 32`, `dockSize: 88`, `dockPadding: 12` and
@@ -53,6 +53,52 @@ and is withdrawn. The rendered-input projection of both owned panels — every
 `Accessible.*` line removed — is byte-identical to the base, which is the
 honest visual-lock proof here. Tux launcher, wallpaper and the eight approved
 icons are unchanged.
+
+## Double announcement found and fixed (this revision)
+
+The first revision annotated four row nodes inside a single quick-controls row, so
+one state change had more than one announcement path. That is a real defect in
+the change, not a stale test: `tests/test_classic_quick_controls_a11y.py` has
+carried the contract since #1012 that the status sentence is announced by
+exactly one node, from `quickControls.statusFor(modelData)`, that the row title
+is announced once (the row name is `<title> quick control`), and that a
+`Button`'s `background`/`contentItem` parts stay silent so the button is not
+read twice.
+
+Three separate duplications:
+
+1. `canopyQuickStatus` was given `Accessible.name: text` plus
+   `Accessible.description: <title> + " host status"`. The Label's visible text
+   is already its accessible name, and in the read-only state the badge's
+   `stateDetailFor` description is the *same* sentence, so the status was spoken
+   twice (a third time with the added name).
+2. The per-domain title Label was given `Accessible.name: text`, while the row
+   already announces `<title> quick control`.
+3. Both button `contentItem` Labels were given `Accessible.name: text`, while
+   each `Button` already announces its own name (`Open <title> settings`,
+   `<title> control` + `disclosureFor`).
+
+Fix, in the product QML only — five annotation lines removed, none added:
+
+- `canopyQuickStatus` keeps its `text: quickControls.statusFor(modelData)` and
+  carries no `Accessible.name`/`Accessible.description`;
+- the per-domain title Label and both button content Labels carry no name;
+- nothing the change exists for was dropped: the disclosure line keeps
+  `Accessible.name: text`, the panel subheading keeps its name and
+  `Host-reported status; unavailable controls stay disabled` description, the
+  state badge keeps `text + " — " + title` with its `stateDetailFor`
+  description, both buttons keep their own names/descriptions, and every
+  `SettingsPanel.qml` name/description is untouched.
+
+No test was edited. `tests.test_classic_quick_controls_a11y` passes forward and
+in reverse over the shipped overlay.
+
+`scratch/native_a11y_qml/verify_owned_a11y_qml.py`, its JSON and the logs in this
+directory remain the record of the verified pre-rebase tree `906181cd`: that
+script diffs against `ec910d7a` and the integration merge this branch now
+carries makes every trunk file "changed" for it, so it is not re-run or
+re-labelled at this head. The authoritative contract for the sentence above is
+the test module, not the scratch gate.
 
 ## Defect status
 

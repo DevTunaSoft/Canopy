@@ -26,6 +26,7 @@ except ImportError:  # pragma: no cover - only the direct-script path
 # pinned in tests/test_c100_subprocess_bounds.py (MEASUREMENTS).
 CHILD_TIMEOUT_SECONDS = 30
 
+from tests.subtest_tables_support import require_each, require_values
 from tools.qa import frame_measure as fm
 from tools.qa.visual_regression import encode_png
 
@@ -62,20 +63,6 @@ def with_ring(width, height, block, colour=(255, 255, 255), ring_colour=(5, 5, 5
             index = (row * width + column) * 3
             buffer[index:index + 3] = bytes(colour)
     return bytes(buffer)
-
-
-def require_each(case, container, needles):
-    """Assert every needle appears in ``container`` (one subTest row each)."""
-    for needle in needles:
-        with case.subTest(needle=needle):
-            case.assertIn(needle, container)
-
-
-def require_values(case, view, rows):
-    """Assert ``view[key]`` equals each table value (one subTest row each)."""
-    for key, value in rows:
-        with case.subTest(key=key):
-            case.assertEqual(view[key], value)
 
 
 class FrameTestCase(unittest.TestCase):
@@ -330,17 +317,55 @@ class SizeAndFormatRefusals(FrameTestCase):
         after = self.write("after.png", 10, 11, rgb(10, 11))
         self.refused(before, after, fm.SIZE_MISMATCH, region=(0, 0, 5, 5))
 
-    def test_truncated_png_is_refused(self):
-        data = encode_png(10, 10, "RGB", rgb(10, 10))
-        before = self.write("before.png", 10, 10, rgb(10, 10))
-        after = self.write_bytes("after.png", data[:-12])  # drop IEND
-        self.refused(before, after, fm.TRUNCATED, region=(0, 0, 5, 5))
+    TRUNCATED_ROWS = (
+        (
+            'test_truncated_png_is_refused',
+            10,
+            10,
+            'RGB',
+            10,
+            10,
+            'before.png',
+            10,
+            10,
+            10,
+            10,
+            'after.png',
+            12,
+            0,
+            0,
+            5,
+            5,
+        ),
+        (
+            'test_truncated_idat_is_refused',
+            16,
+            16,
+            'RGB',
+            16,
+            16,
+            'before.png',
+            16,
+            16,
+            16,
+            16,
+            'after.png',
+            40,
+            0,
+            0,
+            5,
+            5,
+        ),
+    )
 
-    def test_truncated_idat_is_refused(self):
-        data = encode_png(16, 16, "RGB", rgb(16, 16))
-        before = self.write("before.png", 16, 16, rgb(16, 16))
-        after = self.write_bytes("after.png", data[:-40])
-        self.refused(before, after, fm.TRUNCATED, region=(0, 0, 5, 5))
+    def test_truncated_rows(self):
+        for label, *row in self.TRUNCATED_ROWS:
+            with self.subTest(label):
+                self.setUp()
+                data = encode_png(row[0], row[1], row[2], rgb(row[3], row[4]))
+                before = self.write(row[5], row[6], row[7], rgb(row[8], row[9]))
+                after = self.write_bytes(row[10], data[:-row[11]])
+                self.refused(before, after, fm.TRUNCATED, region=(row[12], row[13], row[14], row[15]))
 
     def test_non_png_is_refused(self):
         before = self.write("before.png", 10, 10, rgb(10, 10))
@@ -352,15 +377,50 @@ class SizeAndFormatRefusals(FrameTestCase):
         self.refused(before, self.root / "absent.png", fm.MISSING_FILE,
                      region=(0, 0, 5, 5))
 
-    def test_oversize_width_is_refused(self):
-        before = self.write("before.png", 4, 4, rgb(4, 4))
-        after = self.write("after.png", 4097, 1, rgb(4097, 1))
-        self.refused(before, after, fm.OVERSIZE, region=(0, 0, 1, 1))
+    OVERSIZE_ROWS = (
+        (
+            'test_oversize_width_is_refused',
+            'before.png',
+            4,
+            4,
+            4,
+            4,
+            'after.png',
+            4097,
+            1,
+            4097,
+            1,
+            0,
+            0,
+            1,
+            1,
+        ),
+        (
+            'test_oversize_height_is_refused',
+            'before.png',
+            4,
+            4,
+            4,
+            4,
+            'after.png',
+            1,
+            4097,
+            1,
+            4097,
+            0,
+            0,
+            1,
+            1,
+        ),
+    )
 
-    def test_oversize_height_is_refused(self):
-        before = self.write("before.png", 4, 4, rgb(4, 4))
-        after = self.write("after.png", 1, 4097, rgb(1, 4097))
-        self.refused(before, after, fm.OVERSIZE, region=(0, 0, 1, 1))
+    def test_oversize_rows(self):
+        for label, *row in self.OVERSIZE_ROWS:
+            with self.subTest(label):
+                self.setUp()
+                before = self.write(row[0], row[1], row[2], rgb(row[3], row[4]))
+                after = self.write(row[5], row[6], row[7], rgb(row[8], row[9]))
+                self.refused(before, after, fm.OVERSIZE, region=(row[10], row[11], row[12], row[13]))
 
     def test_max_dimension_itself_is_accepted(self):
         before = self.write("before.png", 4096, 1, rgb(4096, 1))
@@ -378,23 +438,79 @@ class SizeAndFormatRefusals(FrameTestCase):
 
 
 class ColourModes(FrameTestCase):
-    def test_rgb_and_rgba_compare_with_opaque_alpha(self):
-        before = self.write("before.png", 4, 4, rgb(4, 4, (200, 100, 50)))
-        after = self.write("after.png", 4, 4, rgba(4, 4, (200, 100, 50, 255)), mode="RGBA")
-        metrics = self.report(before, after, region=(0, 0, 4, 4))["metrics"]
-        self.assertEqual(metrics["pixels_differing"], 0)
+    RGB_ROWS = (
+        (
+            'test_rgb_and_rgba_compare_with_opaque_alpha',
+            'before.png',
+            4,
+            4,
+            4,
+            4,
+            200,
+            100,
+            50,
+            'after.png',
+            4,
+            4,
+            4,
+            4,
+            200,
+            100,
+            50,
+            255,
+            'RGBA',
+            0,
+            0,
+            4,
+            4,
+            'metrics',
+            'pixels_differing',
+            0,
+        ),
+        (
+            'test_rgb_frame_against_transparent_rgba_is_a_difference',
+            'before.png',
+            2,
+            2,
+            2,
+            2,
+            0,
+            0,
+            0,
+            'after.png',
+            2,
+            2,
+            2,
+            2,
+            0,
+            0,
+            0,
+            0,
+            'RGBA',
+            0,
+            0,
+            2,
+            2,
+            'metrics',
+            'max_delta',
+            255,
+        ),
+    )
+
+    def test_rgb_rows(self):
+        for label, *row in self.RGB_ROWS:
+            with self.subTest(label):
+                self.setUp()
+                before = self.write(row[0], row[1], row[2], rgb(row[3], row[4], (row[5], row[6], row[7])))
+                after = self.write(row[8], row[9], row[10], rgba(row[11], row[12], (row[13], row[14], row[15], row[16])), mode=row[17])
+                metrics = self.report(before, after, region=(row[18], row[19], row[20], row[21]))[row[22]]
+                self.assertEqual(metrics[row[23]], row[24])
 
     def test_rgba_alpha_change_is_measured(self):
         before = self.write("before.png", 2, 2, rgba(2, 2, (0, 0, 0, 255)), mode="RGBA")
         after = self.write("after.png", 2, 2, rgba(2, 2, (0, 0, 0, 128)), mode="RGBA")
         metrics = self.report(before, after, region=(0, 0, 2, 2))["metrics"]
         require_values(self, metrics, (("max_delta", 127), ("pixels_differing", 4)))
-
-    def test_rgb_frame_against_transparent_rgba_is_a_difference(self):
-        before = self.write("before.png", 2, 2, rgb(2, 2, (0, 0, 0)))
-        after = self.write("after.png", 2, 2, rgba(2, 2, (0, 0, 0, 0)), mode="RGBA")
-        metrics = self.report(before, after, region=(0, 0, 2, 2))["metrics"]
-        self.assertEqual(metrics["max_delta"], 255)
 
 
 class JsonSchema(FrameTestCase):

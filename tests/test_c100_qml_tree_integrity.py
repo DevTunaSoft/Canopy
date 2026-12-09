@@ -613,45 +613,24 @@ class CleanTreeTests(_Fixture):
         )
         self.assertEqual(report.id_references, 1)
 
-    def test_property_signal_function_and_local_names_resolve(self):
-        self.clean(
-            ("Main.qml", """\
-import QtQuick
+    PROPERTY_SIGNAL_FUNCTION_AND_LOCAL_NAMES_RESOLVE_ROWS = (
+        (
+            'test_property_signal_function_and_local_names_resolve',
+            'Main.qml',
+            'import QtQuick\n\nItem {\n    id: root\n    property var payload: ({ "alpha": 1 })\n    signal changed(string reason)\n\n    function apply(reason) {\n        let summary = payload.name\n        for (const entry of payload) {\n            if (entry.alpha === reason)\n                changed(reason)\n        }\n        return summary.length\n    }\n\n    onWidthChanged: apply("resize")\n}\n',
+        ),
+        (
+            'test_builtin_grouped_properties_and_parent_resolve',
+            'Main.qml',
+            'import QtQuick\n\nItem {\n    id: root\n    Rectangle {\n        anchors.fill: parent\n        font.pixelSize: 12\n        border.width: 1\n    }\n}\n',
+        ),
+    )
 
-Item {
-    id: root
-    property var payload: ({ "alpha": 1 })
-    signal changed(string reason)
-
-    function apply(reason) {
-        let summary = payload.name
-        for (const entry of payload) {
-            if (entry.alpha === reason)
-                changed(reason)
-        }
-        return summary.length
-    }
-
-    onWidthChanged: apply("resize")
-}
-"""),
-        )
-
-    def test_builtin_grouped_properties_and_parent_resolve(self):
-        self.clean(
-            ("Main.qml", """\
-import QtQuick
-
-Item {
-    id: root
-    Rectangle {
-        anchors.fill: parent
-        font.pixelSize: 12
-        border.width: 1
-    }
-}
-"""),
-        )
+    def test_property_signal_function_and_local_names_resolve_rows(self):
+        for label, *row in self.PROPERTY_SIGNAL_FUNCTION_AND_LOCAL_NAMES_RESOLVE_ROWS:
+            with self.subTest(label):
+                self.setUp()
+                self.clean((row[0], row[1]))
 
 
 class UnknownIdTests(_Fixture):
@@ -674,53 +653,56 @@ Item {
         self.assertEqual(report.findings[0].path, "Main.qml")
         self.assertIn("ghost", report.findings[0].detail)
 
-    def test_unknown_id_in_binding_expression_fails(self):
-        self.write(
-            "Main.qml",
-            """\
-import QtQuick
-
-Item {
-    width: limit.availableWidth
-    height: 10
-}
-""",
-        )
-        report = analyze_tree(self.root)
-        self.assert_only(report, "unknown_id", 4)
-
-    def test_host_context_property_is_allowed(self):
-        self.clean(
-            ("Main.qml", """\
-import QtQuick
-
-Item {
-    width: canopyApprovedMode ? 1 : 0
-    height: canopyLandscapeWallpaperUrl.length
-}
-"""),
-        )
-
-    def test_unregistered_canopy_name_still_fails(self):
+    UNKNOWN_ID_IN_BINDING_EXPRESSION_FAILS_ROWS = (
+        (
+            'test_unknown_id_in_binding_expression_fails',
+            'Main.qml',
+            'import QtQuick\n\nItem {\n    width: limit.availableWidth\n    height: 10\n}\n',
+            'unknown_id',
+            4,
+        ),
         # A blanket "canopy* is host-injected" skip would hide this typo.
-        self.write(
-            "Main.qml",
-            "import QtQuick\n\nItem {\n    width: canopyNotRegistered.value\n}\n",
-        )
-        report = analyze_tree(self.root)
-        self.assert_only(report, "unknown_id", 4)
+        (
+            'test_unregistered_canopy_name_still_fails',
+            'Main.qml',
+            'import QtQuick\n\nItem {\n    width: canopyNotRegistered.value\n}\n',
+            'unknown_id',
+            4,
+        ),
+    )
+
+    def test_unknown_id_in_binding_expression_fails_rows(self):
+        for label, *row in self.UNKNOWN_ID_IN_BINDING_EXPRESSION_FAILS_ROWS:
+            with self.subTest(label):
+                self.setUp()
+                self.write(row[0], row[1])
+                report = analyze_tree(self.root)
+                self.assert_only(report, row[2], row[3])
+
+    HOST_CONTEXT_PROPERTY_IS_ALLOWED_ROWS = (
+        (
+            'test_host_context_property_is_allowed',
+            'Main.qml',
+            'import QtQuick\n\nItem {\n    width: canopyApprovedMode ? 1 : 0\n    height: canopyLandscapeWallpaperUrl.length\n}\n',
+        ),
+        (
+            'test_id_reference_inside_line_comment_is_ignored',
+            'Main.qml',
+            'import QtQuick\n\nItem {\n    // ghost.width is only a comment\n    height: 3\n}\n',
+        ),
+    )
+
+    def test_host_context_property_is_allowed_rows(self):
+        for label, *row in self.HOST_CONTEXT_PROPERTY_IS_ALLOWED_ROWS:
+            with self.subTest(label):
+                self.setUp()
+                self.clean((row[0], row[1]))
 
     def test_dotted_text_inside_string_literal_is_ignored(self):
         report = self.clean(
             ("Main.qml", 'import QtQuick\n\nItem {\n    objectName: "ghost.property"\n}\n')
         )
         self.assertEqual(report.id_references, 0)
-
-    def test_id_reference_inside_line_comment_is_ignored(self):
-        self.clean(
-            ("Main.qml", "import QtQuick\n\nItem {\n    // ghost.width is only a comment\n"
-                         "    height: 3\n}\n"),
-        )
 
 
 class IdDeclarationTests(_Fixture):
@@ -742,36 +724,28 @@ Item {
         self.assert_only(report, "duplicate_id", 6)
         self.assertIn("line 4", report.findings[0].detail)
 
-    def test_id_and_property_with_same_name_is_not_duplicate(self):
-        report = self.clean(
-            ("Main.qml", """\
-import QtQuick
-
-Item {
-    id: panel
-    property int panelCount: 1
-    width: panelCount
-}
-"""),
-        )
-        self.assertEqual(report.ids_declared, 1)
-
-    def test_js_object_key_named_id_is_not_a_declaration(self):
+    ID_AND_PROPERTY_WITH_SAME_NAME_IS_NOT_DUPLICATE_ROWS = (
+        (
+            'test_id_and_property_with_same_name_is_not_duplicate',
+            'Main.qml',
+            'import QtQuick\n\nItem {\n    id: panel\n    property int panelCount: 1\n    width: panelCount\n}\n',
+            1,
+        ),
         # `id: item.id` is a record field, not a QML id.
-        report = self.clean(
-            ("Main.qml", """\
-import QtQuick
+        (
+            'test_js_object_key_named_id_is_not_a_declaration',
+            'Main.qml',
+            'import QtQuick\n\nItem {\n    id: root\n    function copy(item) {\n        return { id: item.id, label: item.label }\n    }\n    width: root.height\n}\n',
+            1,
+        ),
+    )
 
-Item {
-    id: root
-    function copy(item) {
-        return { id: item.id, label: item.label }
-    }
-    width: root.height
-}
-"""),
-        )
-        self.assertEqual(report.ids_declared, 1)
+    def test_id_and_property_with_same_name_is_not_duplicate_rows(self):
+        for label, *row in self.ID_AND_PROPERTY_WITH_SAME_NAME_IS_NOT_DUPLICATE_ROWS:
+            with self.subTest(label):
+                self.setUp()
+                report = self.clean((row[0], row[1]))
+                self.assertEqual(report.ids_declared, row[2])
 
 
 class ImportTests(_Fixture):
@@ -1062,4 +1036,3 @@ def _all_type_usages(root):
 
 if __name__ == "__main__":
     unittest.main()
-

@@ -58,11 +58,31 @@ class WorkingDirectoryPolicyTests(unittest.TestCase):
         self.assertEqual(decision.reason, "RELATIVE_PATH")
 
     # Missing directories: an explicit directory that does not exist is refused.
-    def test_missing_directory_rejected(self):
-        decision = self.evaluate("/home/user/gone")
-        self.assertEqual(decision.status, "REJECTED")
-        self.assertEqual(decision.reason, "MISSING_DIRECTORY")
-        self.assertIsNone(decision.path)
+    MISSING_DIRECTORY_REJECTED_ROWS = (
+        # Missing directories: an explicit directory that does not exist is refused.
+        (
+            'test_missing_directory_rejected',
+            '/home/user/gone',
+            'REJECTED',
+            'MISSING_DIRECTORY',
+        ),
+        # "/home/user2/docs" starts with the root string but is outside it.
+        (
+            'test_sibling_prefix_root_not_allowed',
+            '/home/user2/docs',
+            'REJECTED',
+            'OUTSIDE_ALLOWED_ROOT',
+        ),
+    )
+
+    def test_missing_directory_rejected_rows(self):
+        for label, *row in self.MISSING_DIRECTORY_REJECTED_ROWS:
+            with self.subTest(label):
+                self.setUp()
+                decision = self.evaluate(row[0])
+                self.assertEqual(decision.status, row[1])
+                self.assertEqual(decision.reason, row[2])
+                self.assertIsNone(decision.path)
 
     def test_existing_file_is_not_a_directory(self):
         self.fs.directories = frozenset((ROOT,))
@@ -76,13 +96,27 @@ class WorkingDirectoryPolicyTests(unittest.TestCase):
         self.assertEqual(decision.reason, "UNSAFE_INHERITANCE")
         self.assertIsNone(decision.path)
 
-    def test_unsafe_inheritance_missing_cwd_rejected(self):
-        decision = self.evaluate(None, inherited="/gone/dir")
-        self.assertEqual(decision.reason, "UNSAFE_INHERITANCE")
+    UNSAFE_INHERITANCE_ROWS = (
+        (
+            'test_unsafe_inheritance_missing_cwd_rejected',
+            None,
+            '/gone/dir',
+            'UNSAFE_INHERITANCE',
+        ),
+        (
+            'test_unsafe_inheritance_traversal_rejected',
+            None,
+            '/home/user/../user2/docs',
+            'UNSAFE_INHERITANCE',
+        ),
+    )
 
-    def test_unsafe_inheritance_traversal_rejected(self):
-        decision = self.evaluate(None, inherited="/home/user/../user2/docs")
-        self.assertEqual(decision.reason, "UNSAFE_INHERITANCE")
+    def test_unsafe_inheritance_rows(self):
+        for label, *row in self.UNSAFE_INHERITANCE_ROWS:
+            with self.subTest(label):
+                self.setUp()
+                decision = self.evaluate(row[0], inherited=row[1])
+                self.assertEqual(decision.reason, row[2])
 
     def test_safe_inheritance_allowed(self):
         decision = self.evaluate(None, inherited=HOME)
@@ -100,13 +134,6 @@ class WorkingDirectoryPolicyTests(unittest.TestCase):
 
     def test_root_itself_allowed(self):
         self.assertEqual(self.evaluate(ROOT).path, ROOT)
-
-    def test_sibling_prefix_root_not_allowed(self):
-        # "/home/user2/docs" starts with the root string but is outside it.
-        decision = self.evaluate("/home/user2/docs")
-        self.assertEqual(decision.status, "REJECTED")
-        self.assertEqual(decision.reason, "OUTSIDE_ALLOWED_ROOT")
-        self.assertIsNone(decision.path)
 
     def test_explicit_traversal_rejected(self):
         decision = self.evaluate("/home/user/../user2/docs")

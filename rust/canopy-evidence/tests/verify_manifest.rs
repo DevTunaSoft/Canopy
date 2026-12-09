@@ -687,6 +687,13 @@ fn a_missing_manifest_file_or_a_file_as_root_is_refused() {
         Refusal::NotADirectory { .. } => {}
         other => panic!("unexpected refusal: {other:?}"),
     }
+
+    // This refusal also covers a root that is not there at all; the sentence
+    // must not claim an absent root is a file.
+    let missing = dir.path().join("no-such-capture-dir");
+    let refusal = refusal(verify_dir(&missing));
+    let text = refusal.to_string();
+    assert!(text.contains("does not exist"), "{text}");
 }
 
 #[test]

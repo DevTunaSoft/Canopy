@@ -33,6 +33,7 @@ from canopy_features.notifications.host_event_source import (
     NoticeRecordError,
     TrustedHostEventSource,
 )
+from canopy_features.notifications.panel_model import MAX_ARRIVAL
 
 __all__ = [
     "ALLOWED_TOPICS",
@@ -41,6 +42,7 @@ __all__ = [
     "MAX_JSON_BYTES",
     "MAX_RECORDS",
     "MAX_TITLE_BYTES",
+    "NOTIFICATION_RECORD_KEYS",
     "RECORD_KEYS",
     "SOURCE",
     "HostSnapshot",
@@ -54,12 +56,20 @@ MAX_JSON_BYTES = 65_536
 MAX_ID_BYTES = 64
 MAX_TITLE_BYTES = 120
 MAX_BODY_BYTES = 280
+MAX_APP_BYTES = 64
+MAX_TOPIC_BYTES = 64
 ALLOWED_TOPICS = tuple(sorted(HOST_EVENT_TOPICS))
 if len(ALLOWED_TOPICS) != 4 or PROTOCOL_VERSION != 2:  # pragma: no cover
     raise RuntimeError("host event contract changed; producer must be reviewed")
 
-# Exact projected-record shape; no extra field is copied into the snapshot.
+# Exact projected-record shapes; no extra field is copied into the snapshot.
+# The host-event shape is the trusted event projection. The notification
+# shape adds the sender, the freedesktop category and the arrival time; its
+# ``source`` is still the fixed producer identity, never the application name,
+# and its ``topic`` is display content rather than a bus topic.
 RECORD_KEYS = frozenset({"id", "title", "body", "source", "topic"})
+NOTIFICATION_RECORD_KEYS = frozenset(
+    {"id", "title", "body", "source", "topic", "app", "arrival"})
 _UNSAFE_CATEGORIES = frozenset({"Cc", "Cf", "Cs", "Co", "Cn", "Zl", "Zp"})
 
 
@@ -74,10 +84,20 @@ class _Record:
     body: str
     source: str
     topic: str
+    app: str | None = None
+    arrival: int | None = None
 
     def as_dict(self):
-        return {"id": self.id, "title": self.title, "body": self.body,
-                "source": self.source, "topic": self.topic}
+        record: dict[str, object] = {
+            "id": self.id, "title": self.title, "body": self.body,
+            "source": self.source, "topic": self.topic}
+        # The host-event shape stays exactly five keys. A notification record
+        # adds its display sender and arrival time; neither is ever absent
+        # from that shape, so ``None`` distinguishes the two shapes.
+        if self.app is not None:
+            record["app"] = self.app
+            record["arrival"] = self.arrival
+        return record
 
 
 @dataclass(frozen=True)
@@ -116,7 +136,7 @@ def _bounded_text(value, limit, label, *, nonempty=False):
         encoded_len = len(value.encode("utf-8"))
     except UnicodeError:
         raise SnapshotProducerError("unsafe %s" % label) from None
-    if encoded_len < 1 or encoded_len > limit:
+    if encoded_len > limit or (nonempty and encoded_len < 1):
         raise SnapshotProducerError("unbounded %s" % label)
     return value
 
@@ -131,19 +151,48 @@ def _validate_record(record):
         # secret-bearing TypeError. That is a rejected record, never a raw
         # built-in exception or a chained cause from the public compose().
         raise SnapshotProducerError("record has an unexpected key set") from None
-    if keys != RECORD_KEYS:
+    if keys == RECORD_KEYS:
+        is_notification = False
+    elif keys == NOTIFICATION_RECORD_KEYS:
+        is_notification = True
+    else:
         raise SnapshotProducerError("record has an unexpected key set")
-    topic = record["topic"]
-    if type(topic) is not str or topic not in ALLOWED_TOPICS:
-        raise SnapshotProducerError("unsupported host event topic")
+    # The gate's one identity check: the producer must be the trusted host
+    # bridge. The application name is carried in ``app`` and can never be
+    # compared here, so it cannot impersonate the producer.
     if record["source"] != SOURCE:
         raise SnapshotProducerError("unsupported snapshot source")
+    topic = record["topic"]
+    if type(topic) is not str:
+        raise SnapshotProducerError("invalid record topic")
+    if not is_notification:
+        # A host event is about one of the four approved bus topics.
+        if topic not in ALLOWED_TOPICS:
+            raise SnapshotProducerError("unsupported host event topic")
+        return _Record(
+            id=_bounded_text(record["id"], MAX_ID_BYTES, "record id",
+                             nonempty=True),
+            title=_bounded_text(record["title"], MAX_TITLE_BYTES,
+                                "record title", nonempty=True),
+            body=_bounded_text(record["body"], MAX_BODY_BYTES, "record body",
+                              nonempty=True),
+            source=SOURCE,
+            topic=topic,
+        )
+    # A notification is about a freedesktop category, which the panel draws.
+    # It is bounded display text, not a membership test against the host bus.
+    arrival = record["arrival"]
+    if type(arrival) is not int or not 0 <= arrival <= MAX_ARRIVAL:
+        raise SnapshotProducerError("invalid record arrival")
     return _Record(
-        id=_bounded_text(record["id"], MAX_ID_BYTES, "record id", nonempty=True),
+        id=_bounded_text(record["id"], MAX_ID_BYTES, "record id",
+                         nonempty=True),
         title=_bounded_text(record["title"], MAX_TITLE_BYTES, "record title"),
         body=_bounded_text(record["body"], MAX_BODY_BYTES, "record body"),
         source=SOURCE,
-        topic=topic,
+        topic=_bounded_text(topic, MAX_TOPIC_BYTES, "record topic"),
+        app=_bounded_text(record["app"], MAX_APP_BYTES, "record app"),
+        arrival=arrival,
     )
 
 

@@ -22,10 +22,12 @@ from canopy_features.quick_controls import (
 from canopy_features.system.quick_controls_state import DOMAINS, STATUS_LABELS
 
 ROOT = Path(__file__).resolve().parents[1]
-MAIN = ROOT / "prototype" / "classic" / "main.cpp"
-CMAKE = ROOT / "prototype" / "classic" / "CMakeLists.txt"
-QML = ROOT / "prototype" / "classic" / "QuickControlsOverlay.qml"
-DOC = ROOT / "docs" / "classic-quick-controls-host-state.md"
+MAIN, CMAKE, QML, DOC = (
+    ROOT / "prototype" / "classic" / "main.cpp",
+    ROOT / "prototype" / "classic" / "CMakeLists.txt",
+    ROOT / "prototype" / "classic" / "QuickControlsOverlay.qml",
+    ROOT / "docs" / "classic-quick-controls-host-state.md",
+)
 
 # Fixed tokens the compiled C++ renderer is allowed to emit; every one is an
 # existing token from the pure model, never caller text.
@@ -38,10 +40,12 @@ COMPILED_LABELS = frozenset({
 class CompiledInjectionContractTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.cpp = MAIN.read_text(encoding="utf-8")
-        cls.cmake = CMAKE.read_text(encoding="utf-8")
-        cls.qml = QML.read_text(encoding="utf-8")
-        cls.doc = DOC.read_text(encoding="utf-8")
+        cls.cpp, cls.cmake, cls.qml, cls.doc = (
+            MAIN.read_text(encoding="utf-8"),
+            CMAKE.read_text(encoding="utf-8"),
+            QML.read_text(encoding="utf-8"),
+            DOC.read_text(encoding="utf-8"),
+        )
         start = cls.cpp.index("class QuickControlsHostStateController final")
         end = cls.cpp.index("\n};", start)
         cls.controller = cls.cpp[start:end]
@@ -131,8 +135,10 @@ class CompiledInjectionContractTests(unittest.TestCase):
                 "QObject::connect(&hostStateController,",
                 "&QuickControlsHostStateController::viewChanged,",
                 'setProperty("hostState", QVariant())',
-                'setProperty("hostState",\n                QVariant::fromValue('
-                'static_cast<QObject *>(&hostStateController)))',
+                # The rebind reads the same controller back; the statement is
+                # wrapped differently when it lives one lambda deeper, so this
+                # pins the expression rather than its indentation.
+                'QVariant::fromValue(static_cast<QObject *>(&hostStateController)))',
         ):
             with self.subTest(marker=marker):
                 self.assertIn(marker, cpp)
@@ -147,10 +153,23 @@ class CompiledInjectionContractTests(unittest.TestCase):
                 'QUICK_CONTROLS_HOST_FIXTURE_FAIL: bounded event rejected',
                 'QStringLiteral("Sound on · Volume 42%")',
                 'QStringLiteral("On battery · Brightness 68%")',
-                "QUICK_CONTROLS_HOST_FIXTURE_FAIL: privileged/direct control enabled",
                 "QUICK_CONTROLS_HOST_FIXTURE_FAIL: hostile event accepted",
-                "QUICK_CONTROLS_HOST_FIXTURE_FAIL: hostile event mutated view",
+                "QUICK_CONTROLS_HOST_FIXTURE_FAIL: hostile event mutated the",
                 "QUICK_CONTROLS_HOST_SELF_TEST_PASS",
+                # The row verdict names the fact that disagreed instead of
+                # printing a bare row index and the rendered text, and the
+                # session row's host dependence is a named outcome rather than
+                # an unstated tolerance.
+                'row %1 (%2) rendered \\"%3\\" but %4',
+                "QUICK_CONTROLS_HOST_ROW:",
+                "QUICK_CONTROLS_HOST_SESSION:",
+                # The fixture proves its own non-zero exit by rejecting a
+                # deliberately dishonest row, so the guard cannot be a check
+                # that only ever agrees with itself.
+                "QUICK_CONTROLS_HOST_NEGATIVE_CONTROL: rejected a",
+                "QUICK_CONTROLS_HOST_FIXTURE_FAIL: a dishonest row",
+                "offers a privileged or direct",
+                "CANOPY_SELFTEST_ROW_FAULT",
         ):
             with self.subTest(marker=marker):
                 self.assertIn(marker, self.cpp)

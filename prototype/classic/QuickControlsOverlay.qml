@@ -91,11 +91,12 @@ FocusScope {
     // The vocabulary below is SettingsPanel.qml's read-only vocabulary, quoted
     // verbatim so both panels describe one host in one set of words. A status
     // sentence is never a control disclosure and a control disclosure is never
-    // a status sentence. Trunk's SettingsPanel publishes hostStateSentence()
-    // for the Power row only; the overlay owns the other three status lines.
+    // a status sentence.
     readonly property string readonlyMarker: "Read-only"
     readonly property string statusSourceAbsent:
         "Unavailable — no host status source is connected"
+    readonly property string statusSourceUnreadable:
+        "Unavailable — host status could not be read"
 
     function stateLabel(state) {
         switch (state) {
@@ -265,10 +266,12 @@ FocusScope {
                 + " · " + sessionLockStatement(view)
     }
 
-    // The status half of the row: why there is no status to show. A registered
-    // probe that ran and found nothing is not a read failure — it is the
-    // absence of a network/sound/battery/session observation, and the row says
-    // exactly which one. Only a domain with no trusted adapter at all gets the
+    // The status half of the row: why there is no status to show. Same words
+    // and same order as SettingsPanel.qml's hostStateSentence(), because both
+    // panels are describing the same probe. A registered probe that ran and
+    // found nothing is not a read failure — it is the absence of a
+    // network/sound/battery/session observation, and the row says exactly
+    // which one. Only a domain with no trusted adapter at all gets the
     // "no source is connected" sentence.
     function statusSourceSentence(domain) {
         if (!adapterPresentFor(domain))
@@ -286,7 +289,7 @@ FocusScope {
         case "audio": return "Unavailable — no sound device was observed"
         case "power": return "Unavailable — no battery was observed"
         case "session": return "Unavailable — no session status was observed"
-        default: return "Unavailable — no host status was observed"
+        default: return statusSourceUnreadable
         }
     }
 
@@ -330,6 +333,19 @@ FocusScope {
         if (state === stateAvailable)
             return "Available — the host reports a status and allows this control"
         return sentenceFor(state, domain)
+    }
+
+    // The row's one announcement: the domain, the badge and the status
+    // sentence, in that order, joined by one separator. SettingsPanel.qml's
+    // rowAccessibleName() composes the same three parts in the same order with
+    // the same separator, so one host row is announced one way in both panels.
+    // The row's plain text children are ignored so the composed name is read
+    // once instead of once per label; the badge keeps its own contextual name
+    // ("Read-only — Network"), which says something the row name compresses.
+    function rowAccessibleName(domain) {
+        var parts = [titleFor(domain), stateLabel(stateFor(domain)),
+                     statusFor(domain)]
+        return parts.join(" — ")
     }
 
     // Which reader produced the rows the panel is showing, as the child run
@@ -1185,8 +1201,12 @@ FocusScope {
                     color: "#ffffff"
                     border.width: 1
                     border.color: "#d5e1ec"
-                    Accessible.name: quickControls.titleFor(modelData)
-                            + " quick control"
+                    // One announced node per row: domain, badge and status
+                    // sentence composed once by the panel (see
+                    // rowAccessibleName). The plain text children below are
+                    // ignored so the row is announced once, not three times.
+                    Accessible.name:
+                        quickControls.rowAccessibleName(modelData)
 
                     ColumnLayout {
                         anchors.fill: parent
@@ -1200,6 +1220,7 @@ FocusScope {
                                 color: "#273345"
                                 font.pixelSize: 14
                                 font.weight: Font.DemiBold
+                                Accessible.ignored: true
                             }
                             Label {
                                 objectName: "canopyQuickState"
@@ -1227,6 +1248,9 @@ FocusScope {
                                 text: quickControls.statusFor(modelData)
                                 color: "#537da4"
                                 font.pixelSize: 12
+                                // The row already announces this sentence
+                                // inside its composed name.
+                                Accessible.ignored: true
                             }
                         }
                         Label {

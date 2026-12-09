@@ -375,57 +375,54 @@ class ClassicMenuActionTests(unittest.TestCase):
         with self.assertRaises(AssertionError) as raised:
             check_menus(_replace_once(self.text, old, new))
         self.assertIn(needle, str(raised.exception))
+    # One row per former method: the text to replace, what replaces it, and the
+    # reason the gate must name.  The label is the method name it replaced.
+    REJECTED_ROWS = (
+        ("test_new_unclassified_item_is_rejected",
+         '        id: fileMenu\n        objectName: "canopyMenuFile"\n'
+         '        title: "File"\n',
+         '        id: fileMenu\n        objectName: "canopyMenuFile"\n'
+         '        title: "File"\n        PremiumMenuItem {\n'
+         '            objectName: "canopyMenuFileNew"\n'
+         '            text: "New"\n'
+         '            onTriggered: shellMenus.filesWindow.visible = true\n'
+         "        }\n",
+         "unclassified"),
+        ("test_unknown_outcome_value_is_rejected",
+         'outcome: "discloses"\n            disclosure: "Status only',
+         'outcome: "maybe"\n            disclosure: "Status only',
+         "unclassified"),
+        ("test_missing_disclosure_reason_is_rejected",
+         '            disclosure: "The search field cannot take focus from a menu"\n'
+         '            text: "Find"',
+         '            text: "Find"',
+         "no readable reason"),
+        ("test_unknown_capability_is_rejected",
+         'capability: "files.back"', 'capability: "files.jump"',
+         "not in the inventory"),
+        ("test_capability_that_the_trigger_does_not_perform_is_rejected",
+         'capability: "files.up"', 'capability: "files.back"',
+         "never performs"),
+        ("test_acts_item_without_trigger_is_rejected",
+         "            onTriggered: shellMenus.filesWindow.goUp()\n", "",
+         "no trigger"),
+        ("test_discloses_item_with_a_trigger_is_rejected",
+         '            disclosure: "Status only, showing the open folder"\n',
+         '            disclosure: "Status only, showing the open folder"\n'
+         "            onTriggered: shellMenus.filesWindow.navigate("
+         "shellMenus.homePath)\n",
+         "still has a trigger"),
+        ("test_statically_disabled_acts_item_is_rejected",
+         '            capability: "shell.about"\n',
+         '            capability: "shell.about"\n            enabled: false\n',
+         "statically disabled"),
+    )
 
-    def test_new_unclassified_item_is_rejected(self):
-        self.rejected(
-            '        id: fileMenu\n        objectName: "canopyMenuFile"\n'
-            '        title: "File"\n',
-            '        id: fileMenu\n        objectName: "canopyMenuFile"\n'
-            '        title: "File"\n        PremiumMenuItem {\n'
-            '            objectName: "canopyMenuFileNew"\n'
-            '            text: "New"\n'
-            '            onTriggered: shellMenus.filesWindow.visible = true\n'
-            "        }\n",
-            "unclassified")
+    def test_each_forbidden_mutation_is_rejected_with_its_reason(self):
+        for label, old, new, needle in self.REJECTED_ROWS:
+            with self.subTest(label):
+                self.rejected(old, new, needle)
 
-    def test_unknown_outcome_value_is_rejected(self):
-        self.rejected(
-            'outcome: "discloses"\n            disclosure: "Status only',
-            'outcome: "maybe"\n            disclosure: "Status only',
-            "unclassified")
-
-    def test_missing_disclosure_reason_is_rejected(self):
-        self.rejected(
-            '            disclosure: "The search field cannot take focus from a menu"\n'
-            '            text: "Find"',
-            '            text: "Find"',
-            "no readable reason")
-
-    def test_unknown_capability_is_rejected(self):
-        self.rejected('capability: "files.back"', 'capability: "files.jump"',
-                      "not in the inventory")
-
-    def test_capability_that_the_trigger_does_not_perform_is_rejected(self):
-        self.rejected('capability: "files.up"', 'capability: "files.back"',
-                      "never performs")
-
-    def test_acts_item_without_trigger_is_rejected(self):
-        self.rejected("            onTriggered: shellMenus.filesWindow.goUp()\n",
-                      "", "no trigger")
-
-    def test_discloses_item_with_a_trigger_is_rejected(self):
-        self.rejected(
-            '            disclosure: "Status only, showing the open folder"\n',
-            '            disclosure: "Status only, showing the open folder"\n'
-            "            onTriggered: shellMenus.filesWindow.navigate("
-            "shellMenus.homePath)\n",
-            "still has a trigger")
-
-    def test_statically_disabled_acts_item_is_rejected(self):
-        self.rejected(
-            "            capability: \"shell.about\"\n",
-            "            capability: \"shell.about\"\n            enabled: false\n",
-            "statically disabled")
 
     def test_disclosure_line_cannot_be_dropped_from_the_component(self):
         self.rejected(

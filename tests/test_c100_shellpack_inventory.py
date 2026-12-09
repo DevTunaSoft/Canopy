@@ -28,6 +28,7 @@ from canopy_features.shellpack.inventory import (
     inventory,
 )
 from canopy_features.shellpack.loader import MAX_FILE_BYTES, MAX_FILES
+from tests.subtest_tables_support import assert_rows
 
 QML = b"import QtQuick 2.15\nItem {}\n"
 CARD = b"import QtQuick\nRectangle {}\n"
@@ -140,13 +141,15 @@ class ShellPackInventoryTests(unittest.TestCase):
         self.assertIsInstance(result, PackInventory)
         self.assertEqual(len(result.records), 1)
         record = result.records[0]
-        self.assertEqual(record.root, fwd(root))
-        self.assertIs(record.status, PackStatus.PRESENT_VERIFIED)
-        self.assertEqual(record.pack_id, "org.example.alpha")
-        self.assertEqual(record.version, "1.0.0")
-        self.assertEqual(record.trust, "third-party")
-        self.assertEqual(record.file_count, 1)
-        self.assertEqual(record.total_bytes, len(QML))
+        assert_rows(self, (
+            ('record.root', self.assertEqual, lambda: record.root, lambda: fwd(root)),
+            ('record.status', self.assertIs, lambda: record.status, lambda: PackStatus.PRESENT_VERIFIED),
+            ('record.pack_id', self.assertEqual, lambda: record.pack_id, lambda: 'org.example.alpha'),
+            ('record.version', self.assertEqual, lambda: record.version, lambda: '1.0.0'),
+            ('record.trust', self.assertEqual, lambda: record.trust, lambda: 'third-party'),
+            ('record.file_count', self.assertEqual, lambda: record.file_count, lambda: 1),
+            ('record.total_bytes', self.assertEqual, lambda: record.total_bytes, lambda: len(QML)),
+        ))
         self.assertIsNone(record.refusal_code)
         self.assertIsNone(record.offending_path)
         self.assertTrue(record.message)
@@ -156,11 +159,13 @@ class ShellPackInventoryTests(unittest.TestCase):
         root, _ = build_pack(self.base, "user")
         (root / "ui" / "Main.qml").write_bytes(b"tampered")
         record = self.probe(root).records[0]
-        self.assertIs(record.status, PackStatus.PRESENT_UNVERIFIED)
-        self.assertEqual(record.refusal_code, "INSTALL_VERIFY_DIGEST")
-        self.assertEqual(record.offending_path, "ui/Main.qml")
-        self.assertEqual(record.pack_id, "org.example.alpha")
-        self.assertEqual(record.version, "1.0.0")
+        assert_rows(self, (
+            ('record.status', self.assertIs, lambda: record.status, lambda: PackStatus.PRESENT_UNVERIFIED),
+            ('record.refusal_code', self.assertEqual, lambda: record.refusal_code, lambda: 'INSTALL_VERIFY_DIGEST'),
+            ('record.offending_path', self.assertEqual, lambda: record.offending_path, lambda: 'ui/Main.qml'),
+            ('record.pack_id', self.assertEqual, lambda: record.pack_id, lambda: 'org.example.alpha'),
+            ('record.version', self.assertEqual, lambda: record.version, lambda: '1.0.0'),
+        ))
         self.assertFalse(record.offending_path.startswith("/"))
         self.assertNotIn(":", record.offending_path)
 
@@ -205,10 +210,12 @@ class ShellPackInventoryTests(unittest.TestCase):
         ))
         self.assertEqual(len(result.duplicates), 1)
         duplicate = result.duplicates[0]
-        self.assertIsInstance(duplicate, DuplicatePack)
-        self.assertEqual(duplicate.pack_id, "org.example.alpha")
-        self.assertEqual(duplicate.version, "1.0.0")
-        self.assertEqual(duplicate.roots, tuple(sorted([fwd(user), fwd(system)])))
+        assert_rows(self, (
+            ('duplicate', self.assertIsInstance, lambda: duplicate, lambda: DuplicatePack),
+            ('duplicate.pack_id', self.assertEqual, lambda: duplicate.pack_id, lambda: 'org.example.alpha'),
+            ('duplicate.version', self.assertEqual, lambda: duplicate.version, lambda: '1.0.0'),
+            ('duplicate.roots', self.assertEqual, lambda: duplicate.roots, lambda: tuple(sorted([fwd(user), fwd(system)]))),
+        ))
 
     def test_three_roots_with_different_packs_have_no_duplicate(self):
         alpha, _ = build_pack(self.base, "a", pack_id="org.example.alpha")
@@ -322,10 +329,28 @@ class ShellPackInventoryTests(unittest.TestCase):
 
     # -- bounds and caller errors ---------------------------------------
 
-    def test_more_than_the_root_bound_is_refused_before_probing(self):
-        roots = [fwd(self.base / ("root-%02d" % index)) for index in range(MAX_ROOTS + 1)]
-        with self.assertRaises(ValueError):
-            inventory(roots, host_api_max=2)
+    # One row per former sibling method; the label is that method's name and the
+    # row body is that method's own call with the differing roots bound.
+    CALLER_ERROR_ROWS = (
+        # label, roots argument that the caller should not have passed
+        ('test_more_than_the_root_bound_is_refused_before_probing',
+         lambda t: [fwd(t.base / ("root-%02d" % index))
+                    for index in range(MAX_ROOTS + 1)]),
+        ('test_a_non_absolute_root_is_a_caller_error',
+         lambda t: ["relative/path"]),
+        ('test_a_root_with_a_parent_segment_is_a_caller_error',
+         lambda t: ["/tmp/../etc"]),
+        ('test_a_root_that_is_not_a_string_is_a_caller_error',
+         lambda t: [42]),
+        ('test_a_string_is_not_accepted_as_a_root_list',
+         lambda t: "/tmp/one"),
+    )
+
+    def test_caller_error_rows(self):
+        for label, roots in self.CALLER_ERROR_ROWS:
+            with self.subTest(label):
+                with self.assertRaises(ValueError):
+                    inventory(roots(self), host_api_max=2)
 
     def test_exactly_the_root_bound_is_accepted(self):
         roots = [fwd(self.base / ("root-%02d" % index)) for index in range(MAX_ROOTS)]
@@ -334,22 +359,6 @@ class ShellPackInventoryTests(unittest.TestCase):
         self.assertTrue(all(
             record.status is PackStatus.ABSENT for record in result.records
         ))
-
-    def test_a_non_absolute_root_is_a_caller_error(self):
-        with self.assertRaises(ValueError):
-            inventory(["relative/path"], host_api_max=2)
-
-    def test_a_root_with_a_parent_segment_is_a_caller_error(self):
-        with self.assertRaises(ValueError):
-            inventory(["/tmp/../etc"], host_api_max=2)
-
-    def test_a_root_that_is_not_a_string_is_a_caller_error(self):
-        with self.assertRaises(ValueError):
-            inventory([42], host_api_max=2)
-
-    def test_a_string_is_not_accepted_as_a_root_list(self):
-        with self.assertRaises(ValueError):
-            inventory("/tmp/one", host_api_max=2)
 
     def test_host_api_max_must_be_a_plain_integer_in_range(self):
         for value in (0, -1, 10_001, True, 2.0, "2"):

@@ -20,24 +20,12 @@ from canopy_features.windows import wayland_portal_capabilities as portal
 from canopy_features.windows import window_state_capabilities as wsc
 from canopy_features.windows import workspace_inventory as inventory
 from canopy_features.windows import window_session_snapshot as snapshot
+from tests.snapshot_support import encode as _encode, plain as _plain
+from tests.snapshot_support import switcher_snapshot
+from tests.subtest_tables_support import assert_rows
 
 FEATURES = wsc.WindowStateFeature
 
-
-def _plain(value):
-    """Recursively turn MappingProxyType views into plain dicts for JSON."""
-    if isinstance(value, MappingProxyType):
-        return {key: _plain(item) for key, item in value.items()}
-    if isinstance(value, tuple):
-        return tuple(_plain(item) for item in value)
-    return value
-
-
-def _clean_switcher():
-    state = switcher.SwitcherState([10, 20, 30], current=10)
-    state.begin()
-    state.next()
-    return state.snapshot()
 
 
 def _clean_workspace():
@@ -64,13 +52,8 @@ def _clean_negotiation():
 
 def _compose_clean():
     return snapshot.compose(
-        _clean_switcher(), _clean_workspace(), _clean_portal(),
+        switcher_snapshot(), _clean_workspace(), _clean_portal(),
         _clean_negotiation())
-
-
-def _encode(record):
-    return json.dumps(_plain(record.to_dict()), sort_keys=True,
-                      separators=(",", ":")).encode("utf-8")
 
 
 class WindowSessionSnapshotTests(unittest.TestCase):
@@ -79,24 +62,26 @@ class WindowSessionSnapshotTests(unittest.TestCase):
         self.assertIsInstance(record, snapshot.WindowSessionSnapshot)
         self.assertEqual(record.schema, snapshot.SCHEMA)
         self.assertTrue(record.switcher.active)
-        self.assertEqual(record.switcher.current, 10)
-        self.assertEqual(record.switcher.selected, 20)
-        self.assertEqual(record.switcher.window_count, 3)
-        self.assertEqual(record.switcher.order, (10, 20, 30))
-        self.assertEqual(record.workspace.workspace_count, 2)
-        self.assertEqual(record.workspace.identifiers, ("alpha", "beta"))
-        self.assertEqual(record.workspace.problem_count, 0)
-        self.assertEqual(record.portal.session_type, "wayland")
+        assert_rows(self, (
+            ('record.switcher.current', self.assertEqual, lambda: record.switcher.current, lambda: 10),
+            ('record.switcher.selected', self.assertEqual, lambda: record.switcher.selected, lambda: 20),
+            ('record.switcher.window_count', self.assertEqual, lambda: record.switcher.window_count, lambda: 3),
+            ('record.switcher.order', self.assertEqual, lambda: record.switcher.order, lambda: (10, 20, 30)),
+            ('record.workspace.workspace_count', self.assertEqual, lambda: record.workspace.workspace_count, lambda: 2),
+            ('record.workspace.identifiers', self.assertEqual, lambda: record.workspace.identifiers, lambda: ('alpha', 'beta')),
+            ('record.workspace.problem_count', self.assertEqual, lambda: record.workspace.problem_count, lambda: 0),
+            ('record.portal.session_type', self.assertEqual, lambda: record.portal.session_type, lambda: 'wayland'),
+        ))
         self.assertTrue(record.portal.wayland)
-        self.assertEqual(record.portal.window_enumeration, "NOT_PERFORMED")
-        self.assertEqual(record.portal.capability_count, 2)
-        self.assertEqual(record.portal.usable,
-                         ("remote_desktop", "screen_cast"))
-        self.assertEqual(record.portal.denied, ())
-        self.assertEqual(record.negotiation.backend, "x11")
-        self.assertEqual(record.negotiation.status, "SUPPORTED")
-        self.assertEqual(record.negotiation.granted,
-                         ("maximize", "minimize", "restore"))
+        assert_rows(self, (
+            ('record.portal.window_enumeration', self.assertEqual, lambda: record.portal.window_enumeration, lambda: 'NOT_PERFORMED'),
+            ('record.portal.capability_count', self.assertEqual, lambda: record.portal.capability_count, lambda: 2),
+            ('record.portal.usable', self.assertEqual, lambda: record.portal.usable, lambda: ('remote_desktop', 'screen_cast')),
+            ('record.portal.denied', self.assertEqual, lambda: record.portal.denied, lambda: ()),
+            ('record.negotiation.backend', self.assertEqual, lambda: record.negotiation.backend, lambda: 'x11'),
+            ('record.negotiation.status', self.assertEqual, lambda: record.negotiation.status, lambda: 'SUPPORTED'),
+            ('record.negotiation.granted', self.assertEqual, lambda: record.negotiation.granted, lambda: ('maximize', 'minimize', 'restore')),
+        ))
         self.assertTrue(record.negotiation.supported)
         self.assertEqual(record.status, snapshot.STATUS_OK)
 
@@ -141,9 +126,9 @@ class WindowSessionSnapshotTests(unittest.TestCase):
         negotiation_b = wsc.negotiate(
             "x11", [FEATURES.RESTORE, FEATURES.MINIMIZE, FEATURES.MAXIMIZE])
         record_a = snapshot.compose(
-            _clean_switcher(), _clean_workspace(), portal_a, negotiation_a)
+            switcher_snapshot(), _clean_workspace(), portal_a, negotiation_a)
         record_b = snapshot.compose(
-            _clean_switcher(), _clean_workspace(), portal_b, negotiation_b)
+            switcher_snapshot(), _clean_workspace(), portal_b, negotiation_b)
         self.assertEqual(_encode(record_a), _encode(record_b))
 
     def test_switcher_order_is_bounded_even_for_oversized_view(self):
@@ -162,7 +147,7 @@ class WindowSessionSnapshotTests(unittest.TestCase):
             for index in range(100))
         oversized = inventory.WorkspaceInventory(workspaces, ())
         record = snapshot.compose(
-            _clean_switcher(), oversized, _clean_portal(),
+            switcher_snapshot(), oversized, _clean_portal(),
             _clean_negotiation())
         self.assertEqual(record.workspace.workspace_count, 100)
         self.assertEqual(len(record.workspace.identifiers),
@@ -174,7 +159,7 @@ class WindowSessionSnapshotTests(unittest.TestCase):
             for index in range(50))
         oversized = inventory.WorkspaceInventory((), problems)
         record = snapshot.compose(
-            _clean_switcher(), oversized, _clean_portal(),
+            switcher_snapshot(), oversized, _clean_portal(),
             _clean_negotiation())
         self.assertEqual(record.workspace.problem_count, 50)
         self.assertEqual(len(record.workspace.problem_reasons),
@@ -185,7 +170,7 @@ class WindowSessionSnapshotTests(unittest.TestCase):
     def test_status_blocked_on_unsupported_negotiation(self):
         negotiation = wsc.negotiate("headless", [FEATURES.MINIMIZE])
         record = snapshot.compose(
-            _clean_switcher(), _clean_workspace(), _clean_portal(),
+            switcher_snapshot(), _clean_workspace(), _clean_portal(),
             negotiation)
         self.assertEqual(record.status, snapshot.STATUS_BLOCKED)
         self.assertTrue(record.is_blocked)
@@ -194,7 +179,7 @@ class WindowSessionSnapshotTests(unittest.TestCase):
         report = portal.describe(
             "wayland", ("remote_desktop",), {"remote_desktop": "denied"})
         record = snapshot.compose(
-            _clean_switcher(), _clean_workspace(), report,
+            switcher_snapshot(), _clean_workspace(), report,
             _clean_negotiation())
         self.assertEqual(record.portal.denied, ("remote_desktop",))
         self.assertEqual(record.status, snapshot.STATUS_BLOCKED)
@@ -203,7 +188,7 @@ class WindowSessionSnapshotTests(unittest.TestCase):
         negotiation = wsc.negotiate(
             "wayland", [FEATURES.MINIMIZE, FEATURES.MAXIMIZE])
         record = snapshot.compose(
-            _clean_switcher(), _clean_workspace(), _clean_portal(),
+            switcher_snapshot(), _clean_workspace(), _clean_portal(),
             negotiation)
         self.assertEqual(record.negotiation.status, "PARTIAL")
         self.assertEqual(record.status, snapshot.STATUS_ATTENTION)
@@ -211,7 +196,7 @@ class WindowSessionSnapshotTests(unittest.TestCase):
     def test_status_attention_on_missing_portal(self):
         report = portal.describe("wayland", (), {})
         record = snapshot.compose(
-            _clean_switcher(), _clean_workspace(), report,
+            switcher_snapshot(), _clean_workspace(), report,
             _clean_negotiation())
         self.assertEqual(record.portal.missing,
                          ("remote_desktop", "screen_cast"))
@@ -225,7 +210,7 @@ class WindowSessionSnapshotTests(unittest.TestCase):
             permitted_sources=frozenset({"test"}))
         self.assertGreater(len(report.problems), 0)
         record = snapshot.compose(
-            _clean_switcher(), report, _clean_portal(),
+            switcher_snapshot(), report, _clean_portal(),
             _clean_negotiation())
         self.assertGreater(record.workspace.problem_count, 0)
         self.assertEqual(record.status, snapshot.STATUS_ATTENTION)
@@ -240,14 +225,14 @@ class WindowSessionSnapshotTests(unittest.TestCase):
 
     def test_status_attention_on_x11_session(self):
         record = snapshot.compose(
-            _clean_switcher(), _clean_workspace(), _clean_portal("x11"),
+            switcher_snapshot(), _clean_workspace(), _clean_portal("x11"),
             _clean_negotiation())
         self.assertEqual(record.portal.session_type, "x11")
         self.assertFalse(record.portal.wayland)
         self.assertEqual(record.status, snapshot.STATUS_ATTENTION)
 
     def test_wrong_component_types_fail_closed(self):
-        good = (_clean_switcher(), _clean_workspace(), _clean_portal(),
+        good = (switcher_snapshot(), _clean_workspace(), _clean_portal(),
                 _clean_negotiation())
         bad_values = (None, 7, "token", [], {})
         for index in range(4):
@@ -271,7 +256,7 @@ class WindowSessionSnapshotTests(unittest.TestCase):
         for bad in bad_reports:
             with self.subTest(bad=bad):
                 with self.assertRaises(snapshot.SnapshotError):
-                    snapshot.compose(_clean_switcher(), _clean_workspace(),
+                    snapshot.compose(switcher_snapshot(), _clean_workspace(),
                                      bad, _clean_negotiation())
 
     def test_malformed_negotiation_fails_closed(self):
@@ -284,7 +269,7 @@ class WindowSessionSnapshotTests(unittest.TestCase):
         for bad in bad_negotiations:
             with self.subTest(bad=bad):
                 with self.assertRaises(snapshot.SnapshotError):
-                    snapshot.compose(_clean_switcher(), _clean_workspace(),
+                    snapshot.compose(switcher_snapshot(), _clean_workspace(),
                                      _clean_portal(), bad)
 
     def test_no_acceptance_or_enumeration_claim(self):

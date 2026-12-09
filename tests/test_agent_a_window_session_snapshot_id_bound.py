@@ -16,23 +16,13 @@ from canopy_features.windows import wayland_portal_capabilities as portal
 from canopy_features.windows import window_session_snapshot as snapshot
 from canopy_features.windows import window_state_capabilities as wsc
 from canopy_features.windows import workspace_inventory as inventory
+from tests.snapshot_support import encode as _encode, plain as _plain
 
-FEATURES = wsc.WindowStateFeature
-SEV = {"OK": 0, "ATTENTION": 1, "BLOCKED": 2}
-OVERSIZE = "id-" + ("x" * (snapshot.MAX_CHARS * 2 + 1))
-
-
-def _plain(value):
-    if isinstance(value, MappingProxyType):
-        return {key: _plain(item) for key, item in value.items()}
-    if isinstance(value, tuple):
-        return tuple(_plain(item) for item in value)
-    return value
-
-
-def _encode(record):
-    return json.dumps(_plain(record.to_dict()), sort_keys=True,
-                      separators=(",", ":")).encode("utf-8")
+FEATURES, SEV, OVERSIZE = (
+    wsc.WindowStateFeature,
+    {"OK": 0, "ATTENTION": 1, "BLOCKED": 2},
+    "id-" + ("x" * (snapshot.MAX_CHARS * 2 + 1)),
+)
 
 
 def _switcher():
@@ -77,16 +67,20 @@ class WindowSessionSnapshotIdentifierBoundTests(unittest.TestCase):
                              snapshot.MAX_CHARS)
 
     def test_hostile_identifier_cannot_enlarge_encoded_record(self):
-        encoded = _encode(_compose(OVERSIZE))
-        canonical = _encode(_compose(OVERSIZE[:snapshot.MAX_CHARS]))
+        encoded, canonical = (
+            _encode(_compose(OVERSIZE)),
+            _encode(_compose(OVERSIZE[:snapshot.MAX_CHARS])),
+        )
         self.assertNotIn(OVERSIZE.encode("utf-8"), encoded)
         self.assertEqual(encoded, canonical)
 
     def test_repeated_stale_generations_stay_bounded_and_idempotent(self):
-        clean = _encode(_compose("alpha"))
-        stale_newer = _encode(_compose(OVERSIZE, denied=True))
-        replay_clean = _encode(_compose("alpha"))
-        replay_stale_newer = _encode(_compose(OVERSIZE, denied=True))
+        clean, stale_newer, replay_clean, replay_stale_newer = (
+            _encode(_compose("alpha")),
+            _encode(_compose(OVERSIZE, denied=True)),
+            _encode(_compose("alpha")),
+            _encode(_compose(OVERSIZE, denied=True)),
+        )
         self.assertEqual(replay_clean, clean)
         self.assertEqual(replay_stale_newer, stale_newer)
         self.assertNotEqual(stale_newer, clean)
@@ -108,10 +102,11 @@ class WindowSessionSnapshotIdentifierBoundTests(unittest.TestCase):
                     _switcher(), bad, _portal(), _negotiation())
 
     def test_status_never_de_escalates_under_repeated_denials(self):
-        clean = _compose("alpha")
-        denied = _compose("alpha", denied=True)
-        denied_again = _compose("alpha", denied=True)
-        blocked = _compose(OVERSIZE, denied=True, unsupported=True)
+        clean, denied = _compose("alpha"), _compose("alpha", denied=True)
+        denied_again, blocked = (
+            _compose("alpha", denied=True),
+            _compose(OVERSIZE, denied=True, unsupported=True),
+        )
         self.assertLess(SEV[clean.status], SEV[denied.status])
         self.assertEqual(denied.status, denied_again.status)
         self.assertEqual(blocked.status, denied.status)

@@ -19,11 +19,13 @@ import unittest
 
 from tools.qa import acceptance_bundle as bundle
 
-MARKER = bundle.MARKER
-BUILD = "a1b2c3d4" * 5
-OTHER_BUILD = "b2c3d4e5" * 5
-BINARY = "c" * 64
-OTHER_BINARY = "d" * 64
+MARKER, BUILD, OTHER_BUILD, BINARY, OTHER_BINARY = (
+    bundle.MARKER,
+    "a1b2c3d4" * 5,
+    "b2c3d4e5" * 5,
+    "c" * 64,
+    "d" * 64,
+)
 
 # Two real 1x1 PNGs. The bundle hashes bytes rather than decoding them, but a
 # real PNG keeps these fixtures honest if the visual gate lands at a later head.
@@ -39,6 +41,15 @@ PNG_B = base64.b64decode(
 
 def sha(data):
     return hashlib.sha256(data).hexdigest()
+
+
+SCRIPT_PATH = (Path(bundle.__file__).resolve().parents[2]
+               / "tools" / "qa" / "capture_classic_acceptance.sh")
+
+
+def script_sha():
+    """The digest of the capture script at this head, read fresh each call."""
+    return sha(SCRIPT_PATH.read_bytes())
 
 
 def run_cli(argv):
@@ -66,13 +77,12 @@ class BundleFixture(unittest.TestCase):
     def make_manifest(self, *, complete=True, exit_code=0, verdict=None,
                       git_sha=BUILD, binary_sha256=BINARY, states=2,
                       corrupt_digest=False, omit_digest=False,
-                      states_absent=False, write_file=True):
+                      states_absent=False, write_file=True, script_digest=True):
         directory = self.path(f"run-{self._next()}")
         directory.mkdir(exist_ok=True)
         entries = []
         for index in range(states):
-            name = f"{index:02d}-state-{index}"
-            data = PNG_A if index % 2 == 0 else PNG_B
+            name, data = f"{index:02d}-state-{index}", PNG_A if index % 2 == 0 else PNG_B
             (directory / f"{name}.png").write_bytes(data)
             digest = sha(PNG_B if corrupt_digest else data)
             entry = {"name": name, "screenshot": f"{name}.png"}
@@ -86,6 +96,10 @@ class BundleFixture(unittest.TestCase):
             "build": {"git_sha": git_sha, "binary_sha256": binary_sha256},
             "state_count": len(entries),
         }
+        if script_digest is True:
+            payload["capture_script_sha256"] = script_sha()
+        elif script_digest:
+            payload["capture_script_sha256"] = script_digest
         if verdict is not None:
             payload["verdict"] = verdict
         if not states_absent:
@@ -309,6 +323,37 @@ class ManifestTests(BundleFixture):
         for state in part["states"]:
             self.assertRegex(state["sha256"], r"^[0-9a-f]{64}$")
 
+    def test_manifest_capture_script_digest_is_compared(self):
+        part = self.assemble()["parts"]["capture_manifest"]
+        self.assertEqual(part["capture_script"]["status"], "match")
+        self.assertEqual(part["capture_script"]["recorded_sha256"], script_sha())
+        self.assertEqual(part["capture_script"]["actual_sha256"], script_sha())
+
+    def test_forged_capture_script_digest_fails_the_manifest_part(self):
+        directory = self.make_manifest(script_digest="deadbeef")
+        part = self.assemble(manifest_dir=str(directory))["parts"]["capture_manifest"]
+        self.assertEqual(part["verdict"], "failed")
+        self.assertIn("capture_script_digest_mismatch", part["reasons"])
+        self.assertEqual(part["capture_script"]["recorded_sha256"], "deadbeef")
+        self.assertEqual(part["capture_script"]["actual_sha256"], script_sha())
+        self.assertEqual(part["capture_script"]["status"], "mismatch")
+
+    def test_capture_script_digest_from_another_harness_is_stale(self):
+        directory = self.make_manifest(script_digest="0" * 64)
+        record = self.assemble(manifest_dir=str(directory))
+        part = record["parts"]["capture_manifest"]
+        self.assertEqual(part["verdict"], "failed")
+        self.assertEqual(record["verdict"], "failed")
+        self.assertIn("capture_script_digest_stale", part["reasons"])
+        self.assertEqual(part["capture_script"]["status"], "stale")
+
+    def test_manifest_without_capture_script_digest_fails_closed(self):
+        directory = self.make_manifest(script_digest=None)
+        part = self.assemble(manifest_dir=str(directory))["parts"]["capture_manifest"]
+        self.assertEqual(part["verdict"], "failed")
+        self.assertIn("capture_script_digest_absent", part["reasons"])
+        self.assertEqual(part["capture_script"]["status"], "absent_from_manifest")
+
 
 class StartupTests(BundleFixture):
     def test_startup_log_missing_marker_is_failed(self):
@@ -497,8 +542,10 @@ class BuildShaTests(BundleFixture):
         self.assertEqual(sources, {"startup_log"})
 
     def test_build_sha_supplied_but_unrecorded_is_unverified(self):
-        directory = self.make_manifest(git_sha=None, binary_sha256=None)
-        log = self.make_startup(commit=None, binary=None)
+        directory, log = (
+            self.make_manifest(git_sha=None, binary_sha256=None),
+            self.make_startup(commit=None, binary=None),
+        )
         record = self.assemble(manifest_dir=str(directory), startup_log=str(log))
         part = record["parts"]["build_sha"]
         self.assertEqual(part["verdict"], "unverified")
@@ -551,14 +598,15 @@ class OverallRuleTests(BundleFixture):
 
     def test_serialized_record_is_deterministic(self):
         arguments = self.standard()
-        first = bundle.serialize(bundle.assemble(**arguments))
-        second = bundle.serialize(bundle.assemble(**arguments))
+        first, second = (
+            bundle.serialize(bundle.assemble(**arguments)),
+            bundle.serialize(bundle.assemble(**arguments)),
+        )
         self.assertEqual(first, second)
         self.assertTrue(first.endswith(b"\n"))
 
     def test_json_flag_writes_the_same_bytes_as_stdout(self):
-        arguments = self.standard()
-        target = self.path("bundle.json")
+        arguments, target = self.standard(), self.path("bundle.json")
         argv = ["--manifest-dir", arguments["manifest_dir"],
                 "--startup-log", arguments["startup_log"],
                 "--before", arguments["before"], "--after", arguments["after"],

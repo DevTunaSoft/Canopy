@@ -16,9 +16,13 @@
 //! `truncated` each have a defined wire value and a non-empty reason token.
 //! Unknown values are JSON `null`; this crate never emits an empty string.
 //!
-//! The crate performs no writes, spawns no process, opens no socket and reads
-//! no clock. `probe` takes its paths and environment explicitly, so tests and
-//! `--self-test` run against a fixture tree with no real `/sys` or `/proc`.
+//! The crate performs no writes and opens no socket. It does not read a clock
+//! to decide a fact; the only clock it consults is the mixer deadline.
+//! [`volume::MixerClient`] is the one place that starts a child: at most one
+//! `wpctl` fork (two `pactl` forks on a host without `wpctl`) per refresh, with
+//! a hard deadline, a captured-output cap, and a cached absence. Every other
+//! read goes through [`read::read_bounded`], so `probe` and `--self-test` run
+//! against a fixture tree with no real `/sys` or `/proc`.
 
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
@@ -29,12 +33,15 @@ pub mod parse;
 pub mod read;
 mod selftest;
 mod serialize;
+pub mod snapshot;
+pub mod volume;
 
 pub use model::{
     AudioStatus, HostStatus, NetworkStatus, PowerState, PowerStatus, Reason, SessionStatus,
     SessionType, Signal, State, DOMAINS, SCHEMA,
 };
 pub use read::{list_bounded, read_bounded, read_bounded_from, ListError, ReadError};
+pub use volume::{MixerClient, VolumeReading, VolumeState};
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -113,6 +120,11 @@ impl HostPaths {
         self.root.join("proc").join("net").join("route")
     }
 
+    /// `/proc/net/dev` under the root.
+    pub fn proc_net_dev(&self) -> PathBuf {
+        self.root.join("proc").join("net").join("dev")
+    }
+
     /// `/sys/class/net` under the root.
     pub fn sys_class_net(&self) -> PathBuf {
         self.root.join("sys").join("class").join("net")
@@ -173,14 +185,16 @@ impl Environment {
     }
 
     /// Copy the `XDG_*` variables from the current process.
+    ///
+    /// `std::env::vars()` panics when any variable is not valid Unicode, so
+    /// this walks `vars_os` instead: a variable whose name cannot be decoded
+    /// cannot start with `XDG_` and is skipped, and an `XDG_*` value that
+    /// cannot be decoded is preserved as a malformed note rather than
+    /// aborting the whole document.
     pub fn from_process() -> Self {
-        let values = std::env::vars()
-            .filter(|(key, _)| key.starts_with("XDG_"))
-            .collect();
-        Environment {
-            values,
-            notes: Vec::new(),
-        }
+        let mut environment = Environment::default();
+        absorb_pairs(&mut environment, std::env::vars_os());
+        environment
     }
 
     /// Load a `KEY=VALUE` file. A load failure is preserved as a note.
@@ -213,6 +227,32 @@ impl Environment {
     /// Load problems, in discovery order.
     pub fn notes(&self) -> &[Reason] {
         &self.notes
+    }
+}
+
+/// Copy decodable `XDG_*` pairs into `environment`, noting undecodable values.
+fn absorb_pairs<I>(environment: &mut Environment, pairs: I)
+where
+    I: IntoIterator<Item = (std::ffi::OsString, std::ffi::OsString)>,
+{
+    for (key, value) in pairs {
+        // A key that is not valid Unicode cannot be an `XDG_*` name, so it is
+        // irrelevant rather than an error.
+        let Some(key) = key.to_str() else {
+            continue;
+        };
+        if !key.starts_with("XDG_") {
+            continue;
+        }
+        match value.into_string() {
+            Ok(value) => {
+                environment.values.insert(key.to_string(), value);
+            }
+            // The session still has to answer. An undecodable declared value
+            // is a malformed input, and the document already has a token for
+            // that; it must not become a panic.
+            Err(_) => push_note(&mut environment.notes, Reason::MalformedContent),
+        }
     }
 }
 
@@ -389,11 +429,11 @@ fn probe_power(paths: &HostPaths) -> PowerStatus {
     let over_candidates = candidates.len() > MAX_POWER_DEVICES;
     for name in candidates.iter().take(MAX_POWER_DEVICES) {
         let base = paths.sys_power_supply().join(name);
-        // A symlinked device directory can escape the declared tree.
-        match std::fs::symlink_metadata(&base) {
-            Ok(meta) if meta.file_type().is_symlink() => continue,
-            Ok(_) => {}
-            Err(_) => continue,
+        // `/sys/class/power_supply/BAT0` is a symlink on a real host, so it is
+        // followed while its target stays inside the declared tree; a fixture
+        // link that escapes the root is skipped.
+        if !read::is_within(paths.root(), &base) {
+            continue;
         }
         let kind = match read::read_bounded(&base.join("type"), MAX_TYPE_BYTES) {
             Ok(kind) => kind,
@@ -576,4 +616,56 @@ fn probe_session(paths: &HostPaths, environment: &Environment) -> SessionStatus 
 /// the wire and removes the tree. Returns the number of checks performed.
 pub fn self_test() -> Result<usize, String> {
     selftest::run()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// An `OsString` this platform cannot decode as Unicode.
+    fn undecodable() -> std::ffi::OsString {
+        #[cfg(unix)]
+        {
+            use std::os::unix::ffi::OsStringExt;
+            std::ffi::OsString::from_vec(vec![0xff, 0xfe])
+        }
+        #[cfg(windows)]
+        {
+            use std::os::windows::ffi::OsStringExt;
+            // An unpaired surrogate is never valid UTF-16.
+            std::ffi::OsString::from_wide(&[0xd800])
+        }
+    }
+
+    #[test]
+    fn an_undecodable_xdg_value_is_a_note_not_a_panic() {
+        let mut environment = Environment::default();
+        absorb_pairs(
+            &mut environment,
+            [(std::ffi::OsString::from("XDG_SESSION_TYPE"), undecodable())],
+        );
+        assert_eq!(environment.get("XDG_SESSION_TYPE"), None);
+        assert_eq!(environment.notes(), &[Reason::MalformedContent]);
+    }
+
+    #[test]
+    fn only_decodable_xdg_values_are_copied() {
+        let mut environment = Environment::default();
+        absorb_pairs(
+            &mut environment,
+            [
+                (
+                    std::ffi::OsString::from("XDG_SESSION_TYPE"),
+                    std::ffi::OsString::from("wayland"),
+                ),
+                (
+                    std::ffi::OsString::from("EDITOR"),
+                    std::ffi::OsString::from("vi"),
+                ),
+            ],
+        );
+        assert_eq!(environment.get("XDG_SESSION_TYPE"), Some("wayland"));
+        assert_eq!(environment.get("EDITOR"), None);
+        assert!(environment.notes().is_empty());
+    }
 }

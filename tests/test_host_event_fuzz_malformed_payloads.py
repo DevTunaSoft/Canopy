@@ -30,9 +30,7 @@ from canopy_features.reliability import native_host_event_ceilings as ceilings
 ROOT = Path(__file__).resolve().parents[1]
 LOGS = (ROOT / "docs" / "runtime_evidence_20261129"
         / "agent122_runtime_artifacts" / "logs")
-CATALOG = ceilings.REFRESH_TOPIC
-WINDOW = "window.state.changed"
-CAPABILITY = "capabilities.report"
+CATALOG, WINDOW, CAPABILITY = ceilings.REFRESH_TOPIC, "window.state.changed", "capabilities.report"
 HOSTILE_FIELDS = (
     {"password": "SECRET-do-not-commit"},
     {"access_token": "SECRET-do-not-commit"},
@@ -65,9 +63,11 @@ class FuzzHarness:
     """Stable callbacks, injected clock and count-only observers."""
 
     def __init__(self, *, clock_ms=0.0):
-        self.seen = {topic: [] for topic in TOPICS}
-        self.clock_ms = [clock_ms]
-        self.clock_samples = [0]
+        self.seen, self.clock_ms, self.clock_samples = (
+            {topic: [] for topic in TOPICS},
+            [clock_ms],
+            [0],
+        )
 
         def clock():
             self.clock_samples[0] += 1
@@ -84,8 +84,7 @@ class FuzzHarness:
         self.bus = HostEvents(callbacks, clock=clock)
         for topic in TOPICS:
             self.bus.subscribe(topic, callbacks[topic][0])
-        self.authoritative = ["org.example.One.desktop"]
-        self.producer_calls = [0]
+        self.authoritative, self.producer_calls = ["org.example.One.desktop"], [0]
 
         def producer():
             self.producer_calls[0] += 1
@@ -112,11 +111,13 @@ class FuzzHarness:
 
     def deliver(self, topic, payload, *, valid, label, catalog=False):
         self.bounds(label)
-        before_view = self.capability_view()
-        before_seen = len(self.seen[topic])
-        before_dispatch = self.bus.limiter_stats["dispatch_count"]
-        before_rejected = self.bus.limiter_stats["rejected"]
-        before_clock = self.clock_samples[0]
+        before_view, before_seen, before_dispatch, before_rejected, before_clock = (
+            self.capability_view(),
+            len(self.seen[topic]),
+            self.bus.limiter_stats["dispatch_count"],
+            self.bus.limiter_stats["rejected"],
+            self.clock_samples[0],
+        )
         try:
             result = self.bus.emit(topic, payload)
         except HostEventError:
@@ -147,8 +148,7 @@ class FuzzHarness:
 
 class HostEventFuzzTests(unittest.TestCase):
     def test_real_captured_dbus_and_x11_controls_stay_accepted(self):
-        dbus = _rows("DELIVERED ", "dbus_events_*.log")
-        x11 = _rows("XEVENT ", "x11_events_*.log")
+        dbus, x11 = _rows("DELIVERED ", "dbus_events_*.log"), _rows("XEVENT ", "x11_events_*.log")
         # The QA run captured 24 valid GDBus deliveries and 20 X11 events;
         # three separate GDBus probe logs are tracked at this tip.
         self.assertGreaterEqual(len(dbus), 24)
@@ -188,9 +188,11 @@ class HostEventFuzzTests(unittest.TestCase):
             calls.append(1)
             return tuple(authoritative)
 
-        authoritative = ["org.example.One.desktop"]
-        controller = ceilings.RefreshEpochController(producer)
-        bus = HostEvents({CATALOG: []})
+        authoritative, controller, bus = (
+            ["org.example.One.desktop"],
+            ceilings.RefreshEpochController(producer),
+            HostEvents({CATALOG: []}),
+        )
         first = bus.emit(CATALOG, {"item_count": 1})
         self.assertEqual(controller.observe(first.event).outcome,
                          ceilings.OUTCOME_REFRESHED)

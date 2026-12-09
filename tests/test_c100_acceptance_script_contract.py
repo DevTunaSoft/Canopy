@@ -392,7 +392,6 @@ class FailClosedTests(ExitContractAssertions, unittest.TestCase):
         require_each(self, result.stdout, ("--ssh-host", "--verify"))
 
 
-
 def _missing_test(flag):
     def test(self):
         if BASH is None:
@@ -405,8 +404,6 @@ for _flag in [row[0] for row in REQUIRED]:
     setattr(FailClosedTests,
             "test_missing_" + _flag.lstrip("-").replace("-", "_"),
             _missing_test(_flag))
-
-
 
 
 if __name__ == "__main__":

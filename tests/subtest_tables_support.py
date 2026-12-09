@@ -14,12 +14,13 @@ call site closes over the *test's* locals, and it is defined outside these
 helpers, so no call-site lambda can capture a helper parameter; the prefix
 keeps that true for any static analyser that inlines the helper body, too.
 
-The three ``require_*`` helpers are the same idea for the container idiom:
+The ``require_*`` helpers are the same idea for the container idiom:
 ``require_each`` in twenty-seven modules, ``forbid_each`` in fourteen and
 ``require_values`` in eleven was each AST-identical to its copies -- the same
 needles, in the same direction, against the same container -- so there is one
 definition now and a module that still writes its own is a copy this pass did
-not reach, not a deliberate variation.
+not reach, not a deliberate variation.  ``require_flags`` is the same loop with
+``assertIs``, so a truthy stand-in cannot pass for ``True``.
 
 ``require_values`` takes an iterable of ``(key, value)`` pairs or a mapping.
 The pair form is what the modules it was lifted from pass; the mapping form
@@ -64,3 +65,10 @@ def require_values(case, view, rows):
     for key, value in (rows.items() if hasattr(rows, "items") else rows):
         with case.subTest(key=key):
             case.assertEqual(view[key], value)
+
+
+def require_flags(case, view, rows):
+    """Assert ``view[key]`` is the table's bool (one subTest row each)."""
+    for key, value in rows:
+        with case.subTest(key=key):
+            case.assertIs(view[key], value)

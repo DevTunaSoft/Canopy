@@ -81,6 +81,11 @@ from tests.qt_toolchain_support import build_failure_report
 from tests.qt_toolchain_support import qt_toolchain as _toolchain
 from tests.qt_toolchain_support import undefined_references
 
+from tests.subtest_tables_support import (
+    require_each,
+    require_values,
+)
+
 ROOT = Path(__file__).resolve().parents[1]
 CLASSIC = ROOT / "prototype" / "classic"
 CENTRE_QML = CLASSIC / "NotificationCenter.qml"
@@ -361,20 +366,6 @@ def parse_scalars(output: str) -> dict:
         if sep and key.isupper() and key.replace("_", "").isalnum():
             values[key] = value
     return values
-
-
-def require_each(case, container, needles):
-    """Assert every needle appears in ``container`` (one subTest row each)."""
-    for needle in needles:
-        with case.subTest(needle=needle):
-            case.assertIn(needle, container)
-
-
-def require_values(case, view, rows):
-    """Assert ``view[key]`` equals each table value (one subTest row each)."""
-    for key, value in rows:
-        with case.subTest(key=key):
-            case.assertEqual(view[key], value)
 
 
 class BuildFailureMessageTests(unittest.TestCase):

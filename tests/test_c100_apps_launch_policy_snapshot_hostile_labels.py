@@ -21,25 +21,11 @@ from canopy_features.apps.launch_policy_snapshot import (
     compose_launch_policy_snapshot,
 )
 
+from tests.hostile_values_support import HostileLabelIterable
+
 APP_ID = "org.example.App.desktop"
 ALLOW = ("PATH", "LANG")
 SOURCE = {"PATH": "/usr/bin", "LANG": "C.UTF-8"}
-
-
-class HostileLabelIterable:
-    """Bounded: one valid label, one wrong-type label, then a hard failure."""
-
-    def __init__(self, good, exc=None):
-        self.good = good
-        self.exc = exc if exc is not None else RuntimeError("hostile label source")
-        self.read = 0
-
-    def __iter__(self):
-        yield self.good
-        self.read += 1
-        yield 42  # wrong-type label: an int where a str is required
-        self.read += 1
-        raise self.exc
 
 
 class HostileLabelTests(unittest.TestCase):

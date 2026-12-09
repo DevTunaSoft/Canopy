@@ -70,13 +70,18 @@ except ImportError:  # pragma: no cover - only the direct-script path
 
 ROOT = Path(__file__).resolve().parents[1]
 CLASSIC = ROOT / "prototype" / "classic"
-CENTRE_QML, MAIN_QML, MAIN_CPP, HOST_SOURCE, HOST_TOPIC = (
-    CLASSIC / "NotificationCenter.qml",
-    CLASSIC / "Main.qml",
-    CLASSIC / "main.cpp",
-    "host-events",
-    "app.catalog.changed",
-)
+CENTRE_QML = CLASSIC / "NotificationCenter.qml"
+MAIN_QML = CLASSIC / "Main.qml"
+MAIN_CPP = CLASSIC / "main.cpp"
+
+#: One probe for the whole module: it compiles a program against the dbus-1
+#: flags, and the answer is a property of the host.  ``skip_reason()`` is None
+#: both when the harness is ready and when a compiler named by ``CC`` cannot
+#: link it -- the second case must fail and name the compiler, not skip.
+_HARNESS_SKIP = notify_source.skip_reason()
+
+HOST_SOURCE = "host-events"
+HOST_TOPIC = "app.catalog.changed"
 
 # Fields the centre's model actually carries, and which of them are drawn.
 MODEL_FIELDS = ("identity", "app", "summary", "body", "topic", "arrival",
@@ -410,9 +415,7 @@ def tearDownModule():
 # ---------------------------------------------------------------------------
 # 1. The fake service on a real, private bus.
 # ---------------------------------------------------------------------------
-@unittest.skipUnless(notify_source.available(),
-                     "private D-Bus harness unavailable (need dbus-daemon, "
-                     "gdbus, gcc and libdbus-1)")
+@unittest.skipIf(_HARNESS_SKIP is not None, _HARNESS_SKIP or "")
 class BusHarnessTests(unittest.TestCase):
     def setUp(self):
         self.server = notify_source.FakeNotificationServer().start()
@@ -469,9 +472,7 @@ class BusHarnessTests(unittest.TestCase):
 # ---------------------------------------------------------------------------
 # 1b. Teardown: a private bus never outlives the attempt that started it.
 # ---------------------------------------------------------------------------
-@unittest.skipUnless(notify_source.available(),
-                     "private D-Bus harness unavailable (need dbus-daemon, "
-                     "gdbus, gcc and libdbus-1)")
+@unittest.skipIf(_HARNESS_SKIP is not None, _HARNESS_SKIP or "")
 class BusTeardownTests(unittest.TestCase):
     def test_a_failed_start_leaves_no_private_daemon_running(self):
         """Every step after the daemon is spawned can fail; teardown must run.
@@ -517,21 +518,18 @@ class BusTeardownTests(unittest.TestCase):
 # ---------------------------------------------------------------------------
 class TranslationRowTests(unittest.TestCase):
     def setUp(self):
-        self.server = None
-        if notify_source.available():
-            try:
-                self.server = notify_source.FakeNotificationServer().start()
-            except notify_source.HarnessError:
-                self.server = None
+        # A harness that cannot be built at all is a skip with the probe's
+        # reason.  A harness that *can* be built but does not come up is a
+        # failure: HarnessError is left to propagate and name the defect.
+        if _HARNESS_SKIP is not None:
+            self.skipTest(_HARNESS_SKIP)
+        self.server = notify_source.FakeNotificationServer().start()
 
     def tearDown(self):
-        if self.server is not None:
-            self.server.stop()
+        self.server.stop()
 
     def _row(self, app="Slack", summary="Deploy finished",
              body="build 42 is live", urgency=URGENCY_CRITICAL, category="im"):
-        if self.server is None:
-            self.skipTest("private D-Bus harness unavailable")
         identifier = self.server.notify(app, summary, body, urgency=urgency,
                                         category=category)
         call = self.server.last_call()
@@ -614,8 +612,6 @@ class TranslationRowTests(unittest.TestCase):
 
     def test_replacement_with_the_same_id_updates_one_row(self):
         first = self._row(summary="Working", body="step 1")
-        if self.server is None:
-            self.skipTest("private D-Bus harness unavailable")
         identifier = self.server.notify(
             "Slack", "Working", "step 2", urgency=URGENCY_NORMAL,
             category="im", replaces_id=int(first.id))
@@ -653,23 +649,17 @@ class TranslationRowTests(unittest.TestCase):
 # ---------------------------------------------------------------------------
 class DismissalTests(unittest.TestCase):
     def setUp(self):
-        self.server = None
-        if notify_source.available():
-            try:
-                self.server = notify_source.FakeNotificationServer().start()
-            except notify_source.HarnessError:
-                self.server = None
+        if _HARNESS_SKIP is not None:
+            self.skipTest(_HARNESS_SKIP)
+        self.server = notify_source.FakeNotificationServer().start()
         self.folder, self.store = _temp_store()
 
     def tearDown(self):
         self.folder.cleanup()
-        if self.server is not None:
-            self.server.stop()
+        self.server.stop()
 
     def _row(self, summary="Deploy finished", body="build 42 is live",
              replaces_id=0):
-        if self.server is None:
-            self.skipTest("private D-Bus harness unavailable")
         identifier = self.server.notify("Slack", summary, body,
                                         urgency=URGENCY_NORMAL,
                                         category="im", replaces_id=replaces_id)

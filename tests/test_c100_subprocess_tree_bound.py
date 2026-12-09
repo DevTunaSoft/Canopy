@@ -889,7 +889,7 @@ class ProcessTreeControlTests(unittest.TestCase):
             return None
         return int(text) if text.isdigit() else None
 
-    def wait_for_grandchild_pid(self, deadline_seconds=10.0):
+    def wait_for_grandchild_pid(self, pid_file=None, deadline_seconds=10.0):
         """The pid the grandchild recorded, waited for as an event, or ``None``.
 
         The pid file is written by the grandchild's interpreter, not by the
@@ -899,13 +899,43 @@ class ProcessTreeControlTests(unittest.TestCase):
         Wait for the event, with a hang ceiling for a writer already running;
         a kill that landed before the writer started leaves no pid to claim.
         """
+        pid_file = self.pid_file if pid_file is None else pid_file
         deadline = time.time() + deadline_seconds
         while time.time() < deadline:
-            pid = self._pid_from(self.pid_file)
+            pid = self._pid_from(pid_file)
             if pid is not None:
                 return pid
             time.sleep(0.05)
         return None
+
+    def run_until_the_grandchild_records_itself(self, run, attempts=3):
+        """Return ``(pid, beat)`` the call *run* bounded over, or fail.
+
+        *run* is called with ``(beat, pid_file)`` and must hit its own bound.
+        The pid file is an event produced by the grandchild's interpreter, so
+        on a saturated host the bound can expire before that fork is
+        scheduled: there is no pid to claim, but the experiment also never
+        ran, so the assertion would fail on a run where nothing was wrong.
+        Re-run the same experiment with the same bound and the same
+        assertions -- never a longer bound, which would change the claim.
+
+        Each attempt writes to its own files, so a grandchild from an
+        abandoned attempt (a late pid write) cannot be read as this
+        attempt's; every attempt's pid file is reaped at cleanup.
+        """
+        for number in range(attempts):
+            if number == 0:
+                beat, pid_file = self.beat, self.pid_file
+            else:
+                beat = self.work / ("heartbeat.attempt-%d.txt" % number)
+                pid_file = self.work / ("grandchild.attempt-%d.pid" % number)
+                self._attempt_pid_files.append(pid_file)
+            run(beat, pid_file)
+            pid = self.wait_for_grandchild_pid(pid_file)
+            if pid is not None:
+                return pid, beat
+        self.fail("the bound left no grandchild in %d attempts: it expired "
+                  "before the host forked one in every one" % attempts)
 
     def run_old_bound_until_a_leak_exists(self, attempts=3):
         """Return the ``(pid, beat)`` the old bound leaked, or fail.
@@ -1067,17 +1097,18 @@ class ProcessTreeControlTests(unittest.TestCase):
         self.assertEqual(result.returncode, -9)
 
     def test_new_bound_kills_the_tree_the_old_bound_leaked(self):
-        result = run_bounded([BASH, "-c", self.command],
-                             timeout=TREE_BOUND_SECONDS,
-                             label="bash spawning a grandchild that holds stdout")
-        self.assertEqual(result.returncode, -9)
-        pid = self.wait_for_grandchild_pid()
-        self.assertIsNotNone(pid, "the grandchild never recorded its pid")
+        def killed(beat, pid_file):
+            result = run_bounded([BASH, "-c", self._leak_command(beat, pid_file)],
+                                 timeout=TREE_BOUND_SECONDS,
+                                 label="bash spawning a grandchild that holds stdout")
+            self.assertEqual(result.returncode, -9)
+
+        pid, beat = self.run_until_the_grandchild_records_itself(killed)
         self.assertTrue(wait_for_exit(pid),
                         "the grandchild outlived the bound that killed its tree")
-        before = read_beat(self.beat)
+        before = read_beat(beat)
         time.sleep(0.6)
-        self.assertEqual(before, read_beat(self.beat),
+        self.assertEqual(before, read_beat(beat),
                          "the heartbeat still advances: the tree is alive")
 
     def test_new_bound_reports_the_kill_with_a_marker(self):
@@ -1088,14 +1119,15 @@ class ProcessTreeControlTests(unittest.TestCase):
         self.assertIn("killed after %gs" % TREE_BOUND_SECONDS, result.stderr)
 
     def test_run_required_names_the_timeout_instead_of_hanging(self):
-        with self.assertRaises(BoundedCommandTimeout) as caught:
-            run_required([BASH, "-c", self.command], timeout=TREE_BOUND_SECONDS,
-                         label="the tree control")
-        message = str(caught.exception)
-        self.assertIn("the tree control", message)
-        self.assertIn("did not finish", message)
-        pid = self.wait_for_grandchild_pid()
-        self.assertIsNotNone(pid)
+        def hanging(beat, pid_file):
+            with self.assertRaises(BoundedCommandTimeout) as caught:
+                run_required([BASH, "-c", self._leak_command(beat, pid_file)],
+                             timeout=TREE_BOUND_SECONDS, label="the tree control")
+            message = str(caught.exception)
+            self.assertIn("the tree control", message)
+            self.assertIn("did not finish", message)
+
+        pid, _beat = self.run_until_the_grandchild_records_itself(hanging)
         self.assertTrue(wait_for_exit(pid), "run_required left the tree behind")
 
 

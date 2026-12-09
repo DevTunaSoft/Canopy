@@ -410,8 +410,8 @@ class OpaqueSurfaceTests(unittest.TestCase):
         overlays = (
             ("LauncherOverlay.qml", 6, 586, 600),
             ("NotificationCenter.qml", 45, 909, 923),
-            ("SettingsPanel.qml", 12, 938, 952),
-            ("QuickControlsOverlay.qml", 11, 1107, 1136),
+            ("SettingsPanel.qml", 12, 1235, 1249),
+            ("QuickControlsOverlay.qml", 11, 1123, 1152),
         )
         for name, root_line, scrim_line, panel_line in overlays:
             path = CLASSIC / name

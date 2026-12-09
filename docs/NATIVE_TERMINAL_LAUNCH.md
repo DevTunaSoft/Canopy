@@ -133,6 +133,10 @@ Mail dock tile added the Ubuntu snap Thunderbird id (2026-12-05):
 - `SystemAppLauncher.h` `4e9c7389a8d0f820930abcab887385c1fe191a83e7ff4e20ceefda16ea42ca75`
 
 Both pin files, `tools/qa/fake_gio_launch_fixture/expected-source-sha256.txt`
-and `tools/qa/fake_gio_evidence_gate.py`, carry these values. The fixture case
-contract is unchanged: 11 mapping and refusal cases plus the no-GIO fallback
-case, all passing locally.
+and `tools/qa/fake_gio_evidence_gate.py`, carried these values at that change;
+the current values live in those files and nowhere else. The fixture case
+contract at that change was 11 mapping and refusal cases plus the no-GIO
+fallback case, all passing locally. It is now 14 plus the no-GIO case: the
+capability fallback added `capability:fixed-ids-win`,
+`capability:resolves-the-image-calendar` and
+`refusal:capability-rejects-a-mail-client`.

@@ -22,6 +22,11 @@ Modeled rules:
     to know bytes it never saw. Reconciliation adopts it with caution and
     reports it; only a genuinely unsafe object (symlink, non-regular file,
     oversized payload) or a definite invalid payload is refused.
+  * Reported in the user's words. :func:`report` turns one read-only
+    ``observe`` into at most one sentence per outcome -- adopted, adopted with
+    caution (left in place, not managed) and refused (operation stopped) -- so
+    a file Canopy quietly stepped around is named, not folded into a
+    "refused" count.
 
 Two thin, documented filesystem boundaries (``register``, ``status``,
 ``unregister``) sit at the bottom of the module and operate only inside a
@@ -370,6 +375,227 @@ def assess_status(
     if not entry.enabled:
         return MODIFIED_OR_UNOWNED
     return REGISTERED
+
+
+# --- user-facing report ----------------------------------------------------
+# Reporting only. This layer copies the verdict each observation already
+# carries and never recomputes one, so a summary cannot adopt, refuse or claim
+# anything the decision layer above did not decide. ``report`` is pure; the
+# only thing it adds is the sentence a user reads.
+
+OUTCOME_ADOPTED = "adopted"
+OUTCOME_ADOPTED_WITH_CAUTION = "adopted_with_caution"
+OUTCOME_REFUSED = "refused"
+OUTCOMES = frozenset(
+    (OUTCOME_ADOPTED, OUTCOME_ADOPTED_WITH_CAUTION, OUTCOME_REFUSED))
+
+#: Each observation state names exactly one reported outcome.
+OUTCOME_FOR_STATE = {
+    FILE_OK: OUTCOME_ADOPTED,
+    FILE_UNREADABLE: OUTCOME_ADOPTED_WITH_CAUTION,
+    FILE_UNSAFE: OUTCOME_REFUSED,
+}
+
+# A summary has to fit one screen even when twenty files are mixed: list at
+# most this many names per outcome, then count the rest without listing them.
+MAX_REPORT_NAMES = 3
+#: Reasons are already bounded; the report shows this prefix so three of them
+#: cannot fill the screen. The full reason stays in the observation record.
+MAX_REPORT_REASON_CHARS = 60
+#: Hard ceiling for the three sentences together (about twelve 80-column
+#: lines). Each sentence gets an equal share, so twenty mixed files still fit
+#: one screen.
+MAX_REPORT_CHARS = 900
+#: Per-sentence share: three sentences plus two newlines stay under the bound.
+MAX_REPORT_SENTENCE_CHARS = (MAX_REPORT_CHARS - 2) // 3
+
+
+@dataclass(frozen=True)
+class ReportEntry:
+    """One autostart file as the user's report names it.
+
+    ``filename`` is ``<app_id>.desktop``: the name the installer writes and
+    the one reconciliation reads, mounted from the same identity the decision
+    layer used, so the report cannot rename or invent a file.
+    """
+
+    filename: str
+    outcome: str
+    reason: Optional[str] = None
+
+    def __post_init__(self) -> None:
+        if type(self.filename) is not str or not self.filename:
+            raise ConsentError("a report entry needs a filename")
+        if self.outcome not in OUTCOMES:
+            raise ConsentError("unknown report outcome")
+        if self.reason is not None and type(self.reason) is not str:
+            raise ConsentError("a report reason must be text")
+
+
+@dataclass(frozen=True)
+class AutostartReport:
+    """The sentences a user reads, plus the outcomes they were built from.
+
+    ``sentences`` holds at most one sentence per outcome present, so a mixed
+    run is three lines and never one blended count. ``left_alone`` names the
+    files Canopy adopted with caution: they exist, they are untouched, and
+    Canopy will neither manage nor remove them.
+    """
+
+    entries: Tuple[ReportEntry, ...]
+    sentences: Tuple[str, ...]
+    left_alone: Tuple[str, ...]
+    clean: bool
+
+    @property
+    def text(self) -> str:
+        """Return the report as the block a user reads, one sentence a line."""
+        return "\n".join(self.sentences)
+
+    def count(self, outcome: str) -> int:
+        """Return how many entries carry ``outcome`` and nothing else."""
+        return sum(1 for entry in self.entries
+                   if entry.outcome == outcome)
+
+
+def outcome_for(entry: object) -> str:
+    """Return the reported outcome for one observation, without deciding it.
+
+    Raises :class:`ConsentError` for anything that is not an
+    :class:`ObservedEntry`, because a report must not silently skip a file it
+    was asked to describe.
+    """
+    if not isinstance(entry, ObservedEntry):
+        raise ConsentError("outcome_for needs an ObservedEntry")
+    return OUTCOME_FOR_STATE[entry.state]
+
+
+def _plural(count: int, singular: str, plural: str) -> str:
+    return singular if count == 1 else plural
+
+
+def _shown_reason(reason: Optional[str]) -> str:
+    if not reason:
+        return ""
+    if len(reason) <= MAX_REPORT_REASON_CHARS:
+        return reason
+    return reason[:MAX_REPORT_REASON_CHARS - 3] + "..."
+
+
+def _names(items: Tuple[ReportEntry, ...], limit: int) -> str:
+    """List at most ``limit`` names, then count the rest without reasons."""
+    shown = items[:limit]
+    parts = []
+    for item in shown:
+        reason = _shown_reason(item.reason)
+        parts.append(item.filename + (" (" + reason + ")" if reason
+                                      else ""))
+    text = ", ".join(parts)
+    hidden = len(items) - limit
+    if hidden:
+        tail = "and %d more %s" % (hidden,
+                                   _plural(hidden, "file", "files"))
+        text = text + ", " + tail if text else tail
+    return text
+
+
+def _sentence(prefix: str, items: Tuple[ReportEntry, ...], suffix: str,
+              budget: int) -> str:
+    """Join one outcome into a sentence that fits ``budget`` characters.
+
+    Names are dropped from the end until the sentence fits, so a hostile
+    reason still leaves the count, the outcome word and the disposition
+    intact -- the report shortens its evidence, never its verdict.
+    """
+    for limit in range(min(MAX_REPORT_NAMES, len(items)), -1, -1):
+        text = prefix + _names(items, limit) + suffix
+        if len(text) <= budget:
+            return text
+    raise ConsentError("report sentence exceeds the readable bound")
+
+
+def _adopted_sentence(items: Tuple[ReportEntry, ...], total: int,
+                      clean: bool, budget: int) -> str:
+    count = len(items)
+    entries = _plural(total, "entry", "entries")
+    if clean:
+        prefix = "All %d %s %s healthy and adopted: " % (
+            total, entries, "is" if total == 1 else "are")
+        return _sentence(prefix, items, "; Canopy manages and can remove " +
+                         ("it." if total == 1 else "each one."), budget)
+    prefix = "Adopted %d of %d %s: " % (count, total, entries)
+    return _sentence(prefix, items, "; Canopy manages and can remove " +
+                     ("it." if count == 1 else "them."), budget)
+
+
+def _caution_sentence(items: Tuple[ReportEntry, ...], total: int,
+                      budget: int) -> str:
+    count = len(items)
+    prefix = "Adopted with caution, %d of %d %s: " % (
+        count, total, _plural(total, "entry", "entries"))
+    suffix = ("; Canopy left %s exactly as found and will not manage or "
+              "remove %s." % (
+                  "that file" if count == 1 else "those files",
+                  "it" if count == 1 else "them"))
+    return _sentence(prefix, items, suffix, budget)
+
+
+def _refused_sentence(items: Tuple[ReportEntry, ...], total: int,
+                      budget: int) -> str:
+    prefix = "Refused %d of %d %s: " % (
+        len(items), total, _plural(total, "entry", "entries"))
+    return _sentence(prefix, items, "; the autostart operation stopped "
+                     "there and Canopy wrote nothing.", budget)
+
+
+def report(observed: object) -> AutostartReport:
+    """Summarise observations as one sentence per outcome.
+
+    Pure and read-only: each verdict is copied from ``entry.state`` through
+    :data:`OUTCOME_FOR_STATE`, never re-derived, so the same inputs produce
+    the same adoptions, refusals and ``left_alone`` set with or without this
+    function. Ordering is by filename, so a shuffled observation tuple still
+    renders the same block.
+    """
+    if not isinstance(observed, (tuple, list)):
+        raise ConsentError("observations must be a tuple")
+    entries = []
+    for item in observed:
+        if not isinstance(item, ObservedEntry):
+            raise ConsentError("observations must be ObservedEntry")
+        entries.append(ReportEntry(
+            item.app_id + ".desktop", outcome_for(item), item.reason))
+    entries.sort(key=lambda item: item.filename)
+    ordered = tuple(entries)
+    total = len(ordered)
+
+    if not total:
+        sentences = ("No autostart entries were found; nothing was "
+                     "adopted, left alone or refused.",)
+        return AutostartReport(ordered, sentences, (), False)
+
+    refused = tuple(e for e in ordered if e.outcome == OUTCOME_REFUSED)
+    caution = tuple(e for e in ordered
+                    if e.outcome == OUTCOME_ADOPTED_WITH_CAUTION)
+    adopted = tuple(e for e in ordered if e.outcome == OUTCOME_ADOPTED)
+    clean = not refused and not caution
+
+    sentences = []
+    if refused:
+        sentences.append(_refused_sentence(
+            refused, total, MAX_REPORT_SENTENCE_CHARS))
+    if caution:
+        sentences.append(_caution_sentence(
+            caution, total, MAX_REPORT_SENTENCE_CHARS))
+    if adopted:
+        sentences.append(_adopted_sentence(
+            adopted, total, clean, MAX_REPORT_SENTENCE_CHARS))
+    text = "\n".join(sentences)
+    if len(text) > MAX_REPORT_CHARS:
+        raise ConsentError("report exceeds the readable bound")
+    return AutostartReport(
+        ordered, tuple(sentences),
+        tuple(e.filename for e in caution), clean)
 
 
 # --- documented filesystem boundary ---------------------------------------

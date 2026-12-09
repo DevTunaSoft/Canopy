@@ -203,6 +203,11 @@ UNGATED_BRIDGES = {
 # Old sha256: 090110359cba7348576e4143a950465919ed86babaeda810c210fc78af717426
 # Old sha256: 5df9ded8be06a481c95f49f7bf7fd3c677a4041cc960d7fd1bac18d5d090a736
 # Old sha256: e644a4b5df699697c48283b0c5dcf2ecc2870e40a200da64ee80dcec45f6b3b2
+# Rebased 2026-12-09: this branch's scalar constants were superseded by
+# the path-keyed tables trunk introduced (#1061); the dict form is kept and the
+# digest is recomputed from the merged bytes by tools/qa/pin_refresh.py.
+# Old (this branch, dock accessible-name pass): 4d5c717f9d0aa426714d578add7fd0a17d5ad6f4106fac645549e2436d3bd6a9
+# Old blob (this branch): a09f7de17e2c6b8879c1c8614dda58dcbcc35da9
 # Old git blob: 6c13ed3924fb6a0b489170b07a0f680d04b525d2
 # Re-pinned by hand for the window-token fix: the merged bytes carry the
 # settings-target one-path input and the derived window token tables.
@@ -255,8 +260,46 @@ MAIN_CPP_SHA256 = {
     # desktop session type, and the quick controls read the Rust v2
     # host-status document; both move main.cpp and no display-response,
     # geometry, QML or approved-art byte changed
+    # Pin refreshed by tools/qa/pin_refresh.py: Rebase of #1005 onto 85e51734:
+    # main.cpp gains the session-row reason field beside the trunk's source
+    # field and refuses tty as a desktop session type; no display-response,
+    # geometry, QML or approved-art byte changed.
+    # Pin refreshed by tools/qa/pin_refresh.py: the branch is re-deepened onto
+    # integration 15bae618 as part of the main.cpp serial chain, so main.cpp
+    # holds integration's file plus the power-status mapping block and the
+    # three main.cpp digests moved
+    # Pin refreshed by tools/qa/pin_refresh.py: probePower now carries full
+    # and not_charging onto the widened vocabulary, so the main.cpp bytes
+    # moved again and its three digests follow
+    # Pin refreshed by tools/qa/pin_refresh.py: opening the page-sized QBuffer
+    # before the read-bound proof moves main.cpp bytes, so its three recorded
+    # digests follow
+    # Pin refreshed by tools/qa/pin_refresh.py: merge of trunk a6e2e1d6 into
+    # the offscreen overlay/menu contract branch: main.cpp gains #1005's
+    # session-row reason field beside the source field and refuses tty as a
+    # desktop session type, and the merged bytes carry the lazy-panel overlay
+    # fix; no display-response, dock geometry, QML or approved-art byte
+    # changed
+    # Pin refreshed by tools/qa/pin_refresh.py: merge of trunk 6397b5ce (#872)
+    # into fix/938-deepen-20261207: the merged main.cpp carries the overlay
+    # and menu self-test bytes beside the power-status mapping block and the
+    # opened-buffer read-bound proof, so both main.cpp tables follow the
+    # merged bytes
+    # Pin refreshed by tools/qa/pin_refresh.py: Lane 5 second re-sync of #1035
+    # onto trunk 99761609: the union keeps trunk's
+    # readBounded->readDeviceBounded delegation and carries the
+    # truncated-but-usable policy into readDeviceBounded; digests recomputed
+    # from the merged bytes, not chosen.
+    # Pin refreshed by tools/qa/pin_refresh.py: Rebase of the dock
+    # accessible-name pass onto e4a3e273: main.cpp announces each tile's
+    # action (dockTileAction) while keeping trunk's launcher-opt-in two-fact
+    # branch, and DockTile.qml carries #1184's focus ring beside the new tile
+    # text; digests recomputed from the merged bytes
+    # Pin refreshed by tools/qa/pin_refresh.py: rebased 1180: main.cpp keeps
+    # the launcher-opt-in branch explicit (!state.launcherEnabled() first) and
+    # the digests follow the merged bytes
     "prototype/classic/main.cpp":
-        "268ac7673c0e096714d6e0236473e22b4b67d67c3a6ba39ba2d5fffca04a9d49",
+        "92ae286f1dad8da147508cbdb4e88991df61e20f9f3c1d153737d0bd1ba25c48",
 }
 MAIN_CPP_GIT_BLOB_SHA1 = {
     # Pin refreshed by tools/qa/pin_refresh.py: the integration head rewrote
@@ -291,7 +334,45 @@ MAIN_CPP_GIT_BLOB_SHA1 = {
     # desktop session type, and the quick controls read the Rust v2
     # host-status document; both move main.cpp and no display-response,
     # geometry, QML or approved-art byte changed
-    "prototype/classic/main.cpp": "64ce0f59ff05f793f9e59251ee518ea3c3705ceb",
+    # Pin refreshed by tools/qa/pin_refresh.py: Rebase of #1005 onto 85e51734:
+    # main.cpp gains the session-row reason field beside the trunk's source
+    # field and refuses tty as a desktop session type; no display-response,
+    # geometry, QML or approved-art byte changed.
+    # Pin refreshed by tools/qa/pin_refresh.py: the branch is re-deepened onto
+    # integration 15bae618 as part of the main.cpp serial chain, so main.cpp
+    # holds integration's file plus the power-status mapping block and the
+    # three main.cpp digests moved
+    # Pin refreshed by tools/qa/pin_refresh.py: probePower now carries full
+    # and not_charging onto the widened vocabulary, so the main.cpp bytes
+    # moved again and its three digests follow
+    # Pin refreshed by tools/qa/pin_refresh.py: opening the page-sized QBuffer
+    # before the read-bound proof moves main.cpp bytes, so its three recorded
+    # digests follow
+    # Pin refreshed by tools/qa/pin_refresh.py: merge of trunk a6e2e1d6 into
+    # the offscreen overlay/menu contract branch: main.cpp gains #1005's
+    # session-row reason field beside the source field and refuses tty as a
+    # desktop session type, and the merged bytes carry the lazy-panel overlay
+    # fix; no display-response, dock geometry, QML or approved-art byte
+    # changed
+    # Pin refreshed by tools/qa/pin_refresh.py: merge of trunk 6397b5ce (#872)
+    # into fix/938-deepen-20261207: the merged main.cpp carries the overlay
+    # and menu self-test bytes beside the power-status mapping block and the
+    # opened-buffer read-bound proof, so both main.cpp tables follow the
+    # merged bytes
+    # Pin refreshed by tools/qa/pin_refresh.py: Lane 5 second re-sync of #1035
+    # onto trunk 99761609: the union keeps trunk's
+    # readBounded->readDeviceBounded delegation and carries the
+    # truncated-but-usable policy into readDeviceBounded; digests recomputed
+    # from the merged bytes, not chosen.
+    # Pin refreshed by tools/qa/pin_refresh.py: Rebase of the dock
+    # accessible-name pass onto e4a3e273: main.cpp announces each tile's
+    # action (dockTileAction) while keeping trunk's launcher-opt-in two-fact
+    # branch, and DockTile.qml carries #1184's focus ring beside the new tile
+    # text; digests recomputed from the merged bytes
+    # Pin refreshed by tools/qa/pin_refresh.py: rebased 1180: main.cpp keeps
+    # the launcher-opt-in branch explicit (!state.launcherEnabled() first) and
+    # the digests follow the merged bytes
+    "prototype/classic/main.cpp": "05b1921b7a63c55013a9d7f287c5696d33ae7dea",
 }
 
 

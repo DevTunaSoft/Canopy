@@ -19,11 +19,13 @@ import unittest
 
 from tools.qa import acceptance_bundle as bundle
 
-MARKER = bundle.MARKER
-BUILD = "a1b2c3d4" * 5
-OTHER_BUILD = "b2c3d4e5" * 5
-BINARY = "c" * 64
-OTHER_BINARY = "d" * 64
+MARKER, BUILD, OTHER_BUILD, BINARY, OTHER_BINARY = (
+    bundle.MARKER,
+    "a1b2c3d4" * 5,
+    "b2c3d4e5" * 5,
+    "c" * 64,
+    "d" * 64,
+)
 
 # Two real 1x1 PNGs. The bundle hashes bytes rather than decoding them, but a
 # real PNG keeps these fixtures honest if the visual gate lands at a later head.
@@ -80,8 +82,7 @@ class BundleFixture(unittest.TestCase):
         directory.mkdir(exist_ok=True)
         entries = []
         for index in range(states):
-            name = f"{index:02d}-state-{index}"
-            data = PNG_A if index % 2 == 0 else PNG_B
+            name, data = f"{index:02d}-state-{index}", PNG_A if index % 2 == 0 else PNG_B
             (directory / f"{name}.png").write_bytes(data)
             digest = sha(PNG_B if corrupt_digest else data)
             entry = {"name": name, "screenshot": f"{name}.png"}
@@ -276,12 +277,28 @@ class ManifestTests(BundleFixture):
         self.assertEqual(record["parts"]["capture_manifest"]["verdict"], "failed")
         self.assertEqual(record["verdict"], "failed")
         self.assertIn("capture_manifest", record["failed"])
+    # One row per former method: the manifest it built and the reason the part
+    # must carry.  The label is the method name the row used to have.
+    MANIFEST_REFUSAL_ROWS = (
+        ("test_manifest_complete_false_is_failed",
+         {"complete": False, "exit_code": 2}, "capture_incomplete"),
+        ("test_manifest_screenshot_digest_mismatch_is_failed",
+         {"corrupt_digest": True}, "screenshot_digest_mismatch"),
+        ("test_manifest_state_without_digest_is_failed",
+         {"omit_digest": True}, "manifest_state_digest_absent"),
+        ("test_manifest_states_list_absent_is_failed",
+         {"states_absent": True}, "manifest_states_absent"),
+        ("test_manifest_says_clean_but_nonzero_exit_is_failed",
+         {"verdict": "clean", "exit_code": 2}, "capture_exit_code_nonzero"),
+    )
 
-    def test_manifest_complete_false_is_failed(self):
-        directory = self.make_manifest(complete=False, exit_code=2)
-        part = self.assemble(manifest_dir=str(directory))["parts"]["capture_manifest"]
-        self.assertEqual(part["verdict"], "failed")
-        self.assertIn("capture_incomplete", part["reasons"])
+    def test_each_manifest_defect_is_failed_with_its_reason(self):
+        for label, options, reason in self.MANIFEST_REFUSAL_ROWS:
+            with self.subTest(label):
+                directory = self.make_manifest(**options)
+                part = self.assemble(manifest_dir=str(directory))["parts"]["capture_manifest"]
+                self.assertEqual(part["verdict"], "failed")
+                self.assertIn(reason, part["reasons"])
 
     def test_manifest_unparseable_is_failed_not_missing(self):
         directory = self.make_manifest()
@@ -290,30 +307,6 @@ class ManifestTests(BundleFixture):
         self.assertEqual(part["status"], "present")
         self.assertEqual(part["verdict"], "failed")
         self.assertIn("manifest_unparseable", part["reasons"])
-
-    def test_manifest_screenshot_digest_mismatch_is_failed(self):
-        directory = self.make_manifest(corrupt_digest=True)
-        part = self.assemble(manifest_dir=str(directory))["parts"]["capture_manifest"]
-        self.assertEqual(part["verdict"], "failed")
-        self.assertIn("screenshot_digest_mismatch", part["reasons"])
-
-    def test_manifest_state_without_digest_is_failed(self):
-        directory = self.make_manifest(omit_digest=True)
-        part = self.assemble(manifest_dir=str(directory))["parts"]["capture_manifest"]
-        self.assertEqual(part["verdict"], "failed")
-        self.assertIn("manifest_state_digest_absent", part["reasons"])
-
-    def test_manifest_states_list_absent_is_failed(self):
-        directory = self.make_manifest(states_absent=True)
-        part = self.assemble(manifest_dir=str(directory))["parts"]["capture_manifest"]
-        self.assertEqual(part["verdict"], "failed")
-        self.assertIn("manifest_states_absent", part["reasons"])
-
-    def test_manifest_says_clean_but_nonzero_exit_is_failed(self):
-        directory = self.make_manifest(verdict="clean", exit_code=2)
-        part = self.assemble(manifest_dir=str(directory))["parts"]["capture_manifest"]
-        self.assertEqual(part["verdict"], "failed")
-        self.assertIn("capture_exit_code_nonzero", part["reasons"])
 
     def test_manifest_records_per_state_digests_and_its_own_digest(self):
         part = self.assemble()["parts"]["capture_manifest"]
@@ -541,8 +534,10 @@ class BuildShaTests(BundleFixture):
         self.assertEqual(sources, {"startup_log"})
 
     def test_build_sha_supplied_but_unrecorded_is_unverified(self):
-        directory = self.make_manifest(git_sha=None, binary_sha256=None)
-        log = self.make_startup(commit=None, binary=None)
+        directory, log = (
+            self.make_manifest(git_sha=None, binary_sha256=None),
+            self.make_startup(commit=None, binary=None),
+        )
         record = self.assemble(manifest_dir=str(directory), startup_log=str(log))
         part = record["parts"]["build_sha"]
         self.assertEqual(part["verdict"], "unverified")
@@ -595,14 +590,15 @@ class OverallRuleTests(BundleFixture):
 
     def test_serialized_record_is_deterministic(self):
         arguments = self.standard()
-        first = bundle.serialize(bundle.assemble(**arguments))
-        second = bundle.serialize(bundle.assemble(**arguments))
+        first, second = (
+            bundle.serialize(bundle.assemble(**arguments)),
+            bundle.serialize(bundle.assemble(**arguments)),
+        )
         self.assertEqual(first, second)
         self.assertTrue(first.endswith(b"\n"))
 
     def test_json_flag_writes_the_same_bytes_as_stdout(self):
-        arguments = self.standard()
-        target = self.path("bundle.json")
+        arguments, target = self.standard(), self.path("bundle.json")
         argv = ["--manifest-dir", arguments["manifest_dir"],
                 "--startup-log", arguments["startup_log"],
                 "--before", arguments["before"], "--after", arguments["after"],

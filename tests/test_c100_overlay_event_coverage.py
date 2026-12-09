@@ -20,6 +20,7 @@ from __future__ import annotations
 from pathlib import Path
 import re
 import unittest
+from tests.qml_source_support import scanned_code_only as code_only
 
 ROOT = Path(__file__).resolve().parents[1]
 CLASSIC = ROOT / "prototype" / "classic"
@@ -34,66 +35,12 @@ PANELS = {
 }
 # The two panels that already reported events before #1072. Their vocabulary
 # is the reference; the test reads it instead of inventing new words.
-REFERENCE_PANELS = ("SettingsPanel.qml", "QuickControlsOverlay.qml")
-
-SIGNAL_NAME = "overlayStackEvent"
-SIGNAL_ARGS = "string action, string overlay, string target"
-EVENT_LINE = "CLASSIC_OVERLAY_EVENT"
-
-
-def normalized(source: str) -> str:
-    return source.replace("\r\n", "\n")
-
-
-def code_only(source: str) -> str:
-    """Drop comments, keeping line structure, so a comment cannot pass a check."""
-    text = normalized(source)
-    out: list[str] = []
-    index = 0
-    in_string = False
-    in_line = False
-    in_block = False
-    while index < len(text):
-        char = text[index]
-        following = text[index + 1] if index + 1 < len(text) else ""
-        if in_line:
-            if char == "\n":
-                in_line = False
-                out.append(char)
-            index += 1
-            continue
-        if in_block:
-            if char == "*" and following == "/":
-                in_block = False
-                index += 2
-                continue
-            if char == "\n":
-                out.append(char)
-            index += 1
-            continue
-        if in_string:
-            out.append(char)
-            if char == "\\" and index + 1 < len(text):
-                out.append(text[index + 1])
-                index += 2
-                continue
-            if char == '"':
-                in_string = False
-            index += 1
-            continue
-        if char == "/" and following == "/":
-            in_line = True
-            index += 2
-            continue
-        if char == "/" and following == "*":
-            in_block = True
-            index += 2
-            continue
-        if char == '"':
-            in_string = True
-        out.append(char)
-        index += 1
-    return "".join(out)
+REFERENCE_PANELS, SIGNAL_NAME, SIGNAL_ARGS, EVENT_LINE = (
+    ("SettingsPanel.qml", "QuickControlsOverlay.qml"),
+    "overlayStackEvent",
+    "string action, string overlay, string target",
+    "CLASSIC_OVERLAY_EVENT",
+)
 
 
 def signals(code: str) -> list[str]:
@@ -118,8 +65,7 @@ def function_body(code: str, name: str) -> str:
     match = re.search(r"\bfunction\s+" + re.escape(name) + r"\s*\(", code)
     if not match:
         raise AssertionError("missing function " + name)
-    brace = code.index("{", match.end())
-    depth = 0
+    brace, depth = code.index("{", match.end()), 0
     for index in range(brace, len(code)):
         if code[index] == "{":
             depth += 1
@@ -133,9 +79,7 @@ def function_body(code: str, name: str) -> str:
 def all_functions(code: str) -> dict[str, str]:
     found: dict[str, str] = {}
     for match in re.finditer(r"\bfunction\s+([A-Za-z_]\w*)\s*\(", code):
-        name = match.group(1)
-        brace = code.index("{", match.end())
-        depth = 0
+        name, brace, depth = match.group(1), code.index("{", match.end()), 0
         for index in range(brace, len(code)):
             if code[index] == "{":
                 depth += 1
@@ -154,8 +98,7 @@ def dismiss_bodies(code: str) -> dict[str, str]:
 
 def close_reasons(code: str) -> set[str]:
     """Reason words this panel can name, read from code, not from comments."""
-    called = set(re.findall(r'dismiss\w*\(\s*"([a-z]+)"\s*\)', code))
-    default = default_reason(code)
+    called, default = set(re.findall(r'dismiss\w*\(\s*"([a-z]+)"\s*\)', code)), default_reason(code)
     return called | ({default} if default else set())
 
 
@@ -218,8 +161,10 @@ def audit(sources: dict[str, str]) -> list[str]:
                 % (name, actual_id, expected_id))
             continue
         calls = event_calls(code)
-        opens = [call for call in calls if call[0] == "open"]
-        closes = [call for call in calls if call[0] == "close"]
+        opens, closes = (
+            [call for call in calls if call[0] == "open"],
+            [call for call in calls if call[0] == "close"],
+        )
         if not any(names_own_overlay(call[1], expected_id) and call[2] == '""'
                    for call in opens):
             problems.append(
@@ -433,9 +378,7 @@ class OverlayEventCoverage(unittest.TestCase):
             r"static\s+bool\s+applyClassicOverlayOrder\s*\([^)]*\)\s*\{", code)
         self.assertIsNotNone(signature,
                              "main.cpp has no applyClassicOverlayOrder()")
-        start = signature.end() - 1
-        depth = 0
-        body = ""
+        start, depth, body = signature.end() - 1, 0, ""
         for index in range(start, len(code)):
             if code[index] == "{":
                 depth += 1

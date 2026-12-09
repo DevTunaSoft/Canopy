@@ -22,10 +22,12 @@ from canopy_features.quick_controls import (
 from canopy_features.system.quick_controls_state import DOMAINS, STATUS_LABELS
 
 ROOT = Path(__file__).resolve().parents[1]
-MAIN = ROOT / "prototype" / "classic" / "main.cpp"
-CMAKE = ROOT / "prototype" / "classic" / "CMakeLists.txt"
-QML = ROOT / "prototype" / "classic" / "QuickControlsOverlay.qml"
-DOC = ROOT / "docs" / "classic-quick-controls-host-state.md"
+MAIN, CMAKE, QML, DOC = (
+    ROOT / "prototype" / "classic" / "main.cpp",
+    ROOT / "prototype" / "classic" / "CMakeLists.txt",
+    ROOT / "prototype" / "classic" / "QuickControlsOverlay.qml",
+    ROOT / "docs" / "classic-quick-controls-host-state.md",
+)
 
 # Fixed tokens the compiled C++ renderer is allowed to emit; every one is an
 # existing token from the pure model, never caller text.
@@ -38,10 +40,12 @@ COMPILED_LABELS = frozenset({
 class CompiledInjectionContractTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.cpp = MAIN.read_text(encoding="utf-8")
-        cls.cmake = CMAKE.read_text(encoding="utf-8")
-        cls.qml = QML.read_text(encoding="utf-8")
-        cls.doc = DOC.read_text(encoding="utf-8")
+        cls.cpp, cls.cmake, cls.qml, cls.doc = (
+            MAIN.read_text(encoding="utf-8"),
+            CMAKE.read_text(encoding="utf-8"),
+            QML.read_text(encoding="utf-8"),
+            DOC.read_text(encoding="utf-8"),
+        )
         start = cls.cpp.index("class QuickControlsHostStateController final")
         end = cls.cpp.index("\n};", start)
         cls.controller = cls.cpp[start:end]

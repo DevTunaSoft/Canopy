@@ -10,7 +10,7 @@ line per click, and it names the tile (`prototype/classic/main.cpp`,
 `logDockActivated`):
 
 ```
-CANOPY_DOCK_ACTIVATED "<tile>" <outcome>
+CANOPY_DOCK_ACTIVATED "<tile>" <outcome> [<detail ...>]
 ```
 
 Measured on the guest at trunk `f000eef7`, one click per tile, log delta per
@@ -28,6 +28,12 @@ click:
 Those six outcomes are the `expected` column today. They are the current
 truth, not the desired product: three tiles refuse, one opens a panel, one
 opens the in-window preview and one launches.
+
+The rows above are the `f000eef7` measurement, before #1185 added the detail
+suffix. A launch now ends `launch_window=found window=… raise=…` (or
+`launch_window=not_found`) and a Files preview ends `opened`/`closed`; the
+outcome token is unchanged, so the harness compares that token and keeps the
+whole line as evidence.
 
 Browser's row moved from `refused:intent_reject` to `refused:unavailable` with
 #1141 (`a9a74c13`, "the Browser tile answers "no browser" with the machine's
@@ -141,9 +147,9 @@ window. A stale coordinate cannot become a silent no-op.
 ## The pass condition
 
 A tile passes when, within the wait window (default 30 polls x 0.1 s), the log
-grew with `CANOPY_DOCK_ACTIVATED "<tile>" <outcome>` for **that** tile and the
-outcome equals the `expected` column. The vocabulary is the product's own and
-is closed:
+grew with `CANOPY_DOCK_ACTIVATED "<tile>" <outcome> [<detail ...>]` for **that**
+tile and the outcome equals the `expected` column. The vocabulary is the
+product's own and is closed:
 
 - `launched` -- the tile started its application;
 - `focused` -- the tile raised a window that already existed;

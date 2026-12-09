@@ -38,6 +38,7 @@ import unittest
 from unittest import mock
 
 from canopy_features.quick_controls import host_status_provider as provider
+from tests.subtest_tables_support import assert_rows
 
 ROOT = Path(__file__).resolve().parents[1]
 PROVIDER_PATH = (ROOT / "canopy_features" / "quick_controls"
@@ -161,15 +162,16 @@ class ProviderCase(unittest.TestCase):
 class RustDocumentWins(ProviderCase):
     def test_rust_document_is_served_whole(self):
         document = self.read(Adapter(rust_document()))
-        self.assertEqual(document.source, provider.SOURCE_RUST)
-        self.assertEqual(document.schema, provider.SCHEMA_V2)
-        self.assertEqual(
-            document.fact("network", "interface"), "wlan0")
-        self.assertEqual(document.fact("power", "status"), "full")
-        self.assertEqual(document.fact("power", "percent"), 100)
-        self.assertEqual(document.fact("audio", "card_name"), "PCH")
-        self.assertEqual(document.fact("session", "seat"), "seat0")
-        self.assertEqual(tuple(document.domains), provider.DOMAINS)
+        assert_rows(self, (
+            ('document.source', self.assertEqual, lambda: document.source, lambda: provider.SOURCE_RUST),
+            ('document.schema', self.assertEqual, lambda: document.schema, lambda: provider.SCHEMA_V2),
+            ("document.fact('network', 'interface')", self.assertEqual, lambda: document.fact('network', 'interface'), lambda: 'wlan0'),
+            ("document.fact('power', 'status')", self.assertEqual, lambda: document.fact('power', 'status'), lambda: 'full'),
+            ("document.fact('power', 'percent')", self.assertEqual, lambda: document.fact('power', 'percent'), lambda: 100),
+            ("document.fact('audio', 'card_name')", self.assertEqual, lambda: document.fact('audio', 'card_name'), lambda: 'PCH'),
+            ("document.fact('session', 'seat')", self.assertEqual, lambda: document.fact('session', 'seat'), lambda: 'seat0'),
+            ('tuple(document.domains)', self.assertEqual, lambda: tuple(document.domains), lambda: provider.DOMAINS),
+        ))
 
     def test_rust_document_reports_one_successful_attempt(self):
         adapter = Adapter(rust_document())
@@ -194,10 +196,12 @@ class RustDocumentWins(ProviderCase):
 
     def test_rust_keeps_type_seat_and_lock_as_separate_facts(self):
         session = self.read(Adapter(rust_document())).entry("session")
-        self.assertIn("session_type", session)
-        self.assertIn("seat", session)
-        self.assertIn("locked", session)
-        self.assertEqual(session["seat"], "seat0")
+        assert_rows(self, (
+            ("'session_type'", self.assertIn, lambda: 'session_type', lambda: session),
+            ("'seat'", self.assertIn, lambda: 'seat', lambda: session),
+            ("'locked'", self.assertIn, lambda: 'locked', lambda: session),
+            ("session['seat']", self.assertEqual, lambda: session['seat'], lambda: 'seat0'),
+        ))
 
     def test_rust_unavailable_domain_is_not_filled_from_python(self):
         document = rust_document(
@@ -320,10 +324,12 @@ class BoundedAttempt(ProviderCase):
     def test_timeout_is_in_the_low_seconds_and_passed_once(self):
         adapter = Adapter(rust_document())
         self.read(adapter)
-        self.assertEqual(len(adapter.timeouts), 1)
-        self.assertLessEqual(provider.RUST_TIMEOUT_SECONDS, 5.0)
-        self.assertGreater(provider.RUST_TIMEOUT_SECONDS, 0)
-        self.assertEqual(adapter.timeouts[0], provider.RUST_TIMEOUT_SECONDS)
+        assert_rows(self, (
+            ('len(adapter.timeouts)', self.assertEqual, lambda: len(adapter.timeouts), lambda: 1),
+            ('provider.RUST_TIMEOUT_SECONDS', self.assertLessEqual, lambda: provider.RUST_TIMEOUT_SECONDS, lambda: 5.0),
+            ('provider.RUST_TIMEOUT_SECONDS', self.assertGreater, lambda: provider.RUST_TIMEOUT_SECONDS, lambda: 0),
+            ('adapter.timeouts[0]', self.assertEqual, lambda: adapter.timeouts[0], lambda: provider.RUST_TIMEOUT_SECONDS),
+        ))
 
     def test_timeout_outside_the_bound_is_refused(self):
         for value in (0, -1, 5.5, 60, "3", None):
@@ -413,21 +419,24 @@ def legacy_session_label(session_type):
 
 
 def main_cpp_read_bounded(path, limit):
-    """The stat-size rule transcribed from ``main.cpp::readBounded``.
+    """The byte-bound rule transcribed from ``main.cpp::readDeviceBounded``.
 
-    Kept in the test only so the still-shipped rule can be exercised without a
-    Qt build. It is a defect pin: when the reader is fixed this test must be
-    inverted rather than deleted.
+    Kept in the test only so the shipped rule can be exercised without a Qt
+    build. It used to transcribe the pre-read ``st_size`` refusal, and the test
+    below asserted that refusal still shipped -- a deliberate defect pin whose
+    own docstring said it must be inverted, not deleted, once the reader was
+    fixed. The reader is fixed (#1035): the path is opened, ``limit + 1`` bytes
+    are read, and the decision is taken on the bytes that came back -- an
+    over-limit read is truncation with a usable prefix, so this transcription
+    is inverted with it.
     """
     info = os.stat(path)
     if not stat.S_ISREG(info.st_mode):
         return "", "not-regular-file"
-    if info.st_size > limit:
-        return "", "file-too-large"
     with open(path, "rb") as handle:
         data = handle.read(limit + 1)
     if len(data) > limit:
-        return "", "file-too-large"
+        return data[:limit].decode("ascii"), "truncated"
     return data.decode("ascii"), ""
 
 
@@ -454,11 +463,12 @@ class FallbackDefectsStillReproduce(ProviderCase):
             paths=self.paths)
         self.assertEqual(document.source, provider.SOURCE_PROVIDER)
         session = document.entry("session")
-        self.assertEqual(session["state"], "present")
-        self.assertEqual(session["desktop"], "X-Cinnamon")
-        self.assertEqual(session["session_type"], "unspecified")
-        self.assertEqual(legacy_session_label(session["session_type"]),
-                         "unspecified")
+        assert_rows(self, (
+            ("session['state']", self.assertEqual, lambda: session['state'], lambda: 'present'),
+            ("session['desktop']", self.assertEqual, lambda: session['desktop'], lambda: 'X-Cinnamon'),
+            ("session['session_type']", self.assertEqual, lambda: session['session_type'], lambda: 'unspecified'),
+            ("legacy_session_label(session['session_type'])", self.assertEqual, lambda: legacy_session_label(session['session_type']), lambda: 'unspecified'),
+        ))
         # The v2 document on the same inputs keeps null, which is the fix the
         # fallback deliberately does not have.
         rust = self.read(Adapter(rust_document()))
@@ -487,12 +497,17 @@ class FallbackDefectsStillReproduce(ProviderCase):
         rust = self.read(Adapter(rust_document()))
         self.assertEqual(rust.fact("power", "status"), "full")
 
-    def test_stat_size_bound_still_ships_in_the_compiled_reader(self):
+    def test_stat_size_bound_no_longer_ships_in_the_compiled_reader(self):
+        # The inverted defect pin. It used to assert that ``main.cpp`` refused a
+        # file on QFileInfo::size() before opening it, and that a five-byte
+        # sysfs value reporting st_size = 4096 was unreadable. Both halves are
+        # now asserted the other way: the pre-read refusal is gone from the
+        # source, and the same five-byte value reads.
         source = MAIN_CPP.read_text(encoding="utf-8")
         self.assertIn("const QFileInfo info(path);", source)
-        self.assertIn("if (info.size() > limit)", source)
-        self.assertIn("file-too-large", source)
-        # A five-byte sysfs value whose metadata claims one page is rejected.
+        self.assertNotIn("if (info.size() > limit)", source)
+        self.assertIn("data.size() > limit", source)
+        self.assertIn("truncated", source)
         value = os.path.join(self.root, "capacity")
         with open(value, "wb") as handle:
             handle.write(b"100\n")
@@ -502,8 +517,23 @@ class FallbackDefectsStillReproduce(ProviderCase):
                 side_effect=lambda path, *a, **k: _DeclaredSize(
                     real_stat(path, *a, **k), 4096)
                 if os.fspath(path) == value else real_stat(path, *a, **k)):
-            _, reason = main_cpp_read_bounded(value, 16)
-        self.assertEqual(reason, "file-too-large")
+            text, reason = main_cpp_read_bounded(value, 16)
+        self.assertEqual(reason, "")
+        self.assertEqual(text, "100\n")
+
+    def test_the_byte_bound_reports_an_over_limit_value_as_truncation(self):
+        # The other half of the inversion: dropping the st_size refusal must not
+        # drop the bound itself. A value longer than the cap comes back as the
+        # prefix that was read, with truncation on its own reason axis.
+        value = os.path.join(self.root, "long-capacity")
+        with open(value, "wb") as handle:
+            handle.write(b"100\n" + b"0" * 32)
+        text, reason = main_cpp_read_bounded(value, 16)
+        # The bound returns the 16-byte prefix that was read, not the whole
+        # 36-byte file and not an empty refusal.
+        self.assertEqual(len(text), 16)
+        self.assertTrue(text.startswith("100\n"))
+        self.assertEqual(reason, "truncated")
 
     def test_the_stat_size_guard_is_absent_from_the_python_mirror(self):
         # Documents the boundary honestly: the Python v1 read counts bytes

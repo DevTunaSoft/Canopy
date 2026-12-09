@@ -64,10 +64,12 @@ TOOL_TIMEOUT_SECONDS = 60
 
 # Every tool tree the contract covers.  ``tools/qa`` is already inside
 # ``tools``; it is named explicitly because the contract is stated over both.
-TOOL_ROOTS = ("tools", "tools/qa")
-SKIP_DIR_NAMES = frozenset({"fixtures", "__pycache__", ".git"})
-PYTHON_SUFFIX = ".py"
-SHELL_SUFFIX = ".sh"
+TOOL_ROOTS, SKIP_DIR_NAMES, PYTHON_SUFFIX, SHELL_SUFFIX = (
+    ("tools", "tools/qa"),
+    frozenset({"fixtures", "__pycache__", ".git"}),
+    ".py",
+    ".sh",
+)
 
 
 # ---------------------------------------------------------------------------
@@ -249,19 +251,30 @@ def test_imports(root=ROOT, stems=None):
     cannot hide an import; it just skips the rest of the 400+ test modules
     in the repository.
 
+    In a checkout the candidates come from the git index, which is the set
+    the module docstring promises: an untracked file is not part of the tree
+    and cannot decide whether a tool is dead weight.  Walking the working
+    tree instead read every untracked script kept beside it -- 39,410 of them
+    when this was measured, 3350 s inside one ``setUpClass``.  A tree that is
+    not the top of a checkout (the ``tempfile`` fixture trees) has no index
+    and keeps the documented ``SKIP_DIR_NAMES`` walk.  A checkout whose
+    ``git ls-files`` fails raises from ``git_tracked`` by name; it never
+    silently falls back to a different set.
+
     Cached per tree: the tree does not change while one test run is in
     progress.
     """
-    root = Path(root).resolve()
-    matcher = None
+    root, matcher = Path(root).resolve(), None
     if stems:
         pattern = b"|".join(
             re.escape(str(stem).encode("utf-8")) for stem in sorted(set(stems)) if stem
         )
         if pattern:
             matcher = re.compile(pattern)
+    tracked = git_tracked(root, (".",)) if (root / ".git").exists() else None
+    paths = root.rglob("*.py") if tracked is None else (root / name for name in tracked)
     names = set()
-    for path in root.rglob("*.py"):
+    for path in paths:
         if any(part in SKIP_DIR_NAMES for part in path.parts):
             continue
         if not _is_test_module(path):
@@ -284,8 +297,7 @@ def test_imports(root=ROOT, stems=None):
             if not isinstance(node, ast.ImportFrom):
                 continue
             if node.level:
-                base = list(package)
-                drop = node.level - 1
+                base, drop = list(package), node.level - 1
                 if drop:
                     base = base[:-drop] if drop <= len(base) else []
                 module_parts = base + (node.module.split(".") if node.module else [])
@@ -388,20 +400,20 @@ def build_report(root=ROOT, tracked=None):
     else:
         tracked = {str(name) for name in tracked}
 
-    tools = discover(root, tracked=tracked)
-
-    stems = {}
+    tools, stems = discover(root, tracked=tracked), {}
     for relative in tools:
         if relative.endswith(PYTHON_SUFFIX):
             stems.setdefault(Path(relative).stem, relative)
     imports = test_imports(root, tuple(stems))
 
     compiled = shell_checked = 0
-    guarded_names = set()
-    imported_names = set()
-    neither_names = set()
-    package_markers = set()
-    failures = []
+    guarded_names, imported_names, neither_names, package_markers, failures = (
+        set(),
+        set(),
+        set(),
+        set(),
+        [],
+    )
     for relative in tools:
         path = root / relative
         if relative.endswith(PYTHON_SUFFIX):
@@ -415,8 +427,7 @@ def build_report(root=ROOT, tracked=None):
             except OSError as error:
                 failures.append((relative, f"unreadable: {error}"))
                 continue
-            has_guard = has_main_guard(source)
-            by_test = is_imported(relative, imports, stems)
+            has_guard, by_test = has_main_guard(source), is_imported(relative, imports, stems)
             if has_guard:
                 guarded_names.add(relative)
             if by_test:
@@ -670,6 +681,9 @@ class DiscoveryTests(_FixtureTree):
     def test_untracked_file_is_skipped(self):
         _write(self.root / "tools/kept.py", GOOD_TOOL)
         _write(self.root / "tools/untracked.py", BAD_TOOL)
+        # An untracked *test* module is untracked too: it cannot vouch for
+        # kept.py, because whoever runs the gate does not have that file.
+        _write(self.root / "tests/test_kept.py", "from tools import kept\n")
         run_required(["git", "init", "-q", str(self.root)],
                      TOOL_TIMEOUT_SECONDS, label="git init fixture")
         run_required(
@@ -678,6 +692,7 @@ class DiscoveryTests(_FixtureTree):
         )
         tracked = git_tracked(self.root)
         self.assertEqual(tracked, {"tools/kept.py"})
+        self.assertNotIn("tools.kept", test_imports(self.root))
         self.assertEqual(discover(self.root), ["tools/kept.py"])
         report = build_report(self.root)
         self.assertEqual(report.discovered_python, 1)
@@ -745,8 +760,7 @@ class GuardAndImportTests(_FixtureTree):
     def test_import_prefilter_matches_a_full_scan(self):
         _write(self.root / "tools/standalone_tool.py", "VALUE = 1\n")
         _write(self.root / "tests/test_standalone.py", "import standalone_tool\n")
-        filtered = test_imports(self.root, ("standalone_tool",))
-        full = test_imports(self.root)
+        filtered, full = test_imports(self.root, ("standalone_tool",)), test_imports(self.root)
         self.assertIn("standalone_tool", filtered)
         self.assertEqual(filtered, full)
         self.assertTrue(

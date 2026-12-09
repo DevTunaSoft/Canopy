@@ -28,6 +28,7 @@ import unittest
 from unittest import mock
 
 from tests.test_c100_subprocess_bounds import run_bounded
+from tests.subtest_tables_support import assert_rows, require_values
 
 ROOT = Path(__file__).resolve().parents[1]
 MAIN_CPP = ROOT / "prototype" / "classic" / "main.cpp"
@@ -225,14 +226,16 @@ class PowerStatusMatrixTests(unittest.TestCase):
 
     def assert_row(self, row, state, token, label, on_battery, on_mains,
                    percent, text, present=True):
-        self.assertEqual(row["state"], state)
-        self.assertEqual(row["token"], token)
-        self.assertEqual(row["label"], label)
-        self.assertEqual(row["present"], present)
-        self.assertEqual(row["on_battery"], on_battery)
-        self.assertEqual(row["on_mains"], on_mains)
-        self.assertEqual(row["percent"], percent)
-        self.assertEqual(row["row"], text)
+        require_values(self, row, (
+            ('state', state),
+            ('token', token),
+            ('label', label),
+            ('present', present),
+            ('on_battery', on_battery),
+            ('on_mains', on_mains),
+            ('percent', percent),
+            ('row', text),
+        ))
 
     def test_charging_maps_to_the_published_charging_row(self):
         row = _CompiledMapping.row(raw="Charging\n", percent=58)
@@ -313,21 +316,27 @@ class PowerStatusMatrixTests(unittest.TestCase):
     def test_trailing_newline_is_trimmed(self):
         with_newline = _CompiledMapping.row(raw="Full\n", percent=100)
         without = _CompiledMapping.row(raw="Full", percent=100)
-        self.assertEqual(with_newline["row"], "Full · 100%")
-        self.assertEqual(with_newline["row"], without["row"])
-        self.assertEqual(with_newline["state"], "full")
+        assert_rows(self, (
+            ("row", self.assertEqual, lambda: with_newline["row"], lambda: "Full · 100%"),
+            ("row #2", self.assertEqual, lambda: with_newline["row"], lambda: without["row"]),
+            ("state", self.assertEqual, lambda: with_newline["state"], lambda: "full"),
+        ))
 
     def test_surrounding_whitespace_is_trimmed(self):
         row = _CompiledMapping.row(raw="  Full  \n", percent=100)
-        self.assertEqual(row["state"], "full")
-        self.assertEqual(row["raw"], "Full")
-        self.assertEqual(row["row"], "Full · 100%")
+        require_values(self, row, (
+            ('state', "full"),
+            ('raw', "Full"),
+            ('row', "Full · 100%"),
+        ))
 
     def test_internal_whitespace_is_collapsed(self):
         row = _CompiledMapping.row(raw="Not  charging\n", percent=60)
-        self.assertEqual(row["state"], "not-charging")
-        self.assertEqual(row["raw"], "Not charging")
-        self.assertEqual(row["row"], "Not charging · 60%")
+        require_values(self, row, (
+            ('state', "not-charging"),
+            ('raw', "Not charging"),
+            ('row', "Not charging · 60%"),
+        ))
 
     def test_status_match_is_case_insensitive(self):
         row = _CompiledMapping.row(raw="fUlL\n", percent=100)
@@ -370,9 +379,11 @@ class PowerStatusMatrixTests(unittest.TestCase):
     def test_missing_percentage_omits_the_suffix(self):
         row = _CompiledMapping.row(raw="Full\n", percent=None)
         self.assertFalse(row["percent_known"])
-        self.assertEqual(row["percent"], -1)
-        self.assertEqual(row["row"], "Full")
-        self.assertEqual(row["state"], "full")
+        assert_rows(self, (
+            ("percent", self.assertEqual, lambda: row["percent"], lambda: -1),
+            ("row", self.assertEqual, lambda: row["row"], lambda: "Full"),
+            ("state", self.assertEqual, lambda: row["state"], lambda: "full"),
+        ))
 
     def test_out_of_range_percentage_is_not_trusted(self):
         for percent in (-1, 101, 150):
@@ -578,10 +589,12 @@ class ReadBoundRegressionTests(unittest.TestCase):
     def test_status_and_capacity_caps_match_five_byte_sysfs_content(self):
         # Guest shape: "Full\n" is 5 bytes; "100\n" is 4 bytes. Both fit the
         # 32/16-byte caps once st_size (4096) is no longer trusted.
-        self.assertEqual(len(b"Full\n"), 5)
-        self.assertEqual(len(b"100\n"), 4)
-        self.assertIn('QStringLiteral("/status"), 32', self.backend)
-        self.assertIn('QStringLiteral("/capacity"), 16', self.backend)
+        assert_rows(self, (
+            ("len(b\"Full\n\")", self.assertEqual, lambda: len(b"Full\n"), lambda: 5),
+            ("len(b\"100\n\")", self.assertEqual, lambda: len(b"100\n"), lambda: 4),
+            ("QStringLiteral(\"/status\"), 32", self.assertIn, lambda: 'QStringLiteral("/status"), 32', lambda: self.backend),
+            ("QStringLiteral(\"/capacity\"), 16", self.assertIn, lambda: 'QStringLiteral("/capacity"), 16', lambda: self.backend),
+        ))
 
     def test_self_test_simulates_a_page_sized_sysfs_attribute(self):
         body = _function_body(self.source, "static bool selfTestReadBound()",
@@ -595,10 +608,12 @@ class ReadBoundRegressionTests(unittest.TestCase):
         self.assertIn("longDevice.open(QIODevice::ReadOnly)", body)
         self.assertLess(body.index("shortDevice.open(QIODevice::ReadOnly)"),
                         body.index("readDeviceBounded(shortDevice"))
-        self.assertIn("readDeviceBounded(shortDevice, 32, &reason)", body)
         # The long page-sized device yields its 32-byte prefix and says so.
-        self.assertIn('reason != QStringLiteral("truncated")', body)
-        self.assertIn("truncated.size() != 32", body)
+        assert_rows(self, (
+            ("readDeviceBounded(shortDevice, 32, &reason)", self.assertIn, lambda: "readDeviceBounded(shortDevice, 32, &reason)", lambda: body),
+            ("reason != QStringLiteral(\"truncated\")", self.assertIn, lambda: 'reason != QStringLiteral("truncated")', lambda: body),
+            ("truncated.size() != 32", self.assertIn, lambda: "truncated.size() != 32", lambda: body),
+        ))
 
     def test_power_matrix_self_test_runs_before_qguiandapp(self):
         main_start = self.source.index("int main(int argc, char *argv[]) {")
@@ -613,13 +628,15 @@ class ReadBoundRegressionTests(unittest.TestCase):
     def test_probe_power_uses_the_total_mapper(self):
         probe = _function_body(self.source, "Reading probePower() const",
                                "\n    Reading probeSession() const")
-        self.assertIn("canopy_power::mapBatteryStatus(", probe)
         # A truncated status read still yields usable bytes, so the mapper is
         # told readable when readFailed() is false, not when reason is empty.
-        self.assertIn("!readFailed(statusReason)", probe)
-        self.assertNotIn("statusReason.isEmpty()", probe)
-        self.assertNotIn('rawStatus == QStringLiteral("charging")', probe)
-        self.assertNotIn('rawStatus == QStringLiteral("discharging")', probe)
+        assert_rows(self, (
+            ("canopy_power::mapBatteryStatus(", self.assertIn, lambda: "canopy_power::mapBatteryStatus(", lambda: probe),
+            ("!readFailed(statusReason)", self.assertIn, lambda: "!readFailed(statusReason)", lambda: probe),
+            ("statusReason.isEmpty()", self.assertNotIn, lambda: "statusReason.isEmpty()", lambda: probe),
+            ("rawStatus == QStringLiteral(\"charging\")", self.assertNotIn, lambda: 'rawStatus == QStringLiteral("charging")', lambda: probe),
+            ("rawStatus == QStringLiteral(\"discharging\")", self.assertNotIn, lambda: 'rawStatus == QStringLiteral("discharging")', lambda: probe),
+        ))
 
     def test_probe_power_keeps_presence_when_capacity_is_unreadable(self):
         probe = _function_body(self.source, "Reading probePower() const",
@@ -627,9 +644,11 @@ class ReadBoundRegressionTests(unittest.TestCase):
         # A capacity failure must not return early as "no battery".
         capacity = probe[probe.index("capacityReason"):]
         capacity = capacity[:capacity.index("statusReason")]
-        self.assertNotIn("return unavailable();", capacity)
-        self.assertIn("percentKnown", capacity)
-        self.assertIn("mapBatteryStatus(", probe)
+        assert_rows(self, (
+            ("return unavailable();", self.assertNotIn, lambda: "return unavailable();", lambda: capacity),
+            ("percentKnown", self.assertIn, lambda: "percentKnown", lambda: capacity),
+            ("mapBatteryStatus(", self.assertIn, lambda: "mapBatteryStatus(", lambda: probe),
+        ))
 
     def test_view_exposes_the_total_power_metadata(self):
         view_start = self.backend.index(
@@ -657,9 +676,11 @@ class ReadBoundRegressionTests(unittest.TestCase):
                 self.assertEqual(host_status_provider._read(str(path), 32),
                                  "Full\n")
         source = Path(host_status_provider.__file__).read_text(encoding="utf-8")
-        self.assertNotIn("st_size >", source)
-        self.assertNotIn("pre.st_size", source)
-        self.assertIn("os.read(descriptor, limit + 1 - total)", source)
+        assert_rows(self, (
+            ("st_size >", self.assertNotIn, lambda: "st_size >", lambda: source),
+            ("pre.st_size", self.assertNotIn, lambda: "pre.st_size", lambda: source),
+            ("os.read(descriptor, limit + 1 - total)", self.assertIn, lambda: "os.read(descriptor, limit + 1 - total)", lambda: source),
+        ))
 
 
 if __name__ == "__main__":

@@ -6605,9 +6605,10 @@ signals:
     void viewChanged();
 
 public:
-    // Proves the read bound ignores a device's reported st_size. Real sysfs
-    // attributes report one page (4096 bytes) while "Full\n" is five bytes,
-    // so a stat-size comparison against a byte cap rejects a healthy battery.
+    // Proves the read bound ignores a device's reported st_size and treats an
+    // over-limit read as truncation with a usable prefix. Real sysfs attributes
+    // report one page (4096 bytes) while "Full\n" is five bytes, so a
+    // stat-size comparison against a byte cap rejects a healthy battery.
     static bool selfTestReadBound() {
         class PageSizedBuffer final : public QBuffer {
         public:
@@ -6638,11 +6639,11 @@ public:
             return false;
         }
         reason.clear();
-        const QString rejected = readDeviceBounded(longDevice, 32, &reason);
-        if (!rejected.isEmpty()
-                || reason != QStringLiteral("file-too-large")) {
+        const QString truncated = readDeviceBounded(longDevice, 32, &reason);
+        if (truncated.size() != 32
+                || reason != QStringLiteral("truncated")) {
             qCritical() << "POWER_STATUS_MATRIX_READ_BOUND_FAIL: long device"
-                        << reason << rejected.size();
+                        << reason << truncated.size();
             return false;
         }
         return true;
@@ -6716,26 +6717,33 @@ private:
         return m_network;
     }
 
+    // Bound the bytes actually read, never a device-reported size. sysfs
+    // attributes report st_size = 4096 (one page) while their content is a
+    // handful of bytes; trusting st_size against a 16/32-byte cap rejected a
+    // healthy BAT0 capacity/status read. A read longer than `limit` is
+    // truncation, not a refusal: the caller still receives the prefix that was
+    // read and learns the state from `reason`.
     static QString readDeviceBounded(QIODevice &device, qint64 limit,
                                      QString *reason) {
-        // Bound the bytes actually read, never a device-reported size. sysfs
-        // attributes report st_size = 4096 (one page) while their content is a
-        // handful of bytes; trusting st_size against a 16/32-byte cap rejected
-        // a healthy BAT0 capacity/status read as file-too-large.
         const QByteArray data = device.read(limit + 1);
-        if (data.size() > limit) {
-            *reason = QStringLiteral("file-too-large");
-            return QString();
-        }
-        for (const char byte : data) {
+        const bool truncated = data.size() > limit;
+        const QByteArray kept =
+            truncated ? data.left(static_cast<qsizetype>(limit)) : data;
+        for (const char byte : kept) {
             if (static_cast<unsigned char>(byte) > 0x7e) {
                 *reason = QStringLiteral("malformed-content");
                 return QString();
             }
         }
-        return QString::fromLatin1(data);
+        reason->clear();
+        if (truncated)
+            *reason = QStringLiteral("truncated");
+        return QString::fromLatin1(kept);
     }
 
+    // The path wrapper keeps the four open-time states distinct and hands the
+    // open device to the single owner of the limit rule, so the bound is
+    // written once and this wrapper cannot drift from it.
     static QString readBounded(const QString &path, qint64 limit,
                                QString *reason) {
         const QFileInfo info(path);
@@ -6752,7 +6760,16 @@ private:
             *reason = QStringLiteral("file-unreadable");
             return QString();
         }
-        return readDeviceBounded(file, limit, reason);
+        const QString value = readDeviceBounded(file, limit, reason);
+        file.close();
+        return value;
+    }
+
+    // Truncation is a reported state, not a failure: the caller may still use
+    // the prefix it received. Every other reason means no usable bytes.
+    static bool readFailed(const QString &reason) {
+        return !reason.isEmpty()
+            && reason != QStringLiteral("truncated");
     }
 
     static QStringList listBounded(const QString &path, QString *reason) {
@@ -6773,8 +6790,27 @@ private:
 
     Reading probeNetwork() const {
         QString reason;
-        const QString route = readBounded(
+        QString route = readBounded(
             QStringLiteral("/proc/net/route"), 8192, &reason);
+        // 8192 bytes is roughly sixty-four route rows, which a host with VPN,
+        // container or multipath routes can exceed. /proc/net/route is a
+        // seq_file regenerated whole on every open, so one re-read at a bound
+        // above any real table is a fresh complete snapshot, not a
+        // continuation of a stream. 1 MiB is about eight thousand 127-byte
+        // rows: enough for every table this shell can meet, and still a single
+        // bounded read that never grows.
+        constexpr qint64 kRouteRetryLimit = 1024 * 1024;
+        if (reason == QStringLiteral("truncated")) {
+            reason.clear();
+            route = readBounded(
+                QStringLiteral("/proc/net/route"), kRouteRetryLimit, &reason);
+        }
+        // A prefix is not a route table. A cut inside the default-route row
+        // leaves ten fields, so that row is skipped and `found` stays false --
+        // which used to render "disconnected" on a host that is online and
+        // typing. A cut before that row would do the same. Anything not read
+        // whole, including a still-truncated retry, is unobserved: never a
+        // confident status, and never a route that was not in the file.
         if (!reason.isEmpty())
             return unavailable();
         static const QRegularExpression hex32(
@@ -6825,8 +6861,21 @@ private:
 
     Reading probeAudio() const {
         QString reason;
-        const QString cards = readBounded(
+        QString cards = readBounded(
             QStringLiteral("/proc/asound/cards"), 4096, &reason);
+        // Same rule as the route table. A cut inside a card header fails the
+        // header pattern, so the card list used to disappear -- or, on a host
+        // with several cards, stop at an earlier one. The file is regenerated
+        // whole on open and 64 KiB holds 256 card blocks, the kernel's index
+        // maximum, so one re-read settles it; only a still-truncated retry is
+        // unobserved rather than an empty observation.
+        constexpr qint64 kCardsRetryLimit = 64 * 1024;
+        if (reason == QStringLiteral("truncated")) {
+            reason.clear();
+            cards = readBounded(
+                QStringLiteral("/proc/asound/cards"), kCardsRetryLimit,
+                &reason);
+        }
         if (!reason.isEmpty())
             return unavailable();
         static const QRegularExpression card(
@@ -6882,7 +6931,7 @@ private:
             QString typeReason;
             const QString kind = readBounded(
                 base + QStringLiteral("/type"), 32, &typeReason).trimmed();
-            if (!typeReason.isEmpty())
+            if (readFailed(typeReason))
                 continue;
             if (kind.toLower() != QStringLiteral("battery"))
                 continue;
@@ -6896,7 +6945,7 @@ private:
                 &capacityReason).trimmed();
             bool percentKnown = false;
             int percent = -1;
-            if (capacityReason.isEmpty()) {
+            if (!readFailed(capacityReason)) {
                 bool ok = false;
                 const int parsed = rawCapacity.toInt(&ok);
                 if (ok && !rawCapacity.isEmpty()
@@ -6909,11 +6958,13 @@ private:
 
             // readBounded bounds the bytes actually read, so a sysfs st_size
             // of 4096 no longer rejects the five-byte "Full\n" status file.
+            // A truncated read still yields usable bytes, so readFailed() —
+            // not an empty reason — decides whether the word can be trusted.
             QString statusReason;
             const QString rawStatus = readBounded(
                 base + QStringLiteral("/status"), 32, &statusReason).trimmed();
             const canopy_power::Row row = canopy_power::mapBatteryStatus(
-                true, statusReason.isEmpty(), rawStatus.toStdString(),
+                true, !readFailed(statusReason), rawStatus.toStdString(),
                 percentKnown, percent);
 
             Reading reading;

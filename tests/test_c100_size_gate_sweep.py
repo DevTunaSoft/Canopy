@@ -231,45 +231,44 @@ class DisplayAndBlameTests(unittest.TestCase):
 
 
 class FalsePositiveTests(unittest.TestCase):
-    def test_python_comment_and_docstring_are_not_gates(self):
-        text = (
-            '"""A read must never consult st_size; if st_size > 4096: refuse."""\n'
-            "# if path.stat().st_size > MAX_BYTES: raise TooLarge\n"
-            "def f(path):\n"
-            "    return path.read_bytes()\n"
-        )
-        self.assertEqual(sweep.scan_text(text), [])
+    PYTHON_COMMENT_AND_DOCSTRING_ARE_NOT_GATES_ROWS = (
+        (
+            'test_python_comment_and_docstring_are_not_gates',
+            '"""A read must never consult st_size; if st_size > 4096: refuse."""\n# if path.stat().st_size > MAX_BYTES: raise TooLarge\ndef f(path):\n    return path.read_bytes()\n',
+        ),
+        (
+            'test_identity_comparison_is_not_a_gate',
+            "def verify(path, size):\n    if path.stat().st_size != size:\n        raise Changed('file changed while it was read')\n    return True\n",
+        ),
+    )
 
-    def test_cpp_line_and_block_comments_are_not_gates(self):
-        text = (
-            "//! sysfs reports 4096 for every attribute; if (info.size() > 4096)\n"
-            "//   that would refuse a five-byte value.\n"
-            "/* if (info.size() > 4096) { return false; } */\n"
-            "static bool f(const QFileInfo &info) { return info.isFile(); }\n"
-        )
-        self.assertEqual(sweep.scan_text(text, "fragment.cpp"), [])
+    def test_python_comment_and_docstring_are_not_gates_rows(self):
+        for label, *row in self.PYTHON_COMMENT_AND_DOCSTRING_ARE_NOT_GATES_ROWS:
+            with self.subTest(label):
+                text = row[0]
+                self.assertEqual(sweep.scan_text(text), [])
 
-    def test_identity_comparison_is_not_a_gate(self):
-        text = (
-            "def verify(path, size):\n"
-            "    if path.stat().st_size != size:\n"
-            "        raise Changed('file changed while it was read')\n"
-            "    return True\n"
-        )
-        self.assertEqual(sweep.scan_text(text), [])
-
-    def test_arrow_operator_does_not_invent_a_comparison(self):
-        text = (
-            "bool f(const QByteArray *data, qint64 max) {\n"
-            "    if (data->size() > max)\n"
-            "        return false;\n"
-            "    return true;\n"
-            "}\n"
-        )
+    CPP_LINE_AND_BLOCK_COMMENTS_ARE_NOT_GATES_ROWS = (
+        (
+            'test_cpp_line_and_block_comments_are_not_gates',
+            '//! sysfs reports 4096 for every attribute; if (info.size() > 4096)\n//   that would refuse a five-byte value.\n/* if (info.size() > 4096) { return false; } */\nstatic bool f(const QFileInfo &info) { return info.isFile(); }\n',
+            'fragment.cpp',
+        ),
         # ``data`` is an untyped pointer here, so there is nothing to classify;
         # the point is that ``->`` must not be read as a ``>`` comparison and
         # pair the operand with an unrelated local named ``size``.
-        self.assertEqual(sweep.scan_text(text, "fragment.cpp"), [])
+        (
+            'test_arrow_operator_does_not_invent_a_comparison',
+            'bool f(const QByteArray *data, qint64 max) {\n    if (data->size() > max)\n        return false;\n    return true;\n}\n',
+            'fragment.cpp',
+        ),
+    )
+
+    def test_cpp_line_and_block_comments_are_not_gates_rows(self):
+        for label, *row in self.CPP_LINE_AND_BLOCK_COMMENTS_ARE_NOT_GATES_ROWS:
+            with self.subTest(label):
+                text = row[0]
+                self.assertEqual(sweep.scan_text(text, row[1]), [])
 
 
 class ShapeTests(unittest.TestCase):

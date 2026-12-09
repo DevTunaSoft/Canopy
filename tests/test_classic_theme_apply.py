@@ -40,38 +40,41 @@ ANIMATION_RE = re.compile(
 # files, so they stay pinned rather than silently rewritten here. The gate
 # fails when any file outside Theme.qml gains a literal that is not in this
 # baseline; that is the negative control for a colour that bypasses the theme.
+# Baseline re-taken on trunk e4a3e273 when this branch was rebased: the
+# components below moved in later trunk work, so their literals are the
+# trunk set. SettingsPanel.qml stays absent on purpose: it is token-only.
 FROZEN_COMPONENT_HEX = {
     "ClockLabel.qml": ["#f7f5eb"],
-    "DockTile.qml": ["#18ffffff", "#2f4f69", "#30ffffff", "#aac9f2ff"],
+    "DockTile.qml": [
+        "#18ffffff", "#2f4f69", "#30ffffff", "#496b82", "#aac9f2ff",
+    ],
     "FolderTile.qml": ["#34465c", "#a7c7e4", "#dcecfb", "#f0f6fa"],
     "LauncherOverlay.qml": [
-        "#263a4f", "#2b3e52", "#2c4055", "#657b90", "#690d1a2b",
-        "#b7d0dce8", "#cad7e2", "#dceaf5", "#f3f8fc", "#ffffff",
+        "#263a4f", "#2b3e52", "#2c4055", "#657b90", "#690d1a2b", "#b7d0dce8",
+        "#cad7e2", "#dceaf5", "#f3f8fc", "#ffffff",
     ],
     "Main.qml": [
-        "#31475e", "#38ffffff", "#44565d5a", "#995e89a9", "#b0d6e8f6",
-        "#c9d1da", "#e1faffff", "#eef2f8", "#f7f5eb",
+        "#2f4f69", "#31475e", "#38ffffff", "#44565d5a", "#995e89a9",
+        "#b0d6e8f6", "#c8323c", "#c9d1da", "#e1faffff", "#eef2f8", "#f7f5eb",
+        "#fff6f6", "#ffffff",
     ],
     "NotificationCenter.qml": [
-        "#2b3e52", "#546b80", "#690d1a2b", "#69798b", "#8a4a32",
-        "#b7d0dce8", "#cbdbe8", "#d6e4ee", "#e6eef5", "#f3f8fc",
-        "#ffffff",
+        "#2b3e52", "#546b80", "#5687b3", "#690d1a2b", "#69798b", "#8a4a32",
+        "#b7d0dce8", "#cbdbe8", "#d6e4ee", "#e6eef5", "#f3f8fc", "#ffffff",
     ],
     "PreviewWindow.qml": [
-        "#293c51", "#34465c", "#344b62", "#425368", "#4ca2ee",
-        "#566b80", "#58b6e8", "#6597c4", "#66717a", "#6a87a2",
-        "#75869a", "#76a2ca", "#79899b", "#79bd91", "#8292a3",
-        "#8fb0cd", "#b3c9de", "#b7c6d2", "#b9c7d4", "#d1dce6",
-        "#d2e0ec", "#d5e0e9", "#d7e0e8", "#dceaf7", "#dfe9f3",
-        "#e5f1fb", "#e6bc6d", "#e6edf2", "#e7817a", "#e7edf3",
-        "#e8f0f8", "#edf3f8", "#f8fdff", "#f9fbfd", "#f9fbff",
-        "#fafcff", "#ffffff",
+        "#293c51", "#34465c", "#344b62", "#425368", "#4ca2ee", "#566b80",
+        "#58b6e8", "#6597c4", "#66717a", "#6a87a2", "#75869a", "#76a2ca",
+        "#79899b", "#79bd91", "#8292a3", "#8fb0cd", "#b3c9de", "#b7c6d2",
+        "#b9c7d4", "#d1dce6", "#d2e0ec", "#d5e0e9", "#d7e0e8", "#dceaf7",
+        "#dfe9f3", "#e5f1fb", "#e6bc6d", "#e6edf2", "#e7817a", "#e7edf3",
+        "#e8f0f8", "#edf3f8", "#f8fdff", "#f9fbfd", "#f9fbff", "#fafcff",
+        "#ffffff",
     ],
     "QuickControlsOverlay.qml": [
-        "#10000000", "#1f000000", "#273345", "#2b3e52", "#2f6b47",
-        "#31475e", "#537da4", "#69798b", "#8a3b3b", "#8a5a00",
-        "#b30b1626", "#b7d0dce8", "#d5e1ec", "#d7e7f7", "#eef2f8",
-        "#f3f8fc", "#ffffff",
+        "#10000000", "#1f000000", "#273345", "#2b3e52", "#2f6b47", "#31475e",
+        "#3d6b8a", "#537da4", "#69798b", "#8a3b3b", "#8a5a00", "#b30b1626",
+        "#b7d0dce8", "#d5e1ec", "#d7e7f7", "#eef2f8", "#f3f8fc", "#ffffff",
     ],
     "Wallpaper.qml": ["#92c7d9"],
 }

@@ -545,7 +545,11 @@ FocusScope {
         if (opened)
             return
         selectionMessage = ""
-        focusTheme.reloadPreferences()
+        // Re-read the durable theme on every open. The guard keeps the
+        // function runnable in the publish contract's node harness, which
+        // loads openPanel() outside a QML scene and has no Theme instance.
+        if (typeof focusTheme !== "undefined")
+            focusTheme.reloadPreferences()
         refreshStore()
         settingsPanel.claimOverlayFocus()
     }

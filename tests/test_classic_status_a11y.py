@@ -249,6 +249,10 @@ BASE_VISUAL_PROJECTION_SHA256 = {
     # (LauncherOverlay, PreviewWindow, SettingsPanel, QuickControlsOverlay)
     # and main.cpp's machine-fact guards changed, so their pinned digests move
     # with them.
+    # Pin refreshed by tools/qa/pin_refresh.py: Theme apply rebased onto
+    # e4a3e273: SettingsPanel.qml gains the Appearance row and Theme tokens
+    # while keeping trunk's keyboard, row announcement and power row;
+    # Theme.qml adds the light/dark palettes and reduced-motion router
     "SettingsPanel.qml":
         # Same non-visual overlay-order change on the trunk; rendered half
         # identical (trunk pin 24a0a7478e452794fcf59e294005e2685a7dbf205de26b6aa1c0972c29509127).
@@ -284,7 +288,7 @@ BASE_VISUAL_PROJECTION_SHA256 = {
         # bytes (#1110's route plus #1165's badge replace one control group).
         # Old pin (HEAD): fb700e7596a4f36aaea6ac4df4387cbfdf600aee012e905a3105ce73bf7e4c7b
         # Old pin (origin/integration/canopy-plasma6-20261127): d145719df5857bccbb8291db1708b813f862745435787bdbcb6a89c62b03917c
-        "f90478125276b8341057d4f4851f933773d6e8b1c6a51a5eda10e0b640dc712e",
+        "9ccb8f260b0b2b1b09737a5a722fcd8d3359840fa9de0384e54e567692c355de",
     # Refreshed by the integrator for the model-driven centre: the panel now
     # draws the rows its model renders, so the caption, the two empty states
     # and the badge count come from the model rather than from an embedded JS
@@ -599,7 +603,10 @@ class ClassicStatusAccessibilityTests(unittest.TestCase):
 
     def test_negative_control_visual_text_change_fails(self):
         raw = self.sources["SettingsPanel.qml"]
-        hostile = raw.replace('color: "#31475e"', 'color: "#31475f"', 1)
+        # The panel is token-only after the theme work, so the probe moves a
+        # token reference instead of a literal that no longer exists.
+        hostile = raw.replace("color: focusTheme.messageText",
+                              "color: focusTheme.muted", 1)
         self.assertNotEqual(hostile, raw)
         self.assertNotEqual(
             hashlib.sha256(visual_projection(hostile).encode("utf-8")).hexdigest(),

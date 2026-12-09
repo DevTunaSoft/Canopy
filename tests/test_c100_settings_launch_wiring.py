@@ -94,7 +94,10 @@ PANEL_FUNCTIONS = (
 #: rendered-half-sha256 as a kind it does not recompute, so no audit catches
 #: this value and the merge commit is the proof.
 RENDERED_VISUAL_SHA256 = (
-    "4ca07a759f29a151ef4ad7061d240832ef6936fa00f8b49005f1fd5df9624010"
+    # Moved once for the theme-apply rebase: the panel carries the Appearance
+    # row's System/Light/Dark vocabulary and Theme tokens in place of literals.
+    # Old: 4ca07a759f29a151ef4ad7061d240832ef6936fa00f8b49005f1fd5df9624010
+    "b4990c524f8de56917c64acbdbe8e9c9513bb641152af5e21d533f4144e26ba1"
 )
 
 

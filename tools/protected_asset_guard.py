@@ -86,8 +86,13 @@ PROTECTED_FILES: dict[str, tuple[str, int]] = {
         3344,
     ),
     "prototype/classic/Theme.qml": (
-        "f79ab1eb44c4ad953c03e17ac2f045dadadb289f89372aa118f7f19f3cffd866",
-        899,
+        # Old value (899 bytes, the single-palette Theme):
+        # f79ab1eb44c4ad953c03e17ac2f045dadadb289f89372aa118f7f19f3cffd866
+        # Moved by hand under docs/PIN_WORKFLOW.md for #876: the file now
+        # carries the approved light/dark palettes and the reduced-motion
+        # router (same token names, same approved colour values).
+        "e2070e81a0156a1e3eed8a70e9f19b4590bddec72668dee1a86f252f8d5214d5",
+        11367,
     ),
 }
 

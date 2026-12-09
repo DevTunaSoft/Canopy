@@ -193,6 +193,9 @@ BASE_VISUAL_PROJECTION_SHA256 = {
     # Pin resolved from a merge conflict by tools/qa/pin_merge_resolve.py:
     # land #1213: digest recomputed from the merged bytes of
     # origin/integration/canopy-plasma6-20261127
+    # Pin refreshed by tools/qa/pin_refresh.py: merge of trunk a4edc667 into
+    # the cross-panel sentence branch: digests recomputed from the merged
+    # bytes of the overlay and main.cpp
     "QuickControlsOverlay.qml":
         # Pin refreshed for the power vocabulary: labelForStatus() names the
         # fifth kernel state ("Fully charged", "Plugged in, not charging") and
@@ -246,7 +249,7 @@ BASE_VISUAL_PROJECTION_SHA256 = {
         # Old pin (branch): b7bcf960a01dd6e62e25af7d2834248e5fb158a9b5f3826dfa03db2c0ee0ef24
         # Old pin (HEAD): 6780dd39cd67a0b9ce38a4d580e7d2cf5c41ac337a991947457fcb67c6cde978
         # Old pin (origin/integration/canopy-plasma6-20261127): d3b539fa12dcff1159625ddc9a2e629c029d0c69fe444e98414c2d40481bd3b9
-        "1faa45a148cc8ab6bb364af18f7910890e4ba9f66ddb5ac392d95deca707f3b3",
+        "efaea2862c923a99e2f633de22f8cebef691b27a15adcc6db8ec8b97ad45a714",
     # Pin resolved from a merge conflict by tools/qa/pin_merge_resolve.py:
     # merge of trunk dbae33e4 into the refusal-truth branch: digest recomputed
     # from the merged bytes

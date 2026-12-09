@@ -140,16 +140,18 @@ class ReplacesIdentityTests(unittest.TestCase):
         self.assertIsInstance(refusal, NotifyRefusal)
         self.assertEqual(refusal.code, INVALID_NOTIFICATION_ID)
 
-    def test_new_notification_refuses_the_zero_sentinel_as_assigned_id(self):
-        self.assertEqual(notify(assigned_id=0).code, INVALID_NOTIFICATION_ID)
+    # One row per former method: the assigned id that must be refused.
+    BAD_ASSIGNED_ID_ROWS = (
+        ("test_new_notification_refuses_the_zero_sentinel_as_assigned_id", 0),
+        ("test_new_notification_refuses_a_bool_assigned_id", True),
+        ("test_new_notification_refuses_an_out_of_range_assigned_id", MAX_ID + 1),
+    )
 
-    def test_new_notification_refuses_a_bool_assigned_id(self):
-        self.assertEqual(notify(assigned_id=True).code,
-                         INVALID_NOTIFICATION_ID)
-
-    def test_new_notification_refuses_an_out_of_range_assigned_id(self):
-        self.assertEqual(notify(assigned_id=MAX_ID + 1).code,
-                         INVALID_NOTIFICATION_ID)
+    def test_each_bad_assigned_id_is_refused(self):
+        for label, value in self.BAD_ASSIGNED_ID_ROWS:
+            with self.subTest(label):
+                self.assertEqual(notify(assigned_id=value).code,
+                                 INVALID_NOTIFICATION_ID)
 
     def test_replacement_keeps_the_replaced_identity(self):
         first = notify(assigned_id=7)
@@ -258,36 +260,28 @@ class BoundTests(unittest.TestCase):
 
 
 class HostileTextTests(unittest.TestCase):
-    def test_nul_in_summary_is_refused(self):
-        self.assertEqual(notify(summary="bad\x00title").code, UNSAFE_TEXT)
+    # One row per former method: the call that carries the hostile text.  The
+    # label is the method name the row used to have, so a failure names the
+    # field it came from.
+    HOSTILE_ROWS = (
+        ("test_nul_in_summary_is_refused", {"summary": "bad\x00title"}),
+        ("test_control_character_in_body_is_refused", {"body": "ring\x07bell"}),
+        ("test_newline_in_body_is_refused_not_rewritten",
+         {"body": "line one\nline two"}),
+        ("test_lone_surrogate_is_refused", {"summary": "broken \ud800 pair"}),
+        ("test_zero_width_formatter_is_refused",
+         {"summary": "invisible\u200bjoin"}),
+        ("test_nul_in_app_name_is_refused", {"app_name": "app\x00name"}),
+        ("test_nul_in_icon_is_refused", {"icon": "icon\x00name"}),
+        ("test_control_character_in_action_is_refused",
+         {"actions": ["default\x00", "Open"]}),
+        ("test_nul_in_category_is_refused", {"hints": {"category": "a\x00b"}}),
+    )
 
-    def test_control_character_in_body_is_refused(self):
-        self.assertEqual(notify(body="ring\x07bell").code, UNSAFE_TEXT)
-
-    def test_newline_in_body_is_refused_not_rewritten(self):
-        self.assertEqual(notify(body="line one\nline two").code, UNSAFE_TEXT)
-
-    def test_lone_surrogate_is_refused(self):
-        self.assertEqual(notify(summary="broken \ud800 pair").code,
-                         UNSAFE_TEXT)
-
-    def test_zero_width_formatter_is_refused(self):
-        self.assertEqual(notify(summary="invisible\u200bjoin").code,
-                         UNSAFE_TEXT)
-
-    def test_nul_in_app_name_is_refused(self):
-        self.assertEqual(notify(app_name="app\x00name").code, UNSAFE_TEXT)
-
-    def test_nul_in_icon_is_refused(self):
-        self.assertEqual(notify(icon="icon\x00name").code, UNSAFE_TEXT)
-
-    def test_control_character_in_action_is_refused(self):
-        self.assertEqual(notify(actions=["default\x00", "Open"]).code,
-                         UNSAFE_TEXT)
-
-    def test_nul_in_category_is_refused(self):
-        self.assertEqual(notify(hints={"category": "a\x00b"}).code,
-                         UNSAFE_TEXT)
+    def test_each_hostile_text_field_is_refused(self):
+        for label, call in self.HOSTILE_ROWS:
+            with self.subTest(label):
+                self.assertEqual(notify(**call).code, UNSAFE_TEXT)
 
 
 class MissingTextTests(unittest.TestCase):

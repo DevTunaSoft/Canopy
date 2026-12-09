@@ -7,8 +7,9 @@
 //!
 //! **What this crate is today.** A shadow. The authoritative table is still
 //! `prototype/classic/SystemAppLauncher.cpp` and the authoritative sentences are
-//! still `prototype/classic/DockRefusalText.cpp`. Nothing reads this crate.
-//! `tests/parity.rs`
+//! still `prototype/classic/DockRefusalText.cpp`. The opt-in build reads the
+//! table through the C face; no product caller consumes `decide()` or
+//! `launch_plan()` yet. `tests/parity.rs`
 //! parses those two C++ files and fails when this crate disagrees with them, so
 //! the shadow cannot drift and cannot be mistaken for the original: it is
 //! mechanically pinned *to* the original, not beside it.
@@ -27,8 +28,13 @@
 
 pub mod allowlist;
 pub mod decide;
+pub mod plan;
 pub mod refusal;
 
 pub use allowlist::{candidates, dock_tiles, CANDIDATE_IDS};
 pub use decide::{decide, Availability, Decision, Presence};
+pub use plan::{
+    launch_plan, parse_presence, LaunchPlan, PlanError, PresenceKind, PresenceLine, MAX_ID_BYTES,
+    MAX_LABEL_BYTES, MAX_PRESENCE_LINES,
+};
 pub use refusal::{focus_sentence, launch_sentence, token, FocusRefusal, Refusal};

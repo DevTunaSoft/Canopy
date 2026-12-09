@@ -1,7 +1,7 @@
 # canopy-launch
 
-The Classic dock's launch allowlist, its decision order and its refusal
-sentences, written in Rust.
+The Classic dock's launch allowlist, its decision order, its refusal sentences
+and one validated launch plan, written in Rust.
 
 **Which table is live is the CMake option's choice, not this crate's.**
 `CANOPY_RUST_LAUNCH` is ON by default: it defines `CANOPY_RUST_LAUNCH` for
@@ -32,8 +32,20 @@ so `cargo test --workspace` is not the only thing that runs these tests. Run the
 same tests by hand from this directory:
 
 ```
-cargo test --locked      # 21 tests: 11 decision matrix, 5 presence properties, 5 source-parity
+cargo test --locked      # 29 tests: 11 decision matrix, 8 plan, 5 presence properties, 5 source-parity
 ```
+
+The plan module (`src/plan.rs`, C entry `canopy_launch_plan()`) is the one
+entry that carries a decision, its id, its token and the sentence that refusal
+earns. It takes a single presence sheet - `+<desktop-id>` for a shown entry,
+`-<desktop-id>` for a present-but-hidden one - so the two-list hybrid that can
+pass `NULL` for `hidden` has no spelling here: one id stated twice is a
+`PlanError`, not a "visibility wins" answer. An id outside the label's closed
+row is refused too, and a plan whose id or sentence does not fit its buffer is
+`-1` rather than half an answer. `tests/parity.rs` pins the sentences to
+`DockRefusalText.cpp`; the plan module's own test pins the hidden sentence to
+`LauncherOverlay.qml` and `dock_activation_outcome.py`, and
+`prototype/classic/tests/RustLaunchProbe.cpp` drives the C entry.
 
 `rust/canopy-launch-capi` compiles these modules into a `staticlib` and is what
 the `CANOPY_RUST_LAUNCH` CMake option builds; it also holds its own C-face tests

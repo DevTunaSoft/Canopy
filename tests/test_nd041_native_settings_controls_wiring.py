@@ -53,6 +53,10 @@ RENDERED_VISUAL_SHA256 = {
     # Pin resolved from a merge conflict by tools/qa/pin_merge_resolve.py:
     # merge of trunk dbae33e4 into the refusal-truth branch: digest recomputed
     # from the merged bytes
+    # Pin refreshed by tools/qa/pin_refresh.py: #752's five Accessible.name
+    # additions on SettingsPanel.qml and the union merge with trunk change the
+    # two rendered-visual digests; no colour, geometry, font, elision or
+    # component order moved
     "SettingsPanel.qml":
         # Merged 2026-12-09 (#752 rebased): five Accessible.name additions on
         # SettingsPanel.qml (subheading, row title, option button, unavailable
@@ -70,13 +74,17 @@ RENDERED_VISUAL_SHA256 = {
         # 213f35d2638fe52b03baaa435c5f1f78cbf069af4f12378e5011aaa6a2e8607b
         # Old pin (HEAD): b82c5e666d03ab33a5a9992d0ee067a20879187d2b3fc34fbdf36deeb1519555
         # Old pin (origin/integration/canopy-plasma6-20261127): fdaca09c3ed3422363edf1ad86ac89481338ab3c92fc42e3dd048095f3fcd795
-        "4ca07a759f29a151ef4ad7061d240832ef6936fa00f8b49005f1fd5df9624010",
+        "b96eb9753d5e693f290c6dbb83667b2db8d5e4fa51865a8d7b3e17bf28aa3151",
     # Pin refreshed by tools/qa/pin_refresh.py: dead-QML sweep removed four
     # unused ids and one write-only property; no colour, geometry, font,
     # elision or visible string moved
     # Old pin (HEAD, pre-merge): 19349a4fdd952bc9a83d24ea644e5ea84dbd512ad9f2be1f76074c67dddcda0c
+    # Pin refreshed by tools/qa/pin_refresh.py: #752's five Accessible.name
+    # additions on SettingsPanel.qml and the union merge with trunk change the
+    # two rendered-visual digests; no colour, geometry, font, elision or
+    # component order moved
     "QuickControlsOverlay.qml":
-        "19a48af870650d946f77ec4c557202019258d1500a7fe1535f8d6ec993f50993",
+        "472cad62e460c8af422a48812aa08cbd283b6ea4821bc9dfb0a311305b0c1ecc",
 }
 
 FORBIDDEN = (

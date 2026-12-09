@@ -169,13 +169,21 @@ class InstallRecoveryPlanTests(unittest.TestCase):
         self.assertEqual(destination.stat().st_size, planner.MAX_DESKTOP_BYTES + 1)
 
     def test_uninstall_plan_requires_exact_owned_state(self):
-        with self.assertRaisesRegex(planner.RecoveryPlanError,
-                                    "not installed and exact"):
+        # Each branch is pinned as a whole sentence: an absent entry and an
+        # edited entry are different states, and the refusal must say which.
+        with self.assertRaisesRegex(
+                planner.RecoveryPlanError,
+                r"^owned entry is not in the exact-owned installed state: "
+                r"NOT_INSTALLED$"):
             planner.plan_uninstall(self.home)
         desktop = self.install()
         desktop.write_bytes(desktop.read_bytes() + b"# changed\n")
-        with self.assertRaisesRegex(planner.RecoveryPlanError,
-                                    "not installed and exact"):
+        # A changed payload is not an absent entry: the refusal names the
+        # checksum mismatch instead of claiming nothing is installed.
+        with self.assertRaisesRegex(
+                planner.RecoveryPlanError,
+                r"^owned entry state is not exact-owned: "
+                r"ownership_checksum_mismatch$"):
             planner.plan_uninstall(self.home)
         self.assertTrue(desktop.is_file())
 

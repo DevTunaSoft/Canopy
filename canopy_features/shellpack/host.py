@@ -104,6 +104,7 @@ __all__ = [
     "PackStatus",
     "ProbeReason",
     "ShellPackState",
+    "normalise_root",
     "probe",
 ]
 
@@ -244,11 +245,13 @@ def _bounded(message: str) -> str:
     return text
 
 
-def _normalise_root(value: Any) -> Optional[str]:
+def normalise_root(value: Any) -> Optional[str]:
     """Validate an absolute root/file path and return forward slashes.
 
     This mirrors the loader's root rule: absolute, printable, no ``..``, no
-    empty or ``.`` component, and no UNC prefix.
+    empty or ``.`` component, and no UNC prefix. It is public because the
+    multi-root inventory validates its whole root list with the same rule
+    before it asks :func:`probe` about any one of them.
     """
 
     if not isinstance(value, str) or not value or len(value) > _MAX_ROOT_CHARS:
@@ -459,7 +462,7 @@ def _manifest_from_journal(
         )
     recorded_root = document.get("install_root")
     if recorded_root is not None:
-        normalised = _normalise_root(recorded_root)
+        normalised = normalise_root(recorded_root)
         if normalised is None or normalised != install_root:
             return None, _Failure(
                 ProbeReason.MANIFEST_FOREIGN_ROOT,
@@ -729,7 +732,7 @@ def probe(
     :class:`ValueError` because they are caller bugs, not pack states.
     """
 
-    root = _normalise_root(install_root)
+    root = normalise_root(install_root)
     if root is None:
         raise ValueError("install_root must be an absolute clean path")
     if type(host_api_max) is not int or not 1 <= host_api_max <= 10_000:
@@ -762,7 +765,7 @@ def probe(
         if journal_path is None:
             journal = root + ".journal"
         else:
-            journal = _normalise_root(journal_path)
+            journal = normalise_root(journal_path)
             if journal is None:
                 raise ValueError("journal_path must be an absolute clean path")
         raw, failure = _manifest_from_journal(journal, root)

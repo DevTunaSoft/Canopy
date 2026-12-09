@@ -19,7 +19,7 @@ down without a guest, an X server, xdotool or SSH:
   cold snap launch instead of polling for three seconds;
 * a ``launched`` line is verified against a new managed window, so a launch
   with no window is a product failure and a window that appears despite the
-  product's own ``launch_window=pending poll_ms=2000`` is still a pass;
+  product's own ``launch_window=late ...`` is still a pass;
 * a refusal keeps its reason and is checked against the session: a refusal the
   session contradicts is a product failure, an uncheckable one is reported
   ``REFUSED check=unverified`` rather than counted as a pass;
@@ -286,12 +286,12 @@ case "${1:-}" in
         [ "$emit" -eq 1 ] || exit 0
         case "$mode:$tile" in
             duplicate_files:Files|mixed:Files)
-                printf 'CANOPY_DOCK_ACTIVATED "Files" launched launch_window=pending poll_ms=2000\n' >>"$state/log"
-                printf 'CANOPY_DOCK_ACTIVATED "Files" launched launch_window=pending poll_ms=2000\n' >>"$state/log" ;;
+                printf 'CANOPY_DOCK_ACTIVATED "Files" launched launch_window=late window=54525965 raise=accepted latency_ms=12000\n' >>"$state/log"
+                printf 'CANOPY_DOCK_ACTIVATED "Files" launched launch_window=late window=54525965 raise=accepted latency_ms=12000\n' >>"$state/log" ;;
             invalid_outcome:Files|mixed:Settings)
                 printf 'CANOPY_DOCK_ACTIVATED "%s" kaboom\n' "$tile" >>"$state/log" ;;
             misattributed:Browser|mixed:Photos)
-                printf 'CANOPY_DOCK_ACTIVATED "Files" launched launch_window=pending poll_ms=2000\n' >>"$state/log" ;;
+                printf 'CANOPY_DOCK_ACTIVATED "Files" launched launch_window=late window=54525965 raise=accepted latency_ms=12000\n' >>"$state/log" ;;
             refusal_contradicted:Photos|refusal_honest:Photos)
                 printf 'CANOPY_DOCK_ACTIVATED "Photos" refused:unavailable\n' >>"$state/log" ;;
             *)
@@ -299,7 +299,7 @@ case "${1:-}" in
                     Files)
                         if [ "$mode" = "files_closed" ]; then line='preview closed'; else line=preview; fi ;;
                     Settings) line=panel ;;
-                    *) line='launched launch_window=pending poll_ms=2000' ;;
+                    *) line='launched launch_window=late window=54525965 raise=accepted latency_ms=12000' ;;
                 esac
                 printf 'CANOPY_DOCK_ACTIVATED "%s" %s\n' "$tile" "$line" >>"$state/log"
                 case "$line" in
@@ -332,6 +332,20 @@ printf '%s\\n' "$*" >>"$STUB_STATE/pkill.args"
 def _write_exec(path, text):
     path.write_bytes(text.replace("\r\n", "\n").encode("utf-8"))
     path.chmod(0o755)
+
+
+def require_each(case, container, needles):
+    """Assert every needle appears in ``container`` (one subTest row each)."""
+    for needle in needles:
+        with case.subTest(needle=needle):
+            case.assertIn(needle, container)
+
+
+def require_values(case, view, rows):
+    """Assert ``view[key]`` equals each table value (one subTest row each)."""
+    for key, value in rows:
+        with case.subTest(key=key):
+            case.assertEqual(view[key], value)
 
 
 class Harness:
@@ -442,9 +456,8 @@ class ScriptShapeTests(unittest.TestCase):
             self.assertIn(token, code)
 
     def test_the_parser_accepts_a_detail_suffix_and_keeps_it(self):
-        self.assertIn('ACTIVATION_RE=', _code())
+        require_each(self, _code(), ('ACTIVATION_RE=', "SLICE_DETAIL"))
         self.assertIn('( (.*))?$', _source())
-        self.assertIn("SLICE_DETAIL", _code())
 
 
 class SessionEnvironmentTests(unittest.TestCase):
@@ -553,8 +566,7 @@ class HarnessDisciplineTests(unittest.TestCase):
         code = _code()
         run = code[code.index("run_round() {"):]
         self.assertLess(run.index("activate_canopy"), run.index("xdotool click 1"))
-        self.assertIn("NOT_FOREGROUND", code)
-        self.assertIn("xdotool getactivewindow", code)
+        require_each(self, code, ("NOT_FOREGROUND", "xdotool getactivewindow"))
 
     def test_harness_failures_have_their_own_prefixes(self):
         code = _code()
@@ -647,8 +659,8 @@ def classification_matrix():
         ("preview", "Files", 'CANOPY_DOCK_ACTIVATED "Files" preview'),
         ("refusal", "Photos", 'CANOPY_DOCK_ACTIVATED "Photos" refused:unavailable'),
         ("duplicate", "Files",
-         'CANOPY_DOCK_ACTIVATED "Files" launched launch_window=pending poll_ms=2000\n'
-         'CANOPY_DOCK_ACTIVATED "Files" launched launch_window=pending poll_ms=2000'),
+         'CANOPY_DOCK_ACTIVATED "Files" launched launch_window=late window=54525965 raise=accepted latency_ms=12000\n'
+         'CANOPY_DOCK_ACTIVATED "Files" launched launch_window=late window=54525965 raise=accepted latency_ms=12000'),
         ("invalid", "Files", 'CANOPY_DOCK_ACTIVATED "Files" kaboom'),
         ("misattributed", "Browser", 'CANOPY_DOCK_ACTIVATED "Files" launched'),
         ("empty", "Files", ""),
@@ -671,14 +683,11 @@ def classification_matrix():
 class SliceClassificationTests(unittest.TestCase):
     def test_the_recorded_default_log_attributes_browser_to_itself(self):
         row = classification_matrix()["recorded_default_browser"]
-        self.assertEqual(row[0], "1")
-        self.assertEqual(row[1], "launched")
-        self.assertEqual(row[2], "launch_window=not_found")
+        require_values(self, row, ((0, "1"), (1, "launched"), (2, "launch_window=not_found")))
 
     def test_the_full_detail_line_is_kept_verbatim(self):
         row = classification_matrix()["full_detail"]
-        self.assertEqual(row[1], "launched")
-        self.assertEqual(row[2], "launch_window=found window=54525965 raise=accepted")
+        require_values(self, row, ((1, "launched"), (2, "launch_window=found window=54525965 raise=accepted")))
 
     def test_preview_and_refusal_are_single_lines(self):
         self.assertEqual(classification_matrix()["preview"][:3],
@@ -688,12 +697,10 @@ class SliceClassificationTests(unittest.TestCase):
 
     def test_duplicate_invalid_and_misattributed_keep_their_shape(self):
         duplicate = classification_matrix()["duplicate"]
-        self.assertEqual(duplicate[0], "2")
-        self.assertEqual(duplicate[1], "launched")
+        require_values(self, duplicate, ((0, "2"), (1, "launched")))
         self.assertEqual(classification_matrix()["invalid"][:2], ("1", "kaboom"))
         misattributed = classification_matrix()["misattributed"]
-        self.assertEqual(misattributed[0], "0")
-        self.assertEqual(misattributed[3], "Files")
+        require_values(self, misattributed, ((0, "0"), (3, "Files")))
         self.assertEqual(classification_matrix()["empty"][:2], ("0", ""))
         self.assertEqual(classification_matrix()["wrong_shape"][:2], ("0", ""))
 
@@ -715,7 +722,11 @@ def refusal_matrix():
         empty_home = tmp / "empty-home"
         empty_home.mkdir()
         trash_home = tmp / "trash-home"
-        (trash_home / "Trash").mkdir(parents=True)
+        (trash_home / "Trash" / "files").mkdir(parents=True)
+        # A Trash folder with no `files/` is not the directory the product
+        # checks, so a refusal against it is honest.
+        trash_bare_home = tmp / "trash-bare-home"
+        (trash_bare_home / "Trash").mkdir(parents=True)
         snippet = (
             f"export XDG_DATA_DIRS={sh(':'.join(SESSION_XDG_DATA_DIRS) + ':'
                                         + _msys(data))}\n"
@@ -756,6 +767,11 @@ def refusal_matrix():
                     "check_refusal Trash '' '' no_trash_location; "
                     "printf '%s|%s|%s\\n' trash_present \"$REF_CHECK\" "
                     "\"$REF_EVIDENCE\"\n")
+        snippet += (f"export XDG_DATA_HOME={sh(_msys(trash_bare_home))}; "
+                    "export STUB_GIO_MIME_MODE=none; "
+                    "check_refusal Trash '' '' no_trash_location; "
+                    "printf '%s|%s|%s\\n' trash_no_files \"$REF_CHECK\" "
+                    "\"$REF_EVIDENCE\"\n")
         env = dict(os.environ)
         env["PATH"] = str(bin_dir) + os.pathsep + env.get("PATH", "")
         env["STUB_STATE"] = _msys(tmp)
@@ -786,10 +802,10 @@ class RefusalReasonTests(unittest.TestCase):
         # and the harness must not score that as PRODUCT_REFUSAL_CONTRADICTION.
         check, evidence = refusal_matrix()["calendar_thunderbird"]
         self.assertEqual(check, "consistent")
-        self.assertIn("category=Calendar", evidence)
-        self.assertIn("no_handler_declares_intent", evidence)
-        self.assertIn("thunderbird_thunderbird.desktop(", evidence)
-        self.assertIn("Network;Email;", evidence)
+        require_each(self, evidence, (
+            "category=Calendar", "no_handler_declares_intent",
+            "thunderbird_thunderbird.desktop(", "Network;Email;",
+        ))
 
     def test_a_real_calendar_app_does_contradict(self):
         # Negative control for the check itself: when a program that declares
@@ -797,8 +813,7 @@ class RefusalReasonTests(unittest.TestCase):
         # category test is not a blanket "always consistent".
         check, evidence = refusal_matrix()["calendar_app"]
         self.assertEqual(check, "contradicted")
-        self.assertIn("handler=org.gnome.Calendar.desktop", evidence)
-        self.assertIn("declares_intent", evidence)
+        require_each(self, evidence, ("handler=org.gnome.Calendar.desktop", "declares_intent"))
 
     def test_an_honest_absence_is_consistent_not_contradicted(self):
         self.assertEqual(refusal_matrix()["photos_none"][0], "consistent")
@@ -817,7 +832,17 @@ class RefusalReasonTests(unittest.TestCase):
     def test_a_trash_directory_contradicts_no_trash_location(self):
         check, evidence = refusal_matrix()["trash_present"]
         self.assertEqual(check, "contradicted")
-        self.assertIn("trash_exists=", evidence)
+        self.assertIn("trash_files_dir=", evidence)
+
+    def test_a_trash_folder_without_files_does_not_contradict(self):
+        """The product's condition is `Trash/files`, not `Trash`.
+
+        A data dir with `Trash/` but no `files/` is an honest refusal, so the
+        harness must not report a product contradiction for it.
+        """
+        check, evidence = refusal_matrix()["trash_no_files"]
+        self.assertEqual(check, "consistent")
+        self.assertIn("no_trash_files_dir=", evidence)
 
 
 def _row(tile, status, detail="detail"):
@@ -913,14 +938,15 @@ class DryRunTests(unittest.TestCase):
         harness = _harness(self)
         result = harness.run("--dry-run")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("default-web-browser=firefox.desktop", result.stdout)
-        self.assertIn("http-handler=firefox.desktop", result.stdout)
+        require_each(self, result.stdout, (
+            "default-web-browser=firefox.desktop", "http-handler=firefox.desktop",
+            "DRY-RUN",
+        ))
         expected = "".join(
             f"CLICKTARGET {name} x={x} y={DOCK_Y}\n" for name, x in TILES)
         self.assertIn(expected, result.stdout)
         self.assertIn("PLAN: activation_polls=360 window_polls=240 sleep=0.5",
                       result.stdout)
-        self.assertIn("DRY-RUN", result.stdout)
 
     def test_dry_run_does_not_require_an_evidence_directory(self):
         harness = _harness(self)
@@ -964,14 +990,14 @@ class RoundTests(unittest.TestCase):
         self.assertEqual(len(harness.log.read_text(encoding="utf-8").splitlines()), 6)
 
         # A launch is verified against the window that actually appeared, not
-        # against the product's own 2 s poll, which by then could only say the
-        # window had not been observed yet.
+        # against the product's own line: on a cold start the product now says
+        # `late` at the latency it observed, and the window is the destination.
         browser = harness.table()["Browser"]
         self.assertEqual(browser[3], "PASS")
-        self.assertIn("outcome=launched", browser[4])
-        self.assertIn("window=0x", browser[4])
-        self.assertIn("title=Mozilla Firefox", browser[4])
-        self.assertIn("product_claim=pending", browser[4])
+        require_each(self, browser[4], (
+            "outcome=launched", "window=0x", "title=Mozilla Firefox",
+            "product_claim=late",
+        ))
 
     def test_a_preview_row_keeps_the_direction_the_product_reported(self):
         # Files is a toggle, so the line names the state it produced. A table
@@ -994,10 +1020,9 @@ class RoundTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         browser = harness.table()["Browser"]
         self.assertEqual(browser[3], "PRODUCT_NO_WINDOW")
-        self.assertIn("no_new_window", browser[4])
+        require_each(self, browser[4], ("no_new_window", "product_claim=late"))
         # Same product claim as the passing row above, opposite verdict: that
         # pair is the only place "really nothing" is decided.
-        self.assertIn("product_claim=pending", browser[4])
         self.assertIn("VERDICT: FAIL tiles=6 pass=5 harness=0 product=1 refused=0",
                       result.stdout)
 
@@ -1009,9 +1034,10 @@ class RoundTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         photos = harness.table()["Photos"]
         self.assertEqual(photos[3], "PRODUCT_REFUSAL_CONTRADICTION")
-        self.assertIn("outcome=refused:unavailable", photos[4])
-        self.assertIn("check=contradicted", photos[4])
-        self.assertIn("handler=gwenview.desktop", photos[4])
+        require_each(self, photos[4], (
+            "outcome=refused:unavailable", "check=contradicted",
+            "handler=gwenview.desktop",
+        ))
         self.assertIn("VERDICT: FAIL tiles=6 pass=5 harness=0 product=1",
                       result.stdout)
 
@@ -1023,8 +1049,7 @@ class RoundTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         photos = harness.table()["Photos"]
         self.assertEqual(photos[3], "REFUSED")
-        self.assertIn("outcome=refused:unavailable", photos[4])
-        self.assertIn("check=consistent", photos[4])
+        require_each(self, photos[4], ("outcome=refused:unavailable", "check=consistent"))
         self.assertIn("VERDICT: REFUSED tiles=6 pass=5 harness=0 product=0 refused=1",
                       result.stdout)
 
@@ -1042,8 +1067,7 @@ class RoundTests(unittest.TestCase):
         result = harness.run("--out-dir", _msys(harness.evidence),
                              "--wait-polls", "1", "--poll-sleep", "0")
         self.assertEqual(result.returncode, 3, result.stdout + result.stderr)
-        self.assertIn("VERDICT: HARNESS_EMPTY_LOG", result.stdout)
-        self.assertIn("harness=6 product=0", result.stdout)
+        require_each(self, result.stdout, ("VERDICT: HARNESS_EMPTY_LOG", "harness=6 product=0"))
 
     def test_harness_and_product_outcomes_are_kept_apart(self):
         """One round carries all four classifications; only two are product."""
@@ -1056,8 +1080,7 @@ class RoundTests(unittest.TestCase):
         self.assertIn("status=PRODUCT_DUPLICATE", rows["Files"])
         self.assertIn("status=PRODUCT_INVALID_OUTCOME", rows["Settings"])
         self.assertIn("status=HARNESS_TIMEOUT", rows["Browser"])
-        self.assertIn("status=HARNESS_MISATTRIBUTED", rows["Photos"])
-        self.assertIn("line_belongs_to=Files", rows["Photos"])
+        require_each(self, rows["Photos"], ("status=HARNESS_MISATTRIBUTED", "line_belongs_to=Files"))
         self.assertIn("status=PASS", rows["Terminal"])
         self.assertIn("VERDICT: HARNESS tiles=6 pass=2 harness=2 product=2",
                       result.stdout)
@@ -1071,8 +1094,7 @@ class RoundTests(unittest.TestCase):
         self.assertIn("VERDICT: REFUSED tiles=2 pass=1 harness=0 product=0 refused=1",
                       matrix["refused"][1])
         self.assertEqual(matrix["product"][0], "1")
-        self.assertIn("VERDICT: FAIL", matrix["product"][1])
-        self.assertIn("first=PRODUCT_NO_WINDOW", matrix["product"][1])
+        require_each(self, matrix["product"][1], ("VERDICT: FAIL", "first=PRODUCT_NO_WINDOW"))
         self.assertEqual(matrix["harness"][0], "3")
         self.assertIn("VERDICT: HARNESS", matrix["harness"][1])
         self.assertEqual(matrix["empty_log"][0], "3")

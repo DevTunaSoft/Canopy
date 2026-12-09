@@ -62,6 +62,8 @@ except ImportError:  # discovery with tests/ itself on the path
 
 from canopy_features.system import settings_targets
 
+from tests.source_scan_support import _strip_comment
+
 try:
     from tests.qt_toolchain_support import default_compiler
 except ImportError:
@@ -96,27 +98,6 @@ NOT_A_MODULE_ID = 7
 
 def _source():
     return MAIN.read_text(encoding="utf-8")
-
-
-def _strip_comment(line):
-    """Drop a ``//`` comment that is not inside a string literal."""
-    in_string = False
-    index = 0
-    while index < len(line):
-        char = line[index]
-        if in_string:
-            if char == "\\":
-                index += 2
-                continue
-            if char == '"':
-                in_string = False
-        else:
-            if char == '"':
-                in_string = True
-            elif char == "/" and line[index + 1:index + 2] == "/":
-                return line[:index]
-        index += 1
-    return line
 
 
 def _code():

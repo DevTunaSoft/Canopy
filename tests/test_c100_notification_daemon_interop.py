@@ -7,7 +7,6 @@ finite hostile callers and mappings.
 """
 import ast
 import dataclasses
-from collections.abc import Mapping
 import unittest
 from pathlib import Path
 
@@ -37,34 +36,11 @@ from canopy_features.notifications.daemon_interop import (
 from canopy_features.notifications.host_event_source import TrustedHostEventSource
 from canopy_features.notifications.host_snapshot_producer import HostSnapshotProducer
 
+from tests.hostile_values_support import HostileMapping
+
 CAPABILITY = {CAPABILITY_KEY: NATIVE_INTEROP, AVAILABLE_KEY: True}
 MODULE_PATH = (Path(__file__).resolve().parents[1] / "canopy_features"
                / "notifications" / "daemon_interop.py")
-
-
-class HostileMapping(Mapping):
-    """Finite mapping that fails closed through one hostile dunder."""
-
-    SECRET = "SECRET_MARKER"
-
-    def __init__(self, data, mode="getitem"):
-        self._data = data
-        self._mode = mode
-
-    def __getitem__(self, key):
-        if self._mode == "getitem":
-            raise RuntimeError(self.SECRET + " hostile lookup")
-        return self._data[key]
-
-    def __iter__(self):
-        if self._mode == "iter":
-            raise TypeError(self.SECRET + " hostile iteration")
-        return iter(self._data)
-
-    def __len__(self):
-        if self._mode == "len":
-            raise RuntimeError(self.SECRET + " hostile length")
-        return len(self._data)
 
 
 class TestNotificationDaemonInterop(unittest.TestCase):

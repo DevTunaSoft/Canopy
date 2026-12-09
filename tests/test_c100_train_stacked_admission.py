@@ -58,8 +58,15 @@ INDEPENDENT = 1201
 class FixtureRepo:
     """One tiny repo per test: trunk plus branches, all commits real objects."""
 
+    #: git subcommands that cannot move a ref or a commit.  Every other one
+    #: clears the resolved-head cache below, so the cache cannot outlive the
+    #: write that changed the answer.
+    READ_ONLY = frozenset({"rev-parse", "rev-list", "diff", "cat-file", "ls-tree",
+                           "show", "log", "status", "merge-base"})
+
     def __init__(self, root: Path) -> None:
         self.root = root
+        self._heads: dict[str, str] = {}
         root.mkdir(parents=True, exist_ok=True)
         config = root.parent / "empty-gitconfig"
         config.write_text("", encoding="utf-8")
@@ -82,6 +89,8 @@ class FixtureRepo:
     # -- plumbing ----------------------------------------------------------
 
     def git(self, *args: str) -> subprocess.CompletedProcess:
+        if args and args[0] not in self.READ_ONLY:
+            self._heads.clear()
         proc = subprocess.run(
             ["git", "-C", str(self.root), *args],
             capture_output=True, text=True, encoding="utf-8",
@@ -105,7 +114,17 @@ class FixtureRepo:
         return self.head()
 
     def head(self, ref: str = "HEAD") -> str:
-        return self.git("rev-parse", ref).stdout.strip()
+        """The commit ``ref`` names, resolved once until this repo writes.
+
+        One decision asks for the same ref a dozen times and none of those
+        answers can differ; ``git`` drops this cache on every subcommand that
+        is not read-only, so a commit, checkout, merge or ``update-ref`` is
+        never answered from the value it replaced.
+        """
+        cached = self._heads.get(ref)
+        if cached is None:
+            cached = self._heads[ref] = self.git("rev-parse", ref).stdout.strip()
+        return cached
 
     def start_branch(self, name: str, at: str) -> None:
         self.git("checkout", "-q", "-B", name, at)

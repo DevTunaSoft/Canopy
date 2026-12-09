@@ -14,6 +14,7 @@ import shutil
 import tempfile
 import unittest
 
+from tests.compiled_probe_cache import cached_build
 from tests.load_safety import run_guarded
 
 from canopy_features.launcher.desktop_entry_parser import DesktopEntry
@@ -220,8 +221,12 @@ class RuntimeCatalogCompiledTests(unittest.TestCase):
                 # compiles, so the only bound is the silence hang guard: a slow
                 # host that is still working is allowed to finish, and a
                 # compiler that is wedged is killed after ten silent minutes.
-                built = run_guarded(command, cwd=work, env=compile_env)
-                return built, built.stdout + built.stderr
+                built = cached_build(
+                    command, cwd=str(work), env=compile_env,
+                    label="g++ compiled launcher catalog probe",
+                    run=lambda argv: run_guarded(argv, cwd=str(work),
+                                                 env=compile_env))
+                return built, (built.stdout or "") + (built.stderr or "")
 
             built, built_output = compile_once()
             if built.returncode != 0:

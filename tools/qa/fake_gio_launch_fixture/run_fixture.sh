@@ -65,11 +65,13 @@ fi
 # moves whenever the rule does.
 if git -C "$REPO" cat-file -e "$TIP:prototype/classic/DockLaunchRefusal.cpp" 2>/dev/null; then
   for f in DockLaunchRefusal.cpp DockLaunchRefusal.h \
-           SystemAppLauncherRefusalMirror.cpp SystemAppLauncherRefusalMirror.h; do
+           SystemAppLauncherRefusalMirror.cpp SystemAppLauncherRefusalMirror.h \
+           DockRefusalText.cpp DockRefusalText.h; do
     git -C "$REPO" show "$TIP:prototype/classic/$f" > "$SRC/$f"
   done
   (cd "$SRC" && sha256sum DockLaunchRefusal.cpp DockLaunchRefusal.h \
-     SystemAppLauncherRefusalMirror.cpp SystemAppLauncherRefusalMirror.h) \
+     SystemAppLauncherRefusalMirror.cpp SystemAppLauncherRefusalMirror.h \
+     DockRefusalText.cpp DockRefusalText.h) \
     | tee "$OUTPUT_DIR/source-sha256-refusal.txt"
 else
   echo "DockLaunchRefusal: not present at $TIP (launcher must fold its own rule)" \

@@ -37,6 +37,13 @@ if(EXISTS "${LAUNCHER_SRC_DIR}/DockLaunchRefusal.cpp" AND EXISTS "${LAUNCHER_SRC
         "${LAUNCHER_SRC_DIR}/SystemAppLauncherRefusalMirror.cpp"
         "${LAUNCHER_SRC_DIR}/SystemAppLauncherRefusalMirror.h")
   endif()
+  # The sentence composer travels with the launcher: launcher.cpp includes it on
+  # both arms and renders a refusal through it.
+  if(EXISTS "${LAUNCHER_SRC_DIR}/DockRefusalText.cpp")
+    list(APPEND LAUNCHER_OPTIONAL_SOURCES
+        "${LAUNCHER_SRC_DIR}/DockRefusalText.cpp"
+        "${LAUNCHER_SRC_DIR}/DockRefusalText.h")
+  endif()
 endif()
 
 find_package(Qt6 6.4 REQUIRED COMPONENTS Core)

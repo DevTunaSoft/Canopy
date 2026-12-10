@@ -507,6 +507,171 @@ ApplicationWindow {
         }
     }
 
+    // ---- Dock population ----------------------------------------------------
+    // The approved composition's candidate labels, in dock order. This is the
+    // list the owner approved; which candidates are actually drawn is decided
+    // at population time by dockTileOffered().
+    readonly property var approvedDockCandidates: [
+        { title: "Browser" },
+        { title: "Mail" },
+        { title: "Files" },
+        { title: "Calendar" },
+        { title: "Photos" },
+        { title: "Music" },
+        { title: "Terminal" },
+        { title: "Settings" }
+    ]
+    readonly property var previewDockCandidates: [
+        { title: "Files" },
+        { title: "Browser" },
+        { title: "Settings" },
+        { title: "Photos" },
+        { title: "Terminal" },
+        { title: "Trash" }
+    ]
+    // Labels Classic draws itself (Files preview, Settings panel, Trash
+    // location) are in-window surfaces, not programs: the host bridge answers
+    // offered for them without asking the desktop registry.
+
+    // A tile with nothing to lead to is not offered. The dock asks its own
+    // host bridge, never the launcher surface, whether this machine has an
+    // approved id or a capability candidate for the label; a host without the
+    // bridge keeps the approved composition, because "I cannot tell" is not
+    // absence. The in-window surfaces answer offered from the bridge itself.
+    function dockTileOffered(title) {
+        if (typeof canopyDockPopulation === "undefined" || !canopyDockPopulation
+                || typeof canopyDockPopulation.offered !== "function")
+            return true
+        return canopyDockPopulation.offered(title) === true
+    }
+
+    function offeredDockTiles(candidates) {
+        return candidates.filter(function(tile) {
+            return dockTileOffered(tile.title)
+        })
+    }
+
+    function withheldDockTiles(candidates) {
+        return candidates.filter(function(tile) {
+            return !dockTileOffered(tile.title)
+        })
+    }
+
+    readonly property var approvedDockTiles:
+        offeredDockTiles(approvedDockCandidates)
+    readonly property var previewDockTiles:
+        offeredDockTiles(previewDockCandidates)
+    // The candidates this composition does not draw. A person who had a tile
+    // yesterday and does not today can read the launcher's reason for each.
+    readonly property var withheldTiles:
+        withheldDockTiles(canopyApprovedMode ? approvedDockCandidates
+                                             : previewDockCandidates)
+
+    // The launcher's own sentence for a withheld label, from the one truth
+    // table in DockRefusalText.cpp: the dock does not compose a wording of its
+    // own, so "not installed" and "launching is off" cannot be confused here.
+    function tileRefusalSentence(name) {
+        if (typeof canopyDockPopulation !== "undefined" && canopyDockPopulation
+                && typeof canopyDockPopulation.withheldSentence === "function")
+            return canopyDockPopulation.withheldSentence(name)
+        return name + " has no destination on this system"
+    }
+
+    // A tile that cannot resolve is not drawn, and its absence is not silent.
+    // This capsule sits beside the dock whenever a candidate was withheld and
+    // names each one with the launcher's sentence. It is a dock affordance
+    // rather than a quick-controls row because the person who misses a tile is
+    // looking at the dock, and the quick-controls panel reports network, sound,
+    // power and session - a missing application is none of those.
+    //
+    // Declared before the pinned dock block and anchored to it, so neither the
+    // dock's geometry nor its byte-frozen block changes because of this.
+    Button {
+        id: dockWithheldAffordance
+        objectName: "canopyDockWithheldAffordance"
+        visible: root.withheldTiles.length > 0
+        anchors.right: dock.left
+        anchors.rightMargin: 8
+        anchors.verticalCenter: dock.verticalCenter
+        height: canopyTheme.barHeight
+        leftPadding: 12
+        rightPadding: 12
+        topPadding: 0
+        bottomPadding: 0
+        hoverEnabled: true
+        activeFocusOnTab: true
+        text: root.withheldTiles.length === 1
+              ? root.withheldTiles[0].title + " not offered"
+              : root.withheldTiles.length + " apps not offered"
+        Accessible.name: text
+        Accessible.description: root.withheldTiles.map(function(tile) {
+            return root.tileRefusalSentence(tile.title)
+        }).join("; ")
+        Accessible.onPressAction: dockWithheldPopup.open()
+        ToolTip.text: Accessible.description
+        ToolTip.visible: hovered || activeFocus
+        onClicked: dockWithheldPopup.open()
+        background: Rectangle {
+            radius: canopyTheme.cornerRadius
+            // The dock's own approved values, as the Controls capsule uses.
+            color: canopyApprovedMode ? "#b0d6e8f6" : canopyTheme.dockSurface
+            border.width: dockWithheldAffordance.activeFocus ? 2 : 1
+            border.color: canopyApprovedMode ? "#e1faffff" : canopyTheme.dockBorder
+        }
+        contentItem: Label {
+            text: dockWithheldAffordance.text
+            color: canopyApprovedMode ? "#2f4f69" : "#f7f5eb"
+            font.pixelSize: 13
+            font.weight: Font.Medium
+            verticalAlignment: Text.AlignVCenter
+            horizontalAlignment: Text.AlignHCenter
+        }
+    }
+
+    Popup {
+        id: dockWithheldPopup
+        objectName: "canopyDockWithheldPopup"
+        width: Math.min(440, root.width - 32)
+        x: Math.max(16, dock.x + dock.width / 2 - width / 2)
+        y: dock.y - implicitHeight - 10
+        padding: 12
+        modal: false
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+        contentWidth: width - leftPadding - rightPadding
+        contentHeight: contentItem.implicitHeight
+        background: Rectangle {
+            radius: 10
+            color: canopyApprovedMode ? "#f2f6fb" : canopyTheme.chrome
+            border.width: 1
+            border.color: canopyApprovedMode ? "#9fb3c8" : canopyTheme.dockBorder
+        }
+        contentItem: Column {
+            spacing: 6
+            width: dockWithheldPopup.availableWidth
+            Label {
+                width: parent.width
+                text: root.withheldTiles.length === 1
+                      ? "One approved tile is not offered on this machine"
+                      : root.withheldTiles.length + " approved tiles are not offered on this machine"
+                wrapMode: Text.WordWrap
+                font.pixelSize: 13
+                font.weight: Font.DemiBold
+                color: canopyApprovedMode ? "#273345" : "#f7f5eb"
+            }
+            Repeater {
+                model: root.withheldTiles
+                delegate: Label {
+                    required property var modelData
+                    width: parent.width
+                    text: root.tileRefusalSentence(modelData.title)
+                    wrapMode: Text.WordWrap
+                    font.pixelSize: 12
+                    color: canopyApprovedMode ? "#31475e" : "#e8eef5"
+                }
+            }
+        }
+    }
+
     // ---- Quick controls: the pointer entry point ---------------------------
     // The panel that reports network, sound, power and session is created by
     // the host (main.cpp) and parented to the window's content item, which is a
@@ -594,25 +759,14 @@ ApplicationWindow {
             anchors.centerIn: parent
             spacing: canopyTheme.dockSpacing
             Repeater {
+                // The approved composition's ordered candidates, filtered at
+                // population time: a candidate this machine cannot resolve is
+                // not drawn at all (root.approvedDockTiles). The unfiltered
+                // candidate list is the declared contract the click harness
+                // and the compiled allowlist are checked against.
                 model: canopyApprovedMode
-                    ? [
-                        { title: "Browser" },
-                        { title: "Mail" },
-                        { title: "Files" },
-                        { title: "Calendar" },
-                        { title: "Photos" },
-                        { title: "Music" },
-                        { title: "Terminal" },
-                        { title: "Settings" }
-                    ]
-                    : [
-                        { title: "Files" },
-                        { title: "Browser" },
-                        { title: "Settings" },
-                        { title: "Photos" },
-                        { title: "Terminal" },
-                        { title: "Trash" }
-                    ]
+                    ? root.approvedDockTiles
+                    : root.previewDockTiles
                 delegate: DockTile {
                     required property var modelData
                     iconName: modelData.title

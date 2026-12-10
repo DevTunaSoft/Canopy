@@ -29,6 +29,19 @@ public:
     Q_INVOKABLE bool canLaunch(const QString &dockName) const;
     bool isEnabled() const { return m_enabled; }
 
+    // Whether the dock should offer this label at all on this machine.
+    //
+    // False only when the launcher can prove the label has no destination: no
+    // approved desktop id and no capability candidate resolves to an entry this
+    // session may start (absent, or present and excluded). A tile in that state
+    // has nothing to lead to, so the dock does not draw it.
+    //
+    // True when a candidate exists, and also when launching is switched off or
+    // this build cannot see the desktop registry at all. "Not opted in" and "I
+    // cannot tell" are not absence; a dock that shrank on either would be
+    // hiding a fact the launcher does not hold.
+    Q_INVOKABLE bool tileOffered(const QString &dockName) const;
+
     // The single truthful answer behind canLaunch(). canLaunch() is defined
     // as `refusalFor(name) == Refusal::None`, so the boolean the QML gate uses
     // and the sentence a refusal card shows cannot disagree.

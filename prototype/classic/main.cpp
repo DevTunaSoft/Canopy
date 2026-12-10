@@ -4366,6 +4366,7 @@ static bool runFilesPreviewStateFixture(QQuickWindow *window,
 }
 
 static bool runDockActivationFixture(QQuickWindow *window,
+                                     SystemAppLauncher &launcher,
                                      DockDisclosure *disclosure)
 {
     if (!window)
@@ -4391,14 +4392,25 @@ static bool runDockActivationFixture(QQuickWindow *window,
         QStringLiteral("^CANOPY_DOCK_ACTIVATED \"([^\"]+)\" (\\S+)(?: (.*))?$"));
     bool ok = true;
     int checked = 0;
+    int withheld = 0;
     for (const Expectation &expectation : expectations) {
         const QString name = QString::fromLatin1(expectation.name);
         const QString family = QString::fromLatin1(expectation.family);
         QQuickItem *tile = findDockTile(window->contentItem(), name);
         if (!tile) {
-            // Not every build renders every tile; an absent tile is skipped,
-            // never counted as a pass.
-            qInfo().noquote() << "DOCK_ACTIVATION_TILE_SKIPPED" << name;
+            // Two different absences. Trash is simply not part of the approved
+            // composition. A program tile the dock withheld must carry the
+            // launcher's reason, or the omission is silent and this fixture
+            // would count a missing destination as a pass.
+            const SystemAppLauncher::Refusal refusal = launcher.refusalFor(name);
+            if (refusal == SystemAppLauncher::Refusal::NotInstalled
+                    || refusal == SystemAppLauncher::Refusal::HiddenEntry) {
+                ++withheld;
+                qInfo().noquote() << "DOCK_ACTIVATION_TILE_WITHHELD" << name
+                                  << SystemAppLauncher::refusalToken(refusal);
+            } else {
+                qInfo().noquote() << "DOCK_ACTIVATION_TILE_SKIPPED" << name;
+            }
             continue;
         }
         if (disclosure)
@@ -4512,7 +4524,8 @@ static bool runDockActivationFixture(QQuickWindow *window,
         return false;
     }
     qInfo().noquote() << "DOCK_ACTIVATION_FIXTURE_PASS: one logged outcome for"
-                      << checked << "dock tiles";
+                      << checked << "dock tiles"
+                      << QStringLiteral("(%1 withheld with a reason)").arg(withheld);
     return true;
 }
 
@@ -4903,6 +4916,42 @@ static int countReadyFolderTiles(QQuickItem *parent) {
     return ready;
 }
 
+// The dock's population bridge. Main.qml must not touch the launcher - native
+// launch code and the launcher's own questions stay in LauncherOverlay - so the
+// dock asks this one narrow, read-only object instead. It answers with the
+// launcher's own predicate and with DockRefusalText's own sentence, so the dock
+// cannot invent a second wording for the same five conditions.
+class DockPopulationBridge : public QObject {
+    Q_OBJECT
+public:
+    explicit DockPopulationBridge(SystemAppLauncher *launcher,
+                                  QObject *parent = nullptr)
+        : QObject(parent), m_launcher(launcher) {}
+
+    // False only when this machine has no destination for the label. The
+    // in-window surfaces are Classic's own and always offered; a launcher that
+    // cannot see the desktop registry answers true.
+    Q_INVOKABLE bool offered(const QString &name) const {
+        static const QStringList localSurfaces = {
+            QStringLiteral("Files"), QStringLiteral("Settings"),
+            QStringLiteral("Trash")
+        };
+        if (localSurfaces.contains(name))
+            return true;
+        return m_launcher && m_launcher->tileOffered(name);
+    }
+
+    Q_INVOKABLE QString withheldSentence(const QString &name) const {
+        return DockRefusalText::launchRefusal(
+            name,
+            m_launcher ? m_launcher->refusalFor(name)
+                       : SystemAppLauncher::Refusal::Unsupported);
+    }
+
+private:
+    SystemAppLauncher *m_launcher = nullptr;
+};
+
 static int countReadyDockTiles(QQuickItem *parent) {
     if (!parent)
         return 0;
@@ -4911,6 +4960,53 @@ static int countReadyDockTiles(QQuickItem *parent) {
     for (QQuickItem *child : parent->childItems())
         ready += countReadyDockTiles(child);
     return ready;
+}
+
+// The approved composition's declared labels, in dock order. This is the
+// contract: every label here has an approved desktop id in SystemAppLauncher's
+// closed table. Which of them the dock actually draws is the population
+// policy's answer, below.
+static QStringList approvedDockLabels()
+{
+    return {QStringLiteral("Browser"), QStringLiteral("Mail"),
+            QStringLiteral("Files"), QStringLiteral("Calendar"),
+            QStringLiteral("Photos"), QStringLiteral("Music"),
+            QStringLiteral("Terminal"), QStringLiteral("Settings")};
+}
+
+static QStringList previewDockLabels()
+{
+    return {QStringLiteral("Files"), QStringLiteral("Browser"),
+            QStringLiteral("Settings"), QStringLiteral("Photos"),
+            QStringLiteral("Terminal"), QStringLiteral("Trash")};
+}
+
+// The dock's population policy in host terms. Main.qml's dockTileOffered() is
+// the renderer's copy; the desktop self-test compares the rendered count
+// against this expectation, so the two cannot drift apart silently.
+static bool dockTileOfferedByHost(const SystemAppLauncher &launcher,
+                                  const QString &name)
+{
+    // In-window surfaces need no desktop entry: the Files preview, the
+    // Settings panel and the Trash location are drawn by Classic itself.
+    static const QStringList localSurfaces = {
+        QStringLiteral("Files"), QStringLiteral("Settings"),
+        QStringLiteral("Trash")
+    };
+    if (localSurfaces.contains(name))
+        return true;
+    return launcher.tileOffered(name);
+}
+
+static int countOfferedDockTiles(const SystemAppLauncher &launcher,
+                                 const QStringList &labels)
+{
+    int offered = 0;
+    for (const QString &name : labels) {
+        if (dockTileOfferedByHost(launcher, name))
+            ++offered;
+    }
+    return offered;
 }
 
 static QVariant tileProperty(const QObject *object, const QString &name)
@@ -8444,6 +8540,7 @@ int main(int argc, char *argv[]) {
     // geometry and screenshot contracts are unchanged when the flag is absent.
     const bool enableSystemApps = args.contains(QStringLiteral("--enable-system-apps"));
     SystemAppLauncher systemLauncher(enableSystemApps);
+    DockPopulationBridge dockPopulation(&systemLauncher);
     // The one argv-shaped launch entry: allowlisted program, at most one KCM
     // module. Same opt-in flag as the dock-label launcher, so a default preview
     // launches nothing through either path.
@@ -8972,6 +9069,10 @@ int main(int argc, char *argv[]) {
         QStringLiteral("canopySystemLaunchEnabled"), enableSystemApps);
     engine.rootContext()->setContextProperty(
         QStringLiteral("canopySystemLauncher"), &systemLauncher);
+    // The dock asks this instead of the launcher: population and the withheld
+    // sentence, nothing else (Main.qml must not hold the launch surface).
+    engine.rootContext()->setContextProperty(
+        QStringLiteral("canopyDockPopulation"), &dockPopulation);
     // The argv-shaped settings entry, beside the dock-label launcher. QML reaches
     // it only through launchProgram()/launchControlCentre(), both allowlisted.
     engine.rootContext()->setContextProperty(
@@ -9804,6 +9905,30 @@ int main(int argc, char *argv[]) {
                 qInfo() << "CANOPY_INTENT_DOCK_CONNECTED" << name;
             }
         }
+    // The dock's population policy, stated in the log so a tile that is not
+    // drawn is never a silent absence: one line per declared label the dock did
+    // not render, naming the launcher's own reason. The withheld-tile capsule
+    // reads the same answer, and the click harness reconciles these lines
+    // against the tiles it finds in the accessibility tree.
+    {
+        int offered = 0;
+        for (const QString &name : (approvedMode ? approvedDockLabels()
+                                                 : previewDockLabels())) {
+            if (findDockTile(window->contentItem(), name)) {
+                ++offered;
+                continue;
+            }
+            qInfo().noquote() << QStringLiteral(
+                "CANOPY_DOCK_TILE_WITHHELD %1 %2")
+                .arg(name, SystemAppLauncher::refusalToken(
+                               systemLauncher.refusalFor(name)));
+        }
+        qInfo().noquote() << QStringLiteral(
+            "CANOPY_DOCK_TILES_OFFERED offered=%1 declared=%2")
+            .arg(offered)
+            .arg((approvedMode ? approvedDockLabels() : previewDockLabels()).size());
+    }
+
     // The published target must reach the panel's one action from every entry
     // point, and each mode below runs in its own process. That is the shape the
     // defect required: the dock tile wrote the target and Ctrl+Alt+S did not, so
@@ -9911,7 +10036,7 @@ int main(int argc, char *argv[]) {
     // real click path for each rendered tile and fails on a silent or
     // double-acting tile.
     if (args.contains(QStringLiteral("--self-test-dock-activation"))) {
-        if (!runDockActivationFixture(window, &dockDisclosure)) {
+        if (!runDockActivationFixture(window, systemLauncher, &dockDisclosure)) {
             qCritical() << "DOCK_ACTIVATION_FIXTURE_FAIL";
             return 1;
         }
@@ -11260,6 +11385,18 @@ int main(int argc, char *argv[]) {
     }
     const bool quickSettingsExpected =
         enableSystemApps && systemLauncher.canLaunch(QStringLiteral("Settings"));
+    // The dock renders only candidates this machine can resolve (plus the
+    // in-window surfaces). The count is an expectation, not a constant: a
+    // clean image without a calendar program draws seven approved tiles, and
+    // that is the composition working, not missing artwork.
+    const int expectedDockTileCount = countOfferedDockTiles(
+        systemLauncher, approvedMode ? approvedDockLabels() : previewDockLabels());
+    QStringList offeredDockLabels;
+    for (const QString &name : (approvedMode ? approvedDockLabels()
+                                             : previewDockLabels())) {
+        if (dockTileOfferedByHost(systemLauncher, name))
+            offeredDockLabels.append(name);
+    }
     // The opt-in catalogue changes only the result set; default approved
     // ordering and geometry stay exactly as before.
     const bool launcherCatalogActive = launcherCatalog.active();
@@ -11281,7 +11418,7 @@ int main(int argc, char *argv[]) {
              ownerIconsMode, landscapeMode,
              launcherCatalogActive, expectedLauncherCount, expectedLauncherTitles,
              framingReviewMode, quickSettingsExpected, &quickControlsPanel,
-             &settingsPanel,
+             &settingsPanel, expectedDockTileCount, offeredDockLabels,
              settingsOpen = args.contains(QStringLiteral("--self-test-settings-open")),
              terminalCandidateMode = !terminalCandidatePath.isEmpty()]() {
             auto *bar = window->findChild<QQuickItem *>(QStringLiteral("canopyTopBar"));
@@ -11560,18 +11697,27 @@ int main(int argc, char *argv[]) {
                 && qAbs(wallpaper->width() - window->width()) <= 1
                 && qAbs(wallpaper->height() - window->height()) <= 1;
             const int iconReadyCount = countReadyDockTiles(dock);
-            if (iconReadyCount != (approvedMode ? 8 : 6)) {
+            if (iconReadyCount != dockTileCount) {
                 qCritical() << "SELF_TEST_FAIL: original dock artwork failed to load"
-                            << "ready icons" << iconReadyCount;
+                            << "ready icons" << iconReadyCount
+                            << "drawn tiles" << dockTileCount;
                 QCoreApplication::exit(1);
                 return;
             }
             if (approvedMode && terminalCandidateMode)
                 qInfo() << "SELF_TEST_PASS: seven original dock PNGs plus one Terminal candidate loaded";
-            else if (approvedMode)
+            else if (approvedMode && dockTileCount == 8)
                 qInfo() << "SELF_TEST_PASS: all eight exact approved dock PNGs loaded";
-            else
+            else if (approvedMode)
+                qInfo() << "SELF_TEST_PASS:" << dockTileCount
+                        << "approved dock PNGs loaded;"
+                        << (approvedDockLabels().size() - dockTileCount)
+                        << "tile(s) not offered on this machine";
+            else if (dockTileCount == 6)
                 qInfo() << "SELF_TEST_PASS: all six SVG dock candidates loaded (legacy demo only)";
+            else
+                qInfo() << "SELF_TEST_PASS:" << dockTileCount
+                        << "SVG dock candidates loaded (legacy demo only)";
             {
                 // Also exercise this geometry check in CI's six-icon legacy
                 // scene so the layout cannot regress when approved PNGs are
@@ -11580,16 +11726,7 @@ int main(int argc, char *argv[]) {
                 // Test all eight ACTUAL QML image rectangles in the running scene.
                 // Each 54px art slot must be centred on its 58x70px button,
                 // and its button must be centered vertically inside the dock.
-                const QStringList names = approvedMode ? QStringList{
-                    QStringLiteral("Browser"), QStringLiteral("Mail"),
-                    QStringLiteral("Files"), QStringLiteral("Calendar"),
-                    QStringLiteral("Photos"), QStringLiteral("Music"),
-                    QStringLiteral("Terminal"), QStringLiteral("Settings")
-                } : QStringList{
-                    QStringLiteral("Files"), QStringLiteral("Browser"),
-                    QStringLiteral("Settings"), QStringLiteral("Photos"),
-                    QStringLiteral("Terminal"), QStringLiteral("Trash")
-                };
+                const QStringList names = offeredDockLabels;
                 qreal previousRight = -1;
                 for (const QString &name : names) {
                     auto *button = findDockTile(dock, name);
@@ -11632,9 +11769,11 @@ int main(int argc, char *argv[]) {
                 // active focus cannot be reached by Tab or an arrow key.  This
                 // used to rest on the centring marker above, which says nothing
                 // about focus.
-                auto *focusTile = findDockTile(dock, QStringLiteral("Browser"));
+                auto *focusTile = offeredDockLabels.isEmpty()
+                    ? nullptr
+                    : findDockTile(dock, offeredDockLabels.first());
                 if (!focusTile) {
-                    qCritical() << "SELF_TEST_FAIL: dock Browser tile missing for the focus check";
+                    qCritical() << "SELF_TEST_FAIL: no offered dock tile for the focus check";
                     QCoreApplication::exit(1);
                     return;
                 }
@@ -11645,7 +11784,8 @@ int main(int argc, char *argv[]) {
                     QCoreApplication::exit(1);
                     return;
                 }
-                qInfo() << "SELF_TEST_PASS: dock Browser tile takes keyboard focus";
+                qInfo() << "SELF_TEST_PASS: dock" << offeredDockLabels.first()
+                        << "tile takes keyboard focus";
                 // Restore the unfocused resting composition for the capture.
                 window->contentItem()->forceActiveFocus();
             }
@@ -11657,7 +11797,7 @@ int main(int argc, char *argv[]) {
                 QVector<QQuickItem *> ownerArt;
                 collectVisualItems(dock, QStringLiteral("canopyDockIcon"),
                                    &ownerArt);
-                bool exactSources = ownerArt.size() == 8;
+                bool exactSources = ownerArt.size() == expectedDockTileCount;
                 for (QQuickItem *art : ownerArt) {
                     const QString source = art->property("source").toString();
                     // Frozen DockTile.qml requests image://canopy-dock/...;
@@ -11684,10 +11824,12 @@ int main(int argc, char *argv[]) {
                 }
                 qInfo() << "SELF_TEST_PASS: owner exact-PNG icons and dark frosted dock at frozen 54px slots";
             }
-            if (!wallpaperFits || dockTileCount != (approvedMode ? 8 : 6)) {
-                qCritical() << "SELF_TEST_FAIL: wallpaper bounds or dock icon count invalid"
+            if (!wallpaperFits || dockTileCount != expectedDockTileCount) {
+                qCritical() << "SELF_TEST_FAIL: wallpaper bounds or dock icon count invalid;"
+                            << "the dock does not draw the offered composition"
                             << "wallpaper" << wallpaperOrigin << wallpaper->size()
-                            << "icon count" << dockTileCount;
+                            << "icon count" << dockTileCount
+                            << "expected" << expectedDockTileCount;
                 QCoreApplication::exit(1);
                 return;
             }

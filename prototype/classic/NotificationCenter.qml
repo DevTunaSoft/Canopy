@@ -62,6 +62,18 @@ FocusScope {
     ]
     readonly property string hostEventSource: "host-events"
     readonly property int maxItems: 12
+    // Live session-bus stream: the bounded list NotificationBackend already
+    // parsed and capped, exposed as the QML singleton. QML opens no bus and
+    // resolves no message field; it copies rows the backend bounded and
+    // reports the state the backend already knows. A Qt that does not register
+    // the singleton leaves this null, and the panel keeps its host disclosure
+    // instead of failing to load.
+    readonly property var serviceSource:
+        typeof NotificationBackend !== "undefined" ? NotificationBackend : null
+    readonly property int maxServiceItems: 50
+    // Which source the last read came from: "host" or "service". Both feed the
+    // same panel model, so this only chooses the empty-state wording.
+    property string lastSource: "none"
     // The buffer keeps at most this many rows
     // (notification_buffer.MAX_BUFFERED). It is the panel's draw bound too: a
     // buffered row the model returned is never rejected for being old, so the
@@ -222,16 +234,74 @@ FocusScope {
         return true
     }
 
+    // The backend has already bounded and stripped every field; this second
+    // gate is the QML side of the same contract, so a compromised or future
+    // backend still cannot push an oversized or control-bearing row through.
+    function validServiceRecord(record) {
+        if (!record || typeof record !== "object")
+            return false
+        if (typeof record.appName !== "string" || record.appName.length > 512
+                || typeof record.summary !== "string" || record.summary.length > 512
+                || typeof record.body !== "string" || record.body.length > 512)
+            return false
+        if (typeof record.urgency !== "number"
+                || record.urgency < 0 || record.urgency > 2)
+            return false
+        if (typeof record.id !== "number" || !isFinite(record.id)
+                || record.id <= 0)
+            return false
+        if (typeof record.receivedAtMs !== "number"
+                || !isFinite(record.receivedAtMs) || record.receivedAtMs < 0)
+            return false
+        var text = record.appName + record.summary + record.body
+        for (var i = 0; i < text.length; ++i) {
+            var code = text.charCodeAt(i)
+            if (code < 32 || (code >= 127 && code <= 159))
+                return false
+        }
+        return true
+    }
+
+    // A bus row is projected into the same five keys a host row carries, plus
+    // its sender and arrival, so the panel model renders both through one join.
+    // The backend reports the receipt instant in epoch milliseconds and the
+    // delegate draws epoch seconds: that conversion is the only arithmetic
+    // here, and no message field is resolved beyond the bounded copy. The id
+    // is the service-assigned notification id, which is the only stable name
+    // the bus offers. A summary-less notification keeps its text visible by
+    // promoting the body to the headline, so no accepted row is silently
+    // dropped.
+    function serviceRow(record) {
+        return {
+            id: String(record.id),
+            title: record.summary !== "" ? record.summary : record.body,
+            body: record.summary !== "" ? record.body : "",
+            source: "service",
+            topic: "",
+            app: typeof record.appName === "string" && record.appName !== ""
+                 ? record.appName : "Unnamed application",
+            arrival: Math.floor(record.receivedAtMs / 1000)
+        }
+    }
+
     // Two empty states, two different sentences. Which one is shown is the
     // model's call: it renders no rows either way, and only the delivered
     // count separates "everything is dismissed" from "nothing was delivered".
     function emptyStateLine() {
-        if (reason === "invalid-host-notification-source")
+        if (reason === "invalid-host-notification-source"
+                || reason === "invalid-notification-service")
             return "No notifications — the notification service rejected its last report"
         if (reason === "invalid-notification-panel-model")
             return "No notifications — the notification panel model rejected its last view"
-        if (reason === "ok")
+        if (reason === "dbus-session-missing")
+            return "No notifications — no session bus is available to read"
+        if (reason === "notify-filter-unavailable")
+            return "No notifications — Classic cannot see notifications sent to another application"
+        if (reason === "ok") {
+            if (lastSource === "service")
+                return "No notifications — the session bus reports none"
             return "No notifications — nothing is waiting"
+        }
         return emptyStateMessage
     }
 
@@ -239,7 +309,9 @@ FocusScope {
     // visible line names, never a second, different claim.
     function emptyStateDescription() {
         if (reason === "ok")
-            return "Nothing is waiting — no notifications are buffered"
+            return lastSource === "service"
+                   ? "No session-bus notifications — nothing is shown"
+                   : "Nothing is waiting — no notifications are buffered"
         if (reason === "no-host-notification-source")
             return "No host notification source — nothing is shown"
         return emptyMessage()
@@ -323,12 +395,58 @@ FocusScope {
         return false
     }
 
-    // One bounded read; never called on a timer. Any malformed record rejects
-    // the whole snapshot instead of showing a partial, plausible-looking list.
-    // Snapshot ingestion re-renders the model, so a disconnected source leaves
-    // nothing stale on screen.
+    // A connected trusted host is preferred. It reports its own contract, so
+    // a host that cannot honour it is simply absent, never half-read.
+    function readHostReading() {
+        if (!connectedFromController() || !contractMatchesController())
+            return null
+        var supplied
+        try {
+            supplied = controller.snapshot()
+        } catch (error) {
+            supplied = null
+        }
+        return { source: "host", state: "ok", supplied: supplied }
+    }
+
+    // With no host, the backend's own bounded list is the reading. Its
+    // connected flag and reason are copied unchanged: the panel never guesses
+    // a service name, asks who owns it, or reports a state the backend did not
+    // report. A Qt that did not register the singleton has no source at all.
+    function readServiceReading() {
+        var service = serviceSource
+        if (!service || typeof service.notifications === "undefined")
+            return { source: "none", state: "no-host-notification-source",
+                     supplied: null }
+        var supplied
+        try {
+            supplied = service.notifications
+        } catch (error) {
+            supplied = null
+        }
+        var state
+        try {
+            state = service.connected === true ? "ok" : String(service.reason)
+        } catch (error) {
+            state = "invalid-notification-service"
+        }
+        return { source: "service", state: state, supplied: supplied }
+    }
+
+    function readLiveSource() {
+        var host = readHostReading()
+        return host !== null ? host : readServiceReading()
+    }
+
+    // One bounded read; never called on a timer. Whichever source is live, the
+    // rows pass the same bounds check, the same record gate and the same panel
+    // model render. Any malformed record rejects the whole snapshot instead of
+    // showing a partial, plausible-looking list. Snapshot ingestion re-renders
+    // the model, so a disconnected source leaves nothing stale on screen.
     function reload() {
-        if (!connectedFromController() || !contractMatchesController()) {
+        var reading = readLiveSource()
+        lastSource = reading.source
+        if (reading.source === "none") {
             reason = "no-host-notification-source"
             return clearPanel()
         }
@@ -336,25 +454,37 @@ FocusScope {
             reason = "no-notification-panel-model"
             return clearPanel()
         }
-        var supplied
-        try {
-            supplied = controller.snapshot()
-        } catch (error) {
-            supplied = null
+        if (reading.state !== "ok") {
+            reason = reading.state
+            return clearPanel()
         }
-        if (!Array.isArray(supplied) || supplied.length > maxItems) {
+        var supplied = reading.supplied
+        if (!Array.isArray(supplied)
+                || (reading.source === "service" && supplied.length > maxServiceItems)
+                || (reading.source === "host" && supplied.length > maxItems)) {
             reason = "invalid-host-notification-source"
+            if (reading.source === "service")
+                reason = "invalid-notification-service"
             return clearPanel()
         }
         var accepted = []
         var seenIds = Object.create(null)
         for (var i = 0; i < supplied.length; ++i) {
             var record = supplied[i]
-            if (!validRecord(record) || seenIds[record.id] === true) {
+            var wellFormed = reading.source === "service"
+                             ? validServiceRecord(record)
+                             : validRecord(record)
+            if (!wellFormed || seenIds[record.id] === true) {
                 reason = "invalid-host-notification-source"
+                if (reading.source === "service")
+                    reason = "invalid-notification-service"
                 return clearPanel()
             }
             seenIds[record.id] = true
+            if (reading.source === "service") {
+                accepted.push(serviceRow(record))
+                continue
+            }
             var projected = {
                 id: record.id,
                 title: record.title,
@@ -457,6 +587,12 @@ FocusScope {
             return noPanelModelDisclosure
         if (reason === "invalid-notification-panel-model")
             return invalidPanelModelDisclosure
+        if (reason === "invalid-notification-service")
+            return "Unavailable — the notification service supplied malformed records"
+        if (reason === "dbus-session-missing")
+            return "Unavailable — no D-Bus session bus for notifications"
+        if (reason === "notify-filter-unavailable")
+            return "Unavailable — this Qt build cannot observe another application's notifications"
         // A degraded dismissal store is the model's own status line, shown
         // verbatim rather than paraphrased.
         if (reason === "ok" && panelStatusLine !== "")

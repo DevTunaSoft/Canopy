@@ -28,6 +28,9 @@ import QtQuick.Layouts
 //                  because every one is dismissed; the panel says so
 // Dismissal is asked of the model (dismiss(identity)) and the centre is then
 // re-rendered from it; QML never removes a row from a list by itself. A
+// completed dismissal is announced once through the same guarded announcer the
+// rest of the shell uses, naming the row and what the panel holds afterwards; a
+// dismissal the model refused announces nothing, because nothing happened. A
 // degraded dismissal store is reported through the model's own status line,
 // never hidden.
 //
@@ -331,6 +334,52 @@ FocusScope {
     }
     readonly property string stateText: composeStateLine()
 
+    // Spoken form of the dismissal: it names the row that went and what the
+    // panel holds afterwards, so the announcement is a confirmation of the
+    // dismissal rather than a second reading of the caption.
+    // The remainder is the model's rendered count AFTER the re-render, so the
+    // sentence cannot claim the panel is empty when a row is still drawn.
+    function dismissAnnouncement(summary, remaining) {
+        var named = (typeof summary === "string" && summary !== "")
+                    ? summary : "notification"
+        if (remaining <= 0)
+            return "Dismissed " + named + " — no notifications left"
+        if (remaining === 1)
+            return "Dismissed " + named + " — 1 notification left"
+        return "Dismissed " + named + " — " + remaining + " notifications left"
+    }
+
+    // The state line the panel is showing: the caption while rows are drawn, the
+    // card sentence once everything is dismissed. It is the live node the Qt
+    // < 6.8 fallback raises its Alert on, so it is also the node whose name that
+    // path announces.
+    function stateLine() {
+        if (notificationState === "all-dismissed")
+            return allDismissedLine
+        if (notificationState === "has-items")
+            return subheading
+        return null
+    }
+
+    // One announcement per completed dismissal, through the guarded pair every
+    // Classic status label uses. Qt 6.8+ carries the sentence above verbatim;
+    // the fallback raises an Alert on the state line the panel has just landed
+    // on. Empty text announces nothing, exactly as the bridge refuses it.
+    function announceDismissal(summary, remaining) {
+        var text = notificationCenter.dismissAnnouncement(summary, remaining)
+        if (text === "")
+            return false
+        if (canopyStatusAnnouncer.nativeAnnounceAvailable) {
+            Accessible.announce(text, Accessible.Assertive)
+            return true
+        }
+        var carrier = notificationCenter.stateLine()
+        if (!carrier)
+            return false
+        canopyStatusAnnouncer.announce(carrier, text)
+        return true
+    }
+
     // One announced node per notification row: the title and the body, each
     // stated once. The visible app label stays ignored so a screen reader does
     // not hear the same row as three separate stops, and the dismiss action
@@ -566,19 +615,29 @@ FocusScope {
     }
 
     // Dismissal is the model's decision. QML asks the model once and re-reads
-    // it; it never removes a row from a list by itself.
+    // it; it never removes a row from a list by itself. The row is read before
+    // the re-render drops it, because the announcement names what went.
     function dismissNotification(identity) {
         if (!panelModelPresent || typeof identity !== "string")
             return false
+        var summary = ""
+        for (var i = 0; i < panelRows.length; ++i) {
+            if (panelRows[i].identity === identity) {
+                summary = panelRows[i].summary
+                break
+            }
+        }
         var dismissed = false
         try {
             dismissed = panelModel.dismiss(identity) === true
         } catch (error) {
             return false
         }
+        // A refusal is not a dismissal: nothing moved, so nothing is announced.
         if (!dismissed)
             return false
         notificationCenter.reload()
+        notificationCenter.announceDismissal(summary, notificationCenter.itemCount)
         notificationCenter.focusAfterDismiss(dismissFocusIndex)
         return true
     }
@@ -597,16 +656,23 @@ FocusScope {
     function dismissAllNotifications() {
         if (!panelModelPresent)
             return false
+        var removed = 0
         for (var i = 0; i < panelRows.length; ++i) {
             if (typeof panelRows[i].identity !== "string")
                 continue
             try {
-                panelModel.dismiss(panelRows[i].identity)
+                if (panelModel.dismiss(panelRows[i].identity) === true)
+                    ++removed
             } catch (error) {
                 return false
             }
         }
         notificationCenter.reload()
+        // The same announcement, naming the control's own outcome. Nothing was
+        // dismissed when there was nothing to dismiss, and then nothing is said.
+        if (removed > 0)
+            notificationCenter.announceDismissal("all notifications",
+                                                 notificationCenter.itemCount)
         return true
     }
 
@@ -1160,10 +1226,12 @@ FocusScope {
             anchors.horizontalCenter: parent.horizontalCenter
             width: panel.width - 40
             text: notificationCenter.stateText
-            // The empty state below owns the empty sentence and the
-            // disclosure owns the unavailable status, so the caption only
-            // speaks for filled and all-dismissed states.
-            visible: notificationCenter.notificationState !== "empty"
+            // One state sentence per state, drawn once. The two empty boxes
+            // below own their own sentence and the disclosure owns the
+            // unavailable status, so the caption speaks only for a filled list;
+            // while it was also drawn for all-dismissed, the same sentence
+            // appeared in the caption and again in the card.
+            visible: notificationCenter.notificationState === "has-items"
             color: "#69798b"
             font.pixelSize: 11
             wrapMode: Text.WordWrap
@@ -1248,6 +1316,7 @@ FocusScope {
                 width: parent.width - 28
                 spacing: 10
                 Label {
+                    id: allDismissedLine
                     objectName: "canopyNotificationAllDismissedLine"
                     width: parent.width
                     text: notificationCenter.stateText

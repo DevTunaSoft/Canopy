@@ -2,9 +2,9 @@
 //!
 //! A panic must not leave this crate: unwinding out of an `extern "C"` frame
 //! aborts the process, and a dock click that aborts the shell is worse than a
-//! dock click that refuses. Every exported entry point - the two decision
-//! entries, [`canopy_launch_decide`] and [`canopy_launch_decide_with_hidden`],
-//! and [`canopy_launch_candidates`] - therefore runs under [`catch_unwind`] and
+//! dock click that refuses. Every exported entry point - the list entry
+//! [`canopy_launch_decide_with_hidden`] and [`canopy_launch_candidates`] -
+//! therefore runs under [`catch_unwind`] and
 //! converts a panic into the contract's failure result: `-1`, with `"invalid"`
 //! for the decision and a NUL first byte for the table, never `available` and
 //! never "no ids". The panic's own message waits in
@@ -20,7 +20,7 @@ use crate::activation::{Cause, Resolution};
 use crate::decide::{Availability, Presence};
 use crate::refusal::Refusal;
 
-/// The answer to [`canopy_launch_decide`], as C sees it.
+/// The answer to [`canopy_launch_decide_with_hidden`], as C sees it.
 ///
 /// `refusal` is the code and `token` its stable sentence-free name, so a C
 /// caller can branch on either without parsing a rendered sentence. `token`
@@ -198,82 +198,47 @@ pub extern "C" fn canopy_launch_last_error() -> *const c_char {
         .unwrap_or(std::ptr::null())
 }
 
-/// Decide one dock label.
+/// Decide one dock label, with the entries this session does not show named
+/// separately.
 ///
-/// * `label` — UTF-8 dock label (`"Browser"`, `"Music"`, ...), NUL-terminated.
+/// The one list entry: decide one dock label, telling "the session does not
+/// show it" apart from "it is not on this machine".
+///
+/// `installed` holds newline-separated desktop ids the caller's resolver found
+/// and the session shows; `hidden` holds the ids it found but the session does
+/// not show. That is the fact [`crate::decide::Presence::Hidden`] exists for,
+/// and this is the only entry point through which a C caller can reach
+/// [`Refusal::HiddenEntry`] and `CANOPY_LAUNCH_HIDDEN` (`4`) - a present
+/// program the session excludes is not a missing one.
+///
+/// `hidden` may be `NULL`, meaning "nothing is hidden". **`NULL` is the whole
+/// of the plain label-only call**: there is no separate entry without the
+/// hidden channel, because one entry that answers both shapes cannot be
+/// forgotten by a caller that already knows which one it means. An id named in
+/// both lists is treated as present, because the resolver accepted it;
+/// visibility wins over hidden.
+///
+/// * `label` — UTF-8 dock label, NUL-terminated.
 /// * `enabled` — non-zero when the process opted in to launching.
 /// * `supported` — non-zero when the build can see desktop entries.
-/// * `installed` — newline-separated desktop ids the caller's resolver accepts.
-///   This stands in for the GIO lookup so this function stays pure and the
-///   probe needs no desktop database: the caller answers "would GIO resolve
-///   this id", exactly as `decide()`'s closure does.
+/// * `installed` — ids the resolver accepts *and* the session shows.
+/// * `hidden` — ids the resolver accepts but the session does not show, or
+///   `NULL`.
 /// * `out` — filled with the refusal code and its token.
 /// * `id_out`/`id_cap` — receives the first resolvable allowlisted id, NUL
 ///   terminated, when one fits; untouched when the answer has no id.
 ///
 /// Returns `0` on success and `-1` when no decision was produced: a null
-/// pointer, a non-UTF-8 argument, or a panic caught at this boundary (with
-/// `out` set to `-1`/`"invalid"` when `out` itself is usable, and
-/// [`canopy_launch_last_error`] carrying the reason).
+/// pointer, a non-UTF-8 argument (a non-UTF-8 `hidden` list is a failure, not
+/// an empty one), or a panic caught at this boundary, with the reason in
+/// [`canopy_launch_last_error`].
 ///
 /// # Safety
 ///
-/// Every pointer must be valid for the length its contract states: `label` and
-/// `installed` NUL-terminated, `out` writable for one `CanopyLaunchRefusal`,
-/// and `id_out` writable for `id_cap` bytes when it is non-null.
-#[no_mangle]
-pub unsafe extern "C" fn canopy_launch_decide(
-    label: *const c_char,
-    enabled: c_int,
-    supported: c_int,
-    installed: *const c_char,
-    out: *mut CanopyLaunchRefusal,
-    id_out: *mut c_char,
-    id_cap: usize,
-) -> c_int {
-    decide_guarded(
-        label,
-        enabled,
-        supported,
-        installed,
-        std::ptr::null(),
-        out,
-        id_out,
-        id_cap,
-    )
-}
-
-/// Decide one dock label, with the entries this session does not show named
-/// separately.
-///
-/// The same call as [`canopy_launch_decide`] with one more list: `hidden` holds
-/// newline-separated desktop ids the caller's resolver *did* find but the
-/// session does not show. That is the fact
-/// [`crate::decide::Presence::Hidden`] exists for, and this is the only entry
-/// point through which a C caller can reach [`Refusal::HiddenEntry`] and
-/// `CANOPY_LAUNCH_HIDDEN` (`4`) - a present program the session excludes is not
-/// a missing one.
-///
-/// `hidden` may be `NULL`, meaning "nothing is hidden": the answer is then
-/// byte-for-byte the one [`canopy_launch_decide`] gives. An id named in both
-/// lists is treated as present, because the resolver accepted it; visibility
-/// wins over hidden.
-///
-/// * `label` — UTF-8 dock label, NUL-terminated.
-/// * `enabled` / `supported` — as [`canopy_launch_decide`].
-/// * `installed` — ids the resolver accepts *and* the session shows.
-/// * `hidden` — ids the resolver accepts but the session does not show, or
-///   `NULL`.
-/// * `out`, `id_out`, `id_cap` — as [`canopy_launch_decide`].
-///
-/// Returns `0` on success and `-1` when no decision was produced, with the
-/// reason in [`canopy_launch_last_error`], exactly as [`canopy_launch_decide`]
-/// does. A non-UTF-8 `hidden` list is such a failure: it is not read as empty.
-///
-/// # Safety
-///
-/// As [`canopy_launch_decide`]; additionally `hidden`, when non-null, must be
-/// NUL-terminated and readable for its length.
+/// `label` and `installed` must be NUL-terminated; `out` must be writable for
+/// one [`CanopyLaunchRefusal`]; `id_out` writable for `id_cap` bytes when
+/// non-null; `hidden`, when non-null, NUL-terminated and readable for its
+/// length.
 #[no_mangle]
 pub unsafe extern "C" fn canopy_launch_decide_with_hidden(
     label: *const c_char,
@@ -309,8 +274,8 @@ pub unsafe extern "C" fn canopy_launch_decide_with_hidden(
 ///
 /// `presence` may be empty (the resolver found no entry) but must not be
 /// `NULL`: this entry has no "the caller cannot tell" mode. A caller that
-/// genuinely cannot distinguish hidden entries keeps using
-/// [`canopy_launch_decide`], whose answer is unchanged.
+/// cannot distinguish hidden entries states them with a `-` line rather than
+/// omitting them, or keeps using [`canopy_launch_decide_with_hidden`].
 ///
 /// # Safety
 ///
@@ -817,11 +782,10 @@ fn decide_body(
     let (Ok(label), Ok(installed)) = parsed else {
         return -1;
     };
-    // `hidden` is the one optional argument: absent means "this caller cannot
-    // distinguish hidden entries", which is exactly what `canopy_launch_decide`
-    // promises. A present-but-invalid list is still a failure, not an empty
-    // one, so a bad encoding cannot silently turn hidden entries into absent
-    // ones.
+    // `hidden` is the one optional argument: NULL means "nothing is hidden",
+    // not "I could not look". A present-but-invalid list is still a failure,
+    // not an empty one, so a bad encoding cannot silently turn hidden entries
+    // into absent ones.
     let hidden = if hidden.is_null() {
         None
     } else {
@@ -1083,11 +1047,12 @@ mod tests {
         // SAFETY: every pointer is a live local for the duration of the call
         // and each byte slice is NUL-terminated by the caller.
         unsafe {
-            canopy_launch_decide(
+            canopy_launch_decide_with_hidden(
                 label.as_ptr().cast(),
                 enabled,
                 supported,
                 installed.as_ptr().cast(),
+                std::ptr::null(),
                 out,
                 id.as_mut_ptr().cast(),
                 id.len(),
@@ -1449,46 +1414,52 @@ mod tests {
         }
     }
 
-    /// The old entry point is the new one with no hidden channel; that is the
-    /// compatibility promise `SystemAppLauncher.cpp` still relies on.
+    /// NULL and an empty hidden list are the same statement: "nothing is
+    /// hidden". Neither may be read as "this caller could not look".
     #[test]
-    fn a_null_hidden_list_is_the_old_answer() {
+    fn a_null_hidden_list_is_an_empty_one() {
         for (label, ids) in crate::allowlist::CANDIDATE_IDS {
             let label_c = CString::new(label).expect("label");
             let installed = CString::new(ids.join("\n")).expect("installed list");
-            let mut old = refusal();
-            let mut new = refusal();
-            let mut old_id = [0i8; 128];
-            let mut new_id = [0i8; 128];
-            let old_rc = unsafe {
-                canopy_launch_decide(
-                    label_c.as_ptr(),
-                    1,
-                    1,
-                    installed.as_ptr(),
-                    &mut old,
-                    old_id.as_mut_ptr(),
-                    old_id.len(),
-                )
-            };
-            let new_rc = unsafe {
+            let empty = CString::new("").expect("empty list");
+            let mut null_answer = refusal();
+            let mut empty_answer = refusal();
+            let mut null_id = [0i8; 128];
+            let mut empty_id = [0i8; 128];
+            let null_rc = unsafe {
                 canopy_launch_decide_with_hidden(
                     label_c.as_ptr(),
                     1,
                     1,
                     installed.as_ptr(),
                     std::ptr::null(),
-                    &mut new,
-                    new_id.as_mut_ptr(),
-                    new_id.len(),
+                    &mut null_answer,
+                    null_id.as_mut_ptr(),
+                    null_id.len(),
                 )
             };
-            assert_eq!(old_rc, new_rc, "{label}");
-            assert_eq!(old.refusal, new.refusal, "{label}");
-            assert_eq!(token_text(old.token), token_text(new.token), "{label}");
+            let empty_rc = unsafe {
+                canopy_launch_decide_with_hidden(
+                    label_c.as_ptr(),
+                    1,
+                    1,
+                    installed.as_ptr(),
+                    empty.as_ptr(),
+                    &mut empty_answer,
+                    empty_id.as_mut_ptr(),
+                    empty_id.len(),
+                )
+            };
+            assert_eq!(null_rc, empty_rc, "{label}");
+            assert_eq!(null_answer.refusal, empty_answer.refusal, "{label}");
             assert_eq!(
-                unsafe { CStr::from_ptr(old_id.as_ptr()) },
-                unsafe { CStr::from_ptr(new_id.as_ptr()) },
+                token_text(null_answer.token),
+                token_text(empty_answer.token),
+                "{label}"
+            );
+            assert_eq!(
+                unsafe { CStr::from_ptr(null_id.as_ptr()) },
+                unsafe { CStr::from_ptr(empty_id.as_ptr()) },
                 "{label}"
             );
         }

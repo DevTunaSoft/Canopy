@@ -277,6 +277,15 @@ pub fn parse_presence<'a>(label: &str, sheet: &'a str) -> Result<Vec<PresenceLin
 
 /// Build the one answer a click may act on, from a single presence sheet.
 ///
+/// No product caller yet. This is the migration target for
+/// `SystemAppLauncher::refusalFor()`, and it cannot take that job while
+/// [`parse_presence`] rejects an id outside the label's closed row
+/// ([`PlanError::IdOutsideRow`]): `refusalFor` also admits capability entries
+/// found through the MIME registry, which have no row. The fake-GIO subject PR
+/// that widens the sheet to capability ids is its product caller;
+/// `prototype/classic/tests/RustLaunchProbe.cpp` is its only caller until then
+/// (`tests/export_callers.rs` pins that classification).
+///
 /// The decision itself is [`decide`]: this function only turns validated facts
 /// into its closure and wraps the result with the token and sentence it earns.
 /// A label the table does not name with an empty sheet answers

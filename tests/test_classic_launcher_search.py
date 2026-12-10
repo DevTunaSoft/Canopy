@@ -209,7 +209,7 @@ class LauncherSearchSourceTests(unittest.TestCase):
         for needle in (
             "property int maxQueryChars: 128", "property int maxNameChars: 256",
             'return "rejected"', 'return "browse"', 'return "search"',
-            ".trim().toLowerCase()", "app.title.length <= maxNameChars",
+            ".trim().toLowerCase()", "title.length > maxNameChars",
             "if (queryState !== \"search\") return []",
         ):
             self.assertIn(needle, qml, needle)

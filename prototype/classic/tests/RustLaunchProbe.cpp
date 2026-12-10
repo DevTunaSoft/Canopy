@@ -1,7 +1,9 @@
 // The smallest honest C++ caller for the opt-in Rust staticlib: it asks the
 // table about one label and prints the decision and its refusal token. It is a
-// probe, not the click path — SystemAppLauncher.cpp is untouched and does not
-// call this.
+// probe, not the click path — the shipped launcher reads the same table through
+// canopy_launch_candidates() from SystemAppLauncher.cpp, but no product code
+// calls the decide or plan entries; see tests/export_callers.rs in
+// rust/canopy-launch for the audited list and each entry's named unblock.
 //
 // Build/run: cmake -DCANOPY_RUST_LAUNCH=ON, then `canopy-rust-launch-probe`.
 // Exit 0 when every case matches the table; exit 1 otherwise.
@@ -32,8 +34,8 @@ void check(const Case &c) {
     ++checks;
     canopy_launch_refusal out{};
     char id[128] = {0};
-    const int rc = canopy_launch_decide(c.label, c.enabled, c.supported,
-                                        c.installed, &out, id, sizeof id);
+    const int rc = canopy_launch_decide_with_hidden(
+        c.label, c.enabled, c.supported, c.installed, nullptr, &out, id, sizeof id);
     // The boundary's separate failure channel: a decision - including a
     // refusal, and including bad input - never leaves a reason behind, so a
     // non-null answer here would mean a panic was swallowed into a result that

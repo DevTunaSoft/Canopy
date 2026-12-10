@@ -33,10 +33,18 @@ so `cargo test --workspace` is not the only thing that runs these tests. Run the
 same tests by hand from this directory:
 
 ```
-cargo test --locked      # 62 tests: 11 decision matrix, 8 plan, 16 activation,
-                         # 11 activation properties, 6 activation parity statements,
-                         # 5 presence properties, 5 source-parity
+cargo test --locked      # 64 tests: 24 unit (table, decide, plan, activation,
+                         # refusal), 11 decision matrix, 11 activation matrix,
+                         # 6 activation parity, 5 presence guarantees,
+                         # 5 source-parity, 2 export-caller audit
 ```
+
+`tests/export_callers.rs` is the audit that keeps this crate honest about what
+the product actually calls. It reads `canopy_launch.h` and every shipped
+`.cpp`/`.h` under `prototype/classic/` and fails when an export is classified by
+nothing, when a `PRODUCT` entry loses its caller, or when the `PROBE_ONLY`
+allowlist names an entry the header no longer declares. The full table, with
+each symbol's caller and verdict, is `docs/rust-export-caller-audit-20261210.md`.
 
 The plan module (`src/plan.rs`, C entry `canopy_launch_plan()`) is the one
 entry that carries a decision, its id, its token and the sentence that refusal

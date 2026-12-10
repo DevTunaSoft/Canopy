@@ -463,10 +463,13 @@ class SourceContractTests(unittest.TestCase):
         self.assertIn("objectName: \"canopyNotificationDisclosure\"", QML)
 
     def test_qml_never_talks_to_a_bus_or_starts_a_timer(self):
+        # Comment-free source: prose may name the Qt entry point the live-update
+        # wiring has to explain is gone on Qt 6, while the code still may not
+        # call it.
         for forbidden in ("DBus", "QProcess", "setTimeout", "Timer {", "WebSocket",
                           "Math.random"):
             with self.subTest(forbidden=forbidden):
-                self.assertNotIn(forbidden, QML)
+                self.assertNotIn(forbidden, _strip_comments(QML))
 
     def test_existing_trusted_host_contract_is_unchanged(self):
         self.assertIn("readonly property int maxItems: 12", QML)

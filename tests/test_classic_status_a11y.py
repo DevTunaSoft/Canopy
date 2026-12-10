@@ -420,8 +420,11 @@ BASE_VISUAL_PROJECTION_SHA256 = {
     # Pin refreshed by tools/qa/pin_refresh.py: Restored the notification
     # live-update Connections block and its Qt 6 note: two Connections
     # targets, no colour, geometry, font, elision or visible string moved
+    # Pin refreshed by tools/qa/pin_refresh.py: the notification row delegate
+    # declares its required index; no colour, geometry, font, elision or
+    # visible string changed
     "NotificationCenter.qml":
-        "81de3f3738649c80a36d401da47de1a964736201938f565a1db303c4f3784baa",
+        "e29eed7cec9a637d05300f14a34c198adaf43a8e6fa1bf3aa75d08eed7bffe65",
 }
 
 ANNOUNCE_BEGIN = "// A11Y-ANNOUNCE-BEGIN"

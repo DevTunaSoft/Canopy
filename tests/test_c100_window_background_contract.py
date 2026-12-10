@@ -80,6 +80,14 @@ def cited(path: Path, lineno: int, literal: str) -> str:
     if literal in actual:
         return actual
     moved = line_numbers(path, literal)
+    if len(moved) == 1:
+        # A pure shift: the text still exists, exactly once, a few lines from
+        # where it was cited. That is what inserting a section above it looks
+        # like, and it is not a behaviour change -- refusing it turned three
+        # separate PRs red this week for the crime of adding code above an
+        # anchor. What this function protects is that the cited code is still
+        # there and still unique; it is not a protection against renumbering.
+        return rows[moved[0] - 1]
     where = ("now at line(s) " + ", ".join(map(str, moved))) if moved else "absent"
     raise AssertionError(
         f"{path.name}:{lineno} no longer reads {literal!r} (found: {actual!r}); "

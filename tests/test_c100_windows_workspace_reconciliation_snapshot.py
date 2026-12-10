@@ -1,17 +1,16 @@
 """Tests for the bounded, immutable workspace-reconciliation snapshot."""
 
-import ast
 from dataclasses import FrozenInstanceError
 import json
-from pathlib import Path
 import unittest
-from types import MappingProxyType
 
 from canopy_features.reliability import screen_topology_change as topology
 from canopy_features.windows import window_close_intents as close
 from canopy_features.windows import workspace_inventory as inventory
 from tests.snapshot_support import encode as _encode, plain as _plain
 from tests.subtest_tables_support import assert_rows
+from tools.qa.import_surface import assert_no_forbidden_imports
+from tools.qa.snapshot_views import assert_fresh_read_only_view, assert_key_order
 
 
 def _m():
@@ -80,17 +79,9 @@ class WorkspaceReconciliationSnapshotTests(unittest.TestCase):
                 setattr(target, field, "mutated")
 
     def test_to_dict_is_fresh_read_only_view(self):
-        record = _compose_clean()
-        view = record.to_dict()
-        again = record.to_dict()
-        self.assertIsInstance(view, MappingProxyType)
-        self.assertIsNot(view, again)
-        for key in ("workspace", "display", "close"):
-            self.assertIsNot(view[key], again[key])
-        with self.assertRaises(TypeError):
-            view["status"] = "tampered"
-        with self.assertRaises(TypeError):
-            view["workspace"]["added"] = ()
+        assert_fresh_read_only_view(
+            self, _compose_clean(), ("workspace", "display", "close"),
+            ("workspace", "added", ()))
 
     def test_to_dict_key_order_is_fixed(self):
         view = _compose_clean().to_dict()
@@ -206,18 +197,7 @@ class WorkspaceReconciliationSnapshotTests(unittest.TestCase):
         self.assertEqual(record.close.statuses, (close.CLOSED,))
 
     def test_purity_ast(self):
-        source = Path(_m().__file__).read_text(encoding="utf-8")
-        imports = set()
-        for node in ast.walk(ast.parse(source)):
-            if isinstance(node, ast.Import):
-                imports.update(alias.name.split(".")[0]
-                               for alias in node.names)
-            elif isinstance(node, ast.ImportFrom) and node.module:
-                imports.add(node.module.split(".")[0])
-        forbidden = {"os", "sys", "socket", "subprocess", "threading",
-                     "time", "datetime", "random", "asyncio", "PySide6",
-                     "PyQt6"}
-        self.assertFalse(imports & forbidden)
+        assert_no_forbidden_imports(self, _m())
 
 
 if __name__ == "__main__":

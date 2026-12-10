@@ -8,7 +8,6 @@ immutable views, deterministic bytes, explicit status derivation and
 fail-closed input validation.
 """
 
-import ast
 from dataclasses import FrozenInstanceError, replace
 import json
 from pathlib import Path
@@ -23,6 +22,7 @@ from canopy_features.windows import window_session_snapshot as snapshot
 from tests.snapshot_support import encode as _encode, plain as _plain
 from tests.snapshot_support import switcher_snapshot
 from tests.subtest_tables_support import assert_rows
+from tools.qa.import_surface import assert_no_forbidden_imports, source_of
 
 FEATURES = wsc.WindowStateFeature
 
@@ -282,17 +282,10 @@ class WindowSessionSnapshotTests(unittest.TestCase):
             self.assertNotIn(forbidden, encoded)
 
     def test_module_is_pure(self):
-        source = Path(snapshot.__file__).read_text(encoding="utf-8")
-        tree = ast.parse(source)
-        imported = set()
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Import):
-                imported.update(alias.name for alias in node.names)
-            elif isinstance(node, ast.ImportFrom) and node.module:
-                imported.add(node.module)
-        forbidden = {"time", "datetime", "random", "subprocess", "socket",
-                     "threading", "asyncio", "os", "tempfile"}
-        self.assertFalse(imported & forbidden)
+        source = source_of(snapshot)
+        assert_no_forbidden_imports(self, source, {
+            "time", "datetime", "random", "subprocess", "socket", "threading",
+            "asyncio", "os", "tempfile"})
         self.assertNotIn("open(", source)
 
 

@@ -30,6 +30,7 @@ try:  # direct execution: tests/ is sys.path[0], tests is not importable
     from tests.test_c100_subprocess_bounds import run_required
 except ImportError:  # pragma: no cover - only the direct-script path
     from test_c100_subprocess_bounds import run_required
+from tools.qa.import_surface import assert_imports_equal
 
 MODULE_PATH = Path(__file__).resolve().parents[1] / "canopy_features" / "windows" / "native_window_management.py"
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -506,14 +507,8 @@ class PurityTests(unittest.TestCase):
         cls.tree = ast.parse(cls.source)
 
     def test_source_imports_only_pure_standard_library(self):
-        allowed = {"collections", "dataclasses", "types", "re", "unicodedata"}
-        imported = set()
-        for node in ast.walk(self.tree):
-            if isinstance(node, ast.Import):
-                imported.update(alias.name.split(".")[0] for alias in node.names)
-            elif isinstance(node, ast.ImportFrom):
-                imported.add((node.module or "").split(".")[0])
-        self.assertEqual(imported, allowed)
+        assert_imports_equal(self, MODULE_PATH, {
+            "collections", "dataclasses", "types", "re", "unicodedata"})
 
     def test_source_has_no_execution_or_io_calls(self):
         forbidden_calls = {"open", "eval", "exec", "compile", "__import__", "input"}

@@ -602,8 +602,11 @@ class LaunchWindowTests(unittest.TestCase):
                             launcher)
         self.assertEqual(set(labels), set(APPROVED_DOCK_NAMES))
         body = _function(launcher, "bool SystemAppLauncher::launch(")
-        self.assertLess(body.index("choices.isEmpty()"),
+        # Unknown-label guard first; capability pass only behind approved ids.
+        self.assertLess(body.index("approved.isEmpty()"),
                         body.index("g_app_info_launch("))
+        self.assertLess(body.index("startFirstShown(approved)"),
+                        body.index("capabilityCandidates(dockName)"))
         tokens = set(re.findall(
             r'logDockActivated\([^,]+,\s*QStringLiteral\("([^"]+)"\)',
             self.cpp))

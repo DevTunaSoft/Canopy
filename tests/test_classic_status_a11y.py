@@ -391,8 +391,14 @@ BASE_VISUAL_PROJECTION_SHA256 = {
     # Pin refreshed by tools/qa/pin_refresh.py: dead-QML sweep removed four
     # unused ids and one write-only property; no colour, geometry, font,
     # elision or visible string moved
+    # Pin refreshed by tools/qa/pin_refresh.py: the session-bus probe is folded
+    # into the trunk's panel-model centre: the empty state now names the bus
+    # reason and the service reading feeds the same panel model. Colour,
+    # geometry, font, elision and every host-event string are unchanged; the
+    # projection moved because board properties and functions were added.
+    # Old pin: d047bcef07ae331fbb8d2fad7292e57123b5a12cf7849b9de8b71465047a99a2
     "NotificationCenter.qml":
-        "d047bcef07ae331fbb8d2fad7292e57123b5a12cf7849b9de8b71465047a99a2",
+        "5722d874a933acfe7a955d3478f7ba6985bbb0d03026c7b01a7e9c9e64d5515d",
 }
 
 ANNOUNCE_BEGIN = "// A11Y-ANNOUNCE-BEGIN"

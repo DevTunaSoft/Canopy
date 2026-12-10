@@ -1109,20 +1109,6 @@ impl AppIntent {
     }
 }
 
-/// The intent gate: FOCUS/LAUNCH/REJECT/IGNORE plus the in-window surfaces.
-///
-/// This is `WindowActivationState::resolveActivation` with the surface tiles
-/// separated out. Liveness is tested before installation, so a running app is
-/// never LAUNCH even when it has no desktop entry.
-#[must_use]
-pub fn resolve_intent(facts: &ActivationFacts<'_>) -> Intent {
-    match surface(facts.tile) {
-        Some(Surface::Panel) => Intent::Panel,
-        Some(Surface::Preview | Surface::Location) => Intent::Preview,
-        Some(Surface::App) | None => app_intent(facts).intent(),
-    }
-}
-
 /// The intent gate for the application tiles only.
 fn app_intent(facts: &ActivationFacts<'_>) -> AppIntent {
     if is_running(facts) {

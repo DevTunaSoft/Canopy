@@ -9,15 +9,16 @@ with `#[path]`, so both crates read the same bytes. `canopy-launch` keeps
 `#![forbid(unsafe_code)]`; the `unsafe` lives here and only here, because every
 pointer at this boundary is one.
 
-Seven entry points:
+Six entry points:
 
-* `canopy_launch_decide(label, enabled, supported, installed, out, id_out,
-  id_cap)` — the whole decision, with the desktop database supplied as a list;
-* `canopy_launch_decide_with_hidden(label, ..., installed, hidden, ...)` — the
-  same decision with the entries the session resolved but does not show named
-  separately, which is the only way a C caller reaches
-  `CANOPY_LAUNCH_HIDDEN` (`4`). A `NULL` hidden list answers exactly as
-  `canopy_launch_decide()` does;
+* `canopy_launch_decide_with_hidden(label, enabled, supported, installed,
+  hidden, out, id_out, id_cap)` — the whole decision, with the desktop database
+  supplied as two lists: `installed` for the entries the session shows, and
+  `hidden` for the ones it resolved but does not show, which is the only way a
+  C caller reaches `CANOPY_LAUNCH_HIDDEN` (`4`). There is deliberately no
+  second list-less entry: `NULL` for `hidden` **is** the plain label-only call,
+  because an entry that answers both shapes cannot be forgotten by a caller
+  that already knows which one it means;
 * `canopy_launch_plan(label, enabled, supported, presence, out, id_out,
   id_cap, sentence_out, sentence_cap)` — the same decision, id and token, plus
   the sentence that refusal earns, from **one** presence sheet:
@@ -65,7 +66,7 @@ beside the implementation so the two are reviewed together.
 `decide()` is allocation-free today, but a future edit could panic, and a panic
 that leaves an `extern "C"` frame aborts the process - one bad `unwrap()` would
 take the whole shell down with no message a user could act on. So every
-exported entry point runs its body under `catch_unwind` - `canopy_launch_decide`,
+exported entry point runs its body under `catch_unwind` -
 `canopy_launch_decide_with_hidden`, `canopy_launch_plan`,
 `canopy_launch_activation_plan` and `canopy_launch_candidates` alike:
 

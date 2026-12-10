@@ -211,6 +211,16 @@ int canopy_launch_activation_plan(const char *tile, const char *facts,
                                   char *sentence_out, size_t sentence_cap,
                                   char *focus_log_out, size_t focus_cap);
 
+/* How many times *this thread* has called canopy_launch_activation_plan().
+ *
+ * Observability only, the companion of canopy_launch_candidates_reads() and for
+ * the same reason: the counter lives in Rust, so a C++ side that composed its
+ * own answer could not move it. DockActivation.cpp is the product path's only
+ * caller; the probe reads it around every call and fails unless it advanced by
+ * exactly one, which is the difference between "the two answers agree" and "the
+ * shipped dock asked Rust". */
+uint64_t canopy_launch_activation_reads(void);
+
 /* Why the last call on this thread produced no decision, or NULL when it
  * produced one.
  *

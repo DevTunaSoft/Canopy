@@ -318,8 +318,11 @@ MAIN_CPP_SHA256 = {
     # Pin refreshed by tools/qa/pin_refresh.py: the settings Power row now
     # names the missing battery and session facts instead of rendering a blank
     # row, and one visible line replaces one blank line
+    # Pin refreshed: reportDockFocus() and reportRunningDockRefusal() state
+    # facts and ask canopy::dock::decide() instead of composing the token,
+    # the sentence and the companion line themselves
     "prototype/classic/main.cpp":
-        "0ee9fa1a23c96ae04ef1ff2b27e2981ef5218985cd0319441b6a3041c9eeb0d8",
+        "c2d9a61407575851669d8be06b8a05a8d452f7a2c8ce3b025f68b33957042642",
 }
 MAIN_CPP_GIT_BLOB_SHA1 = {
     # Pin refreshed by tools/qa/pin_refresh.py: the integration head rewrote
@@ -412,7 +415,10 @@ MAIN_CPP_GIT_BLOB_SHA1 = {
     # Pin refreshed by tools/qa/pin_refresh.py: the settings Power row now
     # names the missing battery and session facts instead of rendering a blank
     # row, and one visible line replaces one blank line
-    "prototype/classic/main.cpp": "c36b8a6c8a39a87e00dc61176ccf1f7711d46e95",
+    # Pin refreshed: reportDockFocus() and reportRunningDockRefusal() state
+    # facts and ask canopy::dock::decide() instead of composing the token,
+    # the sentence and the companion line themselves
+    "prototype/classic/main.cpp": "043659befb85eef39e13fec201a31437a1c7fd7f",
 }
 
 

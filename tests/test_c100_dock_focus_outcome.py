@@ -671,20 +671,19 @@ class MergedSurfaceTests(unittest.TestCase):
             cls.cpp, "static bool reportDockFocus(WindowActivationState &state,")
 
     def test_focused_is_a_token_the_shell_really_emits(self):
-        # Exactly one producer, and it is the focus path -- not a comment or a
-        # fixture string standing in for behaviour.
-        self.assertEqual(
-            self.cpp.count('logDockActivated(name, QStringLiteral("focused"))'),
-            1)
-        self.assertIn('logDockActivated(name, QStringLiteral("focused"))',
-                      self.focus)
+        # One producer, and it is the fold the focus path asks -- not a comment,
+        # a fixture string, or a second copy of the rule in the bridge. The
+        # probe pins the rendered line the owner earns.
+        self.assertEqual(self.cpp.count('logDockActivated(name, QStringLiteral("focused"))'), 0)
+        self.assertIn("dock::decide(name.toStdString(), sheet)", self.focus)
 
     def test_every_focus_refusal_reason_is_documented_in_the_table(self):
-        emitted = set(re.findall(r'"refused:([a-z_]+)"', self.focus))
-        self.assertEqual(emitted, {"unsupported", "no_window", "raise_failed"})
-        self.assertTrue(emitted <= table.REASONS,
-                        "undocumented refusal reason: %r"
-                        % (emitted - table.REASONS))
+        # The FOCUS family's reasons belong to the fold's owner now, not to the
+        # bridge: the body carries no token, and the owner names all three.
+        emitted = set(re.findall(r'"(refused:[a-z_]+)"', (CLASSIC / "DockActivationMirror.cpp").read_text(encoding="utf-8")))
+        self.assertEqual(set(re.findall(r'"(refused:[a-z_]+)"', self.focus)), set())
+        self.assertTrue({"refused:unsupported", "refused:no_window", "refused:raise_failed"} <= emitted
+                        and {"unsupported", "no_window", "raise_failed"} <= table.REASONS)
 
     def test_the_no_grant_reason_is_reachable_from_the_shell(self):
         # A running tile without the ("Canopy", tile) grant never launches and
@@ -695,11 +694,12 @@ class MergedSurfaceTests(unittest.TestCase):
     def test_refusals_go_through_the_card_and_the_shared_sentence(self):
         # The same DockDisclosure and the same activationRefusal() composer
         # #1114 uses; no parallel surface and no invented sentence. The
-        # composer now receives the launcher's own answer, so a refusal cannot
-        # name a cause the launcher never reported.
-        self.assertIn(
-            "disclosure->show(activationRefusal(state, launcher, name, intent))",
-            self.focus)
+        # sentence a decided refusal shows is the fold's own, and the one
+        # undecided arm still asks the pre-existing composer.
+        self.assertTrue(
+            "disclosure->show(QString::fromStdString(decision.sentence))" in self.focus
+            and "disclosure->show(activationRefusal(state, launcher, name, intent))"
+            in function_body(self.cpp, "static bool reportUndecidedClick("))
         # The static helper is the only place that consults the launcher, and
         # it delegates the sentence table rather than composing its own arms.
         helper = function_body(
@@ -737,7 +737,8 @@ class MergedSurfaceTests(unittest.TestCase):
     def test_the_raise_never_claims_observed_focus(self):
         # `focused` is the request basis the table records, not a read-back.
         assert_rows(self, (
-            ("self.focus.count(\"CANOPY_DOCK_FOCUS_RAISE_REQUESTED\")", self.assertEqual, lambda: self.focus.count("CANOPY_DOCK_FOCUS_RAISE_REQUESTED"), lambda: 1),
+            ("self.focus.count(\"CANOPY_DOCK_FOCUS_RAISE_REQUESTED\")", self.assertEqual, lambda: self.focus.count("CANOPY_DOCK_FOCUS_RAISE_REQUESTED"), lambda: 0),
+            ("the owner's companion line", self.assertEqual, lambda: (CLASSIC / "DockActivationMirror.cpp").read_text(encoding="utf-8").count("CANOPY_DOCK_FOCUS_RAISE_REQUESTED"), lambda: 1),
             ("CANOPY_DOCK_FOCUS_CONFIRMED", self.assertNotIn, lambda: "CANOPY_DOCK_FOCUS_CONFIRMED", lambda: self.cpp),
             ("table.VERIFICATION_REQUEST", self.assertEqual, lambda: table.VERIFICATION_REQUEST, lambda: "request"),
         ))

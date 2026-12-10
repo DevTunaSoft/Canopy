@@ -605,7 +605,7 @@ class LaunchWindowTests(unittest.TestCase):
         # Unknown-label guard first; the plan names the one program after it.
         self.assertLess(body.index("approved.isEmpty()"),
                         body.index("g_app_info_launch("))
-        self.assertLess(body.index("decideLaunch(dockName, m_enabled)"),
+        self.assertLess(body.index("decideLaunch(dockName, m_enabled"),
                         body.index("g_app_info_launch("))
         tokens = set(re.findall(
             r'logDockActivated\([^,]+,\s*QStringLiteral\("([^"]+)"\)',

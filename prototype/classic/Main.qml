@@ -621,6 +621,17 @@ ApplicationWindow {
         ToolTip.text: Accessible.description
         ToolTip.visible: hovered || activeFocus
         onClicked: if (visible) dockWithheldPopup.open()
+        // Escape while the trigger holds focus. The popup itself never takes
+        // focus, so its own CloseOnEscape never sees the key; this is the
+        // handler that makes the audit's "Escape must dismiss it" true in the
+        // state the popup is actually open in.
+        Keys.onEscapePressed: dockWithheldPopup.close()
+        // Deliberate, documented choice: this is a popover, not a dialog. The
+        // popup never takes focus (so it can never become a keyboard trap),
+        // which leaves it outliving the control it describes when Tab moves
+        // on. It closes when its trigger loses focus instead; Escape, its own
+        // closePolicy, then has nothing left to close.
+        onActiveFocusChanged: if (!activeFocus) dockWithheldPopup.close()
         background: Rectangle {
             radius: canopyTheme.cornerRadius
             // The dock's own approved values, as the Controls capsule uses.

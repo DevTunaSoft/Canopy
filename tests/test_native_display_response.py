@@ -439,7 +439,9 @@ MERGED_SHA256 = {
         # Old pin (trunk a6e2e1d6): 3d396b7bd82e64b56a5272a5879aaea702fc35a9c3e1933c7cf5c504e6a0962b
         # Old pin (HEAD): 06688619899de0e09a0831862760e21447601c6c3ce77efc894ca09ed0a80717
         # Old pin (origin/integration/canopy-plasma6-20261127): e7129673d1c58718024299da5e19b3092befc157193a15751507c28245cafffa
-        "3398b68d498d88c0f9e1486a2704a8aa562d3cecd135c6b1ab9f82740645c08b",
+        # Old pin (before the activation fold moved to canopy::dock::decide):
+        # 0ee9fa1a23c96ae04ef1ff2b27e2981ef5218985cd0319441b6a3041c9eeb0d8
+        "c2d9a61407575851669d8be06b8a05a8d452f7a2c8ce3b025f68b33957042642",
     "tests/test_native_display_contract.py":
         "440118874a8c53a8817d2f161101b97d5e717b1eb1a1e9b6c0f4cd3e15e24432",
     "scratch/native_host_wiring/canonical_vectors.json":

@@ -318,13 +318,11 @@ MAIN_CPP_SHA256 = {
     # Pin refreshed by tools/qa/pin_refresh.py: the settings Power row now
     # names the missing battery and session facts instead of rendering a blank
     # row, and one visible line replaces one blank line
-    # Pin refreshed by tools/qa/pin_refresh.py: a quick-control row's Open
-    # Settings now resolves and launches the row's own page through the argv
-    # entry, so main.cpp and QuickControlsOverlay.qml gained the resolver slot
-    # and the routing; no pixel, geometry, colour or font moved below the
-    # panels' visual boundaries
+    # Pin refreshed: reportDockFocus() and reportRunningDockRefusal() state
+    # facts and ask canopy::dock::decide() instead of composing the token,
+    # the sentence and the companion line themselves
     "prototype/classic/main.cpp":
-        "3398b68d498d88c0f9e1486a2704a8aa562d3cecd135c6b1ab9f82740645c08b",
+        "c2d9a61407575851669d8be06b8a05a8d452f7a2c8ce3b025f68b33957042642",
 }
 MAIN_CPP_GIT_BLOB_SHA1 = {
     # Pin refreshed by tools/qa/pin_refresh.py: the integration head rewrote
@@ -417,12 +415,10 @@ MAIN_CPP_GIT_BLOB_SHA1 = {
     # Pin refreshed by tools/qa/pin_refresh.py: the settings Power row now
     # names the missing battery and session facts instead of rendering a blank
     # row, and one visible line replaces one blank line
-    # Pin refreshed by tools/qa/pin_refresh.py: a quick-control row's Open
-    # Settings now resolves and launches the row's own page through the argv
-    # entry, so main.cpp and QuickControlsOverlay.qml gained the resolver slot
-    # and the routing; no pixel, geometry, colour or font moved below the
-    # panels' visual boundaries
-    "prototype/classic/main.cpp": "3d6066086cf4ae15abf02ee69094ec4915ff36ad",
+    # Pin refreshed: reportDockFocus() and reportRunningDockRefusal() state
+    # facts and ask canopy::dock::decide() instead of composing the token,
+    # the sentence and the companion line themselves
+    "prototype/classic/main.cpp": "043659befb85eef39e13fec201a31437a1c7fd7f",
 }
 
 

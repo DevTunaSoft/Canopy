@@ -26,8 +26,10 @@ struct Case {
 };
 
 int failures = 0;
+int checks = 0;
 
 void check(const Case &c) {
+    ++checks;
     canopy_launch_refusal out{};
     char id[128] = {0};
     const int rc = canopy_launch_decide(c.label, c.enabled, c.supported,
@@ -60,6 +62,7 @@ void checkPlan(const char *name, int enabled, int supported,
                const char *presence, int want_rc, int want_refusal,
                const char *want_token, const char *want_id,
                const char *want_sentence) {
+    ++checks;
     canopy_launch_refusal out{};
     char id[128] = {0};
     char sentence[256] = {0};
@@ -80,6 +83,51 @@ void checkPlan(const char *name, int enabled, int supported,
                     want_rc, want_refusal, want_token,
                     want_id[0] ? want_id : "-",
                     want_sentence[0] ? want_sentence : "-");
+        if (reason != nullptr) {
+            std::printf("     last_error=%s\n", reason);
+        }
+        ++failures;
+    }
+}
+
+// The activation entry: one fact sheet in, one intent, one token, the window it
+// named, the exact line, the refusal sentence and the companion log out. The
+// whole point of the move is that the shell does not recompose any of those
+// strings, so the probe compares every one of them.
+void checkActivation(const char *tile, const char *facts, int want_rc,
+                     int want_intent, int want_refused, unsigned want_window,
+                     int want_verification, const char *want_token,
+                     const char *want_line, const char *want_sentence,
+                     const char *want_focus_log) {
+    ++checks;
+    canopy_activation_outcome out{};
+    char line[256] = {0};
+    char sentence[256] = {0};
+    char focus_log[256] = {0};
+    const int rc = canopy_launch_activation_plan(
+        tile, facts, &out, line, sizeof line, sentence, sizeof sentence,
+        focus_log, sizeof focus_log);
+    const char *reason = canopy_launch_last_error();
+    const bool ok = rc == want_rc && out.intent == want_intent &&
+                    out.refused == want_refused &&
+                    out.window_id == want_window &&
+                    out.verification == want_verification &&
+                    std::strcmp(out.token, want_token) == 0 &&
+                    std::strcmp(line, want_line) == 0 &&
+                    std::strcmp(sentence, want_sentence) == 0 &&
+                    std::strcmp(focus_log, want_focus_log) == 0 &&
+                    reason == nullptr;
+    std::printf("%s ACT %-8s rc=%d intent=%d refused=%d window=%u token=%-24s "
+                "line=%s\n",
+                ok ? "PASS" : "FAIL", tile ? tile : "(null)", rc, out.intent,
+                out.refused, out.window_id, out.token,
+                line[0] ? line : "-");
+    if (!ok) {
+        std::printf("     want rc=%d intent=%d refused=%d window=%u "
+                    "verification=%d token=%s line=%s sentence=%s focus=%s\n",
+                    want_rc, want_intent, want_refused, want_window,
+                    want_verification, want_token, want_line, want_sentence,
+                    want_focus_log);
         if (reason != nullptr) {
             std::printf("     last_error=%s\n", reason);
         }
@@ -138,10 +186,57 @@ int main() {
               "Music cannot be launched: this build has no desktop entry "
               "support");
 
+    // The activation entry, on the same machine. The states are the ones the
+    // Python table documents; each row's line, sentence and companion log are
+    // compared exactly, because none of them may be recomposed on this side.
+    checkActivation("Photos", "presence=absent\n", 0, CANOPY_ACTIVATION_REJECT,
+                    1, 0, CANOPY_ACTIVATION_UNVERIFIED, "refused:unavailable",
+                    "CANOPY_DOCK_ACTIVATED \"Photos\" refused:unavailable",
+                    "Photos is not installed on this system", "");
+    checkActivation("Photos", "presence=hidden\n", 0, CANOPY_ACTIVATION_REJECT,
+                    1, 0, CANOPY_ACTIVATION_UNVERIFIED, "refused:hidden",
+                    "CANOPY_DOCK_ACTIVATED \"Photos\" refused:hidden",
+                    "Photos is present but hidden from this session", "");
+    checkActivation("Browser", "presence=visible\nlaunch=accepted\n", 0,
+                    CANOPY_ACTIVATION_LAUNCH, 0, 0,
+                    CANOPY_ACTIVATION_UNVERIFIED, "launched",
+                    "CANOPY_DOCK_ACTIVATED \"Browser\" launched", "", "");
+    checkActivation("Browser",
+                    "presence=visible\nrunning=yes\nauthorised=yes\n"
+                    "window=7:Browser\nraise=accepted\nread_back=matched\n",
+                    0, CANOPY_ACTIVATION_FOCUS, 0, 7, CANOPY_ACTIVATION_READ_BACK,
+                    "focused", "CANOPY_DOCK_ACTIVATED \"Browser\" focused", "",
+                    "CANOPY_DOCK_FOCUS_RAISE_REQUESTED \"Browser\" 7");
+    checkActivation("Terminal",
+                    "presence=visible\nrunning=yes\nauthorised=yes\n"
+                    "backend=wayland\nraise=accepted\nwindow=9:Terminal\n",
+                    0, CANOPY_ACTIVATION_FOCUS, 1, 0,
+                    CANOPY_ACTIVATION_UNVERIFIED, "refused:unsupported",
+                    "CANOPY_DOCK_ACTIVATED \"Terminal\" refused:unsupported",
+                    "Terminal is running; focus is unavailable",
+                    "CANOPY_DOCK_FOCUS_RAISE_FAILED \"Terminal\" "
+                    "unsupported-backend");
+    checkActivation("Files", "preview=opened\n", 0, CANOPY_ACTIVATION_PREVIEW,
+                    0, 0, CANOPY_ACTIVATION_UNVERIFIED, "preview",
+                    "CANOPY_DOCK_ACTIVATED \"Files\" preview opened", "", "");
+    checkActivation("Settings", "", 0, CANOPY_ACTIVATION_PANEL, 0, 0,
+                    CANOPY_ACTIVATION_UNVERIFIED, "panel",
+                    "CANOPY_DOCK_ACTIVATED \"Settings\" panel", "", "");
+    // A rejected sheet is not an outcome: an unknown key, a required fact the
+    // caller never stated, and a buffer that cannot hold the answer.
+    checkActivation("Browser", "installed=yes\n", -1, CANOPY_ACTIVATION_INVALID,
+                    -1, 0, CANOPY_ACTIVATION_UNVERIFIED, "invalid", "", "",
+                    "");
+    checkActivation("Browser", "presence=visible\n", -1,
+                    CANOPY_ACTIVATION_INVALID, -1, 0,
+                    CANOPY_ACTIVATION_UNVERIFIED, "invalid", "", "", "");
+    checkActivation("Browser", nullptr, -1, CANOPY_ACTIVATION_INVALID, -1, 0,
+                    CANOPY_ACTIVATION_UNVERIFIED, "invalid", "", "", "");
+
     if (failures != 0) {
         std::printf("SELF_TEST_FAIL: %d case(s)\n", failures);
         return 1;
     }
-    std::printf("SELF_TEST_PASS: %zu cases\n", sizeof cases / sizeof cases[0]);
+    std::printf("SELF_TEST_PASS: %d checks\n", checks);
     return 0;
 }

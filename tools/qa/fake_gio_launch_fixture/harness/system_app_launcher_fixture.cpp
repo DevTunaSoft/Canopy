@@ -348,15 +348,49 @@ bool runCoreCases(const QString &logPath, int &cases) {
     return allPassed;
 }
 
-// The three cases that measure the capability fallback, kept in their own
-// argv group so a gate can hold the core count at eleven while this group grows
-// or shrinks on its own evidence.
+// Population policy: the dock offers the tile exactly when a program exists
+// for it. The session's own calendar makes it offered; the mail client that
+// merely registers the type does not; a session that has not opted in keeps
+// the approved composition even though nothing can start.
+bool capabilityTileOffered(const QString &logPath) {
+    fake_gio_reset_log();
+    fake_gio_configure("org.kde.korganizer.desktop", "", qPrintable(logPath));
+    fake_gio_configure_type(
+        "text/calendar", "*org.kde.korganizer.desktop|Office;Calendar;|korganizer");
+    const bool offeredWithCalendar =
+        SystemAppLauncher(true).tileOffered(QStringLiteral("Calendar"));
+
+    fake_gio_reset_log();
+    fake_gio_configure("thunderbird.desktop", "", qPrintable(logPath));
+    fake_gio_configure_type(
+        "text/calendar", "*thunderbird.desktop|Network;Email;|thunderbird");
+    const bool offeredWithMailOnly =
+        SystemAppLauncher(true).tileOffered(QStringLiteral("Calendar"));
+
+    const bool offeredWhenDisabled =
+        SystemAppLauncher(false).tileOffered(QStringLiteral("Calendar"));
+
+    const bool passed = offeredWithCalendar && !offeredWithMailOnly
+        && offeredWhenDisabled;
+    report(QStringLiteral("capability:tile-offered"), passed,
+           QStringLiteral("calendar_present=%1 mail_only=%2 disabled=%3")
+               .arg(offeredWithCalendar ? 1 : 0)
+               .arg(offeredWithMailOnly ? 1 : 0)
+               .arg(offeredWhenDisabled ? 1 : 0));
+    return passed;
+}
+
+// The cases that measure the capability fallback, kept in their own argv group
+// so a gate can hold the core count at eleven while this group grows or shrinks
+// on its own evidence.
 bool runCapabilityCases(const QString &logPath, int &cases) {
     bool allPassed = capabilityOrder(logPath);
     ++cases;
     allPassed = capabilityFallback(logPath) && allPassed;
     ++cases;
     allPassed = capabilityRejectsMailClient(logPath) && allPassed;
+    ++cases;
+    allPassed = capabilityTileOffered(logPath) && allPassed;
     ++cases;
     return allPassed;
 }

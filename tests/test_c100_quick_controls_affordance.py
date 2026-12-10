@@ -286,12 +286,25 @@ class QuickControlsAffordanceTests(unittest.TestCase):
 
     def test_dock_tile_order_and_count_are_unchanged(self):
         dock = dock_block(self.main)
-        lists = re.findall(
-            r"model: canopyApprovedMode\s*\?\s*\[(.*?)\]\s*:\s*\[(.*?)\]",
-            dock, re.S)
-        self.assertEqual(len(lists), 1)
-        approved = re.findall(r'\{ title: "([^"]+)" \}', lists[0][0])
-        fallback = re.findall(r'\{ title: "([^"]+)" \}', lists[0][1])
+        # The model is the filtered composition: the declared candidates live
+        # above the pinned block and the population policy decides which of
+        # them are drawn. Both are checked, so neither list can drift.
+        self.assertEqual(
+            dock.count("model: canopyApprovedMode\n"
+                       "                    ? root.approvedDockTiles\n"
+                       "                    : root.previewDockTiles"), 1)
+        approved = re.findall(
+            r'\{ title: "([^"]+)" \}',
+            self.main[self.main.index(
+                "readonly property var approvedDockCandidates: ["):
+                self.main.index("]", self.main.index(
+                    "readonly property var approvedDockCandidates: ["))])
+        fallback = re.findall(
+            r'\{ title: "([^"]+)" \}',
+            self.main[self.main.index(
+                "readonly property var previewDockCandidates: ["):
+                self.main.index("]", self.main.index(
+                    "readonly property var previewDockCandidates: ["))])
         self.assertEqual(approved, list(APPROVED_DOCK_TITLES))
         self.assertEqual(fallback, list(FALLBACK_DOCK_TITLES))
         self.assertEqual(dock.count("delegate: DockTile {"), 1)
@@ -310,8 +323,8 @@ class QuickControlsAffordanceTests(unittest.TestCase):
     # ---- negative controls: the gate must fail when the pill is gone ----
     def test_negative_control_hidden_pill_fails(self):
         hidden = self.main.replace(
-            "        activeFocusOnTab: true\n",
-            "        activeFocusOnTab: true\n        visible: false\n", 1)
+            '        Accessible.name: "Quick controls"\n',
+            '        visible: false\n        Accessible.name: "Quick controls"\n', 1)
         self.assertNotEqual(hidden, self.main)
         self.assertIn("affordance is hidden (visible: false)",
                       audit(hidden, self.cpp))

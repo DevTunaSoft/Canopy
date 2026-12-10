@@ -18,7 +18,7 @@ never touches `classic-qt.yml` or the active icon-gate fix.
 | `run_fixture.sh` | Export → SHA-256 verify → configure → build → run → gate |
 | `expected-source-sha256.txt` | Pinned unmodified production source hashes |
 | `fake_gio/` | Minimal fake GIO declarations and call-logging shim |
-| `harness/system_app_launcher_fixture.cpp` | 11 core cases, 3 capability cases (two argv groups) + 1 no-GIO case |
+| `harness/system_app_launcher_fixture.cpp` | 11 core cases, 4 capability cases (two argv groups) + 1 no-GIO case |
 | `../fake_gio_evidence_gate.py` | Text-level evidence gate; emits labelled JSON |
 | `../../../tests/test_fake_gio_evidence_gate.py` | Deterministic gate tests |
 
@@ -29,14 +29,15 @@ group's own count, so a group's size is stated by the run that measured it:
 
 ```text
 gio_fixture <fake-gio-log-path> core         # 11 cases -> gio-fixture.log
-gio_fixture <fake-gio-log-path> capability   #  3 cases -> gio-capability.log
+gio_fixture <fake-gio-log-path> capability   #  4 cases -> gio-capability.log
 gio_fixture_fallback <fake-gio-log-path>     #  1 case  -> gio-fallback.log
 ```
 
 `core` is the eleven cases this fixture has always carried (six mappings, the
-Browser fallback order, four GIO refusals); `capability` is the three cases
-that measure the registry fallback. The group argument is required and anything
-else is a hard usage error: one invocation runs one set and cannot describe it
+Browser fallback order, four GIO refusals); `capability` is the four cases
+that measure the registry fallback and the dock's population answer. The group
+argument is required and anything else is a hard usage error: one invocation
+runs one set and cannot describe it
 as another. `run_fixture.sh` runs `capability` **first**, because every case
 truncates the shared fake-GIO call log and the gate reads
 `fake-gio-call-log.txt` back as the core group's last case

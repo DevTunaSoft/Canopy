@@ -304,24 +304,24 @@ NATIVE_ROWS = (
 # One row per former method: the cited startup and flag lines. The self-test
 # row stays a method because it asserts once per flag for three flags.
 STARTUP_ROWS = (
-    # main.cpp:9113 loads the single QML root; :9117-9118 refuse to run if
+    # main.cpp:9222 loads the single QML root; :9226-9227 refuse to run if
     # it is not a visible QQuickWindow. No host code calls show().
     ("test_engine_loads_main_qml_and_requires_a_visible_root",
      (lambda case: case.assertEqual(
-         cited(MAIN_CPP, 9113,
+         cited(MAIN_CPP, 9222,
                'engine.load(QUrl(QStringLiteral("qrc:/Canopy/Classic/Main.qml")));').strip(),
          'engine.load(QUrl(QStringLiteral("qrc:/Canopy/Classic/Main.qml")));'),
       lambda case: case.assertTrue(cited(
-          MAIN_CPP, 9117,
+          MAIN_CPP, 9226,
           "qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst())")),
-      lambda case: case.assertTrue(cited(MAIN_CPP, 9118,
+      lambda case: case.assertTrue(cited(MAIN_CPP, 9227,
                                          "if (!window || !window->isVisible())")))),
-    # main.cpp:8437 reads the opt-in flag once. Every use of it is a
+    # main.cpp:8541 reads the opt-in flag once. Every use of it is a
     # launcher/probe/context-property decision; none is a window or colour
     # decision, so the flag cannot explain a transparent body.
     ("test_enable_system_apps_cannot_touch_the_window",
      (lambda case: case.assertEqual(
-         cited(MAIN_CPP, 8437,
+         cited(MAIN_CPP, 8541,
                'const bool enableSystemApps = args.contains(QStringLiteral("--enable-system-apps"));').strip(),
          'const bool enableSystemApps = args.contains(QStringLiteral("--enable-system-apps"));'),
       lambda case: case.assertEqual(len(line_numbers(MAIN_CPP, '"--enable-system-apps"')), 1),
@@ -331,12 +331,12 @@ STARTUP_ROWS = (
            if re.search(r"window->|color|Color|opacity|Opacity",
                         lines_of(MAIN_CPP)[n - 1])],
           []))),
-    # main.cpp:11818 grabs the window's own framebuffer. A capture taken this
+    # main.cpp:11968 grabs the window's own framebuffer. A capture taken this
     # way cannot contain desktop pixels, which is why it is the frame that
     # settles "transparent or painting" (see the evidence record, section 3).
     ("test_self_test_capture_reads_the_window_not_the_screen",
      (lambda case: case.assertEqual(
-         cited(MAIN_CPP, 11818, "const QImage frame = window->grabWindow();").strip(),
+         cited(MAIN_CPP, 11968, "const QImage frame = window->grabWindow();").strip(),
          "const QImage frame = window->grabWindow();"),)),
 )
 
@@ -393,7 +393,7 @@ class StartupPathTests(unittest.TestCase):
         run_rows(self, STARTUP_ROWS)
 
     def test_self_tests_return_before_the_engine_exists(self):
-        # main.cpp:8791 creates the engine; the launch/catalogue self-tests
+        # main.cpp:8896 creates the engine; the launch/catalogue self-tests
         # return earlier, so no self-test flag reaches the scene.
         engine_line = line_numbers(MAIN_CPP, "QQmlApplicationEngine engine;")[0]
         for flag in ("--self-test-native-host-events",

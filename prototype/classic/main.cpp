@@ -1877,6 +1877,15 @@ static inline Decision resolve(bool requestPresent, const std::string &requested
 }  // namespace canopy_settings_target
 // END CANOPY_SETTINGS_TARGET_PUBLISH
 
+// Defined with the rest of the adapter below, beside publishedTarget(): the
+// same resolution the published map uses, with the row token supplied by the
+// caller instead of read from the environment. Declared here because the one
+// entry that exposes it is declared before that block.
+namespace canopy_settings_target {
+static QVariantMap targetFor(bool requestPresent,
+                            const std::string &requested);
+}
+
 // The one argv-shaped launch entry in the shell.
 //
 // launchProgram() is the boundary: a program from the allowlist above and at
@@ -1891,6 +1900,15 @@ public:
         : QObject(parent), m_enabled(enabled) {}
 
     bool isEnabled() const { return m_enabled; }
+
+    // One row's resolved target, in the same map shape the panel reads
+    // (`canopySettingsTarget`). Data only: it cannot start a process, and every
+    // launch still goes through launchProgram() below, which re-validates
+    // program and argument against the allowlist. A surface with more than one
+    // Open Settings row (the quick controls) needs the resolver's answer per
+    // row; without this it can only call the dock-label launcher, which knows
+    // no page at all -- the defect this slot exists to remove.
+    Q_INVOKABLE QVariantMap resolveTarget(const QString &domain) const;
 
     // Control centre home: the allowlisted program and no argument at all.
     Q_INVOKABLE bool launchControlCentre() const {
@@ -1958,6 +1976,12 @@ private:
 #endif
     bool m_enabled;
 };
+
+// One row's resolved target, in the map shape the panel reads. The class above
+// only names the slot; the resolver it calls lives below.
+QVariantMap SettingsTargetLaunch::resolveTarget(const QString &domain) const {
+    return canopy_settings_target::targetFor(true, domain.toStdString());
+}
 
 // Host-side publication of the decision above.
 //
@@ -2048,16 +2072,26 @@ static QVariantMap toVariantMap(const Decision &decision) {
     return map;
 }
 
+// One decision for a caller-supplied row token, with the module list read from
+// the process environment at call time. `publishedTarget()` is this for the
+// environment's single requested token; a surface that offers Open Settings on
+// more than one row (the quick controls) asks it once per row instead of
+// restating the table or guessing a module.
+static QVariantMap targetFor(bool requestPresent,
+                            const std::string &requested) {
+    const bool listSupplied =
+        qEnvironmentVariableIsSet("CANOPY_SETTINGS_MODULES");
+    return toVariantMap(
+        resolve(requestPresent, requested, listSupplied, reportedModules()));
+}
+
 static QVariantMap publishedTarget() {
     const bool requestPresent =
         qEnvironmentVariableIsSet("CANOPY_SETTINGS_TARGET");
     const std::string requested = requestPresent
         ? qEnvironmentVariable("CANOPY_SETTINGS_TARGET").toStdString()
         : std::string();
-    const bool listSupplied =
-        qEnvironmentVariableIsSet("CANOPY_SETTINGS_MODULES");
-    return toVariantMap(
-        resolve(requestPresent, requested, listSupplied, reportedModules()));
+    return targetFor(requestPresent, requested);
 }
 
 }  // namespace canopy_settings_target

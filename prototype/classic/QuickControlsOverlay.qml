@@ -31,6 +31,12 @@ FocusScope {
     // Absent by default: direct controls must not pretend to work.
     property var actionBridge: null
     property string settingsApp: "Settings"
+    // The program the argv settings entry may start, and the module-id bound.
+    // Both mirror SettingsPanel.qml and canopy_features/system/settings_targets.py
+    // (SETTINGS_PROGRAM, MODULE_ID_PATTERN); this file never names another
+    // program and never builds a module id of its own.
+    readonly property string settingsProgram: "systemsettings"
+    readonly property int settingsModuleMaxChars: 60
     property string selectionMessage: ""
     readonly property var domains: ["network", "audio", "power", "session"]
     readonly property int domainCount: domains.length
@@ -745,7 +751,105 @@ FocusScope {
                   && actionBridge && typeof actionBridge.request === "function")
     }
 
+    // ---- Open Settings: the row's own page, through the argv entry --------
+    // The dock-label launcher (`canopySystemLauncher`) resolves a *desktop
+    // entry* from a fixed candidate list that holds cinnamon-settings,
+    // gnome-control-center and xfce4-settings-manager -- never
+    // systemsettings.desktop, which is absent on purpose (a page request
+    // cannot survive it). Routing a row's Open Settings through it therefore
+    // either opened a different desktop's settings app or, on a Plasma
+    // desktop, was refused so the button stayed disabled. The row now asks the
+    // resolver for its own page, exactly as the settings panel does, and only
+    // falls back to the dock-label launcher in a build that publishes no argv
+    // entry at all.
+    function settingsEntryAvailable() {
+        return typeof canopySettingsTargetLauncher !== "undefined"
+                && canopySettingsTargetLauncher !== null
+                && typeof canopySettingsTargetLauncher.resolveTarget === "function"
+                && typeof canopySettingsTargetLauncher.launchProgram === "function"
+                && typeof canopySettingsTargetLauncher.launchControlCentre === "function"
+    }
+
+    // The resolver's answer for this row. Null when this build publishes no
+    // entry, when the entry did not answer, or when it answered with something
+    // that is not a map: all three mean "no target", never "the home page".
+    function settingsTargetFor(domain) {
+        if (!settingsEntryAvailable())
+            return null
+        var target
+        try {
+            target = canopySettingsTargetLauncher.resolveTarget(domain)
+        } catch (error) {
+            return null
+        }
+        return (target && typeof target === "object") ? target : null
+    }
+
+    // Four readings of a resolved target, the same four SettingsPanel.qml
+    // reads: "page" is <program> <module> with a well-formed module, "home" is
+    // <program> and no module, "absent" is no target at all, and "invalid" is a
+    // target that cannot be read -- including a refused one, whose argv is
+    // empty. A page request never degrades to the home slot.
+    function settingsTargetState(target) {
+        if (target === null || target === undefined)
+            return "absent"
+        if (typeof target !== "object")
+            return "invalid"
+        var argv = target.argv
+        if (!argv || typeof argv.length !== "number")
+            return "invalid"
+        if (argv.length < 1 || argv.length > 2 || argv[0] !== settingsProgram)
+            return "invalid"
+        if (argv.length === 1)
+            return "home"
+        var module = argv[1]
+        if (typeof module !== "string"
+                || module.length < 5
+                || module.length > 4 + settingsModuleMaxChars)
+            return "invalid"
+        if (!/^kcm_[a-z0-9_]+$/.test(module))
+            return "invalid"
+        return "page"
+    }
+
+    // The page's name for the status line: the resolver's bounded title when it
+    // supplied one, otherwise the module id. Never a fabricated page name.
+    function settingsPageLabel(target) {
+        var module = settingsTargetState(target) === "page" ? target.argv[1] : ""
+        var title = (target && typeof target === "object"
+                && typeof target.title === "string") ? target.title : ""
+        if (title.length > 0 && title.length <= 64)
+            return title
+        return module
+    }
+
+    // The resolver's own sentence for this target, when it is bounded text,
+    // otherwise the caller's. The resolver is the only source of the "why", so
+    // the row never invents one.
+    function targetDisclosure(target, fallback) {
+        if (target && typeof target.disclosure === "string"
+                && target.disclosure.length > 0
+                && target.disclosure.length <= 160)
+            return target.disclosure
+        return fallback
+    }
+
+    // System application launching is the host's decision, read from the same
+    // flag SettingsPanel.qml reads. Checked before the entry, so a run with the
+    // bridge switched off never offers a button that cannot work.
+    function systemAppsEnabled() {
+        return typeof canopySystemLaunchEnabled !== "undefined"
+                && canopySystemLaunchEnabled === true
+    }
+
+    // The button is enabled whenever this row's request can actually be
+    // attempted. A refused target is still clickable, so its refusal is shown
+    // and spoken instead of leaving a dead control -- the rule SettingsPanel.qml
+    // already applies. Only a build with no argv entry falls back to the older
+    // dock-label gate, whose readiness is the launcher's own answer.
     function canOpenSettings(domain) {
+        if (systemAppsEnabled() && settingsEntryAvailable())
+            return true
         var view = viewFor(domain)
         return !!(view.settings && view.settings.allowed && bridgeReady())
     }
@@ -756,6 +860,14 @@ FocusScope {
                     + viewFor(domain).settings.disclosure
             return
         }
+        if (systemAppsEnabled() && settingsEntryAvailable()) {
+            openResolvedSettings(domain)
+            return
+        }
+        // A build that publishes no argv entry still has the dock-label
+        // launcher, which can only start the Settings application itself (the
+        // control-centre home). It is never used as a fallback for a page that
+        // failed: that would open a different page than the row resolved.
         // Existing host bridge only. No process API, shell command or privilege.
         if (canopySystemLauncher.launch(settingsApp)) {
             selectionMessage = "Opened system Settings for "
@@ -764,6 +876,43 @@ FocusScope {
             selectionMessage = "Settings bridge could not open "
                     + titleFor(domain).toLowerCase()
         }
+    }
+
+    // The route every row takes when this build publishes the argv entry: the
+    // page the resolver named, or the home it named, or nothing at all with the
+    // resolver's reason. Resolution is data; only launchProgram() and
+    // launchControlCentre() can start anything, and both re-validate the
+    // program and the single module argument against the allowlist.
+    function openResolvedSettings(domain) {
+        var target = settingsTargetFor(domain)
+        var state = settingsTargetState(target)
+        if (state === "page") {
+            var module = target.argv[1]
+            if (canopySettingsTargetLauncher.launchProgram(settingsProgram,
+                                                           [module])) {
+                selectionMessage = "Opened the " + settingsPageLabel(target)
+                        + " settings page through the host bridge"
+                return
+            }
+            selectionMessage = "System Settings — could not open the "
+                    + settingsPageLabel(target) + " page; nothing was opened"
+            return
+        }
+        if (state === "home") {
+            if (canopySettingsTargetLauncher.launchControlCentre()) {
+                selectionMessage = targetDisclosure(target,
+                        "Opened system Settings for "
+                        + titleFor(domain).toLowerCase())
+                return
+            }
+            selectionMessage = "Settings bridge could not open system Settings"
+            return
+        }
+        // Refused, unreadable or absent: nothing is launched and the reason is
+        // the resolver's, or this row's when there was no target at all.
+        selectionMessage = targetDisclosure(target,
+                titleFor(domain) + " settings could not be resolved; "
+                + "nothing was opened")
     }
 
     function requestControl(domain) {

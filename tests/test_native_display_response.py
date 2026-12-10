@@ -270,6 +270,15 @@ MERGED_SHA256 = {
     # Pin refreshed by tools/qa/pin_refresh.py: the settings Power row now
     # names the missing battery and session facts instead of rendering a blank
     # row, and one visible line replaces one blank line
+    # Pin refreshed by tools/qa/pin_refresh.py: a quick-control row's Open
+    # Settings now resolves and launches the row's own page through the argv
+    # entry, so main.cpp and QuickControlsOverlay.qml gained the resolver slot
+    # and the routing; no pixel, geometry, colour or font moved below the
+    # panels' visual boundaries
+    # Pin refreshed by tools/qa/pin_refresh.py: the quick-controls Open
+    # Settings button now routes through the resolved settings target instead
+    # of the desktop-entry list, so the overlay and main.cpp pins moved and
+    # nothing below the opened row changed
     "prototype/classic/main.cpp":
         # Pin refreshed for the host row self-test fix: both fixtures now derive
         # their verdict from the fact a row reports (a shared fact-derived
@@ -436,7 +445,7 @@ MERGED_SHA256 = {
         # Old pin (origin/integration/canopy-plasma6-20261127): e7129673d1c58718024299da5e19b3092befc157193a15751507c28245cafffa
         # Old pin (before the activation fold moved to canopy::dock::decide):
         # 0ee9fa1a23c96ae04ef1ff2b27e2981ef5218985cd0319441b6a3041c9eeb0d8
-        "c2d9a61407575851669d8be06b8a05a8d452f7a2c8ce3b025f68b33957042642",
+        "ffe4833a695bac7391bb4b9f9c488ada5eb5a2ce84aca576f910822660a1442a",
     "tests/test_native_display_contract.py":
         "440118874a8c53a8817d2f161101b97d5e717b1eb1a1e9b6c0f4cd3e15e24432",
     "scratch/native_host_wiring/canonical_vectors.json":

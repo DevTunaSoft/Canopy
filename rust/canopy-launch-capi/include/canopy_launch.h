@@ -2,10 +2,11 @@
  * rust/canopy-launch-capi/src/capi.rs. Build target: the imported staticlib
  * `canopy_rust_launch`, which only exists when CMake's CANOPY_RUST_LAUNCH is ON.
  *
- * Seven functions: decide one label (with or without the hidden entries
- * named), build one validated plan from a single presence sheet, resolve one
- * dock click from a single fact sheet, list the ids the table may start for
- * it, explain the last failure, and count the table reads this thread made.
+ * Six functions: decide one label (naming the entries this session hides, or
+ * passing NULL for none), build one validated plan from a single presence
+ * sheet, resolve one dock click from a single fact sheet, list the ids the
+ * table may start for it, explain the last failure, and count the reads this
+ * thread made.
  * They answer with the table's own answer; none of them launches anything, and
  * a panic inside any of them is caught here and reported as -1 rather than
  * allowed to abort the shell. The read counter is a diagnostic for the opt-in
@@ -30,9 +31,10 @@ enum {
     CANOPY_LAUNCH_NOT_INSTALLED = 1,
     CANOPY_LAUNCH_DISABLED = 2,
     CANOPY_LAUNCH_UNSUPPORTED = 3,
-    /* An entry resolved and this session does not show it. Produced by
-     * canopy_launch_decide_with_hidden(); canopy_launch_decide() cannot ask the
-     * question, so it never answers with this code. Present, not missing. */
+    /* An entry resolved and this session does not show it. Only the list entry
+     * can answer it (a plan sheet states the same fact as `-<desktop-id>`), so
+     * a caller that passes NULL for the hidden list never sees this code.
+     * Present, not missing. */
     CANOPY_LAUNCH_HIDDEN = 4,
     CANOPY_LAUNCH_INVALID = -1
 };
@@ -44,37 +46,32 @@ typedef struct canopy_launch_refusal {
                              static storage */
 } canopy_launch_refusal;
 
-/* Decide one label.
+/* Decide one label. This is the only list entry: NULL for `hidden` is the
+ * plain label-only decision, which is why there is no second function to
+ * forget.
  *
  *   label       UTF-8 dock label, NUL-terminated ("Browser", "Music", ...).
  *   enabled     non-zero when the process opted in to launching.
  *   supported   non-zero when the build can see desktop entries.
- *   installed   newline-separated desktop ids the caller's resolver accepts;
- *               stands in for GIO in this probe so the call stays pure.
+ *   installed   ids the caller's resolver accepts AND the session shows,
+ *               newline-separated.
+ *   hidden      ids the resolver accepts but the session does not show,
+ *               newline-separated, or NULL for "nothing is hidden". An id in
+ *               both lists is present: visibility wins.
  *   out         receives the refusal code and its token.
  *   id_out      receives the first resolvable allowlisted id, NUL-terminated.
  *   id_cap      bytes writable at id_out; the id is dropped if it does not fit.
  *
  * Returns 0 on success, -1 when no decision was produced: a null or non-UTF-8
- * argument, or a panic caught at the Rust boundary - the reason is then in
- * canopy_launch_last_error(). */
-int canopy_launch_decide(const char *label, int enabled, int supported,
-                         const char *installed, canopy_launch_refusal *out,
-                         char *id_out, size_t id_cap);
-
-/* Decide one label, telling "the session does not show it" apart from "it is
- * not on this machine".
+ * argument (a non-UTF-8 hidden list included - it is not read as empty), or a
+ * panic caught at the Rust boundary - the reason is then in
+ * canopy_launch_last_error().
  *
- *   installed   ids the caller's resolver accepts AND the session shows.
- *   hidden      ids the resolver accepts but the session does not show,
- *               newline-separated, or NULL for "nothing is hidden". NULL makes
- *               this answer exactly as canopy_launch_decide() does. An id in
- *               both lists is present: visibility wins.
- *
- * Returns 0 on success, -1 when no decision was produced (a non-UTF-8 hidden
- * list included - it is not read as empty), exactly as canopy_launch_decide().
  * When the answer is CANOPY_LAUNCH_HIDDEN the program is present and this
- * session excludes it; a caller must not describe that as not installed. */
+ * session excludes it; a caller must not describe that as not installed.
+ *
+ * No product caller: SystemAppLauncher::refusalFor() still answers this
+ * question in C++. See tests/export_callers.rs for the named unblock. */
 int canopy_launch_decide_with_hidden(const char *label, int enabled,
                                      int supported, const char *installed,
                                      const char *hidden,

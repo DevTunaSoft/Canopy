@@ -113,7 +113,7 @@ def audit(source, cpp):
         problems.append("affordance declares an overlay rank")
 
     # -- the click reaches the same bridge the keyboard uses --------------
-    if "onClicked: root.openQuickControls()" not in pill:
+    if "onClicked: if (visible) root.openQuickControls()" not in pill:
         problems.append("click does not call root.openQuickControls()")
     if OPENER_START not in source:
         problems.append("openQuickControls() is missing")
@@ -134,8 +134,12 @@ def audit(source, cpp):
         problems.append("affordance has no accessible name")
     if "Accessible.description:" not in pill:
         problems.append("affordance does not announce what it opens")
-    if "Accessible.onPressAction:" not in pill:
-        problems.append("affordance has no screen-reader press action")
+    # One press action, not two. QQuickAbstractButton already publishes
+    # "Press" through its own accessible interface; declaring
+    # Accessible.onPressAction as well is what made AT read
+    # "Press, Set Focus, Press" for both dock capsules.
+    if re.search(r"^\s*Accessible\.onPressAction\s*:", pill, re.M):
+        problems.append("affordance declares a second screen-reader press action")
     label_text = pill[pill.index("contentItem: Label {"):]
     labels = re.findall(r'text: "([^"]+)"', label_text)
     if not labels or labels[0].lower() not in "quick controls":
@@ -205,7 +209,8 @@ class QuickControlsAffordanceTests(unittest.TestCase):
 
     # ---- the click uses the one bridge ---------------------------------
     def test_click_calls_the_qml_opener(self):
-        self.assertIn("onClicked: root.openQuickControls()", self.pill)
+        self.assertIn("onClicked: if (visible) root.openQuickControls()",
+                      self.pill)
 
     def test_opener_calls_the_host_bridge(self):
         self.assertIn("canopyQuickControls.open()", self.opener)
@@ -260,8 +265,19 @@ class QuickControlsAffordanceTests(unittest.TestCase):
         self.assertEqual(names, ["Quick controls"])
         self.assertIn(labels[0].lower(), names[0].lower())
 
-    def test_affordance_exposes_a_screen_reader_press_action(self):
-        self.assertIn("Accessible.onPressAction: root.openQuickControls()",
+    def test_affordance_exposes_exactly_one_screen_reader_press_action(self):
+        """The button's own accessible interface is the only press action.
+
+        Declaring Accessible.onPressAction as well gave AT two identical
+        "Press" entries ("Press, Set Focus, Press"), and the second one fired
+        even while the control was invisible. The activation lives in
+        onClicked, which every path - pointer, Space, Enter and the single
+        Press action - lands in, and which refuses while the control is not
+        visible. tests/test_classic_interaction_semantics.py measures that
+        against a real QAccessibleInterface; this is the source contract.
+        """
+        self.assertNotRegex(self.pill, r"(?m)^\s*Accessible\.onPressAction\s*:")
+        self.assertIn("onClicked: if (visible) root.openQuickControls()",
                       self.pill)
 
     def test_affordance_never_steals_focus_on_startup(self):
@@ -336,8 +352,9 @@ class QuickControlsAffordanceTests(unittest.TestCase):
                          ["affordance missing from Main.qml"])
 
     def test_negative_control_disconnected_click_fails(self):
-        dead = self.main.replace("onClicked: root.openQuickControls()",
-                                 "onClicked: {}", 1)
+        dead = self.main.replace(
+            "onClicked: if (visible) root.openQuickControls()",
+            "onClicked: {}", 1)
         self.assertNotEqual(dead, self.main)
         self.assertIn("click does not call root.openQuickControls()",
                       audit(dead, self.cpp))

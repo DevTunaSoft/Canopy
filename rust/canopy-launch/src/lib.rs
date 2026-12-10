@@ -26,11 +26,18 @@
 #![deny(missing_docs)]
 #![deny(missing_debug_implementations)]
 
+pub mod activation;
 pub mod allowlist;
 pub mod decide;
 pub mod plan;
 pub mod refusal;
 
+pub use activation::{
+    activation_plan, addressable_window, is_running, resolve_intent, surface, ActivationError,
+    ActivationFacts, ActivationPlan, Backend, Cause, Intent, LaunchAttempt, PreviewState,
+    PreviewVisibility, Raise, ReadBack, Resolution, Surface, Verification, WindowFact,
+    ACTIVATION_TILES, MAX_FACT_LINES, MAX_FACT_LINE_BYTES, MAX_TILE_BYTES, MAX_WINDOW_ID,
+};
 pub use allowlist::{candidates, dock_tiles, CANDIDATE_IDS};
 pub use decide::{decide, Availability, Decision, Presence};
 pub use plan::{

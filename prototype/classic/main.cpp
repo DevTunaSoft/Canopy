@@ -2558,6 +2558,14 @@ static QString appForToken(const QString &token, const AppToken *table, int coun
             return QString();  // two approved apps claim the token: ambiguous
         }
     }
+    if (match.isEmpty()) {
+        // A capability-resolved entry (SystemAppLauncher::capabilityCandidates)
+        // has no row in these compiled tables -- its id was named by this
+        // image, not by the allowlist. Ask the launcher's bounded map so the
+        // window it opens can still be raised and focused instead of becoming
+        // a window the dock cannot see.
+        match = SystemAppLauncher::capabilityAppForToken(token);
+    }
     return match;
 }
 

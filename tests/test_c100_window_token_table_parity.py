@@ -89,13 +89,40 @@ def _derived(derive) -> dict:
     return {token: frozenset(labels) for token, labels in table.items()}
 
 
-def _aliases() -> dict:
-    """``{alias token: frozenset(labels)}`` through the id each alias is for."""
+#: The alias table that feeds each compiled table.  An alias is a program name
+#: or a WM_CLASS word, never both, so the parity check has to read the same kind
+#: the build reads -- comparing both compiled tables against the union is what
+#: let `navigator` be looked up as an executable and `chromium-browser` as a
+#: class word in the first place.
+ALIASES = {
+    "kClassTokens": declared.CLASS_ALIASES,
+    "kExecutableTokens": declared.EXECUTABLE_ALIASES,
+}
+
+#: The Python table each compiled table must match exactly.
+PYTHON_TABLES = {
+    "kClassTokens": declared.APP_CLASSES,
+    "kExecutableTokens": declared.APP_EXECUTABLES,
+}
+
+
+def _aliases(name: str) -> dict:
+    """``{alias token: frozenset(labels)}`` for one compiled table."""
+    aliases = ALIASES[name]
     table = {}
     for label, ids in _ids().items():
         for desktop_id in ids:
-            for token in declared.PACKAGING_ALIASES.get(desktop_id, ()):
+            for token in aliases.get(desktop_id, ()):
                 table.setdefault(token, set()).add(label)
+    return {token: frozenset(labels) for token, labels in table.items()}
+
+
+def _python_table(name: str) -> dict:
+    """``{token: frozenset(labels)}`` from one x11_client_list table."""
+    table = {}
+    for label, tokens in PYTHON_TABLES[name].items():
+        for token in tokens:
+            table.setdefault(token.lower(), set()).add(label)
     return {token: frozenset(labels) for token, labels in table.items()}
 
 
@@ -109,15 +136,78 @@ class CompiledTokenParityTests(unittest.TestCase):
                                      "%s lacks %r for %s" % (name, token, sorted(labels)))
 
     def test_no_compiled_token_is_undeclared(self):
-        aliases = _aliases()
         for name, derive in DERIVATIONS.items():
             derived = _derived(derive)
+            aliases = _aliases(name)
             for token, labels in sorted(_compiled(name).items()):
                 with self.subTest(table=name, token=token):
                     expected = derived.get(token) or aliases.get(token)
                     self.assertIsNotNone(
                         expected, "%s carries %r, which no id explains" % (name, token))
                     self.assertEqual(labels, expected)
+
+    def test_the_python_tables_match_the_compiled_ones_exactly(self):
+        # The drift this pins: x11_client_list carried six tokens the compiled
+        # shell did not, in the wrong kind.  A build that set WM_CLASS to one of
+        # them would then have been attributed by Python and refused by the
+        # shipped shell (`no_window` for a running app).
+        for name in DERIVATIONS:
+            with self.subTest(table=name):
+                self.assertEqual(_python_table(name), _compiled(name))
+
+
+class AliasKindTests(unittest.TestCase):
+    """One token per kind: a program name is not a WM_CLASS word.
+
+    The six measured drifts, each resolved with the reason it is resolved that
+    way. The compiled tables are the shipping behaviour, so where they carry a
+    token in one kind only, this module does too; where they carry it in both,
+    both keep it -- no token is deleted to make a table match.
+    """
+
+    # Debian's and Mozilla's binary names. The window's class half is the
+    # derived stem (`firefox`, `chromium`, `google-chrome`, `thunderbird`), so
+    # these are executable basenames and nothing else.
+    EXECUTABLE_ONLY = ("firefox-esr", "firefox-bin", "chromium-browser",
+                       "google-chrome-stable", "thunderbird-bin")
+
+    # Firefox reports its WM_CLASS class half as `Navigator` (Mozilla's internal
+    # application name). Nothing is executed as `navigator`.
+    CLASS_ONLY = ("navigator",)
+
+    # Carried by both compiled tables: the binary name and the class the same
+    # launcher reports. Kept in both here.
+    BOTH = ("epiphany-browser", "gnome-calendar", "gnome-control-center")
+
+    def test_program_names_are_not_class_words(self):
+        for token in self.EXECUTABLE_ONLY:
+            with self.subTest(token=token):
+                self.assertNotEqual(declared.app_for_executable(token), "",
+                                    token + " must name its app by pid")
+                self.assertEqual(declared.app_for_class(token), "",
+                                 token + " is an executable, not a WM_CLASS word")
+
+    def test_navigator_is_a_class_word_not_an_executable(self):
+        self.assertEqual(declared.app_for_class("Navigator"), "Browser")
+        self.assertEqual(declared.app_for_executable("navigator"), "")
+
+    def test_tokens_both_compiled_tables_carry_stay_in_both(self):
+        for token in self.BOTH:
+            with self.subTest(token=token):
+                self.assertNotEqual(declared.app_for_class(token), "")
+                self.assertNotEqual(declared.app_for_executable(token), "")
+
+    def test_each_alias_lives_in_the_kind_table_it_was_resolved_to(self):
+        for token in self.EXECUTABLE_ONLY + self.BOTH:
+            with self.subTest(token=token):
+                self.assertIn(token, declared.packaging_alias_tokens())
+                self.assertTrue(any(token in tokens for tokens in
+                                    declared.EXECUTABLE_ALIASES.values()))
+        for token in self.CLASS_ONLY + self.BOTH:
+            with self.subTest(token=token):
+                self.assertIn(token, declared.packaging_alias_tokens())
+                self.assertTrue(any(token in tokens for tokens in
+                                    declared.CLASS_ALIASES.values()))
 
 
 class MeasuredPropertyBytesTests(unittest.TestCase):

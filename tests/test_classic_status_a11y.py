@@ -417,8 +417,11 @@ BASE_VISUAL_PROJECTION_SHA256 = {
     # sites normalise QVariantList sequences into JS arrays. No colour,
     # geometry, font, elision or visible string changed; the projection covers
     # every non-Accessible line, so the code change moves the digest.
+    # Pin refreshed by tools/qa/pin_refresh.py: Restored the notification
+    # live-update Connections block and its Qt 6 note: two Connections
+    # targets, no colour, geometry, font, elision or visible string moved
     "NotificationCenter.qml":
-        "8b1e5826721650227f1cb0c452c79cec3e82d06cd919530b05afd39e27cc6215",
+        "81de3f3738649c80a36d401da47de1a964736201938f565a1db303c4f3784baa",
 }
 
 ANNOUNCE_BEGIN = "// A11Y-ANNOUNCE-BEGIN"

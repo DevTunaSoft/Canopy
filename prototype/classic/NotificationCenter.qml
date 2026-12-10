@@ -678,6 +678,53 @@ FocusScope {
     // Observable handoff: "open"/"close"/"focus" plus overlay and target.
     signal overlayStackEvent(string action, string overlay, string target)
 
+    // ---- Live update -----------------------------------------------------
+    // The panel re-reads when the source it drew from announces a change; it
+    // never polls, never re-reads per frame and never re-reads a closed panel.
+    // Both live sources carry the same signal contract, so whichever one
+    // `readLiveSource()` prefers is also the one watched here:
+    //   * NotificationBackend.notifications (NOTIFY notificationsChanged),
+    //     with stateChanged for the connection state it reports;
+    //   * an injected host controller that emits notificationsChanged when its
+    //     snapshot moves.
+    // A `Connections` on a null target is inert, and `ignoreUnknownSignals`
+    // covers a host object that carries no change signal at all, which is
+    // exactly the compiled preview: its controller is a disconnected,
+    // signal-less host source and its bus has no filter.
+    //
+    // MEASURED Qt 6 LIMITATION. Qt 6 removed
+    // QDBusConnection::installEventFilter(), the only entry point Qt 5 offered
+    // for observing another peer's method calls. NotificationBackend detects
+    // that at compile time and, on a Qt 6 build, reports
+    // `notify-filter-unavailable` before a row can be parsed - so on the
+    // shipping toolchain the session-bus side of this block cannot fire, and
+    // the panel shows that sentence rather than an empty panel that looks
+    // healthy. The block stays because the signal is part of the backend's
+    // declared property contract: a build whose platform provides the filter
+    // delivers rows, and this is what puts them on screen. The host-controller
+    // connection is exercised on Qt 6 by tests/test_c100_notification_live_update.py.
+    Connections {
+        target: notificationCenter.serviceSource
+        ignoreUnknownSignals: true
+        function onNotificationsChanged() {
+            if (notificationCenter.opened)
+                notificationCenter.reload()
+        }
+        function onStateChanged() {
+            if (notificationCenter.opened)
+                notificationCenter.reload()
+        }
+    }
+
+    Connections {
+        target: notificationCenter.controller
+        ignoreUnknownSignals: true
+        function onNotificationsChanged() {
+            if (notificationCenter.opened)
+                notificationCenter.reload()
+        }
+    }
+
     Theme { id: focusTheme }
 
     // One explicit stack object is shared by every Classic overlay. Any

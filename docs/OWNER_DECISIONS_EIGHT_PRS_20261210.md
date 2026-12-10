@@ -1,7 +1,7 @@
 # Eight open PRs — one decision each
 
-**Commit tested:** `dc536bfa` — trunk `integration/canopy-plasma6-20261127`, 2026-12-10.
-Every number below was measured against that commit. No PR was merged, closed or
+**Baseline:** `dc536bfa` — trunk `integration/canopy-plasma6-20261127`, 2026-12-10.
+Every number below was measured against that commit; this file changes no code. No PR was merged, closed or
 edited to produce this page, and #151 (named hold) was not read or touched.
 
 All eight target `main`, which is **3,649 commits behind** trunk and exists only as

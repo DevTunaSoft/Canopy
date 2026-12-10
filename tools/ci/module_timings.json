@@ -86,8 +86,6 @@
 "test_c100_dock_active_window_mapping": 0.122312,
 "test_c100_dock_autohide_state": 0.644143,
 "test_c100_dock_badge_painting": 9.459302,
-"test_c100_dock_click_intents": 0.023675,
-"test_c100_dock_click_intents_enabled_contradiction": 0.048076,
 "test_c100_dock_display_geometry_contract": 0.029629,
 "test_c100_dock_focus_activation": 0.134,
 "test_c100_dock_focus_outcome": 0.23,

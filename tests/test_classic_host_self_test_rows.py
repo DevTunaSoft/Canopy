@@ -161,7 +161,17 @@ class HostSelfTestRows(unittest.TestCase):
         # the probe's own answer, never the control's disclosure.
         self.assertNotIn(CONTROL_DISCLOSURE, rows["session"])
         self.assertNotEqual(rows["session"], "Unavailable")
-        if "QUICK_CONTROLS_HOST_SESSION: unobserved" in output:
+        unobserved = "QUICK_CONTROLS_HOST_SESSION: unobserved" in output
+        # Which answer is honest is decided by the environment, not by the
+        # probe's preference: with neither variable exported this shell has no
+        # session fact, so "Active" would be a state it never read.
+        exported = any(os.environ.get(name) for name in
+                       ("XDG_SESSION_TYPE", "XDG_CURRENT_DESKTOP"))
+        self.assertEqual(
+            unobserved, not exported,
+            "the session row claimed an observation on a host that exported no "
+            "XDG_SESSION_TYPE/XDG_CURRENT_DESKTOP, or denied one it could read")
+        if unobserved:
             self.assertEqual(rows["session"],
                              "Unavailable — no session status was observed",
                              "an unobserved session must say which fact is "
@@ -179,7 +189,10 @@ class HostSelfTestRows(unittest.TestCase):
     def settings_rows(self, output: str):
         rows = []
         pattern = re.compile(
-            r'^SETTINGS_ROW: (?P<title>.+?) badge=(?P<badge>\w+) '
+            # The badge is a closed vocabulary that contains a hyphen
+            # ("Read-only"), so \w+ would silently drop every read-only row
+            # from the parse and make the census disagree with the rows.
+            r'^SETTINGS_ROW: (?P<title>.+?) badge=(?P<badge>[\w-]+) '
             r'visible=(?P<visible>yes|no) choices=(?P<choices>\d+) '
             r'enabled=(?P<enabled>\d+) sentence="(?P<sentence>.*)"$', re.M)
         for match in pattern.finditer(output):

@@ -486,6 +486,13 @@ FocusScope {
                 }
                 if (view && typeof view === "object"
                         && view.domain === "power") {
+                    // The probe answered that it carries no power observation
+                    // (a desktop, a VM, a container -- any host without a
+                    // battery). Say which fact is missing, exactly as the
+                    // other three domains do, instead of rendering a row with
+                    // no sentence at all.
+                    if (view.observed === false)
+                        return hostUnreportedSentence("power")
                     var label = powerStatusLabel(view.status)
                     if (label === "" || view.status_label !== label)
                         return ""

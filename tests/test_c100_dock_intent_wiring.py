@@ -315,8 +315,11 @@ MAIN_CPP_SHA256 = {
     # so an unknown row opened the home page instead of refusing. Only
     # toVariantMap's argv shaping changed; no display, QML or approved-art
     # byte.
+    # Pin refreshed by tools/qa/pin_refresh.py: the settings Power row now
+    # names the missing battery and session facts instead of rendering a blank
+    # row, and one visible line replaces one blank line
     "prototype/classic/main.cpp":
-        "a2432fd7fbfcbdac5f01339eb25d57ca9d56d160769baaff07b189ea011c1f87",
+        "0ee9fa1a23c96ae04ef1ff2b27e2981ef5218985cd0319441b6a3041c9eeb0d8",
 }
 MAIN_CPP_GIT_BLOB_SHA1 = {
     # Pin refreshed by tools/qa/pin_refresh.py: the integration head rewrote
@@ -406,7 +409,10 @@ MAIN_CPP_GIT_BLOB_SHA1 = {
     # so an unknown row opened the home page instead of refusing. Only
     # toVariantMap's argv shaping changed; no display, QML or approved-art
     # byte.
-    "prototype/classic/main.cpp": "fa2e75b5cdb02dc0fe07fac3e412f56a3c7816ed",
+    # Pin refreshed by tools/qa/pin_refresh.py: the settings Power row now
+    # names the missing battery and session facts instead of rendering a blank
+    # row, and one visible line replaces one blank line
+    "prototype/classic/main.cpp": "c36b8a6c8a39a87e00dc61176ccf1f7711d46e95",
 }
 
 

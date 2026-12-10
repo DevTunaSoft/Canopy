@@ -52,7 +52,30 @@ CLASSIC = ROOT / "prototype" / "classic"
 # eleven are the classes the old full fold silently changed; the last three are
 # the simple mapping Qt uses where Python's full fold is a sequence.
 PINNED = (0xDF, 0x1E9E, 0x130, 0x3C2, 0xFB00, 0xFB05, 0xFF21, 0x131,
-          0xAA, 0x149, 0x41, 0x1FD3, 0x1FE3, 0xFB05)
+          0xAA, 0x149, 0x41, 0x1FD3, 0x1FE3)
+
+#: ``QString::toCaseFolded()`` for each of :data:`PINNED`, measured on Qt 6.12.0
+#: (msys2/ucrt64) and recorded here.  A compiled gate that skips wherever no Qt
+#: headers are installed would be no gate at all on the CI foundation job, which
+#: carries the Qt runtime and no development files; this table keeps the Python
+#: rule pinned there, and :class:`QtParityTests` re-measures the same code points
+#: -- and fails if these recorded values and the live library disagree -- on a
+#: host that does have the toolchain.
+RECORDED_QT_FOLDING = {
+    0xDF: "\u00df",     # sharp s stays sharp s (the defect)
+    0x1E9E: "\u00df",   # capital sharp s folds to small
+    0x130: "\u0130",    # dotted capital I has no simple fold
+    0x3C2: "\u03c3",    # final sigma folds to sigma, never to a sequence
+    0xFB00: "\ufb00",   # ligature: folding is not NFKC
+    0xFB05: "\ufb06",   # but Qt's simple map moves long s-t to s-t
+    0xFF21: "\uff41",   # compatibility folding still reaches fullwidth
+    0x131: "\u0131",    # dotless i has no simple fold
+    0xAA: "\u00aa",     # feminine ordinal: casefold(1) == 1:1, unchanged
+    0x149: "\u0149",    # 'n preceded by apostrophe stays a single code point
+    0x41: "a",           # ASCII: identical in both rules
+    0x1FD3: "\u0390",   # simple map is one code point, full fold is a sequence
+    0x1FE3: "\u03b0",
+}
 
 PROBE = r'''#include "LauncherModel.h"
 
@@ -183,6 +206,31 @@ class PythonRuleTests(unittest.TestCase):
         self.assertEqual(fold("ΐ"), "ΐ")
 
 
+class RecordedMeasurementTests(unittest.TestCase):
+    """The rule against the values Qt printed, wherever Qt itself is absent.
+
+    Every expected value here was produced by the compiled probe on Qt 6.12.0
+    and read off the ``FOLD`` lines; none is inferred from a Unicode table.
+    """
+
+    def test_the_recorded_table_covers_every_pinned_code_point(self):
+        self.assertEqual(set(RECORDED_QT_FOLDING), set(PINNED))
+
+    def test_every_pinned_code_point_folds_like_the_recorded_qt_answer(self):
+        for code_point, expected in RECORDED_QT_FOLDING.items():
+            with self.subTest(code_point="U+%04X" % code_point):
+                self.assertEqual(fold(chr(code_point)), expected,
+                                 "Python and the recorded Qt answer disagree "
+                                 "on U+%04X" % code_point)
+
+    def test_the_recorded_answers_are_not_pythons_full_fold(self):
+        # Teeth: if `fold` were `casefold`, at least these would differ.
+        for code_point in (0xDF, 0x130, 0xFB00, 0x149, 0x1FD3):
+            with self.subTest(code_point="U+%04X" % code_point):
+                self.assertNotEqual(chr(code_point).casefold(),
+                                    RECORDED_QT_FOLDING[code_point])
+
+
 class QtParityTests(unittest.TestCase):
     """The real Qt toolchain answers for the C++ and QML legs."""
 
@@ -197,7 +245,13 @@ class QtParityTests(unittest.TestCase):
         if self.__class__._error is not None:
             self.skipTest(self.__class__._error)
         tool = _toolchain()
-        self.assertIsNotNone(tool)
+        if tool is None:
+            self.skipTest(
+                "no Qt 6 development toolchain on this host (qt_toolchain() "
+                "found no qmake6/g++ pair, which is the CI foundation job's "
+                "shape: Qt runtime, no headers). The rule is still pinned "
+                "against RECORDED_QT_FOLDING, measured on Qt 6.12.0; this leg "
+                "re-measures it where the headers exist.")
         gpp, includes, libs = tool
         with tempfile.TemporaryDirectory(prefix="canopy-fold-parity-") as folder:
             work = Path(folder)

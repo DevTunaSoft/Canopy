@@ -32,6 +32,16 @@ the wiring cannot fire there.  The panel must therefore degrade loudly rather
 than look healthy and empty, and the last test in this module asserts exactly
 that sentence on the real component.
 
+What runs where.  Four tests compile a probe against Qt and therefore skip on a
+host without the Qt development files -- which is the CI foundation job's shape
+(Qt runtime, no headers).  They are not the only teeth: three tests in this
+module need no compiler and run everywhere, and one of them,
+``test_each_live_source_is_watched``, is the structural half of the same pin --
+it parses every ``Connections`` element out of the real component and requires
+the set of ``target:`` expressions to be exactly the panel's own live sources,
+so a merge that drops or re-points the block fails on CI, not only on a
+developer's host.
+
 Run::
 
     python -m unittest tests.test_c100_notification_live_update -v
@@ -404,11 +414,23 @@ class WiringSourceTests(unittest.TestCase):
 
 
     def test_each_live_source_is_watched(self):
-        targets = re.findall(r"Connections\s*\{[^}]*?target:\s*([^\n]+)",
-                             strip_comments(QML_TEXT), re.S)
-        watched = {target.strip() for target in targets}
-        self.assertIn("notificationCenter.serviceSource", watched)
-        self.assertIn("notificationCenter.controller", watched)
+        blocks = {}
+        for block in re.findall(r"Connections\s*\{.*?\n    \}",
+                                strip_comments(QML_TEXT), re.S):
+            target = re.search(r"target:\s*([^\n]+)", block)
+            if target:
+                blocks[target.group(1).strip()] = block
+        # Both live sources: the panel prefers the host controller and falls
+        # back to the session-bus source, so a block on only one leaves the
+        # preferred source stale.
+        self.assertIn("notificationCenter.serviceSource", blocks)
+        self.assertIn("notificationCenter.controller", blocks)
+        # And each block has to *watch* something: a Connections that targets
+        # the right object with no handler redraws nothing.
+        service = blocks["notificationCenter.serviceSource"]
+        self.assertIn("onNotificationsChanged", service)
+        self.assertIn("onStateChanged", service)
+        self.assertIn("onNotificationsChanged", blocks["notificationCenter.controller"])
 
     def test_a_closed_panel_is_not_re_read(self):
         for block in re.findall(r"Connections\s*\{.*?\n    \}",

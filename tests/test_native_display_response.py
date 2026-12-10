@@ -279,6 +279,10 @@ MERGED_SHA256 = {
     # Settings button now routes through the resolved settings target instead
     # of the desktop-entry list, so the overlay and main.cpp pins moved and
     # nothing below the opened row changed
+    # Pin refreshed by tools/qa/pin_refresh.py: main.cpp installs one
+    # EnterActivation filter after the window is up, so Enter activates a
+    # focused Classic control as Space does (audit finding 1); no visual or
+    # layout input moved
     "prototype/classic/main.cpp":
         # Pin refreshed for the host row self-test fix: both fixtures now derive
         # their verdict from the fact a row reports (a shared fact-derived
@@ -445,7 +449,7 @@ MERGED_SHA256 = {
         # Old pin (origin/integration/canopy-plasma6-20261127): e7129673d1c58718024299da5e19b3092befc157193a15751507c28245cafffa
         # Old pin (before the activation fold moved to canopy::dock::decide):
         # 0ee9fa1a23c96ae04ef1ff2b27e2981ef5218985cd0319441b6a3041c9eeb0d8
-        "ffe4833a695bac7391bb4b9f9c488ada5eb5a2ce84aca576f910822660a1442a",
+        "a95737e8c6aedb0ed868e1d8e435d7d345a2410d37db55e906f4a6705cfe54be",
     "tests/test_native_display_contract.py":
         "440118874a8c53a8817d2f161101b97d5e717b1eb1a1e9b6c0f4cd3e15e24432",
     "scratch/native_host_wiring/canonical_vectors.json":

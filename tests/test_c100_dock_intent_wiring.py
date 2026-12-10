@@ -325,8 +325,12 @@ MAIN_CPP_SHA256 = {
     # Settings button now routes through the resolved settings target instead
     # of the desktop-entry list, so the overlay and main.cpp pins moved and
     # nothing below the opened row changed
+    # Pin refreshed by tools/qa/pin_refresh.py: main.cpp installs one
+    # EnterActivation filter after the window is up, so Enter activates a
+    # focused Classic control as Space does (audit finding 1); no visual or
+    # layout input moved
     "prototype/classic/main.cpp":
-        "ffe4833a695bac7391bb4b9f9c488ada5eb5a2ce84aca576f910822660a1442a",
+        "a95737e8c6aedb0ed868e1d8e435d7d345a2410d37db55e906f4a6705cfe54be",
 }
 MAIN_CPP_GIT_BLOB_SHA1 = {
     # Pin refreshed by tools/qa/pin_refresh.py: the integration head rewrote
@@ -426,7 +430,11 @@ MAIN_CPP_GIT_BLOB_SHA1 = {
     # Settings button now routes through the resolved settings target instead
     # of the desktop-entry list, so the overlay and main.cpp pins moved and
     # nothing below the opened row changed
-    "prototype/classic/main.cpp": "f127375338a8f62b4150b69383e0afce1eb899a0",
+    # Pin refreshed by tools/qa/pin_refresh.py: main.cpp installs one
+    # EnterActivation filter after the window is up, so Enter activates a
+    # focused Classic control as Space does (audit finding 1); no visual or
+    # layout input moved
+    "prototype/classic/main.cpp": "476cd5b5725c8ece0a4201170e72bf68f4b3a74b",
 }
 
 

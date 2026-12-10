@@ -308,8 +308,10 @@ MAIN_CPP_SHA256 = {
     # Pin refreshed by tools/qa/pin_refresh.py: dock status fixtures accept a
     # withheld tile only when the dock capsule states the launcher sentence;
     # main.cpp changes, digest and blob id re-measured
+    # Pin refreshed by tools/qa/pin_refresh.py: withheld status marker is
+    # composed as one token in main.cpp; digest and blob id re-measured
     "prototype/classic/main.cpp":
-        "9da4bdff843775d67abf58042cc495b48c93a56f65c25da14f49020becc3356d",
+        "11211b5395c73bb84c7ae062890b8131826409f1540f53f139503b78eeed2d59",
 }
 MAIN_CPP_GIT_BLOB_SHA1 = {
     # Pin refreshed by tools/qa/pin_refresh.py: the integration head rewrote
@@ -392,7 +394,9 @@ MAIN_CPP_GIT_BLOB_SHA1 = {
     # Pin refreshed by tools/qa/pin_refresh.py: dock status fixtures accept a
     # withheld tile only when the dock capsule states the launcher sentence;
     # main.cpp changes, digest and blob id re-measured
-    "prototype/classic/main.cpp": "09b42c85f0ad23e558ceaeb9acb4f9e0a437cb3b",
+    # Pin refreshed by tools/qa/pin_refresh.py: withheld status marker is
+    # composed as one token in main.cpp; digest and blob id re-measured
+    "prototype/classic/main.cpp": "026a1701f14e17d6a0219078b47cc951b391b210",
 }
 
 

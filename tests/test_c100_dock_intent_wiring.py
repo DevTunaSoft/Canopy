@@ -305,8 +305,11 @@ MAIN_CPP_SHA256 = {
     # Pin refreshed by tools/qa/pin_refresh.py: dock population bridge and
     # withheld-tile log: main.cpp publishes canopyDockPopulation and states
     # each withheld tile; Main.qml asks that bridge instead of the launcher
+    # Pin refreshed by tools/qa/pin_refresh.py: dock status fixtures accept a
+    # withheld tile only when the dock capsule states the launcher sentence;
+    # main.cpp changes, digest and blob id re-measured
     "prototype/classic/main.cpp":
-        "df61e144b99e08f96dce4cf10ce49bbe68be3edd3bfef359f997c580972b1297",
+        "9da4bdff843775d67abf58042cc495b48c93a56f65c25da14f49020becc3356d",
 }
 MAIN_CPP_GIT_BLOB_SHA1 = {
     # Pin refreshed by tools/qa/pin_refresh.py: the integration head rewrote
@@ -386,7 +389,10 @@ MAIN_CPP_GIT_BLOB_SHA1 = {
     # Pin refreshed by tools/qa/pin_refresh.py: dock population bridge and
     # withheld-tile log: main.cpp publishes canopyDockPopulation and states
     # each withheld tile; Main.qml asks that bridge instead of the launcher
-    "prototype/classic/main.cpp": "7fa9ac185372cc9b6d6a05c20e11fc9c681cfe81",
+    # Pin refreshed by tools/qa/pin_refresh.py: dock status fixtures accept a
+    # withheld tile only when the dock capsule states the launcher sentence;
+    # main.cpp changes, digest and blob id re-measured
+    "prototype/classic/main.cpp": "09b42c85f0ad23e558ceaeb9acb4f9e0a437cb3b",
 }
 
 

@@ -11384,13 +11384,13 @@ int main(int argc, char *argv[]) {
             if (statusCase && !findDockTile(window->contentItem(), name)) {
                 if (!withheldStatusStated(window, &dockPopulation, name)) {
                     qCritical().noquote()
-                        << name.toUpper()
-                        << "_DOCK_FIXTURE_FAIL: withheld tile is not stated";
+                        << (name.toUpper()
+                            + QStringLiteral("_DOCK_FIXTURE_FAIL: withheld tile is not stated"));
                     return false;
                 }
                 qInfo().noquote()
-                    << name.toUpper()
-                    << "_DOCK_STATUS_FIXTURE_PASS: withheld, reason named on the dock capsule";
+                    << (name.toUpper()
+                        + QStringLiteral("_DOCK_STATUS_FIXTURE_PASS: withheld, reason named on the dock capsule"));
                 QTimer::singleShot(0, &app, &QCoreApplication::quit);
                 return true;
             }

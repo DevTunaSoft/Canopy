@@ -310,8 +310,13 @@ MAIN_CPP_SHA256 = {
     # main.cpp changes, digest and blob id re-measured
     # Pin refreshed by tools/qa/pin_refresh.py: withheld status marker is
     # composed as one token in main.cpp; digest and blob id re-measured
+    # Pin refreshed by tools/qa/pin_refresh.py: A refused settings target must
+    # publish no argv: the panel reads one element as the control-centre home,
+    # so an unknown row opened the home page instead of refusing. Only
+    # toVariantMap's argv shaping changed; no display, QML or approved-art
+    # byte.
     "prototype/classic/main.cpp":
-        "11211b5395c73bb84c7ae062890b8131826409f1540f53f139503b78eeed2d59",
+        "a2432fd7fbfcbdac5f01339eb25d57ca9d56d160769baaff07b189ea011c1f87",
 }
 MAIN_CPP_GIT_BLOB_SHA1 = {
     # Pin refreshed by tools/qa/pin_refresh.py: the integration head rewrote
@@ -396,7 +401,12 @@ MAIN_CPP_GIT_BLOB_SHA1 = {
     # main.cpp changes, digest and blob id re-measured
     # Pin refreshed by tools/qa/pin_refresh.py: withheld status marker is
     # composed as one token in main.cpp; digest and blob id re-measured
-    "prototype/classic/main.cpp": "026a1701f14e17d6a0219078b47cc951b391b210",
+    # Pin refreshed by tools/qa/pin_refresh.py: A refused settings target must
+    # publish no argv: the panel reads one element as the control-centre home,
+    # so an unknown row opened the home page instead of refusing. Only
+    # toVariantMap's argv shaping changed; no display, QML or approved-art
+    # byte.
+    "prototype/classic/main.cpp": "fa2e75b5cdb02dc0fe07fac3e412f56a3c7816ed",
 }
 
 

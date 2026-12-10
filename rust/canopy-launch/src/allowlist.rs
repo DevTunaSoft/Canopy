@@ -101,6 +101,12 @@ pub const CANDIDATE_IDS: [(&str, &[&str]); 8] = [
 ];
 
 /// The approved labels, in table order.
+///
+/// No product caller: the dock asks per label through [`candidates`], and the
+/// launcher never needs the list itself. `tests/parity.rs` and
+/// `tests/decision_matrix.rs` enumerate the table through this, which is why it
+/// stays public — it is the tests' subject, not an API promise. Delete it with
+/// them if they ever stop needing the list.
 #[must_use]
 pub fn dock_tiles() -> &'static [&'static str] {
     &DOCK_TILES

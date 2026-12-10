@@ -1,26 +1,41 @@
-//! A shadow of the Classic dock launch allowlist and its refusal sentences.
-//! Not product code yet, and not a source of truth.
+//! The Classic dock's launch table and its activation fold.
 //!
-//! This crate is the smallest honest slice of the question: *can the Classic
-//! dock's launch allowlist and its refusal sentences live in Rust as the one
-//! source?*
+//! # Who reads this crate
 //!
-//! **What this crate is today.** A shadow. The authoritative table is still
-//! `prototype/classic/SystemAppLauncher.cpp` and the authoritative sentences are
-//! still `prototype/classic/DockRefusalText.cpp`. The opt-in build reads the
-//! table through the C face; no product caller consumes `decide()` or
-//! `launch_plan()` yet. `tests/parity.rs`
-//! parses those two C++ files and fails when this crate disagrees with them, so
-//! the shadow cannot drift and cannot be mistaken for the original: it is
-//! mechanically pinned *to* the original, not beside it.
+//! Two entries are on the product path in the default (`CANOPY_RUST_LAUNCH=ON`)
+//! build, and each has exactly one C++ caller:
 //!
-//! The point of writing it is not to have a Rust copy. It is to find out what a
-//! migration would cost, by building the thing that would have to exist and then
-//! measuring what it takes to make anything actually call it. That measurement is
-//! in `README.md`; the short version is that there is no FFI boundary in this
-//! repository at all, and creating one is the whole cost.
+//! * [`candidates`] — through `canopy_launch_candidates()`, called by
+//!   `SystemAppLauncher::candidatesFor()` (`prototype/classic/SystemAppLauncher.cpp`).
+//!   The C++ literal beside it is not compiled into an ON build.
+//! * [`activation_plan`] — through `canopy_launch_activation_plan()`, called by
+//!   `canopy::dock::decide()` (`prototype/classic/DockActivation.cpp`), which
+//!   `main.cpp` calls for every dock click. The C++ mirror is compiled only in
+//!   an OFF build.
 //!
-//! Delete this crate, or promote it — do not leave it here.
+//! Everything else here is a **validated shadow with no product caller yet**.
+//! That is a stated state, not an accident: `tests/export_callers.rs` reads
+//! `canopy_launch.h` and the product C++ and fails when an export has neither a
+//! product caller nor a documented entry in its `PROBE_ONLY` list, so a new
+//! export cannot arrive unclassified and a deleted caller cannot leave one
+//! behind. Each entry in that list names the caller it is waiting for.
+//!
+//! The plan module ([`launch_plan`], C entry `canopy_launch_plan()`) is the
+//! migration target for `SystemAppLauncher::refusalFor()`. It cannot take that
+//! job today: `parse_presence` refuses an id outside the label's closed table
+//! row ([`PlanError::IdOutsideRow`]), and the product's answer also admits
+//! capability entries discovered through the MIME registry, which have no row.
+//! The fake-GIO subject PR that widens the sheet to capability ids is its
+//! caller; until then the probe is the only caller and the allowlist in
+//! `tests/export_callers.rs` says so.
+//!
+//! The refusal renderers ([`launch_sentence`], [`focus_sentence`], [`token`])
+//! are pinned sentence-for-sentence to `prototype/classic/DockRefusalText.cpp`
+//! by `tests/parity.rs`; that file is the product's composer for the launch
+//! path, so these are mirrors by construction rather than an independent truth.
+//!
+//! Deleting the C++ mirror is the last step, not a step this crate may take by
+//! itself.
 
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
@@ -33,10 +48,10 @@ pub mod plan;
 pub mod refusal;
 
 pub use activation::{
-    activation_plan, addressable_window, is_running, resolve_intent, surface, ActivationError,
-    ActivationFacts, ActivationPlan, Backend, Cause, Intent, LaunchAttempt, PreviewState,
-    PreviewVisibility, Raise, ReadBack, Resolution, Surface, Verification, WindowFact,
-    ACTIVATION_TILES, MAX_FACT_LINES, MAX_FACT_LINE_BYTES, MAX_TILE_BYTES, MAX_WINDOW_ID,
+    activation_plan, addressable_window, is_running, surface, ActivationError, ActivationFacts,
+    ActivationPlan, Backend, Cause, Intent, LaunchAttempt, PreviewState, PreviewVisibility, Raise,
+    ReadBack, Resolution, Surface, Verification, WindowFact, ACTIVATION_TILES, MAX_FACT_LINES,
+    MAX_FACT_LINE_BYTES, MAX_TILE_BYTES, MAX_WINDOW_ID,
 };
 pub use allowlist::{candidates, dock_tiles, CANDIDATE_IDS};
 pub use decide::{decide, Availability, Decision, Presence};

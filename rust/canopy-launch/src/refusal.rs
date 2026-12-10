@@ -88,6 +88,13 @@ pub fn launch_sentence(label: &str, refusal: Refusal) -> String {
 }
 
 /// The one sentence the intent gate's refusal earns, naming the tile.
+///
+/// No product caller. The shell renders these sentences from
+/// `DockRefusalText::activationRefusal()` (`prototype/classic/main.cpp`), and
+/// the activation fold renders its own from a `Cause`; this copy exists because
+/// `tests/parity.rs` pins it sentence-for-sentence to that C++ file, so the two
+/// cannot drift. It is a mirror of live product text, not an independent truth:
+/// delete it when `DockRefusalText.cpp` goes, not before.
 #[must_use]
 pub fn focus_sentence(label: &str, refusal: FocusRefusal) -> String {
     match refusal {

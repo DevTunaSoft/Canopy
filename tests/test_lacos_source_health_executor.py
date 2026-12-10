@@ -447,8 +447,7 @@ class SourceHealthExecutorTests(unittest.TestCase):
         self._rewrite_journal(state="CLEAN")
         shutil.rmtree(self.root / "staging")
         (self.root / "staging").mkdir()
-        second = ex2.prepare()
-        self.assertTrue(second.ok, second.reasons)
+        second = self._prepared(ex2)
         degraded = ex2.evaluate(second.token)
         self.assertEqual("DEGRADED", degraded.state)
         pointer = _pointer(self.root)
@@ -481,10 +480,7 @@ class SourceHealthExecutorTests(unittest.TestCase):
         fresh_root.mkdir()
         ex3 = executor.SourceHealthExecutor(fresh_root, self.catalog,
                                             expected_index_digest=self.digest)
-        first = ex3.prepare()
-        self.assertTrue(first.ok, first.reasons)
-        published = ex3.evaluate(first.token)
-        self.assertTrue(published.ok, published.reasons)
+        first, published = self._published(ex3)
         self.assertIsNone(_read_doc(fresh_root / JOURNAL)["previous_pointer_digest"])
         rolled3 = ex3.rollback(first.token)
         self.assertTrue(rolled3.ok, rolled3.reasons)
@@ -555,8 +551,7 @@ class SourceHealthExecutorTests(unittest.TestCase):
         def forge(name, document):
             document["guest_executed"] = True
         ex2 = self._second_executor("forged", attestation_mutator=forge)
-        first = ex2.prepare()
-        self.assertTrue(first.ok, first.reasons)
+        first = self._prepared(ex2)
         result = ex2.evaluate(first.token)
         self.assertEqual("BLOCKED", result.status)
         self.assertIn("guest-execution-claimed", result.reasons)
@@ -573,8 +568,7 @@ class SourceHealthExecutorTests(unittest.TestCase):
             document["observer"] = "synthetic"
             document["evidence_class"] = "guest-readonly"
         ex3 = self._second_executor("mismatch", attestation_mutator=mismatch)
-        first3 = ex3.prepare()
-        self.assertTrue(first3.ok, first3.reasons)
+        first3 = self._prepared(ex3)
         blocked = ex3.evaluate(first3.token)
         self.assertIn("invalid-attestation", blocked.reasons)
 
@@ -808,8 +802,7 @@ class SourceHealthExecutorTests(unittest.TestCase):
         first, _ = self._published()
         rolled = self.ex.rollback(first.token)
         self.assertTrue(rolled.ok, rolled.reasons)
-        next_run = self.ex.prepare()
-        self.assertTrue(next_run.ok, next_run.reasons)
+        next_run = self._prepared()
         self.assertEqual("COLLECTED", next_run.state)
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
@@ -907,8 +900,7 @@ class SourceHealthExecutorTests(unittest.TestCase):
         self.assertIn("no-transaction", recovered.reasons)
         self.assertFalse((self.root / LOCK).exists())
         self.assertFalse((self.root / JOURNAL).exists())
-        follow_up = self._fresh().prepare()
-        self.assertTrue(follow_up.ok, follow_up.reasons)
+        follow_up = self._prepared(self._fresh())
         self.assertTrue((self.root / JOURNAL).exists())
 
     def test_25_live_owner_lock_is_never_rotated(self):
@@ -1055,10 +1047,7 @@ class SourceHealthExecutorTests(unittest.TestCase):
         self.assertNotIn("previous_pointer_digest", pointer_before)
         retained_before, ex2 = (_tree_digest(self.root / "health"),
                                 self._second_executor("2", observation_count=3))
-        second = ex2.prepare()
-        self.assertTrue(second.ok, second.reasons)
-        second_publish = ex2.evaluate(second.token)
-        self.assertTrue(second_publish.ok, second_publish.reasons)
+        second, second_publish = self._published(ex2)
         rolled = ex2.rollback(second.token)
         self.assertTrue(rolled.ok, rolled.reasons)
         self.assertEqual("ROLLED_BACK", rolled.state)

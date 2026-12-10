@@ -25,14 +25,14 @@ The gate is behavioural: reverting the ranking turn in the overlay to a plain
 catalogue-order filter makes ``test_overlay_and_model_agree_on_every_query``
 fail on the "term" row, with no source text asserted.
 
-Two differences are measured rather than assumed, and are reported, not
-"fixed" here:
+Two differences between the two sides are measured here rather than assumed,
+and are reported, not "fixed" in this change:
 
-* the overlay's key is ``toLowerCase`` (its frozen search contract); the
-  model's is ``toCaseFolded``.  Where those fold differently the *match sets*
-  differ, so the table is built from fold-equivalent text and the comparison is
-  about order.  ``test_known_fold_divergence_is_named_not_silent`` states the
-  divergence in both directions so neither side can change it quietly.
+* the overlay's key is JS ``toLowerCase`` (its frozen search contract); the
+  model's is ``toCaseFolded``.  ``test_non_ascii_titles_agree_with_the_model``
+  asks both sides about non-ASCII titles and fails if they stop agreeing, and
+  ``test_final_sigma_match_divergence_is_named`` states the one query where
+  they already disagree (a word-final ς) so neither side can move it quietly.
 * ``LauncherModel::MaxResults`` (64) truncates the model's list; the grid shows
   every match.  ``test_result_cap_is_a_prefix_not_parity`` pins that boundary
   above 64 matches.
@@ -366,7 +366,7 @@ def _rows(payload: dict, name: str) -> dict:
 
 
 class LauncherRankingContractTests(unittest.TestCase):
-    """Source-free checks on the shared table itself."""
+    """Checks that need no compiled probe: the table, and its referent."""
 
     def test_table_covers_the_defect_and_both_rejections(self):
         keys = [query.strip().casefold() for query in QUERIES

@@ -645,56 +645,45 @@ class GeometryTests(unittest.TestCase):
 # Classification of a log slice, exercised by sourcing the script.
 # ---------------------------------------------------------------------------
 class ClassifyTests(unittest.TestCase):
-    def test_files_preview_passes(self):
-        self.assertEqual(classify_matrix()["files_refusal"],
-                         ("PASS", "preview", "none"))
-
-    def test_no_line_is_silent_and_never_a_pass(self):
-        self.assertEqual(classify_matrix()["empty"], ("SILENT", "-", "no_line_for_tile"))
-
-    def test_another_tiles_line_is_misattributed(self):
-        self.assertEqual(classify_matrix()["browser_line_as_files"],
-                         ("MISATTRIBUTED", "Browser", "line_belongs_to_Browser"))
-
-    def test_settings_activation_line_is_a_panel(self):
-        self.assertEqual(classify_matrix()["settings"], ("PASS", "panel", "none"))
-
-    def test_photos_refusal_passes(self):
-        self.assertEqual(classify_matrix()["photos"],
-                         ("PASS", "refused:unavailable", "none"))
-
-    def test_terminal_launch_passes(self):
-        self.assertEqual(classify_matrix()["terminal"], ("PASS", "launched", "none"))
-
-    def test_a_detail_suffix_does_not_change_the_outcome(self):
+    # One row per former method: the label it reported under, the matrix key it
+    # read, and the (status, actual, reason) triple the classifier must return.
+    CLASSIFY_ROWS = (
+        ("test_files_preview_passes", "files_refusal",
+         ("PASS", "preview", "none")),
+        ("test_no_line_is_silent_and_never_a_pass", "empty",
+         ("SILENT", "-", "no_line_for_tile")),
+        ("test_another_tiles_line_is_misattributed", "browser_line_as_files",
+         ("MISATTRIBUTED", "Browser", "line_belongs_to_Browser")),
+        ("test_settings_activation_line_is_a_panel", "settings",
+         ("PASS", "panel", "none")),
+        ("test_photos_refusal_passes", "photos",
+         ("PASS", "refused:unavailable", "none")),
+        ("test_terminal_launch_passes", "terminal",
+         ("PASS", "launched", "none")),
         # The product writes the detail on the same line (#1185), so the
         # outcome must be read from its own field, never from the last token.
-        self.assertEqual(classify_matrix()["files_preview_opened"],
-                         ("PASS", "preview", "none"))
+        ("test_a_detail_suffix_does_not_change_the_outcome", "files_preview_opened",
+         ("PASS", "preview", "none")),
+        ("test_trash_location_refusal_passes", "trash",
+         ("PASS", "refused:no_trash_location", "none")),
+        ("test_a_valid_but_unexpected_outcome_is_wrong_not_passed", "unexpected",
+         ("WRONG", "launched", "category_mismatch")),
+        ("test_a_foreign_line_does_not_become_evidence", "foreign",
+         ("SILENT", "-", "no_line_for_tile")),
+        ("test_a_lookalike_tile_name_never_becomes_this_tiles_evidence", "near_miss",
+         ("MISATTRIBUTED", "Mail", "line_belongs_to_Mail")),
+        ("test_an_outcome_outside_the_vocabulary_is_wrong_not_a_pass",
+         "not_a_vocabulary_token",
+         ("WRONG", "refused:", "outcome_not_in_vocabulary")),
+        ("test_a_malformed_activation_line_is_not_evidence", "wrong_shape",
+         ("SILENT", "-", "no_line_for_tile")),
+    )
 
-    def test_trash_location_refusal_passes(self):
-        self.assertEqual(classify_matrix()["trash"],
-                         ("PASS", "refused:no_trash_location", "none"))
-
-    def test_a_valid_but_unexpected_outcome_is_wrong_not_passed(self):
-        self.assertEqual(classify_matrix()["unexpected"],
-                         ("WRONG", "launched", "category_mismatch"))
-
-    def test_a_foreign_line_does_not_become_evidence(self):
-        self.assertEqual(classify_matrix()["foreign"],
-                         ("SILENT", "-", "no_line_for_tile"))
-
-    def test_a_lookalike_tile_name_never_becomes_this_tiles_evidence(self):
-        self.assertEqual(classify_matrix()["near_miss"],
-                         ("MISATTRIBUTED", "Mail", "line_belongs_to_Mail"))
-
-    def test_an_outcome_outside_the_vocabulary_is_wrong_not_a_pass(self):
-        self.assertEqual(classify_matrix()["not_a_vocabulary_token"],
-                         ("WRONG", "refused:", "outcome_not_in_vocabulary"))
-
-    def test_a_malformed_activation_line_is_not_evidence(self):
-        self.assertEqual(classify_matrix()["wrong_shape"],
-                         ("SILENT", "-", "no_line_for_tile"))
+    def test_each_log_slice_is_classified_as_its_row_says(self):
+        matrix = classify_matrix()
+        for label, key, expected in self.CLASSIFY_ROWS:
+            with self.subTest(label):
+                self.assertEqual(matrix[key], expected)
 
 
 class VerdictTests(unittest.TestCase):

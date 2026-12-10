@@ -1288,6 +1288,14 @@ FocusScope {
                 id: notificationRow
                 objectName: "canopyNotificationRow"
                 required property var modelData
+                // The row's position, declared as a required property on
+                // purpose: a delegate that declares ANY required property
+                // stops receiving the implicit `index` context property, so
+                // the dismiss handler below read an undefined index and threw
+                // ReferenceError on every click - the control was focusable,
+                // announced, and inert. Declaring it keeps dismissRow() able
+                // to name the row it is about to remove.
+                required property int index
                 width: rows.width - 6
                 height: 66
                 radius: 12

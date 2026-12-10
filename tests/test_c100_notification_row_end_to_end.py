@@ -106,6 +106,7 @@ _PROBE = r"""
 #include <QJSValue>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QMouseEvent>
 #include <QQmlComponent>
 #include <QQmlContext>
 #include <QQmlEngine>
@@ -166,6 +167,20 @@ static QVariant evalOn(QObject *scope, const QString &expression)
         return QVariant();
     }
     return value;
+}
+
+// A real pointer press and release, delivered through QQuickWindow's own
+// mouse path - the same entry point a person's click takes.
+static void clickAt(QQuickWindow &window, const QPoint &point)
+{
+    QMouseEvent press(QEvent::MouseButtonPress, QPointF(point),
+                      window.mapToGlobal(point), Qt::LeftButton,
+                      Qt::LeftButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(&window, &press);
+    QMouseEvent release(QEvent::MouseButtonRelease, QPointF(point),
+                        window.mapToGlobal(point), Qt::LeftButton,
+                        Qt::NoButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(&window, &release);
 }
 
 static void pump(int rounds)
@@ -296,6 +311,20 @@ int main(int argc, char **argv)
         pump(6);
         out("DISMISS_CALLED " + QString(dismissed ? "1" : "0"));
         report(centre, item, "DISMISSED_");
+    }
+
+    if (mode == "dismiss-control") {
+        // The button the person actually clicks, not the function behind it:
+        // its handler is where the row's index is read.
+        QQuickItem *button = findNamed(item, "canopyNotificationDismissButton");
+        out("DISMISS_CONTROL_FOUND " + QString(button ? "1" : "0"));
+        if (button) {
+            const QPointF clickPoint = button->mapToScene(
+                QPointF(button->width() / 2.0, button->height() / 2.0));
+            clickAt(window, clickPoint.toPoint());
+            pump(8);
+            report(centre, item, "DISMISSED_");
+        }
     }
     return 0;
 }
@@ -836,6 +865,24 @@ class QmlRowTests(unittest.TestCase):
         self.assertEqual(values["AFTER_ITEM_COUNT"], "1", output[-2000:])
         self.assertEqual(values["DISMISSED_ITEM_COUNT"], "0")
         self.assertEqual(values["DISMISSED_LIST_COUNT"], "0")
+
+    def test_qml_dismiss_through_the_rows_own_control_removes_the_row(self):
+        """The control a person clicks, not the function behind it.
+
+        The row delegate declares ``required property var modelData``. A
+        delegate that declares ANY required property stops receiving the
+        implicit ``index`` context property, so the dismiss handler read an
+        undefined index, threw ``ReferenceError: index is not defined`` and
+        the button did nothing: focusable, announced, and inert. A pointer is
+        what a person uses, so a pointer is what this drives.
+        """
+        values, output = _run_qml(self._host_payload(), "dismiss-control")
+        self.assertEqual(values["DISMISS_CONTROL_FOUND"], "1", output[-2000:])
+        self.assertEqual(values["AFTER_ITEM_COUNT"], "1")
+        self.assertNotIn("ReferenceError", output)
+        self.assertEqual(values["DISMISSED_ITEM_COUNT"], "0", output[-2000:])
+        self.assertEqual(values["DISMISSED_ROW_COUNT"], "0")
+        self.assertEqual(values["DISMISSED_STATE"], "all-dismissed")
 
     def test_centre_delegate_draws_the_arrival_time(self):
         qml = CENTRE_QML.read_text(encoding="utf-8")

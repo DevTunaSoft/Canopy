@@ -137,6 +137,11 @@ canopy::launch::Sheet sheetFor(const QString &dockName, bool enabled)
     canopy::launch::Sheet sheet;
     const QStringList approved = SystemAppLauncher::candidatesFor(dockName);
     sheet.rowNamed(!approved.isEmpty()).launcher(enabled).entrySupported(true);
+    // A disabled launcher's reason is "disabled" whatever the machine holds, so
+    // the sheet says that and asks the registry nothing -- the same order the
+    // fold had, and the same number of GIO calls.
+    if (!enabled)
+        return sheet;
     bool anyUsable = false;
     for (const QString &id : approved) {
         const QByteArray utf8 = id.toUtf8();
@@ -146,7 +151,13 @@ canopy::launch::Sheet sheetFor(const QString &dockName, bool enabled)
         const bool shown = g_app_info_should_show(G_APP_INFO(info)) != FALSE;
         g_object_unref(info);
         sheet.row(utf8.toStdString(), shown);
-        anyUsable = anyUsable || shown;
+        // The first shown id is the destination; the fold never looked further,
+        // and probing the rest would both cost a query and change the order of
+        // the GIO calls the fixture pins.
+        if (shown) {
+            anyUsable = true;
+            break;
+        }
     }
     // The registry is consulted only when the approved ids produced nothing
     // usable -- the same laziness the fold had before it moved. A fixed id that

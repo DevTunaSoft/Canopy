@@ -132,8 +132,14 @@ QVector<CapabilityObservation> observeCapability(const QString &dockName)
 // registry's entries for the tile's kind. One gather serves the answer, the
 // launch and the dock's offered/withheld question, so the three cannot be asking
 // about different facts.
-canopy::launch::Sheet sheetFor(const QString &dockName, bool enabled)
+// `resolved` optionally hands back the entry the row pass actually resolved, so
+// a launch can start the very entry the decision saw instead of looking it up a
+// second time. The caller owns the reference.
+canopy::launch::Sheet sheetFor(const QString &dockName, bool enabled,
+                               GDesktopAppInfo **resolved = nullptr)
 {
+    if (resolved != nullptr)
+        *resolved = nullptr;
     canopy::launch::Sheet sheet;
     const QStringList approved = SystemAppLauncher::candidatesFor(dockName);
     sheet.rowNamed(!approved.isEmpty()).launcher(enabled).entrySupported(true);
@@ -149,7 +155,11 @@ canopy::launch::Sheet sheetFor(const QString &dockName, bool enabled)
         if (!info)
             continue;  // absent: the sheet says nothing about it
         const bool shown = g_app_info_should_show(G_APP_INFO(info)) != FALSE;
-        g_object_unref(info);
+        if (shown && resolved != nullptr) {
+            *resolved = info;  // the caller launches this entry and unrefs it
+        } else {
+            g_object_unref(info);
+        }
         sheet.row(utf8.toStdString(), shown);
         // The first shown id is the destination; the fold never looked further,
         // and probing the rest would both cost a query and change the order of
@@ -185,10 +195,11 @@ canopy::launch::Sheet sheetFor(const QString &dockName, bool enabled)
 }
 
 // The one answer a click may act on, for this process's opt-in state.
-canopy::launch::Answer decideLaunch(const QString &dockName, bool enabled)
+canopy::launch::Answer decideLaunch(const QString &dockName, bool enabled,
+                                   GDesktopAppInfo **resolved = nullptr)
 {
     return canopy::launch::refuse(dockName.toUtf8().toStdString(),
-                                  sheetFor(dockName, enabled));
+                                  sheetFor(dockName, enabled, resolved));
 }
 
 SystemAppLauncher::Refusal refusalOf(int code)
@@ -552,13 +563,17 @@ bool SystemAppLauncher::launch(const QString &dockName) const {
     // session's own answer for the tile's kind. A present entry that fails to
     // start is the answer, never a reason to try the next program - the plan has
     // already decided which program this click means.
-    const canopy::launch::Answer answer = decideLaunch(dockName, m_enabled);
+    GDesktopAppInfo *resolved = nullptr;
+    const canopy::launch::Answer answer = decideLaunch(dockName, m_enabled, &resolved);
     if (!answer.produced || answer.code != static_cast<int>(canopy::launch::Verdict::None)
             || answer.id.empty()) {
+        if (resolved != nullptr)
+            g_object_unref(resolved);
         qWarning() << "CANOPY_APP_LAUNCH_UNAVAILABLE:" << dockName;
         return false;
     }
-    GDesktopAppInfo *info = g_desktop_app_info_new(answer.id.c_str());
+    GDesktopAppInfo *info = resolved != nullptr ? resolved
+                                                : g_desktop_app_info_new(answer.id.c_str());
     if (!info) {
         // The entry the plan named is gone from the registry since it was read.
         qWarning() << "CANOPY_APP_LAUNCH_UNAVAILABLE:" << dockName;
@@ -605,13 +620,17 @@ bool SystemAppLauncher::launchUri(const QString &dockName, const QString &uri) c
     // Same answer and same rule as launch(): the plan names the one program this
     // click means, and a present entry that fails is never followed by another.
     const QByteArray target = decision.normalized.toUtf8();
-    const canopy::launch::Answer answer = decideLaunch(dockName, m_enabled);
+    GDesktopAppInfo *resolved = nullptr;
+    const canopy::launch::Answer answer = decideLaunch(dockName, m_enabled, &resolved);
     if (!answer.produced || answer.code != static_cast<int>(canopy::launch::Verdict::None)
             || answer.id.empty()) {
+        if (resolved != nullptr)
+            g_object_unref(resolved);
         qWarning() << "CANOPY_APP_LAUNCH_UNAVAILABLE:" << dockName;
         return false;
     }
-    GDesktopAppInfo *info = g_desktop_app_info_new(answer.id.c_str());
+    GDesktopAppInfo *info = resolved != nullptr ? resolved
+                                                : g_desktop_app_info_new(answer.id.c_str());
     if (!info) {
         qWarning() << "CANOPY_APP_LAUNCH_UNAVAILABLE:" << dockName;
         return false;

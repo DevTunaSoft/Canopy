@@ -239,8 +239,10 @@ class AllowlistIsOneProgramBySourceTests(unittest.TestCase):
         cpp = SYSTEM_LAUNCHER.read_text(encoding="utf-8")
         self.assertIn("bool SystemAppLauncher::launch(const QString &dockName) const",
                       cpp)
-        self.assertIn("g_app_info_launch(\n            G_APP_INFO(info), nullptr, "
-                      "nullptr, &error);", cpp)
+        # One launch call, argument-less; indented by its enclosing lambda.
+        self.assertRegex(cpp,
+                         r"g_app_info_launch\(\s*G_APP_INFO\(info\), nullptr,\s*"
+                         r"nullptr, &error\);")
         marker = cpp.index('QStringLiteral("Settings"), {')
         block = cpp[marker:cpp.index("}}", marker)]
         found = tuple(re.findall(r'QStringLiteral\("([^"]+\.desktop)"\)', block))

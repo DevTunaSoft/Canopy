@@ -41,6 +41,37 @@ public:
     // refusalFor()/launch(), which add no input of their own.
     static QStringList candidatesFor(const QString &dockName);
 
+    // The tile's capability fallback: what the session itself offers for the
+    // kind of program the tile names.
+    //
+    // A label whose fixed ids this image does not ship may still have a real
+    // destination. The label asks for it through a capability declared here in
+    // code - one role MIME type and one desktop category, both literals - and
+    // GIO answers with the entries the desktop registry already holds. No
+    // caller-supplied label, id, path, command or MIME type reaches the
+    // lookup, so this is the same closed boundary as the fixed table, stated
+    // as "what kind of program" instead of "which vendor's id".
+    //
+    // The pair is not invented: tools/qa/guest_click_round.sh checks a refusal
+    // against exactly it (intent_handler(): an entry must both register the
+    // content type and declare the category), because a mail client registers
+    // text/calendar to write .ics files while its Categories name Network and
+    // Email.
+    //
+    // Order for a label that has a capability: the fixed ids in table order,
+    // then the session's own default entry for the type when it declares the
+    // category, then the remaining registered entries in GIO's order. First
+    // resolvable wins, and launch never falls through to a second program.
+    static QStringList capabilityCandidates(const QString &dockName);
+
+    // The label a capability-resolved entry's window belongs to, by executable
+    // basename or desktop-id stem; empty when no label claims the token, or
+    // when two do. The compiled token tables in main.cpp cannot name an id
+    // this image invented, so the window observer asks this after they miss;
+    // without it a launched calendar would be a window the dock could never
+    // raise.
+    static QString capabilityAppForToken(const QString &token);
+
     // The same answer, for QML. Every surface that explains why a tile did
     // not start reads this instead of guessing from a boolean: `canLaunch()`
     // is false for "not installed", "launching is off" and "no entry support",

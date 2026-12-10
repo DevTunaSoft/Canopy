@@ -165,8 +165,9 @@ canopy::launch::Sheet sheetFor(const QString &dockName, bool enabled)
 // The one answer a click may act on, for this process's opt-in state.
 canopy::launch::Answer decideLaunch(const QString &dockName, bool enabled)
 {
-    return canopy::launch::refuse(dockName.toUtf8().toStdString(),
-                                  sheetFor(dockName, enabled));
+    const canopy::launch::Sheet sheet = sheetFor(dockName, enabled);
+    qWarning() << "SHEETDEBUG" << dockName << QString::fromStdString(sheet.text());
+    return canopy::launch::refuse(dockName.toUtf8().toStdString(), sheet);
 }
 
 SystemAppLauncher::Refusal refusalOf(int code)

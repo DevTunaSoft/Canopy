@@ -78,6 +78,7 @@ COMPOSER_CPP_PATH = CLASSIC / "DockRefusalText.cpp"
 
 sys.path.insert(0, str(ROOT))
 from canopy_features.system.launch_allowlist import parse_table  # noqa: E402
+from tests.qml_source_support import element_block  # noqa: E402
 
 # The dock-tile blob pin has one owner: ``test_classic_dock_frozen``. Declaring
 # a second constant here would add a pin the audit does not know about, and the
@@ -1699,6 +1700,30 @@ class DockPopulationPolicyTests(HostSourceContract):
         # The wording is the one truth table's, not a second copy in QML.
         self.assertIn("canopyDockPopulation.withheldSentence(name)", self.qml)
         self.assertIn('objectName: "canopyDockWithheldPopup"', self.qml)
+
+    def test_the_withheld_capsule_shows_focus_with_a_visible_token(self):
+        """A capsule a keyboard user can land on must show that it is focused.
+
+        Measured at b4f16a9f in a real QQmlEngine offscreen at 1920x1080: Tab
+        reaches canopyDockWithheldAffordance, but its only focus cue was the
+        surface edge token #e1faffff, widened from 1px to 2px - 1.30:1 against
+        the capsule fill #c1deed (the dock tile's focus ring measures 4.03:1
+        on the same surface). The focused branch now takes the token
+        DockTile.qml already uses for the same job; this gate reads both files
+        so the capsule cannot drift back to a focus-blind border.
+        """
+        capsule = element_block(self.qml, "canopyDockWithheldAffordance")
+        tile = (CLASSIC / "DockTile.qml").read_text(encoding="utf-8")
+        # The focus state is bound, not decorative: the colour follows
+        # activeFocus instead of being constant in both states.
+        self.assertIn("border.color: dockWithheldAffordance.activeFocus",
+                      capsule)
+        for token in ('"#496b82"', '"#aac9f2ff"'):
+            with self.subTest(token=token):
+                self.assertIn(token, capsule)
+                # The same approved/dark pair the dock tiles use, so the two
+                # control classes cannot grow two different focus colours.
+                self.assertIn(token, tile)
 
     def test_the_shell_states_each_withheld_tile_in_its_log(self):
         cpp = main_cpp()

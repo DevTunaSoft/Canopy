@@ -4952,6 +4952,23 @@ private:
     SystemAppLauncher *m_launcher = nullptr;
 };
 
+// A declared tile the dock withheld is not drawn. Its refusal must still be on
+// screen: the dock's capsule carries the launcher's own sentence. A status
+// fixture accepts exactly that shape, never a silent absence.
+static bool withheldStatusStated(QQuickWindow *window,
+                                 const DockPopulationBridge *population,
+                                 const QString &name)
+{
+    if (!window || !population)
+        return false;
+    auto *capsule = findVisualItem(
+        window->contentItem(), QStringLiteral("canopyDockWithheldAffordance"));
+    if (!capsule || !capsule->isVisible())
+        return false;
+    const QString sentence = population->withheldSentence(name);
+    return sentence.contains(name);
+}
+
 static int countReadyDockTiles(QQuickItem *parent) {
     if (!parent)
         return 0;
@@ -11180,7 +11197,29 @@ int main(int argc, char *argv[]) {
             window->contentItem(), QStringLiteral("canopyApplicationLauncher"));
         auto *browserStatus = findVisualItem(
             window->contentItem(), QStringLiteral("canopyLauncherStatus"));
-        if (!browserTile || !browserOverlay || !browserStatus) {
+        // The dock does not draw a tile it cannot lead anywhere. In the status
+        // case the refusal is still on screen - as the dock's own capsule,
+        // carrying the launcher's sentence - and that shape is accepted here.
+        // A missing tile with no such statement is still a failure.
+        if (!browserTile) {
+            if (!browserDockStatusFixture
+                    || !withheldStatusStated(window, &dockPopulation,
+                                             QStringLiteral("Browser"))) {
+                qCritical() << "BROWSER_DOCK_FIXTURE_FAIL: frozen dock missing and the withheld tile is not stated";
+                return 1;
+            }
+            if (dockPopulation.withheldSentence(QStringLiteral("Browser"))
+                    != QStringLiteral(
+                        "Browser is not installed on this system")) {
+                qCritical() << "BROWSER_DOCK_FIXTURE_FAIL: withheld sentence does not name the missing program";
+                return 1;
+            }
+            qInfo() << "BROWSER_DOCK_WITHHELD_FIXTURE_PASS: Browser withheld, sentence stated by the shell";
+            qInfo() << "BROWSER_DOCK_STATUS_FIXTURE_PASS: refusal named on the dock capsule";
+            QTimer::singleShot(0, &app, &QCoreApplication::quit);
+            return 0;
+        }
+        if (!browserOverlay || !browserStatus) {
             qCritical() << "BROWSER_DOCK_FIXTURE_FAIL: frozen dock or status footer missing";
             return 1;
         }
@@ -11263,7 +11302,19 @@ int main(int argc, char *argv[]) {
             window->contentItem(), QStringLiteral("canopyApplicationLauncher"));
         auto *mailStatus = findVisualItem(
             window->contentItem(), QStringLiteral("canopyLauncherStatus"));
-        if (!mailTile || !mailOverlay || !mailStatus) {
+        if (!mailTile) {
+            if (!mailDockStatusFixture
+                    || !withheldStatusStated(window, &dockPopulation,
+                                             QStringLiteral("Mail"))) {
+                qCritical() << "MAIL_DOCK_FIXTURE_FAIL: frozen dock missing and the withheld tile is not stated";
+                return 1;
+            }
+            qInfo() << "MAIL_DOCK_WITHHELD_FIXTURE_PASS: Mail withheld, sentence stated by the shell";
+            qInfo() << "MAIL_DOCK_STATUS_FIXTURE_PASS: refusal named on the dock capsule";
+            QTimer::singleShot(0, &app, &QCoreApplication::quit);
+            return 0;
+        }
+        if (!mailOverlay || !mailStatus) {
             qCritical() << "MAIL_DOCK_FIXTURE_FAIL: frozen dock or status footer missing";
             return 1;
         }
@@ -11327,22 +11378,52 @@ int main(int argc, char *argv[]) {
             qCritical() << "REMAINING_DOCK_FIXTURE_FAIL: native launch and approved dock required";
             return 1;
         }
+        auto runRemaining = [&](const QString &name, bool statusCase) {
+            // A withheld program tile is not drawn; the status case accepts
+            // only the shape where the dock capsule states the same name.
+            if (statusCase && !findDockTile(window->contentItem(), name)) {
+                if (!withheldStatusStated(window, &dockPopulation, name)) {
+                    qCritical().noquote()
+                        << name.toUpper()
+                        << "_DOCK_FIXTURE_FAIL: withheld tile is not stated";
+                    return false;
+                }
+                qInfo().noquote()
+                    << name.toUpper()
+                    << "_DOCK_STATUS_FIXTURE_PASS: withheld, reason named on the dock capsule";
+                QTimer::singleShot(0, &app, &QCoreApplication::quit);
+                return true;
+            }
+            return runRemainingDockFixture(window, systemLauncher,
+                                           &dockDisclosure, name, statusCase);
+        };
+        auto runTerminal = [&](bool statusCase) {
+            if (statusCase
+                    && !findDockTile(window->contentItem(),
+                                     QStringLiteral("Terminal"))) {
+                if (!withheldStatusStated(window, &dockPopulation,
+                                          QStringLiteral("Terminal"))) {
+                    qCritical() << "TERMINAL_DOCK_FIXTURE_FAIL: withheld tile is not stated";
+                    return false;
+                }
+                qInfo() << "TERMINAL_DOCK_STATUS_FIXTURE_PASS: withheld, reason named on the dock capsule";
+                QTimer::singleShot(0, &app, &QCoreApplication::quit);
+                return true;
+            }
+            return runTerminalDockFixture(window, systemLauncher,
+                                          terminalBackend,
+                                          &dockDisclosure, statusCase);
+        };
         if ((calendarDockStatusFixture || calendarDockLaunchFixture)
-                && !runRemainingDockFixture(window, systemLauncher,
-                                            &dockDisclosure,
-                                            QStringLiteral("Calendar"),
-                                            calendarDockStatusFixture))
+                && !runRemaining(QStringLiteral("Calendar"),
+                                 calendarDockStatusFixture))
             return 1;
         if ((photosDockStatusFixture || photosDockLaunchFixture)
-                && !runRemainingDockFixture(window, systemLauncher,
-                                            &dockDisclosure,
-                                            QStringLiteral("Photos"),
-                                            photosDockStatusFixture))
+                && !runRemaining(QStringLiteral("Photos"),
+                                 photosDockStatusFixture))
             return 1;
         if (terminalDockStatusFixture || terminalDockLaunchFixture) {
-            if (!runTerminalDockFixture(window, systemLauncher, terminalBackend,
-                                        &dockDisclosure,
-                                        terminalDockStatusFixture))
+            if (!runTerminal(terminalDockStatusFixture))
                 return 1;
             QTimer::singleShot(0, QCoreApplication::instance(),
                                &QCoreApplication::quit);

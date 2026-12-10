@@ -75,6 +75,7 @@ class ClassicMailDockIntegrationTests(unittest.TestCase):
             "--self-test-mail-dock-status",
             "--self-test-mail-dock-fixture",
             "MAIL_DOCK_STATUS_FIXTURE_PASS",
+            "MAIL_DOCK_WITHHELD_FIXTURE_PASS",
             "MAIL_DOCK_LAUNCH_FIXTURE_PASS",
             "MAIL_DOCK_FIXTURE_FAIL: unknown action accepted",
             "MAIL_DOCK_FIXTURE_FAIL: refusal not visible to user",

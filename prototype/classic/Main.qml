@@ -594,6 +594,14 @@ ApplicationWindow {
         anchors.rightMargin: 8
         anchors.verticalCenter: dock.verticalCenter
         height: canopyTheme.barHeight
+        // The capsule is laid out from the dock's left edge and the dock sits
+        // at the centre of a window that is allowed to be 720px wide. At that
+        // minimum the pill's implicit width runs past the window's left edge
+        // (measured x=-26 at 720x480), so the leading characters of the label
+        // were cut off. It now takes only the room that exists - 8px inside
+        // the window, 8px from the dock - and the label elides its tail, so
+        // the leading text is never the part that is lost.
+        width: Math.min(implicitWidth, Math.max(0, dock.x - 16))
         leftPadding: 12
         rightPadding: 12
         topPadding: 0
@@ -650,6 +658,9 @@ ApplicationWindow {
         }
         contentItem: Label {
             text: dockWithheldAffordance.text
+            // At the 720px minimum the capsule is narrower than its label; the
+            // tail is elided rather than the leading edge being clipped.
+            elide: Text.ElideRight
             color: canopyApprovedMode ? "#2f4f69" : "#f7f5eb"
             font.pixelSize: 13
             font.weight: Font.Medium

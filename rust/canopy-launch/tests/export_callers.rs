@@ -25,6 +25,11 @@ use std::path::{Path, PathBuf};
 const PRODUCT: &[(&str, &str)] = &[
     ("canopy_launch_candidates", "SystemAppLauncher.cpp"),
     ("canopy_launch_activation_plan", "DockActivation.cpp"),
+    // The launch-refusal decision: `canopy::launch::refuse()` builds the sheet
+    // and hands it over, and `SystemAppLauncher::refusalFor()` reads the answer.
+    // It is the one owner of the refusal; the C++ fold beside it is compiled
+    // only in an OFF build and only into the probe that compares the two.
+    ("canopy_launch_plan", "DockLaunchRefusal.cpp"),
     // `canopy::dock::decisions()` is the product-side shim; `decision` is what
     // the shipped dock asks, and the counter is how a probe proves the boundary
     // was crossed. The shim itself is probe-serving, which is stated here so it
@@ -35,24 +40,15 @@ const PRODUCT: &[(&str, &str)] = &[
 
 /// The exports with no product caller, and the caller each is waiting for.
 ///
-/// These are not forgotten: the launch-refusal decision is still
-/// `SystemAppLauncher::refusalFor()` in C++, and the reason these entries
-/// cannot take that job yet is written down with them.
+/// These are not forgotten: each reason names the caller it waits for, so a
+/// probe-only export is a stated state rather than a silent corpse.
 const PROBE_ONLY: &[(&str, &str)] = &[
     (
         "canopy_launch_decide_with_hidden",
         "one label in, one code and one id out; superseded as a product shape by \
-         canopy_launch_plan() and blocked on the same capability-id widening. \
-         RustLaunchProbe.cpp is its only caller.",
-    ),
-    (
-        "canopy_launch_plan",
-        "the migration target for SystemAppLauncher::refusalFor(). It cannot \
-         take that job yet: parse_presence rejects an id outside the label's \
-         closed row (PlanError::IdOutsideRow), and refusalFor also admits \
-         capability entries found through the MIME registry, which have no row. \
-         The fake-GIO subject PR that widens the sheet to capability ids is its \
-         product caller; RustLaunchProbe.cpp is its only caller until then.",
+         canopy_launch_plan(), which the shipped launcher now calls. It survives \
+         for the historical \"visibility wins\" fold and RustLaunchProbe.cpp is \
+         its only caller.",
     ),
     (
         "canopy_launch_candidates_reads",
@@ -104,9 +100,15 @@ fn declared_exports(header: &str) -> Vec<String> {
 }
 
 /// The shipped C++: everything under `prototype/classic/` except the test tree
-/// and the OFF-build mirror, which is compiled only when the Rust entry is
-/// absent and so cannot be a caller in the default build.
+/// and the OFF-build mirrors, which are compiled only when the Rust entry is
+/// absent and so cannot be callers in the default build.
 fn product_sources(root: &Path) -> Vec<(PathBuf, String)> {
+    const MIRRORS: [&str; 4] = [
+        "DockActivationMirror.cpp",
+        "DockActivationMirror.h",
+        "SystemAppLauncherRefusalMirror.cpp",
+        "SystemAppLauncherRefusalMirror.h",
+    ];
     let mut out = Vec::new();
     let mut stack = vec![root.join("prototype/classic")];
     while let Some(dir) = stack.pop() {
@@ -123,7 +125,7 @@ fn product_sources(root: &Path) -> Vec<(PathBuf, String)> {
             }
             let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
             let shipped = name.ends_with(".cpp") || name.ends_with(".h");
-            if !shipped || name == "DockActivationMirror.cpp" || name == "DockActivationMirror.h" {
+            if !shipped || MIRRORS.contains(&name) {
                 continue;
             }
             out.push((path.clone(), read(&path)));

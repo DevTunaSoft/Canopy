@@ -449,7 +449,12 @@ MERGED_SHA256 = {
         # Old pin (origin/integration/canopy-plasma6-20261127): e7129673d1c58718024299da5e19b3092befc157193a15751507c28245cafffa
         # Old pin (before the activation fold moved to canopy::dock::decide):
         # 0ee9fa1a23c96ae04ef1ff2b27e2981ef5218985cd0319441b6a3041c9eeb0d8
-        "a95737e8c6aedb0ed868e1d8e435d7d345a2410d37db55e906f4a6705cfe54be",
+        # Old pin (before the launch refusal moved to canopy_launch_plan):
+        # a95737e8c6aedb0ed868e1d8e435d7d345a2410d37db55e906f4a6705cfe54be
+        # The launch-refusal decision left SystemAppLauncher.cpp for
+        # rust/canopy-launch; main.cpp now asks the launcher for the sentence
+        # instead of composing it, which is the whole of this digest's change.
+        "01d89a0fe844f66cecabd3ed171aafa7084e1a47d21f28a0b7bde78f2bb05bea",
     "tests/test_native_display_contract.py":
         "440118874a8c53a8817d2f161101b97d5e717b1eb1a1e9b6c0f4cd3e15e24432",
     "scratch/native_host_wiring/canonical_vectors.json":

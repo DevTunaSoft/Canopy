@@ -1,0 +1,17 @@
+The one-owner flip, C++ side.
+Edit: prototype/classic/SystemAppLauncherRefusalMirror.cpp, one character in the
+compiled-out mirror's token: "not-installed" -> "not-instaled". This file is
+NOT compiled into canopy-classic-spike in a CANOPY_RUST_LAUNCH=ON build.
+
+$ ./canopy-rust-launch-refusal-probe
+FAIL Browser the Rust answer and the C++ mirror disagree
+     rust:   produced=1 code=1 token=not-installed id= sentence=Browser is not installed on this system
+     mirror: produced=1 code=1 token=not-instaled id= sentence=Browser is not installed on this system
+     rust:   produced=1 code=1 token=not-installed id= sentence=Mail is not installed on this system
+     mirror: produced=1 code=1 token=not-instaled id= sentence=Mail is not installed on this system
+     rust:   produced=1 code=1 token=not-installed id= sentence=Files is not installed on this system
+
+Thirteen rows of the corpus disagreed and the probe exits 1: the mirror is the
+probe's comparison arm, so the comparison still has teeth. The shipped binary
+does not contain this file, which is why the change is invisible to the product
+and visible only here.

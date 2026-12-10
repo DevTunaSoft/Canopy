@@ -1,0 +1,9 @@
+PASS capability, no row: offered                          code=0 token=available     id=org.kde.korganizer.desktop
+PASS capability of the wrong kind: not installed          code=1 token=not-installed id=-
+PASS capability hidden: not installed (existing answer)   code=1 token=not-installed id=-
+PASS row hidden: present but hidden                       code=4 token=hidden        id=-
+PASS row entry outranks the capability                    code=0 token=available     id=org.gnome.Calendar.desktop
+PASS disabled: opt-in outranks the capability             code=2 token=disabled      id=-
+PASS unsupported: the build cannot see entries            code=3 token=unsupported   id=-
+PASS unapproved label: not installed                      code=1 token=not-installed id=-
+PASS launch refusal: 14412 worlds, Rust and the C++ mirror agree

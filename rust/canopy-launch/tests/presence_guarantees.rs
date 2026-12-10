@@ -33,7 +33,7 @@ fn kind_name(kind: Presence) -> &'static str {
 }
 
 /// The decision when exactly `id` has `kind` and every other entry is absent.
-fn one(label: &str, id: &str, kind: Presence) -> Decision {
+fn one<'a>(label: &str, id: &'a str, kind: Presence) -> Decision<'a> {
     decide(label, Availability::Enabled, |probe| {
         if probe == id {
             kind

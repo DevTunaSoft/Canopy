@@ -1,0 +1,22 @@
+The one-owner flip, Rust side.
+Edit: rust/canopy-launch/src/refusal.rs, one character in the NotInstalled
+byte-string literal: "not-installed\0" -> "not-instaled\0". Nothing else changed.
+
+$ cargo test --locked   (rust/canopy-launch)
+test result: FAILED. 34 passed; 1 failed
+---- plan::tests::an_unsatisfied_capability_is_the_refusal_the_old_entry_answered
+assertion `left == right` failed: "@+text/calendar;Network,Email;out;thunderbird.desktop\n"
+  left: "not-instaled"
+ right: "not-installed"
+
+$ ctest -R canopy-rust-launch-refusal-probe  (after a clean of the Rust target dir)
+FAIL capability of the wrong kind: not installed          code=1 token=not-instaled  id=-
+FAIL capability hidden: not installed (existing answer)   code=1 token=not-instaled  id=-
+FAIL unapproved label: not installed                      code=1 token=not-instaled  id=-
+FAIL Calendar the Rust answer and the C++ mirror disagree
+FAIL Calendar the Rust answer and the C++ mirror disagree
+FAIL Photos the Rust answer and the C++ mirror disagree
+     sheet:  FAIL launch refusal: 16 disagreement(s) over 14412 worlds
+
+Six documented rows and sixteen rows of the corpus disagreed, and the probe
+exits 1. The C++ side was not edited.

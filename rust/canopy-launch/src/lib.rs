@@ -2,40 +2,42 @@
 //!
 //! # Who reads this crate
 //!
-//! Two entries are on the product path in the default (`CANOPY_RUST_LAUNCH=ON`)
-//! build, and each has exactly one C++ caller:
+//! Three entries are on the product path in the default
+//! (`CANOPY_RUST_LAUNCH=ON`) build, and each has exactly one C++ caller:
 //!
 //! * [`candidates`] — through `canopy_launch_candidates()`, called by
 //!   `SystemAppLauncher::candidatesFor()` (`prototype/classic/SystemAppLauncher.cpp`).
 //!   The C++ literal beside it is not compiled into an ON build.
+//! * [`launch_plan`] — through `canopy_launch_plan()`, called by
+//!   `canopy::launch::refuse()` (`prototype/classic/DockLaunchRefusal.cpp`),
+//!   which `SystemAppLauncher::refusalFor()` calls for every refusal the dock
+//!   asks about. The C++ fold is compiled only in an OFF build, and only into
+//!   the probe that compares the two (`SystemAppLauncherRefusalMirror.cpp`).
 //! * [`activation_plan`] — through `canopy_launch_activation_plan()`, called by
 //!   `canopy::dock::decide()` (`prototype/classic/DockActivation.cpp`), which
 //!   `main.cpp` calls for every dock click. The C++ mirror is compiled only in
 //!   an OFF build.
 //!
-//! Everything else here is a **validated shadow with no product caller yet**.
+//! Everything else here is either reached from one of those three entries or a
+//! **validated shadow with no product caller yet**.
 //! That is a stated state, not an accident: `tests/export_callers.rs` reads
 //! `canopy_launch.h` and the product C++ and fails when an export has neither a
 //! product caller nor a documented entry in its `PROBE_ONLY` list, so a new
 //! export cannot arrive unclassified and a deleted caller cannot leave one
 //! behind. Each entry in that list names the caller it is waiting for.
 //!
-//! The plan module ([`launch_plan`], C entry `canopy_launch_plan()`) is the
-//! migration target for `SystemAppLauncher::refusalFor()`. It cannot take that
-//! job today: `parse_presence` refuses an id outside the label's closed table
-//! row ([`PlanError::IdOutsideRow`]), and the product's answer also admits
-//! capability entries discovered through the MIME registry, which have no row.
-//! The fake-GIO subject PR that widens the sheet to capability ids is its
-//! caller; until then the probe is the only caller and the allowlist in
-//! `tests/export_callers.rs` says so.
+//! The plan module ([`launch_plan`], C entry `canopy_launch_plan()`) models the
+//! whole question `SystemAppLauncher::refusalFor()` asks: one sheet carries the
+//! label's closed row and the entries the desktop registry offers for the tile's
+//! kind ([`crate::plan::CapabilityFact`]), so the capability fallback that makes
+//! the Calendar tile work is part of the answer rather than a second owner
+//! beside it.
 //!
 //! The refusal renderers ([`launch_sentence`], [`focus_sentence`], [`token`])
 //! are pinned sentence-for-sentence to `prototype/classic/DockRefusalText.cpp`
-//! by `tests/parity.rs`; that file is the product's composer for the launch
-//! path, so these are mirrors by construction rather than an independent truth.
-//!
-//! Deleting the C++ mirror is the last step, not a step this crate may take by
-//! itself.
+//! by `tests/parity.rs`. The launch family is now read from this crate on the
+//! product path, so that file is the OFF build's renderer for it; the intent
+//! gate's family is still composed there and this crate mirrors it.
 
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
@@ -53,10 +55,12 @@ pub use activation::{
     ReadBack, Resolution, Surface, Verification, WindowFact, ACTIVATION_TILES, MAX_FACT_LINES,
     MAX_FACT_LINE_BYTES, MAX_TILE_BYTES, MAX_WINDOW_ID,
 };
-pub use allowlist::{candidates, dock_tiles, CANDIDATE_IDS};
-pub use decide::{decide, Availability, Decision, Presence};
-pub use plan::{
-    launch_plan, parse_presence, LaunchPlan, PlanError, PresenceKind, PresenceLine, MAX_ID_BYTES,
-    MAX_LABEL_BYTES, MAX_PRESENCE_LINES,
+pub use allowlist::{candidates, capability, dock_tiles, Capability, CANDIDATE_IDS, CAPABILITIES};
+pub use decide::{
+    decide, decide_with_capabilities, Availability, CapabilityFact, Decision, Presence,
 };
-pub use refusal::{focus_sentence, launch_sentence, token, FocusRefusal, Refusal};
+pub use plan::{
+    launch_plan, parse_sheet, LaunchPlan, PlanError, PresenceKind, PresenceLine, Sheet,
+    MAX_CAPABILITY_FIELD_BYTES, MAX_ID_BYTES, MAX_LABEL_BYTES, MAX_PRESENCE_LINES,
+};
+pub use refusal::{focus_sentence, launch_sentence, token, token_c, FocusRefusal, Refusal};

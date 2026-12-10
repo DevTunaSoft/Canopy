@@ -3,10 +3,9 @@
  * `canopy_rust_launch`, which only exists when CMake's CANOPY_RUST_LAUNCH is ON.
  *
  * Six functions: decide one label (naming the entries this session hides, or
- * passing NULL for none), build one validated plan from a single presence
- * sheet, resolve one dock click from a single fact sheet, list the ids the
- * table may start for it, explain the last failure, and count the reads this
- * thread made.
+ * passing NULL for none), build one validated plan from a single sheet, resolve
+ * one dock click from a single fact sheet, list the ids the table may start for
+ * it, explain the last failure, and count the reads this thread made.
  * They answer with the table's own answer; none of them launches anything, and
  * a panic inside any of them is caught here and reported as -1 rather than
  * allowed to abort the shell. The read counter is a diagnostic for the opt-in
@@ -70,23 +69,38 @@ typedef struct canopy_launch_refusal {
  * When the answer is CANOPY_LAUNCH_HIDDEN the program is present and this
  * session excludes it; a caller must not describe that as not installed.
  *
- * No product caller: SystemAppLauncher::refusalFor() still answers this
- * question in C++. See tests/export_callers.rs for the named unblock. */
+ * No product caller: the shipped launcher asks canopy_launch_plan() instead,
+ * which states the same facts as a sheet and also carries the capability
+ * channel. See tests/export_callers.rs for the named unblock. */
 int canopy_launch_decide_with_hidden(const char *label, int enabled,
                                      int supported, const char *installed,
                                      const char *hidden,
                                      canopy_launch_refusal *out, char *id_out,
                                      size_t id_cap);
 
-/* Build one validated launch plan from a single presence sheet.
+/* Build one validated launch plan from a single sheet.
  *
- *   presence    one NUL-terminated string. Each non-empty line is either
- *               "+<desktop-id>" (the resolver found it and the session shows
- *               it) or "-<desktop-id>" (the resolver found it and the session
- *               hides it). A blank line states nothing. There is deliberately
- *               no second, optional list: naming one id twice is an error, so
- *               "visible and hidden at once" cannot be expressed. NULL is an
- *               argument failure, never an empty sheet.
+ *   presence    one NUL-terminated string. Each non-empty line is one fact, in
+ *               one of two shapes:
+ *
+ *                 "+<desktop-id>"   the resolver found it and the session
+ *                                   shows it
+ *                 "-<desktop-id>"   the resolver found it and the session
+ *                                   hides it
+ *                 "@<+|-><mime>;<categories>;<out|row>;<desktop-id>"
+ *                                   the desktop registry offers it for the
+ *                                   kind of program this label names
+ *
+ *               A capability line's <mime> is the role type the label declares
+ *               (SystemAppLauncher.cpp asks for it through the registry);
+ *               <categories> is what the entry itself declares, comma
+ *               separated, or `-` for none; <row> is `out` for an id no table
+ *               row names. A clause whose <mime> the label does not declare, or
+ *               whose id does belong to the row, is refused: the vocabulary is
+ *               closed and one id is one fact. A blank line states nothing.
+ *               There is deliberately no second, optional list: naming one id
+ *               twice is an error, so "visible and hidden at once" cannot be
+ *               expressed. NULL is an argument failure, never an empty sheet.
  *   out         receives the refusal code and its static token.
  *   id_out      receives the launchable id and a NUL, or just a NUL when the
  *               plan may not launch. id_cap must be non-zero.
@@ -95,10 +109,15 @@ int canopy_launch_decide_with_hidden(const char *label, int enabled,
  *
  * Returns 0 on success, -1 when no plan was produced: a null pointer, a
  * non-UTF-8 argument, a sheet that names an id outside the label's row, a
- * duplicate id, a line without a '+'/'-' marker, or an answer/sentence that
- * does not fit its buffer. On -1 out is {-1, "invalid"} and the first byte of
- * both buffers is NUL; no partial plan is ever returned. A panic is caught at
- * the Rust boundary and reported the same way. */
+ * malformed capability clause, a duplicate id, a line without a '+'/'-'
+ * marker, or an answer/sentence that does not fit its buffer. On -1 out is
+ * {-1, "invalid"} and the first byte of both buffers is NUL; no partial plan is
+ * ever returned. A panic is caught at the Rust boundary and reported the same
+ * way.
+ *
+ * This is the shipped dock's launch-refusal decision: SystemAppLauncher.cpp's
+ * refusalFor() builds the sheet and canLaunch(), refusal(), refusalSentence()
+ * and the refusal card all read this one answer. */
 int canopy_launch_plan(const char *label, int enabled, int supported,
                        const char *presence, canopy_launch_refusal *out,
                        char *id_out, size_t id_cap,

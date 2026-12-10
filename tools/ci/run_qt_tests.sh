@@ -247,13 +247,13 @@ RUST_BUILD_TARGETS=""
 RUST_BIN_TESTS=""
 RUST_CTEST_NAMES=""
 if grep -qx 'CANOPY_RUST_LAUNCH:BOOL=ON' "$BUILD_DIR/CMakeCache.txt"; then
-    RUST_BIN_TESTS="canopy-rust-launch-probe canopy-rust-launch-table-probe"
+    RUST_BIN_TESTS="canopy-rust-launch-probe canopy-rust-launch-table-probe canopy-rust-launch-activation-probe canopy-rust-launch-refusal-probe"
     RUST_BUILD_TARGETS=$RUST_BIN_TESTS
     # The two crate tests run `cargo test` through CTest: the crates are their
     # own workspace roots, so the Rust workflow's `cargo test --workspace`
     # cannot reach them and this gate is the only thing that executes them.
     RUST_CTEST_NAMES="$RUST_BIN_TESTS canopy-rust-launch-crate-tests canopy-rust-launch-capi-crate-tests"
-    note "RUST_LAUNCH: CANOPY_RUST_LAUNCH=ON; building the two probes and running both crates' cargo tests"
+    note "RUST_LAUNCH: CANOPY_RUST_LAUNCH=ON; building the four probes and running both crates' cargo tests"
 else
     note "RUST_LAUNCH: CANOPY_RUST_LAUNCH=OFF in CMakeCache.txt; the launch table, its probes and its crate tests are not configured"
 fi
@@ -293,7 +293,13 @@ for test_name in "${QTESTS[@]}" $RUST_BIN_TESTS; do
         "$SOURCE_ROOT/prototype/classic/SingleInstanceGuard.h" \
         "$SOURCE_ROOT/prototype/classic/tests/SingleInstanceGuardTest.cpp" \
         "$SOURCE_ROOT/prototype/classic/tests/RustLaunchProbe.cpp" \
-        "$SOURCE_ROOT/prototype/classic/tests/RustLaunchTableProbe.cpp"; do
+        "$SOURCE_ROOT/prototype/classic/tests/RustLaunchTableProbe.cpp" \
+        "$SOURCE_ROOT/prototype/classic/tests/DockActivationProbe.cpp" \
+        "$SOURCE_ROOT/prototype/classic/tests/LaunchRefusalProbe.cpp" \
+        "$SOURCE_ROOT/prototype/classic/DockLaunchRefusal.cpp" \
+        "$SOURCE_ROOT/prototype/classic/DockLaunchRefusal.h" \
+        "$SOURCE_ROOT/prototype/classic/SystemAppLauncherRefusalMirror.cpp" \
+        "$SOURCE_ROOT/prototype/classic/SystemAppLauncherRefusalMirror.h"; do
         if [ -f "$input" ] && [ "$input" -nt "$exe" ]; then
             die "$test_name is older than $input; rerun without --no-build"
         fi

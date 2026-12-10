@@ -22,7 +22,7 @@ header no longer declares.
 | `canopy_launch_last_error` | `DockActivation.cpp:255` (`lastError()`) ← `main.cpp:927` | called by product | keep |
 | `canopy_launch_activation_reads` | `DockActivation.cpp:250` (`decisions()`) | called by product, but only to serve the probe | keep; the shim is stated as probe-serving in `tests/export_callers.rs` |
 | `canopy_launch_decide_with_hidden` | `tests/RustLaunchProbe.cpp:35` only | called only by a probe | keep + reason (superseded as a product shape by the plan entry; same unblock) |
-| `canopy_launch_plan` | `tests/RustLaunchProbe.cpp:69` only | called only by a probe | keep + reason (migration target; blocked, see below) |
+| `canopy_launch_plan` | `DockLaunchRefusal.cpp:88` (`canopy::launch::refuse()`), called by `SystemAppLauncher::refusalFor()` / `tileOffered()` / `launch()` / `launchUri()` / `refusalSentence()` | **called by product; the launch-refusal decision's one owner** | keep; see "one owner" below |
 | `canopy_launch_candidates_reads` | `tests/RustLaunchTableProbe.cpp:62` only | called only by a probe, by design | keep + reason (observability proof) |
 | `canopy_launch_decide` | `tests/RustLaunchProbe.cpp:35` only | **called by nothing else; fully subsumed** | **deleted** — `canopy_launch_decide_with_hidden(…, NULL, …)` is the same call |
 
@@ -35,9 +35,10 @@ header no longer declares.
 | `surface` | `ActivationFacts::parse`, `fold` (in-crate); `tests/activation_parity.rs` | in-crate + one test | keep (the fold applies it; the parity test needs it to derive tile→surface) |
 | `is_running` | `app_intent`, `fold` (in-crate) | in-crate | keep |
 | `addressable_window` | `focus_outcome` (in-crate) | in-crate | keep |
-| `decide` | `crate::decide::decide` in `canopy_launch_decide_with_hidden()`; `plan.rs` | reaches a probe only | keep with the plan entry |
-| `launch_plan` | `canopy_launch_plan()` (`capi.rs`) | called only by a probe | keep + reason documented on the item |
-| `parse_presence` | `launch_plan` | reached only from `launch_plan` | keep with the plan entry |
+| `decide` | `crate::decide::decide` in `canopy_launch_decide_with_hidden()`; `plan.rs` | one probe + in-crate | keep with the plan entry |
+| `launch_plan` | `canopy_launch_plan()` (`capi.rs`) | called by product through the C face | keep |
+| `parse_sheet` | `launch_plan` | reached only from `launch_plan` | keep with the plan entry |
+| `capability`, `CAPABILITIES`, `Capability` | `decide.rs`, `parse_sheet`, `tests/parity.rs` | in-crate + one parity test | keep: the closed capability vocabulary the sheet is parsed against |
 | `launch_sentence` | `LaunchPlan::sentence()` | reached only from the plan entry | keep with the plan entry |
 | `token` | `LaunchPlan::token()` | reached only from the plan entry | keep with the plan entry |
 | `dock_tiles` | `tests/parity.rs`, `tests/decision_matrix.rs` | called only by tests | keep + one-line comment: the tests' subject, not an API promise |
@@ -48,22 +49,58 @@ header no longer declares.
 `app_intent()` directly, so the public wrapper was a second, unused entrance to
 the same gate.
 
-## Why `canopy_launch_plan` is kept rather than wired
+## What closed the blocker: the capability channel
 
-It is the intended owner of `SystemAppLauncher::refusalFor()`, and it cannot
-take that job yet:
+The blocker was that `canopy_launch_plan` modelled a strictly smaller question
+than `refusalFor()` asked. `refusalFor()` answers from two sources — the label's
+approved ids, and `capabilityCandidates()`, entries discovered through the MIME
+registry that are **not in the table row** (the Calendar case) — and
+`parse_presence()` rejected exactly those ids as `PlanError::IdOutsideRow`.
 
-* `refusalFor()` (`SystemAppLauncher.cpp:360`) answers from two sources — the
-  label's approved ids, and `capabilityCandidates()`, entries discovered through
-  the MIME registry that are **not in the table row**.
-* `parse_presence()` (`plan.rs:267`) rejects exactly those ids:
-  `PlanError::IdOutsideRow`.
+The sheet now has a second line shape for them. A capability clause is
 
-So the plan entry models a strictly smaller question than the product asks.
-Wiring it today would either drop the capability fallback or require widening the
-sheet — the work the crate's README already assigns to the fake-GIO subject PR.
-Until then the probe is the only caller, and that is stated in the item's doc, in
-`lib.rs`, and in the enforced allowlist.
+    @<+|-><mime>;<categories>;<out|row>;<id>
+
+where the marker is the session's visibility for that entry and the categories
+are the ones the entry itself declares. `parse_sheet()` checks the MIME against
+the label's one declared capability (`allowlist::capability()`), refuses a clause
+whose id *is* in the row (the row channel already states it, and one id may be
+stated once), and hands both channels to `decide_with_capabilities()`. The fold
+is unchanged in shape: row ids in table order first, then capability entries in
+sheet order, hidden-and-row is `HiddenEntry`, hidden-and-capability is filtered
+exactly as `capabilityCandidates()` filtered it (see below), and first destination
+wins.
+
+That asymmetry is deliberate and now written down in `decide.rs` and in the OFF
+build's mirror: a hidden **row** id is presence the session excludes, while a
+hidden **capability** entry never reached the old fold at all, because the gatherer
+dropped it. Preserving the old answer mattered more than making the two channels
+symmetric, and a future change to that is a decision with a test, not a tidy-up.
+
+## The launch-refusal decision now has one owner
+
+| Copy | Where | Status |
+| --- | --- | --- |
+| Rust (live) | `plan.rs` / `canopy_launch_plan()` ← `DockLaunchRefusal.cpp` (`canopy::launch::refuse()`) ← `SystemAppLauncher::refusalFor()`/`tileOffered()`/`launch()`/`launchUri()`/`refusalSentence()` | compiled into the ship, and the only copy that decides |
+| C++ (compiled out) | `SystemAppLauncherRefusalMirror.cpp` | added to `canopy-classic-spike` **only** under `if(NOT CANOPY_RUST_LAUNCH)`, and compiled into `canopy-rust-launch-refusal-probe` so the comparison exists |
+
+`SystemAppLauncher.cpp` no longer decides anything: it gathers the row ids it can
+resolve and the registry's entries for the tile's kind into one sheet, and asks.
+The probe proves it over 14,412 sheets — every presence assignment of every table
+row × every capability world the Calendar tile can be handed × both availability
+arms — comparing code, token, chosen id and sentence, and it scans the shipped
+source for the two properties that make this an ownership swap: the four refusal
+bodies contain no token or sentence literal, and the shipped target's source list
+does not name the mirror.
+
+Both oracles that already existed keep their counts: the activation probe still
+reports 19,512 worlds and 19,525 reads through `canopy_launch_activation_plan`,
+and `tests/parity.rs` still parses every table, sentence and token. The launch
+refusal's own new oracle is `canopy-rust-launch-refusal-probe` at 14,412 worlds,
+plus the capability-shaped cases added to the C face's probe and to the crate's
+presence guarantees. Nothing was removed to make room, and no Python test was
+added: three assertions in two Python modules that pinned the deleted C++ fold
+were rewritten to pin the new boundary, for **+0 counted statements**.
 
 ## C++ / Rust double computation
 
@@ -82,19 +119,28 @@ Verified by configuring the classic tree at this head and reading its
 target that compiles the mirror is `canopy-rust-launch-activation-probe`. The
 #1305 claim holds.
 
-### Launch refusal: still two copies
+### Launch refusal: one owner, verified
 
-| Copy | Where | Status |
-| --- | --- | --- |
-| C++ (live) | `SystemAppLauncher::refusalFor()` + `DockRefusalText.cpp` | compiled into the ship, and the only copy that runs |
-| Rust (shadow) | `plan.rs` / `canopy_launch_plan()` | no product caller; pinned to the C++ by `tests/parity.rs` |
+`SystemAppLauncher::refusalFor()`, `tileOffered()`, `launch()`, `launchUri()` and
+`refusalSentence()` all call `canopy::launch::refuse()` (`DockLaunchRefusal.cpp`),
+which calls `canopy_launch_plan()`. The old C++ fold survives as
+`SystemAppLauncherRefusalMirror.cpp`, added to `canopy-classic-spike` **only**
+inside `if(NOT CANOPY_RUST_LAUNCH)`, and compiled into
+`canopy-rust-launch-refusal-probe` so the comparison still exists.
 
-This is a real double computation, not a mirror compiled out of the ship: the
-C++ copy is what the shipped binary runs. It is **not** removed here — the Rust
-copy cannot express the capability fallback (above), so removing the C++ copy
-would be a behaviour change with no end-to-end witness, and this lane has no VM.
-The unblocking PR is the fake-GIO subject one; until it lands, the state is
-recorded here and enforced as `PROBE_ONLY` rather than left implied.
+Verified three ways, none of which restates the rule:
+
+* `canopy-rust-launch-refusal-probe` drives `refuse()` and `mirrorAnswer()` over
+  14,412 sheets and requires identical code, token, chosen id and sentence;
+* it also reads `SystemAppLauncher.cpp` and fails if any of the four refusal
+  bodies names a token or a sentence, or stops calling the plan, and reads the
+  CMake source lists and fails if the mirror escapes the OFF branch;
+* `tests/export_callers.rs` fails if `canopy_launch_plan` loses its product
+  caller or if the header declares an unclassified export.
+
+The `#1305`-style requirement is satisfied in the same way it was for activation:
+the mirror is not in the shipped target's source list, and the probe that
+compiles it is a different target.
 
 ### Dock click tokens: still composed in `main.cpp`
 

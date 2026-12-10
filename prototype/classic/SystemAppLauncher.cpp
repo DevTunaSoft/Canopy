@@ -8,12 +8,15 @@
 #endif
 
 #include "SystemAppLauncher.h"
+#include "DockLaunchRefusal.h"
+#include "DockRefusalText.h"
 #include "SafeUriOpen.h"
 #ifdef CANOPY_RUST_LAUNCH
-// The opt-in build reads the allowlist from rust/canopy-launch. Only the
-// table call crosses this boundary: the decision, the GIO lookup and the
-// refusal text stay in this file, so CANOPY_RUST_LAUNCH cannot change what a
-// refusal means, only where the closed vocabulary comes from.
+// The opt-in build reads the allowlist from rust/canopy-launch, and asks that
+// crate for the launch-refusal decision through DockLaunchRefusal.h. What stays
+// here is what only this process can observe: which table ids the session
+// resolves, which entries GIO offers for the tile's kind, and the GIO call that
+// starts the one program the plan names.
 #include "canopy_launch.h"
 #endif
 
@@ -61,30 +64,124 @@ bool declaresCategory(const char *categories, const char *category)
     return padded.contains(QByteArray(";") + category + ";");
 }
 
-// Any entry in `ids` that GIO says this session may show. `present` records
-// that at least one entry resolved at all, which is what separates absence
-// from an entry that exists and is excluded from this session.
-bool anyShown(const QStringList &ids, bool *present)
-{
-    for (const QString &id : ids) {
-        const QByteArray utf8 = id.toUtf8();
-        GDesktopAppInfo *info = g_desktop_app_info_new(utf8.constData());
-        if (!info)
-            continue;
-        if (present)
-            *present = true;
-        const bool available = g_app_info_should_show(G_APP_INFO(info));
-        g_object_unref(info);
-        if (available)
-            return true;
-    }
-    return false;
-}
-
 QString desktopIdOf(GAppInfo *info)
 {
     const char *id = g_app_info_get_id(info);
     return id && *id ? QString::fromUtf8(id) : QString();
+}
+
+// Every registry entry this session offers for the tile's kind, as observed
+// facts: the id, the categories the entry itself declares, and whether GIO says
+// this session may show it. Raw on purpose - which of these is a *destination*
+// is the refusal fold's decision, not this query's, so the gatherer states what
+// it saw and nothing more.
+//
+// An id the fixed table already names is not repeated: the table's order is the
+// approved preference, and stating one id twice is what the plan refuses.
+struct CapabilityObservation {
+    QString id;
+    QByteArray categories;
+    bool shown = false;
+};
+
+QVector<CapabilityObservation> observeCapability(const QString &dockName)
+{
+    const CapabilityIntent *intent = intentFor(dockName);
+    if (!intent)
+        return {};
+    const QStringList approved = SystemAppLauncher::candidatesFor(dockName);
+    QVector<CapabilityObservation> observed;
+    auto offer = [&](GAppInfo *info) {
+        const QString id = desktopIdOf(info);
+        if (id.isEmpty() || approved.contains(id))
+            return;
+        for (const CapabilityObservation &seen : observed) {
+            if (seen.id == id)
+                return;
+        }
+        // The kind is read from the entry itself. An id is never parsed into a
+        // claim of kind, because the registry's own statement is the only one
+        // that distinguishes a calendar from a mail client that writes .ics.
+        GDesktopAppInfo *entry = g_desktop_app_info_new(id.toUtf8().constData());
+        if (!entry)
+            return;
+        const char *categories = g_desktop_app_info_get_categories(entry);
+        observed.append(CapabilityObservation{
+            id, QByteArray(categories != nullptr ? categories : ""),
+            g_app_info_should_show(G_APP_INFO(entry)) != FALSE});
+        g_object_unref(entry);
+    };
+    // The session's default handler for the type goes first: it is the entry the
+    // person's own desktop would open for a calendar file.
+    if (GAppInfo *sessionDefault = g_app_info_get_default_for_type(intent->mime, FALSE)) {
+        offer(sessionDefault);
+        g_object_unref(sessionDefault);
+    }
+    // Then everything the registry registers for the type, in its order, which
+    // is the order the desktop itself offers them in.
+    GList *registered = g_app_info_get_all_for_type(intent->mime);
+    for (GList *node = registered; node; node = node->next) {
+        if (node->data)
+            offer(G_APP_INFO(node->data));
+    }
+    g_list_free_full(registered, g_object_unref);
+    return observed;
+}
+
+// The sheet the plan decides from: every row id this session resolved, then the
+// registry's entries for the tile's kind. One gather serves the answer, the
+// launch and the dock's offered/withheld question, so the three cannot be asking
+// about different facts.
+canopy::launch::Sheet sheetFor(const QString &dockName, bool enabled)
+{
+    canopy::launch::Sheet sheet;
+    const QStringList approved = SystemAppLauncher::candidatesFor(dockName);
+    sheet.rowNamed(!approved.isEmpty()).launcher(enabled).entrySupported(true);
+    for (const QString &id : approved) {
+        const QByteArray utf8 = id.toUtf8();
+        GDesktopAppInfo *info = g_desktop_app_info_new(utf8.constData());
+        if (!info)
+            continue;  // absent: the sheet says nothing about it
+        const bool shown = g_app_info_should_show(G_APP_INFO(info)) != FALSE;
+        g_object_unref(info);
+        sheet.row(utf8.toStdString(), shown);
+    }
+    const CapabilityIntent *intent = intentFor(dockName);
+    if (intent) {
+        for (const CapabilityObservation &entry : observeCapability(dockName)) {
+            sheet.capability(entry.id.toUtf8().toStdString(), intent->mime,
+                             entry.categories.toStdString(), entry.shown);
+        }
+    }
+    return sheet;
+}
+
+// The one answer a click may act on, for this process's opt-in state.
+canopy::launch::Answer decideLaunch(const QString &dockName, bool enabled)
+{
+    return canopy::launch::refuse(dockName.toUtf8().toStdString(),
+                                  sheetFor(dockName, enabled));
+}
+
+SystemAppLauncher::Refusal refusalOf(int code)
+{
+    switch (code) {
+    case 0:
+        return SystemAppLauncher::Refusal::None;
+    case 1:
+        return SystemAppLauncher::Refusal::NotInstalled;
+    case 2:
+        return SystemAppLauncher::Refusal::Disabled;
+    case 3:
+        return SystemAppLauncher::Refusal::Unsupported;
+    case 4:
+        return SystemAppLauncher::Refusal::HiddenEntry;
+    default:
+        // -1: no answer was produced. A refused sheet is not a decision, and
+        // "this process cannot determine the registry state" is the only arm
+        // that claims nothing about the machine (see refusalFor()).
+        return SystemAppLauncher::Refusal::Unsupported;
+    }
 }
 
 // The executable basename a resolved entry would run, lowercased: the token a
@@ -146,7 +243,7 @@ void rebuildCapabilityTokens()
     QHash<QString, QString> labelByToken;
     for (const CapabilityIntent &intent : kCapabilityIntents) {
         const QString label = QString::fromLatin1(intent.label);
-        for (const QString &id : SystemAppLauncher::capabilityCandidates(label)) {
+        for (const QString &id : SystemAppLauncher::capabilityTokenIds(label)) {
             QString stem = id;
             if (stem.endsWith(QLatin1String(".desktop")))
                 stem.chop(int(qstrlen(".desktop")));
@@ -284,50 +381,22 @@ QStringList SystemAppLauncher::candidatesFor(const QString &dockName) {
 #endif
 }
 
-QStringList SystemAppLauncher::capabilityCandidates(const QString &dockName)
+QStringList SystemAppLauncher::capabilityTokenIds(const QString &dockName)
 {
 #ifdef CANOPY_HAVE_GIO
     const CapabilityIntent *intent = intentFor(dockName);
     if (!intent)
         return {};
-    // One entry is offered at most once, and an id the fixed table already
-    // names is not repeated: the table's order is the approved preference and
-    // the capability entries follow it.
-    const QStringList approved = candidatesFor(dockName);
+    // The window-attribution vocabulary, not the click's answer: these are the
+    // ids a launched capability entry could run under, which is what the token
+    // table needs so a calendar's window can be raised from its tile. Whether the
+    // tile may start at all is the plan's answer (DockLaunchRefusal.h), so this
+    // filter can only ever name a window, never refuse a click.
     QStringList ids;
-    auto offer = [&](GAppInfo *info) {
-        const QString id = desktopIdOf(info);
-        if (id.isEmpty() || approved.contains(id) || ids.contains(id))
-            return;
-        // The kind is read from the entry itself. An id is never parsed into a
-        // claim of kind, because the registry's own statement is the only one
-        // that distinguishes a calendar from a mail client that writes .ics.
-        GDesktopAppInfo *entry = g_desktop_app_info_new(id.toUtf8().constData());
-        if (!entry)
-            return;
-        const bool shown = g_app_info_should_show(G_APP_INFO(entry));
-        const bool declares = declaresCategory(
-            g_desktop_app_info_get_categories(entry), intent->category);
-        g_object_unref(entry);
-        if (shown && declares)
-            ids.append(id);
-    };
-    // The session's default handler for the type goes first: it is the entry
-    // the person's own desktop would open for a calendar file. It still has to
-    // declare the category, so a mail client that is the default .ics writer
-    // does not become the Calendar tile's destination.
-    if (GAppInfo *sessionDefault = g_app_info_get_default_for_type(intent->mime, FALSE)) {
-        offer(sessionDefault);
-        g_object_unref(sessionDefault);
+    for (const CapabilityObservation &entry : observeCapability(dockName)) {
+        if (entry.shown && declaresCategory(entry.categories.constData(), intent->category))
+            ids.append(entry.id);
     }
-    // Then everything the registry registers for the type, in its order, which
-    // is the order the desktop itself offers them in.
-    GList *registered = g_app_info_get_all_for_type(intent->mime);
-    for (GList *node = registered; node; node = node->next) {
-        if (node->data)
-            offer(G_APP_INFO(node->data));
-    }
-    g_list_free_full(registered, g_object_unref);
     return ids;
 #else
     Q_UNUSED(dockName);
@@ -360,41 +429,46 @@ bool SystemAppLauncher::canLaunch(const QString &dockName) const {
 SystemAppLauncher::Refusal SystemAppLauncher::refusalFor(
         const QString &dockName) const {
 #ifdef CANOPY_HAVE_GIO
-    const QStringList approved = candidatesFor(dockName);
-    // A label the table does not name has no entry that could ever match, and
-    // no capability either: a capability row is keyed by a table label.
-    if (approved.isEmpty())
-        return Refusal::NotInstalled;
-    // Opt-in first, before the desktop database is consulted: a disabled
-    // launcher makes no GIO call at all, and its reason is "disabled" whatever
-    // happens to be installed. Probing here would also make the answer depend
-    // on the machine, which is exactly what this enum exists to avoid. The
-    // capability lookup below is a database read, so it stays behind this.
-    if (!m_enabled)
-        return Refusal::Disabled;
-    // Two different facts share this probe. An entry that does not resolve is
-    // absence; an entry that resolves but that GIO says should not be shown is
-    // presence the session is hiding (NoDisplay, Hidden, an OnlyShowIn that
-    // excludes this desktop). Saying "not installed" for the second one is a
-    // false claim about the machine, so the probe remembers that it saw an
-    // entry and answers HiddenEntry instead of folding both into NotInstalled.
-    //
-    // Order: the tile's approved ids first, then - only when none of them is
-    // usable - what the session itself offers for the tile's kind. A named
-    // vendor entry stays the destination wherever it exists, and the database
-    // is not consulted at all on that path.
-    bool entryPresent = false;
-    if (anyShown(approved, &entryPresent))
-        return Refusal::None;
-    if (anyShown(capabilityCandidates(dockName), &entryPresent))
-        return Refusal::None;
-    return entryPresent ? Refusal::HiddenEntry : Refusal::NotInstalled;
+    // One answer, computed by rust/canopy-launch from the sheet this file
+    // gathers: the row ids this session resolved, then the registry's entries
+    // for the tile's kind. Both of the old C++ sources are stated as facts and
+    // the decision is not made here at all - the OFF build's fold lives in
+    // SystemAppLauncherRefusalMirror.cpp and is compiled only without the Rust
+    // entry, so the shipped path has one owner.
+    const canopy::launch::Answer answer = decideLaunch(dockName, m_enabled);
+    if (!answer.produced) {
+        // A sheet the plan refused is not a decision: this tree cannot say what
+        // the machine holds, and none of the other four arms may be used to say
+        // it. Logged with the plan's own reason so a gatherer bug is visible.
+        qWarning() << "CANOPY_APP_LAUNCH_PLAN_REFUSED:" << dockName
+                   << (canopy::launch::lastError() != nullptr
+                           ? canopy::launch::lastError()
+                           : "");
+        return Refusal::Unsupported;
+    }
+    return refusalOf(answer.code);
 #else
     Q_UNUSED(dockName);
     // Without GIO this build cannot see any desktop entry, so it must not
     // claim the program is missing. It says what it is: unsupported.
     return Refusal::Unsupported;
 #endif
+}
+
+QString SystemAppLauncher::refusalSentence(const QString &dockName) const {
+#ifdef CANOPY_HAVE_GIO
+#ifdef CANOPY_RUST_LAUNCH
+    // The sentence is part of the plan, so the card shows the same words the
+    // token names: one answer, one owner.
+    const canopy::launch::Answer answer = decideLaunch(dockName, m_enabled);
+    if (answer.produced)
+        return QString::fromStdString(answer.sentence);
+#endif
+#endif
+    // No plan (an OFF build, or a refused sheet): the same code through the one
+    // composer this shell already had. Both spellings are pinned to each other
+    // by rust/canopy-launch/tests/parity.rs.
+    return DockRefusalText::launchRefusal(dockName, refusalFor(dockName));
 }
 
 bool SystemAppLauncher::tileOffered(const QString &dockName) const {
@@ -406,15 +480,14 @@ bool SystemAppLauncher::tileOffered(const QString &dockName) const {
     if (approved.isEmpty())
         return false;
     // Opt-in first, for the same reason refusalFor() reads it first: a session
-    // that has not opted in has not surveyed the machine, and its dock keeps
-    // the approved composition. The click says why nothing started.
+    // that has not opted in has not surveyed the machine, and its dock keeps the
+    // approved composition. The click says why nothing started.
     if (!m_enabled)
         return true;
-    if (anyShown(approved, nullptr))
-        return true;
-    // The tile's own capability: a calendar named by the session's registry is
-    // a destination even though no approved vendor id exists.
-    return anyShown(capabilityCandidates(dockName), nullptr);
+    // Offered exactly when the plan names something to start: the same answer
+    // the click will act on, so a tile cannot be drawn that cannot be started.
+    const canopy::launch::Answer answer = decideLaunch(dockName, m_enabled);
+    return answer.produced && answer.code == static_cast<int>(canopy::launch::Verdict::None);
 #else
     Q_UNUSED(dockName);
     // No registry visibility: never hide a tile on ignorance.
@@ -447,54 +520,39 @@ bool SystemAppLauncher::launch(const QString &dockName) const {
         qWarning() << "CANOPY_APP_LAUNCH_REJECTED: unknown dock action";
         return false;
     }
-    // Launch order, and one rule across both passes: a present entry that
-    // fails to start is the answer, never a reason to try the next program.
-    // The capability pass is reached only when nothing approved could be
-    // started, so a named vendor entry still wins wherever it exists.
-    enum class Started { None, Yes, Failed };
-    QString startedId;
-    auto startFirstShown = [&startedId](const QStringList &ids) {
-        for (const QString &id : ids) {
-            const QByteArray utf8 = id.toUtf8();
-            GDesktopAppInfo *info = g_desktop_app_info_new(utf8.constData());
-            if (!info)
-                continue;
-            if (!g_app_info_should_show(G_APP_INFO(info))) {
-                g_object_unref(info);
-                continue;
-            }
-            GError *error = nullptr;
-            const gboolean started = g_app_info_launch(
-                G_APP_INFO(info), nullptr, nullptr, &error);
-            if (error)
-                g_error_free(error);  // Do not expose paths or command lines in logs.
-            g_object_unref(info);
-            startedId = id;
-            return started ? Started::Yes : Started::Failed;
-        }
-        return Started::None;
-    };
-    Started started = startFirstShown(approved);
-    if (started == Started::None)
-        started = startFirstShown(capabilityCandidates(dockName));
-    if (started == Started::Yes) {
-        // A window started from a capability entry may carry an id no compiled
-        // row names. Rebuild the token table now, from the entry that just
-        // started, so the observer can attribute it the moment it appears. An
-        // approved id needs nothing: its tokens are already compiled in, and
-        // the registry is never consulted on that path.
-        if (!approved.contains(startedId) && intentFor(dockName))
-            rebuildCapabilityTokens();
-        qInfo() << "CANOPY_APP_LAUNCH_REQUESTED:" << dockName;
-        return true;
+    // One id, and the plan names it: row ids first in table order, then the
+    // session's own answer for the tile's kind. A present entry that fails to
+    // start is the answer, never a reason to try the next program - the plan has
+    // already decided which program this click means.
+    const canopy::launch::Answer answer = decideLaunch(dockName, m_enabled);
+    if (!answer.produced || answer.code != static_cast<int>(canopy::launch::Verdict::None)
+            || answer.id.empty()) {
+        qWarning() << "CANOPY_APP_LAUNCH_UNAVAILABLE:" << dockName;
+        return false;
     }
-    if (started == Started::Failed) {
-        // Don't automatically launch a different app if a present entry failed.
+    GDesktopAppInfo *info = g_desktop_app_info_new(answer.id.c_str());
+    if (!info) {
+        // The entry the plan named is gone from the registry since it was read.
+        qWarning() << "CANOPY_APP_LAUNCH_UNAVAILABLE:" << dockName;
+        return false;
+    }
+    GError *error = nullptr;
+    const gboolean started = g_app_info_launch(G_APP_INFO(info), nullptr, nullptr, &error);
+    if (error)
+        g_error_free(error);  // Do not expose paths or command lines in logs.
+    g_object_unref(info);
+    if (!started) {
         qWarning() << "CANOPY_APP_LAUNCH_FAILED:" << dockName;
         return false;
     }
-    qWarning() << "CANOPY_APP_LAUNCH_UNAVAILABLE:" << dockName;
-    return false;
+    // A window started from a capability entry may carry an id no compiled row
+    // names. Rebuild the token table now, from the entry that just started, so
+    // the observer can attribute it the moment it appears. An approved id needs
+    // nothing: its tokens are already compiled in.
+    if (!approved.contains(QString::fromUtf8(answer.id.c_str())) && intentFor(dockName))
+        rebuildCapabilityTokens();
+    qInfo() << "CANOPY_APP_LAUNCH_REQUESTED:" << dockName;
+    return true;
 #else
     Q_UNUSED(dockName);
     return false;
@@ -516,49 +574,35 @@ bool SystemAppLauncher::launchUri(const QString &dockName, const QString &uri) c
         qWarning() << "CANOPY_APP_LAUNCH_REJECTED: unknown dock action";
         return false;
     }
-    // Same order and same rule as launch(): approved ids first, then the
-    // session's own answer for the tile's kind, and a present entry that fails
-    // is never followed by a different program.
-    enum class Started { None, Yes, Failed };
+    // Same answer and same rule as launch(): the plan names the one program this
+    // click means, and a present entry that fails is never followed by another.
     const QByteArray target = decision.normalized.toUtf8();
-    auto openFirstShown = [&target](const QStringList &ids) {
-        for (const QString &id : ids) {
-            const QByteArray appId = id.toUtf8();
-            GDesktopAppInfo *info = g_desktop_app_info_new(appId.constData());
-            if (!info)
-                continue;
-            if (!g_app_info_should_show(G_APP_INFO(info))) {
-                g_object_unref(info);
-                continue;
-            }
-            // One-element URI list: GIO receives the validated string as data,
-            // not as a command line, so nothing is shell-interpreted.
-            GList *uris = g_list_append(nullptr, g_strdup(target.constData()));
-            GError *error = nullptr;
-            const gboolean started = g_app_info_launch_uris(
-                G_APP_INFO(info), uris, nullptr, &error);
-            g_list_free_full(uris, g_free);
-            if (error)
-                g_error_free(error);  // Do not expose paths, URIs or command lines.
-            g_object_unref(info);
-            return started ? Started::Yes : Started::Failed;
-        }
-        return Started::None;
-    };
-    Started started = openFirstShown(approved);
-    if (started == Started::None)
-        started = openFirstShown(capabilityCandidates(dockName));
-    if (started == Started::Yes) {
-        qInfo() << "CANOPY_URI_OPEN_REQUESTED:" << dockName << decision.scheme;
-        return true;
+    const canopy::launch::Answer answer = decideLaunch(dockName, m_enabled);
+    if (!answer.produced || answer.code != static_cast<int>(canopy::launch::Verdict::None)
+            || answer.id.empty()) {
+        qWarning() << "CANOPY_APP_LAUNCH_UNAVAILABLE:" << dockName;
+        return false;
     }
-    if (started == Started::Failed) {
-        // Same policy as launch(): never fall through to a different app.
+    GDesktopAppInfo *info = g_desktop_app_info_new(answer.id.c_str());
+    if (!info) {
+        qWarning() << "CANOPY_APP_LAUNCH_UNAVAILABLE:" << dockName;
+        return false;
+    }
+    // One-element URI list: GIO receives the validated string as data, not as a
+    // command line, so nothing is shell-interpreted.
+    GList *uris = g_list_append(nullptr, g_strdup(target.constData()));
+    GError *error = nullptr;
+    const gboolean started = g_app_info_launch_uris(G_APP_INFO(info), uris, nullptr, &error);
+    g_list_free_full(uris, g_free);
+    if (error)
+        g_error_free(error);  // Do not expose paths, URIs or command lines.
+    g_object_unref(info);
+    if (!started) {
         qWarning() << "CANOPY_URI_OPEN_FAILED:" << dockName;
         return false;
     }
-    qWarning() << "CANOPY_APP_LAUNCH_UNAVAILABLE:" << dockName;
-    return false;
+    qInfo() << "CANOPY_URI_OPEN_REQUESTED:" << dockName << decision.scheme;
+    return true;
 #else
     Q_UNUSED(dockName);
     Q_UNUSED(uri);

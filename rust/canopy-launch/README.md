@@ -28,15 +28,16 @@ by default, and with it the classic CMake tree registers `cargo test --locked`
 for this crate and for `../canopy-launch-capi` as the CTest tests
 `canopy-rust-launch-crate-tests` and `canopy-rust-launch-capi-crate-tests`, and for the activation entry too -
 including the three buffer-size refusals and the panic-after-success case.
-`tools/ci/run_qt_tests.sh` builds the two probes and asks ctest for both names,
-so `cargo test --workspace` is not the only thing that runs these tests. Run the
-same tests by hand from this directory:
+`tools/ci/run_qt_tests.sh` builds the four probes (table, plan, activation,
+launch refusal) and asks ctest for all four names, so `cargo test --workspace` is
+not the only thing that runs these tests. Run the same tests by hand from this
+directory:
 
 ```
-cargo test --locked      # 64 tests: 24 unit (table, decide, plan, activation,
+cargo test --locked      # 76 tests: 35 unit (table, decide, plan, activation,
                          # refusal), 11 decision matrix, 11 activation matrix,
                          # 6 activation parity, 5 presence guarantees,
-                         # 5 source-parity, 2 export-caller audit
+                         # 6 source-parity, 2 export-caller audit
 ```
 
 `tests/export_callers.rs` is the audit that keeps this crate honest about what
@@ -48,13 +49,23 @@ each symbol's caller and verdict, is `docs/rust-export-caller-audit-20261210.md`
 
 The plan module (`src/plan.rs`, C entry `canopy_launch_plan()`) is the one
 entry that carries a decision, its id, its token and the sentence that refusal
-earns. It takes a single presence sheet - `+<desktop-id>` for a shown entry,
-`-<desktop-id>` for a present-but-hidden one - so the two-list hybrid that can
-pass `NULL` for `hidden` has no spelling here: one id stated twice is a
-`PlanError`, not a "visibility wins" answer. An id outside the label's closed
-row is refused too, and a plan whose id or sentence does not fit its buffer is
-`-1` rather than half an answer. `tests/parity.rs` pins the sentences to
-`DockRefusalText.cpp`; the plan module's own test pins the hidden sentence to
+earns. It is also the shipped dock's launch refusal now: `SystemAppLauncher.cpp`
+gathers the facts and `DockLaunchRefusal.cpp` asks this entry, so the C++ fold
+that used to answer is compiled only into a tree built without Rust.
+
+It takes a single sheet with two line shapes: `+<desktop-id>` for a shown table
+entry, `-<desktop-id>` for a present-but-hidden one, and
+`@<+|-><mime>;<categories>;<out|row>;<desktop-id>` for an entry the session's
+registry offers for the tile's kind but no table row names - the Calendar case,
+where the approved ids are GNOME's and the image may ship KDE's. So the two-list
+hybrid that can pass `NULL` for `hidden` has no spelling here: one id stated
+twice is a `PlanError`, not a "visibility wins" answer. A row line for an id
+outside the label's closed row is refused, a capability clause must name the one
+role type the label declares, and a clause that restates a row id is refused
+because the row channel already stated it. A plan whose id or sentence does not
+fit its buffer is `-1` rather than half an answer. `tests/parity.rs` pins the
+sentences to `DockRefusalText.cpp` and the capability table to the three copies
+of it; the plan module's own test pins the hidden sentence to
 `LauncherOverlay.qml` and `dock_activation_outcome.py`, and
 `prototype/classic/tests/RustLaunchProbe.cpp` drives the C entry.
 

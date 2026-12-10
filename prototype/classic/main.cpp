@@ -3773,11 +3773,13 @@ static QString activationRefusal(const WindowActivationState &state,
 // when the launcher's own allowlist found no entry at all. Before this, a
 // launcher that was merely not opted in - or had no snap id for an installed
 // program - answered "is not installed", which was false in both cases.
-// The arms live in DockRefusalText so the offline test proves the same strings.
+// The words are the launcher's own now: its answer is the plan's, including the
+// sentence, so this surface cannot compose a second description of the same
+// refusal.
 static QString launchRefusalSentence(const SystemAppLauncher &launcher,
                                      const QString &name)
 {
-    return DockRefusalText::launchRefusal(name, launcher.refusalFor(name));
+    return launcher.refusalSentence(name);
 }
 
 // The remaining approved dock tiles use the same fail-closed intent gate.
@@ -5058,10 +5060,9 @@ public:
     }
 
     Q_INVOKABLE QString withheldSentence(const QString &name) const {
-        return DockRefusalText::launchRefusal(
-            name,
-            m_launcher ? m_launcher->refusalFor(name)
-                       : SystemAppLauncher::Refusal::Unsupported);
+        return m_launcher ? m_launcher->refusalSentence(name)
+                          : DockRefusalText::launchRefusal(
+                                name, SystemAppLauncher::Refusal::Unsupported);
     }
 
 private:

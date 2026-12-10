@@ -72,6 +72,7 @@ target_sources(canopy-classic-spike PRIVATE
 if(TARGET PkgConfig::GIO_UNIX)
     target_compile_definitions(canopy-classic-spike PRIVATE CANOPY_HAVE_GIO=1)
     target_link_libraries(canopy-classic-spike PRIVATE Qt6::Quick Qt6::QuickControls2 PkgConfig::GIO_UNIX)
+    message(STATUS "gio-unix-2.0 dev package present: CANOPY_HAVE_GIO=1 (native app launching compiled)")
 else()
     message(STATUS "gio-unix-2.0 dev package absent: native app launching compiles as a disabled fallback")
     target_link_libraries(canopy-classic-spike PRIVATE Qt6::Quick Qt6::QuickControls2)
@@ -148,6 +149,31 @@ if(Qt6Test_FOUND)
     add_test(NAME canopy-file-manager-backend-test COMMAND canopy-file-manager-backend-test)
     set_tests_properties(canopy-file-manager-backend-test PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endif()
+
+# The real-registry witness for the capability fallback, and the click that
+# proves it. The offline refusal probe compares two folds over synthetic
+# sheets; this one asks the shipped SystemAppLauncher against the desktop
+# registry of the machine it runs on, so "the Calendar tile is refused before a
+# handler is installed and offered and launched after" is a measurement rather
+# than an inference. It is not a CTest: its answer depends on what the image
+# ships, and the two directions are pinned on the guest with --expect=.
+# It is declared here, outside the Rust block, so one target name exists in both
+# arms; the Rust definition and link are added inside the ON block and the
+# mirror is added inside the OFF block below.
+qt_add_executable(canopy-capability-registry-probe
+    tests/CapabilityRegistryProbe.cpp
+    SystemAppLauncher.cpp SystemAppLauncher.h
+    DockLaunchRefusal.cpp DockLaunchRefusal.h
+    DockRefusalText.cpp DockRefusalText.h
+    SafeUriOpen.cpp SafeUriOpen.h
+)
+target_include_directories(canopy-capability-registry-probe PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(canopy-capability-registry-probe PRIVATE Qt6::Core)
+if(TARGET PkgConfig::GIO_UNIX)
+    target_compile_definitions(canopy-capability-registry-probe PRIVATE CANOPY_HAVE_GIO=1)
+    target_link_libraries(canopy-capability-registry-probe PRIVATE PkgConfig::GIO_UNIX)
+endif()
+set_target_properties(canopy-capability-registry-probe PROPERTIES WIN32_EXECUTABLE OFF)
 
 # Rust launch-allowlist boundary. DEFAULT ON, because an option no build path
 # turns on is an option CI never exercises. With it ON the shipped launcher's
@@ -319,6 +345,11 @@ if(CANOPY_RUST_LAUNCH)
     set_target_properties(canopy-rust-launch-table-probe PROPERTIES WIN32_EXECUTABLE OFF)
     add_test(NAME canopy-rust-launch-table-probe COMMAND canopy-rust-launch-table-probe)
 
+    # The real-registry probe's ON arm: it asks the same plan entry the shipped
+    # launcher asks, so its answer on a guest is the answer the dock would give.
+    target_compile_definitions(canopy-capability-registry-probe PRIVATE CANOPY_RUST_LAUNCH=1)
+    target_link_libraries(canopy-capability-registry-probe PRIVATE canopy_rust_launch)
+
     # The crates' own tests. Both are their own workspace root, so the Rust CI
     # job's `cargo test --workspace` in rust/ never sees them and their unit
     # and source-parity tests were executed by nothing. Registering the
@@ -349,6 +380,12 @@ if(NOT CANOPY_RUST_LAUNCH)
     target_sources(canopy-classic-spike PRIVATE
         DockActivationMirror.cpp
         DockActivationMirror.h
+        SystemAppLauncherRefusalMirror.cpp
+        SystemAppLauncherRefusalMirror.h
+    )
+    # The real-registry probe's OFF arm folds through the same mirror the ship
+    # uses, so its answer is the OFF product's answer, not a second fold.
+    target_sources(canopy-capability-registry-probe PRIVATE
         SystemAppLauncherRefusalMirror.cpp
         SystemAppLauncherRefusalMirror.h
     )

@@ -407,23 +407,47 @@ class OpaqueSurfaceTests(unittest.TestCase):
         # The four overlays are FocusScope containers (transparent by nature);
         # each paints an opaque panel card and a scrim whose alpha is written
         # down, so "transparent" is never the surface's own colour.
-        overlays = (
-            ("LauncherOverlay.qml", 6, 586, 600),
-            ("NotificationCenter.qml", 45, 909, 923),
-            ("SettingsPanel.qml", 12, 1235, 1249),
-            ("QuickControlsOverlay.qml", 11, 1123, 1152),
-        )
-        for name, root_line, scrim_line, panel_line in overlays:
+        #
+        # Addressed by content, not by line number. These four used to be
+        # pinned to fixed indices, which meant any insertion above them -- a
+        # section added to the notification centre, say -- turned a passing
+        # contract red without changing a single colour, and the "fix" was to
+        # retype four integers. The anchors below are the declarations
+        # themselves, so a shift is invisible and a change of colour is not.
+        for name, scrim_re, panel_hex in (
+            ("LauncherOverlay.qml", r"^#[0-9a-fA-F]{8}$", "#f3f8fc"),
+            ("NotificationCenter.qml", r"^#[0-9a-fA-F]{8}$", "#f3f8fc"),
+            ("SettingsPanel.qml", r"^#[0-9a-fA-F]{8}$", "#f3f8fc"),
+            ("QuickControlsOverlay.qml", r"^#[0-9a-fA-F]{8}$", "#f3f8fc"),
+        ):
             path = CLASSIC / name
-            self.assertEqual(cited(path, root_line, "FocusScope {").strip(),
-                             "FocusScope {", f"{name} root changed type")
-            scrim = colour_value(path, scrim_line)
-            self.assertRegex(scrim, r"^#[0-9a-fA-F]{8}$",
-                             f"{name}:{scrim_line} must state its scrim alpha")
+            lines = path.read_text(encoding="utf-8").splitlines()
+            roots = [i for i, line in enumerate(lines, 1)
+                     if line.strip() == "FocusScope {" and not line.startswith(" ")]
+            self.assertEqual(len(roots), 1,
+                             f"{name} must have exactly one unindented FocusScope "
+                             f"root, found {len(roots)} at {roots[:6]}")
+
+            scrims = [i for i, line in enumerate(lines, 1)
+                      if re.fullmatch(r'\s*color: "#[0-9a-fA-F]{8}"', line)]
+            self.assertGreaterEqual(len(scrims), 1,
+                                    f"{name} must state its scrim alpha, "
+                                    f"found no eight-digit colour at all")
+            scrim = colour_value(path, scrims[0])
+            self.assertRegex(scrim, scrim_re,
+                             f"{name}:{scrims[0]} must state its scrim alpha")
+
+            panels = [i for i, line in enumerate(lines, 1)
+                      if line.strip() == f'color: "{panel_hex}"']
+            self.assertEqual(len(panels), 1,
+                             f"{name} must declare exactly one opaque panel "
+                             f"card, found {len(panels)} at {panels[:6]}")
+            self.assertLess(scrims[0], panels[0],
+                            f"{name}: the scrim must be declared before its panel")
             self.assertEqual(
-                opaque_hex('"' + colour_value(path, panel_line) + '"',
-                           f"{name}:{panel_line}"),
-                "#f3f8fc")
+                opaque_hex('"' + colour_value(path, panels[0]) + '"',
+                           f"{name}:{panels[0]}"),
+                panel_hex)
 
     def test_evidence_record_cites_the_same_anchors(self):
         # The record and this contract must not drift apart.

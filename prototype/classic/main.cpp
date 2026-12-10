@@ -17,6 +17,7 @@
 #include "NativeHostEventSource.h"
 #include "SingleInstanceGuard.h"
 #include "DockRefusalText.h"
+#include "DockActivation.h"
 
 #include <iostream>
 #include <string>
@@ -871,6 +872,67 @@ private:
     int m_dwellMs = kDefaultDwellMs;
 };
 
+// The dock's one decision, from rust/canopy-launch (DockActivation.cpp).
+//
+// `reportDockFocus()` and `reportRunningDockRefusal()` below are the only two
+// places the shell decides a FOCUS-family click or a running tile's refusal.
+// Both now ask this fold instead of composing a token, a sentence or a
+// companion line themselves: the token, the rendered CANOPY_DOCK_ACTIVATED
+// line, the refusal sentence the card shows and the CANOPY_DOCK_FOCUS_* line
+// all arrive from the one owner. What stays here is what the fold cannot do --
+// read the trusted snapshot, send the activation request, and show the card.
+//
+// `logDockDecision()` appends an observation the fold does not model (a launch
+// window, say) after the token, which is the same one-line shape
+// `logDockActivated()` writes; the fold's own line is written unchanged when
+// there is nothing to add.
+static void logDockDecision(const canopy::dock::Decision &decision,
+                            const QString &detail = QString())
+{
+    QString line = QString::fromStdString(decision.line);
+    if (!detail.isEmpty()) {
+        line += QLatin1Char(' ');
+        line += detail;
+    }
+    qInfo().noquote() << line;
+}
+
+// The companion CANOPY_DOCK_FOCUS_* line, at the severity its own prefix has
+// always carried: a request that was sent is informational, a raise that could
+// not be explained any other way is a warning.
+static void logDockCompanion(const canopy::dock::Decision &decision)
+{
+    if (decision.focusLog.empty())
+        return;
+    const QString line = QString::fromStdString(decision.focusLog);
+    if (line.startsWith(QStringLiteral("CANOPY_DOCK_FOCUS_RAISE_REQUESTED")))
+        qInfo().noquote() << line;
+    else
+        qWarning().noquote() << line;
+}
+
+// What the fold answered is not something this side may invent: a click whose
+// facts it could not fold is reported, not guessed. The arm is unreachable for
+// an approved dock label with a decided intent - the sheet is written from the
+// same facts the gate just used - and it fails closed rather than printing a
+// line it did not earn.
+static bool reportUndecidedClick(const QString &name,
+                                 const SystemAppLauncher &launcher,
+                                 WindowActivationState &state,
+                                 DockDisclosure *disclosure,
+                                 const QString &intent)
+{
+    qWarning().noquote() << QStringLiteral("CANOPY_DOCK_ACTIVATION_REJECTED")
+                         << name
+                         << QString::fromUtf8(canopy::dock::lastError()
+                                                      ? canopy::dock::lastError()
+                                                      : "no decision");
+    logDockActivated(name, QStringLiteral("refused:no_window"));
+    if (disclosure)
+        disclosure->show(activationRefusal(state, launcher, name, intent));
+    return true;
+}
+
 // FOCUS: raise the tile's own live window instead of starting it again.
 //
 // The intent has already been decided by WindowActivationState, and liveness is
@@ -880,11 +942,12 @@ private:
 // is not FOCUS and the caller must take its own refusal branch.
 //
 // The address is the lowest live window id the trusted snapshot attributes to
-// this tile -- never a caller-supplied id, never another app's window. Each
-// gate is checked in the order the outcome table names: backend, then address,
-// then the request result. Nothing here is guessed: a request that cannot be
-// sent is a refusal on the same card every other tile uses, because silence is
-// never an outcome.
+// this tile -- never a caller-supplied id, never another app's window. The
+// window system's answer is the one fact this side adds to the sheet; every
+// gate the answer depends on is the fold's, checked in the order it names:
+// backend, then address, then the request result. Nothing here is guessed: a
+// request that cannot be sent is a refusal on the same card every other tile
+// uses, because silence is never an outcome.
 //
 // `focused` claims the request reached the window system -- the same evidence
 // level as `launched`, which claims GIO accepted a launch request. It does not
@@ -899,46 +962,45 @@ static bool reportDockFocus(WindowActivationState &state,
     if (intent != QStringLiteral("FOCUS"))
         return false;
 
-    // A backend that cannot address another client's surface refuses rather
-    // than dropping the request on the floor.
-    if (!raiser || !raiser->supported()) {
-        logDockActivated(name, QStringLiteral("refused:unsupported"));
-        qWarning().noquote() << QStringLiteral(
-            "CANOPY_DOCK_FOCUS_RAISE_FAILED \"%1\" %2")
-            .arg(name, QStringLiteral("unsupported-backend"));
-        if (disclosure)
-            disclosure->show(activationRefusal(state, launcher, name, intent));
-        return true;
-    }
-
+    namespace dock = canopy::dock;
+    dock::Sheet sheet;
+    // The gate answered FOCUS, so this tile is running, holds the grant and is
+    // allowed to be raised; the launcher's opt-in is the snapshot's own value,
+    // which is the flag the gate read.
+    sheet.running(true)
+         .authorised(true)
+         .launcher(state.launcherEnabled())
+         .backend(raiser && raiser->supported() ? dock::Facts::Backend::Xcb
+                                               : dock::Facts::Backend::Wayland);
     const int windowId = state.liveWindowFor(name);
-    if (windowId < 1) {
-        // 0 means "no address", never "guess": the app is running but no live
-        // window it owns was published, so nothing may be launched or raised.
-        logDockActivated(name, QStringLiteral("refused:no_window"));
-        qWarning().noquote() << QStringLiteral(
-            "CANOPY_DOCK_FOCUS_RAISE_FAILED \"%1\" %2")
-            .arg(name, QStringLiteral("no-live-window"));
-        if (disclosure)
-            disclosure->show(activationRefusal(state, launcher, name, intent));
-        return true;
+    if (windowId > 0)
+        sheet.window(static_cast<std::uint32_t>(windowId), name.toStdString());
+
+    // The raise is the platform call this side owns. It is attempted only when
+    // there is an address and a backend that can carry a request: the fold
+    // reads `raise=` only after it has accepted both, so an answer that never
+    // sends anything still states the fact honestly (unattempted).
+    if (windowId > 0 && sheet.facts().backend == dock::Facts::Backend::Xcb) {
+        const bool accepted = raiser->requestRaise(windowId);
+        sheet.raise(accepted ? dock::Facts::Raise::Accepted
+                             : dock::Facts::Raise::Refused);
     }
 
-    if (!raiser || !raiser->requestRaise(windowId)) {
-        logDockActivated(name, QStringLiteral("refused:raise_failed"));
-        qWarning().noquote() << QStringLiteral(
-            "CANOPY_DOCK_FOCUS_RAISE_FAILED \"%1\" %2")
-            .arg(name, QStringLiteral("request-refused"));
+    const dock::Decision decision = dock::decide(name.toStdString(), sheet);
+    if (!decision.produced)
+        return reportUndecidedClick(name, launcher, state, disclosure, intent);
+
+    if (decision.refused) {
+        logDockDecision(decision);
+        logDockCompanion(decision);
         if (disclosure)
-            disclosure->show(activationRefusal(state, launcher, name, intent));
+            disclosure->show(QString::fromStdString(decision.sentence));
         return true;
     }
-
     // The request reached the window system; the window coming forward is the
     // feedback, so no card is opened for a request that was sent.
-    qInfo().noquote() << QStringLiteral(
-        "CANOPY_DOCK_FOCUS_RAISE_REQUESTED \"%1\" %2").arg(name).arg(windowId);
-    logDockActivated(name, QStringLiteral("focused"));
+    logDockCompanion(decision);
+    logDockDecision(decision);
     return true;
 }
 
@@ -953,12 +1015,22 @@ static void reportRunningDockRefusal(WindowActivationState &state,
                                      const QString &name, const QString &intent)
 {
     qWarning() << "CANOPY_DOCK_RUNNING_REFUSED" << name << intent;
-    const QString reason = intent == QStringLiteral("IGNORE")
-            ? QStringLiteral("intent_ignore")
-            : QStringLiteral("no_grant");
-    logDockActivated(name, QStringLiteral("refused:") + reason);
+    namespace dock = canopy::dock;
+    // The gate's answer is the sheet: a running tile that was refused is either
+    // a session with launching switched off (IGNORE) or one whose click holds
+    // no ("Canopy", tile) grant (REJECT), and the fold names both from the two
+    // facts that produced them. Presence is deliberately not stated: neither
+    // arm reads it, and a tile that is running has already been seen.
+    dock::Sheet sheet;
+    sheet.running(true).authorised(false).launcher(state.launcherEnabled());
+    const dock::Decision decision = dock::decide(name.toStdString(), sheet);
+    if (!decision.produced) {
+        reportUndecidedClick(name, launcher, state, disclosure, intent);
+        return;
+    }
+    logDockDecision(decision);
     if (disclosure)
-        disclosure->show(activationRefusal(state, launcher, name, intent));
+        disclosure->show(QString::fromStdString(decision.sentence));
 }
 
 // Host-side adapter for the single frozen Files dock interaction. It owns

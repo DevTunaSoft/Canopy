@@ -10,7 +10,7 @@ if(PkgConfig_FOUND)
     pkg_check_modules(GIO_UNIX QUIET IMPORTED_TARGET gio-unix-2.0)
 endif()
 qt_standard_project_setup()
-qt_add_executable(canopy-classic-spike main.cpp LauncherModel.cpp LauncherModel.h WindowActivationState.cpp WindowActivationState.h RoundedDockIconProvider.cpp RoundedDockIconProvider.h SystemAppLauncher.cpp SystemAppLauncher.h SafeUriOpen.cpp SafeUriOpen.h)
+qt_add_executable(canopy-classic-spike main.cpp LauncherModel.cpp LauncherModel.h WindowActivationState.cpp WindowActivationState.h RoundedDockIconProvider.cpp RoundedDockIconProvider.h SystemAppLauncher.cpp SystemAppLauncher.h SafeUriOpen.cpp SafeUriOpen.h DockActivation.cpp DockActivation.h)
 qt_add_qml_module(canopy-classic-spike
     URI Canopy.Classic
     VERSION 1.0
@@ -231,6 +231,33 @@ if(CANOPY_RUST_LAUNCH)
     enable_testing()
     add_test(NAME canopy-rust-launch-probe COMMAND canopy-rust-launch-probe)
 
+    # The dock path's one-owner proof. `canopy::dock::decide()` is the entry the
+    # shipped dock calls for every click; this target links it with the OFF
+    # build's C++ mirror and compares the two over the same 19,512-world matrix
+    # rust/canopy-launch's differential test runs against the Python oracle.
+    # The mirror is in this target and NOT in canopy-classic-spike, so the ship
+    # has one owner and the comparison still exists. No Qt: it is the fold and
+    # the archive, nothing else.
+    #
+    # It also reads the shipped sources, so "the product path asks the fold" and
+    # "the mirror is not in the ship" are assertions, not prose. The paths are
+    # passed in because a probe that guesses where its subject lives would pass
+    # by looking at nothing.
+    add_executable(canopy-rust-launch-activation-probe
+        tests/DockActivationProbe.cpp
+        DockActivation.cpp DockActivation.h
+        DockActivationMirror.cpp DockActivationMirror.h
+    )
+    target_include_directories(canopy-rust-launch-activation-probe PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR})
+    target_compile_definitions(canopy-rust-launch-activation-probe PRIVATE
+        CANOPY_RUST_LAUNCH=1
+        "CANOPY_CLASSIC_MAIN_CPP=\"${CMAKE_CURRENT_SOURCE_DIR}/main.cpp\""
+        "CANOPY_CLASSIC_CMAKE=\"${CMAKE_CURRENT_SOURCE_DIR}/CMakeLists.txt\"")
+    target_link_libraries(canopy-rust-launch-activation-probe PRIVATE canopy_rust_launch)
+    set_target_properties(canopy-rust-launch-activation-probe PROPERTIES WIN32_EXECUTABLE OFF)
+    add_test(NAME canopy-rust-launch-activation-probe COMMAND canopy-rust-launch-activation-probe)
+
     # With the option ON the shipped launcher reads this table: the definition
     # selects SystemAppLauncher.cpp's Rust branch and the archive supplies the
     # one call it makes. Off, neither the definition nor the archive exists.
@@ -278,6 +305,17 @@ if(CANOPY_RUST_LAUNCH)
         COMMAND ${CMAKE_COMMAND} -E env "CARGO_TARGET_DIR=${_canopy_rust_target_dir}/capi-tests"
                 "${CANOPY_CARGO_EXECUTABLE}" test --locked
                 --manifest-path "${_canopy_rust_capi_crate}/Cargo.toml")
+endif()
+
+# With the option OFF there is no Rust entry, so the shipped binary folds the
+# facts through the C++ mirror - the only arrangement in which that file is
+# compiled into a product. With it ON the ship has one owner and the mirror is
+# built only into canopy-dock-activation-probe, where it is the comparison arm.
+if(NOT CANOPY_RUST_LAUNCH)
+    target_sources(canopy-classic-spike PRIVATE
+        DockActivationMirror.cpp
+        DockActivationMirror.h
+    )
 endif()
 
 # Offline truth table for every user-visible dock refusal sentence. These are

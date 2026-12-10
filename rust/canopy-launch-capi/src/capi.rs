@@ -69,6 +69,28 @@ thread_local! {
     /// counter would be a data race the tests could not reason about, and the
     /// probe's calls all happen on its main thread.
     static CANDIDATE_READS: Cell<u64> = const { Cell::new(0) };
+
+    /// How many times this thread has entered
+    /// [`canopy_launch_activation_plan`].
+    ///
+    /// The same diagnostic as [`CANDIDATE_READS`], for the other entry that
+    /// carries a decision. `DockActivation.cpp` is the only caller of that
+    /// entry on the product path; the probe reads this counter around each
+    /// call and fails unless it moved by exactly one, so "the shipped dock
+    /// asks Rust for the outcome" is measured rather than inferred from a
+    /// C++ answer that happens to match.
+    static ACTIVATION_READS: Cell<u64> = const { Cell::new(0) };
+}
+
+/// How many times *this thread* has asked for a dock activation outcome.
+///
+/// A diagnostic for the probe, not part of the launch path: nothing reads it
+/// and it never changes an answer. It is exported so the C++ side can prove
+/// the boundary was crossed instead of inferring it from strings that happen
+/// to agree; see `prototype/classic/tests/DockActivationProbe.cpp`.
+#[no_mangle]
+pub extern "C" fn canopy_launch_activation_reads() -> u64 {
+    ACTIVATION_READS.with(Cell::get)
 }
 
 /// How many times *this thread* has asked the table for a row.
@@ -609,6 +631,7 @@ unsafe fn activation_body(
     focus_log_out: *mut c_char,
     focus_cap: usize,
 ) -> c_int {
+    ACTIVATION_READS.with(|reads| reads.set(reads.get() + 1));
     #[cfg(test)]
     injected::maybe(injected::BEFORE_DECISION);
 
@@ -1726,6 +1749,31 @@ mod tests {
             )
         };
         (rc, out, line, sentence, focus)
+    }
+
+    /// The probe's proof of wiring is this counter, so the counter has to be
+    /// exact for the activation entry too: one per call, including the calls
+    /// that answer nothing.
+    #[test]
+    fn the_activation_read_counter_advances_once_per_decision() {
+        let before = canopy_launch_activation_reads();
+        let (rc, _, _, _, _) = activation_call("Browser", "presence=absent\n", 128, 128, 128);
+        assert_eq!(rc, 0);
+        assert_eq!(
+            canopy_launch_activation_reads(),
+            before + 1,
+            "one click decided must be one read"
+        );
+
+        let (rc, out, line, _, _) = activation_call("Browser", "installed=yes\n", 128, 128, 128);
+        assert_eq!(rc, -1);
+        assert_eq!(out.intent, -1);
+        assert_eq!(text_of(&line), "");
+        assert_eq!(
+            canopy_launch_activation_reads(),
+            before + 2,
+            "a rejected sheet still crossed the boundary"
+        );
     }
 
     /// Every declared tile answers the entry, and the strings it renders are

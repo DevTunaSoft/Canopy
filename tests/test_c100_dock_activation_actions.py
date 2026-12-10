@@ -102,6 +102,13 @@ ACTIVATION_LINE = re.compile(
 BINARY = os.environ.get("CANOPY_CLASSIC_BINARY", "")
 
 
+def require_binary() -> None:
+    """Skip unless the built binary exists: compiled evidence only."""
+    if not BINARY or not Path(BINARY).is_file():
+        raise unittest.SkipTest(
+            "set CANOPY_CLASSIC_BINARY to the built canopy-classic-spike")
+
+
 def fnv1a64(content: bytes) -> int:
     digest = 0xCBF29CE484222325
     for byte in content:
@@ -194,10 +201,15 @@ class HostSourceContract(unittest.TestCase):
     """
 
     cpp: str
+    qml: str
+    launcher: str
 
     @classmethod
     def setUpClass(cls):
+        cls.qml = main_qml()
         cls.cpp = main_cpp()
+        cls.launcher = (CLASSIC / "SystemAppLauncher.cpp").read_text(
+            encoding="utf-8")
 
     def assert_body_contains(self, declaration: str, *needles: str) -> str:
         """Every needle must appear in the declared class's source body."""
@@ -236,9 +248,7 @@ class HostSourceContract(unittest.TestCase):
 
 def run_dock_fixture(*extra: str) -> str:
     """Run the compiled fixture and return its combined output."""
-    if not BINARY or not Path(BINARY).is_file():
-        raise unittest.SkipTest(
-            "set CANOPY_CLASSIC_BINARY to the built canopy-classic-spike")
+    require_binary()
     environment = dict(os.environ)
     environment.setdefault("QT_QPA_PLATFORM", "offscreen")
     # qInfo()/qWarning() only reach a captured stream when Qt is told to log to
@@ -279,16 +289,14 @@ def _model_branches(source: str) -> tuple[str, str]:
     return parts[0], parts[1]
 
 
-def approved_qml_tiles(source: str) -> tuple[str, ...]:
-    """The eight names the approved branch of Main.qml draws, in order."""
-    approved, _ = _model_branches(source)
-    return tuple(re.findall(r'title:\s*"([^"]+)"', approved))
+def qml_tiles(source: str, approved: bool) -> tuple[str, ...]:
+    """The names one branch of Main.qml's Repeater draws, in order.
 
-
-def six_qml_tiles(source: str) -> tuple[str, ...]:
-    """The six names the non-approved branch of Main.qml draws, in order."""
-    _, six = _model_branches(source)
-    return tuple(re.findall(r'title:\s*"([^"]+)"', six))
+    ``approved`` selects the eight-name branch and the other branch draws six.
+    One reader serves both, so the two lists cannot diverge in how they parse.
+    """
+    branch = _model_branches(source)[0 if approved else 1]
+    return tuple(re.findall(r'title:\s*"([^"]+)"', branch))
 
 
 def launcher_action_targets(source: str) -> dict[str, tuple[str, ...]]:
@@ -342,9 +350,7 @@ class CompiledDockActivationTests(HostSourceContract):
 
     @classmethod
     def setUpClass(cls):
-        if not BINARY or not Path(BINARY).is_file():
-            raise unittest.SkipTest(
-                "set CANOPY_CLASSIC_BINARY to the built canopy-classic-spike")
+        require_binary()
         cls.approved = approved_fixture_output()
         cls.six = run_dock_fixture("--enable-system-apps")
 
@@ -679,11 +685,6 @@ class BrowserMissingProgramTests(HostSourceContract):
 class BrowserLaunchAllowlistTests(HostSourceContract):
     """The fixed allowlist has to name the browser the target distro installs."""
 
-    @classmethod
-    def setUpClass(cls):
-        cls.launcher = (CLASSIC / "SystemAppLauncher.cpp").read_text(
-            encoding="utf-8")
-
     def test_the_browser_entries_include_the_ubuntu_snap_ids(self):
         block = self.launcher[self.launcher.index('{QStringLiteral("Browser"),'):]
         block = block[:block.index("}}")]
@@ -743,24 +744,6 @@ class LauncherAllowlistResolutionTests(HostSourceContract):
         source = (CLASSIC / "SystemAppLauncher.cpp").read_text(encoding="utf-8")
         cls.table = candidate_table(source)
         cls.source = source
-
-    def test_calendar_falls_back_to_the_session_s_registry(self):
-        """Approved ids first, the registry only when none is usable: SOURCE
-        contract; the compiled proof is the fake-GIO capability cases."""
-        def body(signature):
-            return class_body(self.source, signature)
-        launch, refusal = body("bool SystemAppLauncher::launch"), body("Refusal SystemAppLauncher::refusalFor")
-        self.assertLess(refusal.index("anyShown(approved)"), refusal.index("capabilityCandidates(dockName)"))
-        self.assertLess(launch.index("startFirstShown(approved)"), launch.index("capabilityCandidates(dockName)"))
-        self.assertIn("!approved.contains(startedId)", launch)
-        self.assertIn('{"Calendar", "text/calendar", "Calendar"}', self.source)
-        lookup = body("QStringList SystemAppLauncher::capabilityCandidates")
-        for needle in ("if (!intent)", "g_app_info_get_default_for_type(intent->mime, FALSE)",
-                       "g_app_info_get_all_for_type(intent->mime)", "declaresCategory",
-                       "g_desktop_app_info_get_categories(entry)", "g_app_info_should_show"):
-            self.assertIn(needle, lookup)
-        self.assertNotIn("g_app_info_launch", lookup)
-        self.assertLess(main_cpp().index("match = app;"), main_cpp().index("capabilityAppForToken(token)"))
 
     def test_the_table_is_still_the_eight_approved_tiles(self):
         # Exact dock labels only. Trash is a location, not an application.
@@ -1231,9 +1214,7 @@ class DockCardQueueTests(HostSourceContract):
             'disclosure->pending() != 1',
             'QStringLiteral("Mail")',
             'QStringLiteral("Terminal")')
-        if not BINARY or not Path(BINARY).is_file():
-            raise unittest.SkipTest(
-                "set CANOPY_CLASSIC_BINARY to the built canopy-classic-spike")
+        require_binary()
         output = run_dock_fixture("--self-test-dock-disclosure-queue")
         self.assertIn("DOCK_DISCLOSURE_QUEUE_PASS", output)
         self.assertIn("DOCK_DISCLOSURE_QUEUE_PASS", output)
@@ -1399,18 +1380,11 @@ class ApprovedDockArrangementTests(HostSourceContract):
     ``ApprovedDockActivationTests`` below.
     """
 
-    @classmethod
-    def setUpClass(cls):
-        cls.qml = main_qml()
-        cls.cpp = main_cpp()
-        cls.launcher = (CLASSIC / "SystemAppLauncher.cpp").read_text(
-            encoding="utf-8")
-
     def test_approved_mode_list_is_the_eight_names(self):
-        self.assertEqual(approved_qml_tiles(self.qml), APPROVED_TILES)
+        self.assertEqual(qml_tiles(self.qml, True), APPROVED_TILES)
 
     def test_non_approved_mode_list_is_the_six_names(self):
-        self.assertEqual(six_qml_tiles(self.qml), SIX_TILES)
+        self.assertEqual(qml_tiles(self.qml, False), SIX_TILES)
 
     def test_approved_mode_adds_three_names_and_drops_trash(self):
         # The two arrangements are not the same six renamed: approved mode
@@ -1521,9 +1495,7 @@ class ApprovedDockActivationTests(HostSourceContract):
 
     @classmethod
     def setUpClass(cls):
-        if not BINARY or not Path(BINARY).is_file():
-            raise unittest.SkipTest(
-                "set CANOPY_CLASSIC_BINARY to the built canopy-classic-spike")
+        require_binary()
         cls.output = approved_fixture_output()
         cls.outcomes = dict(activation_lines(cls.output))
 

@@ -7207,6 +7207,15 @@ private:
                 desktop = candidate;
         }
         Reading reading;
+        if (sessionType.isEmpty() && desktop.isEmpty()) {
+            // Neither XDG_SESSION_TYPE nor XDG_CURRENT_DESKTOP was exported:
+            // this shell read no session fact at all, and "Active" would be a
+            // state it never observed. Report the row as unobserved and keep
+            // the closed reason for diagnosis; the panels then say which fact
+            // is missing instead of inventing one from "the process runs".
+            reading.reason = reason;
+            return reading;
+        }
         reading.available = true;
         // The provider has no lock signal on this path, so the honest token is
         // the current, running session; "locked" is never invented.
@@ -7221,9 +7230,9 @@ private:
             reading.detailKind = QStringLiteral("session_type");
             reading.detailValue = sessionType;
         }
-        // With neither a declared desktop type nor a desktop name the row
-        // stays "Active" with no detail: no type is guessed, and the closed
-        // reason says why the type is unset.
+        // A desktop name or a declared type was read, so the row reports the
+        // running session with the detail it actually has. The no-fact case
+        // returned above as unobserved.
         return reading;
     }
 

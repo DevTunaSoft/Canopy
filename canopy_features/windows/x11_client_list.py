@@ -43,10 +43,11 @@ Where the application table comes from
 allowlist (:mod:`canopy_features.system.launch_allowlist`), not restated: each
 desktop id yields its reverse-DNS stem and trailing component as ``WM_CLASS``
 candidates and its trailing component as an executable. Two additions are
-explicit and bounded -- :data:`PACKAGING_ALIASES` for packaging names no id can
-imply (Firefox's ``Navigator``, Debian's ``chromium-browser``) and
-:data:`GENERIC_TOKENS` for words that name a category rather than a
-program. Both are described where they are declared.
+explicit and bounded -- :data:`EXECUTABLE_ALIASES` and :data:`CLASS_ALIASES`
+for packaging names no id can imply, each in the one table it can appear in
+(Firefox's ``Navigator`` is a class word; Debian's ``chromium-browser`` is an
+executable basename), and :data:`GENERIC_TOKENS` for words that name a category
+rather than a program. All three are described where they are declared.
 """
 from __future__ import annotations
 
@@ -77,6 +78,8 @@ __all__ = [
     "APP_EXECUTABLES",
     "APP_CLASSES",
     "GENERIC_TOKENS",
+    "EXECUTABLE_ALIASES",
+    "CLASS_ALIASES",
     "PACKAGING_ALIASES",
     "packaging_alias_tokens",
     "ClientWindow",
@@ -126,23 +129,55 @@ HEADLESS_REASON = "no X11 client list on this platform"
 # stayed dark -- `refused:no_window` for an app the user could see.
 APPROVED_APPS = LABELS
 
-# Names a desktop id cannot imply, each anchored to the id it belongs with.
-# This is the *named gap*: the table carries a desktop id, this module needs an
-# executable or a WM_CLASS, and the desktop stack does not agree on the
-# spelling. Every entry is an existing measured token the derivation cannot
-# reach -- a Firefox window whose class is `Navigator`, Debian's
-# `chromium-browser`, GNOME's `gnome-calendar` binary behind
-# `org.gnome.Calendar.desktop`. None is invented here, and the parity test
-# fails if one becomes derivable (that would mean the table moved and the alias
-# is now a stale duplicate).
-PACKAGING_ALIASES = MappingProxyType({
-    "firefox.desktop": ("navigator", "firefox-esr", "firefox-bin"),
+# Names a desktop id cannot imply, each anchored to the id it belongs with and
+# split by the table it can actually appear in. This is the *named gap*: the
+# table carries a desktop id, this module needs an executable or a WM_CLASS, and
+# the desktop stack does not agree on the spelling. Every entry is an existing
+# measured token the derivation cannot reach -- a Firefox window whose class is
+# `Navigator`, Debian's `chromium-browser`, GNOME's `gnome-calendar` binary
+# behind `org.gnome.Calendar.desktop`. None is invented here, and the parity
+# test fails if one becomes derivable (that would mean the table moved and the
+# alias is now a stale duplicate).
+#
+# The split is the fix for a kind drift: an alias used to be added to BOTH
+# tables, so `navigator` was looked for as an executable basename and
+# `chromium-browser`, `firefox-bin`, `firefox-esr`, `google-chrome-stable` and
+# `thunderbird-bin` were looked for as WM_CLASS class words. Those are program
+# names, not class words; the compiled kClassTokens/kExecutableTokens tables
+# never carried them that way, so a build that set WM_CLASS to one of them would
+# have been attributed by this module and refused by the shipping shell. The
+# parity test now compares both tables against the compiled ones in both
+# directions, so the two cannot drift apart again.
+EXECUTABLE_ALIASES = MappingProxyType({
+    "firefox.desktop": ("firefox-esr", "firefox-bin"),
     "chromium.desktop": ("chromium-browser",),
     "google-chrome.desktop": ("google-chrome-stable",),
     "org.gnome.Epiphany.desktop": ("epiphany-browser",),
     "thunderbird.desktop": ("thunderbird-bin",),
     "org.gnome.Calendar.desktop": ("gnome-calendar",),
     "org.gnome.Settings.desktop": ("gnome-control-center",),
+})
+
+# `navigator` is Firefox's WM_CLASS *class half* (Mozilla's internal application
+# name). Nothing is executed as `navigator`, so it is a class word only.
+CLASS_ALIASES = MappingProxyType({
+    "firefox.desktop": ("navigator",),
+    # Carried by both compiled tables, so both here: the Debian binary name and
+    # the class the same launcher reports. Keeping them is deliberate -- a token
+    # is not deleted to make a table match.
+    "org.gnome.Epiphany.desktop": ("epiphany-browser",),
+    "org.gnome.Calendar.desktop": ("gnome-calendar",),
+    "org.gnome.Settings.desktop": ("gnome-control-center",),
+})
+
+# The named-gap view: every alias anchored to its id, in one table, so a reader
+# (and the mirror-parity gate) can see the whole gap at once. The build uses the
+# two kind-specific tables above, never this one.
+PACKAGING_ALIASES = MappingProxyType({
+    desktop_id: tuple(dict.fromkeys(
+        EXECUTABLE_ALIASES.get(desktop_id, ())
+        + CLASS_ALIASES.get(desktop_id, ())))
+    for desktop_id in dict.fromkeys(tuple(EXECUTABLE_ALIASES) + tuple(CLASS_ALIASES))
 })
 
 # Tokens that name a category, not a program. A window whose WM_CLASS is
@@ -156,26 +191,26 @@ GENERIC_TOKENS = frozenset(("calendar", "settings", "terminal"))
 
 
 def packaging_alias_tokens() -> frozenset:
-    """Every alias token, whatever id it is anchored to."""
+    """Every alias token, whatever kind and whatever id it is anchored to."""
     return frozenset(token for tokens in PACKAGING_ALIASES.values()
                      for token in tokens)
 
 
-def _row(label: str, derive, drop=frozenset()) -> Tuple[str, ...]:
+def _row(label: str, derive, aliases, drop=frozenset()) -> Tuple[str, ...]:
     """One label's tokens: derived from its ids, plus that id's aliases."""
     tokens = []
     for desktop_id in ids_for(label):
         tokens.extend(derive(desktop_id))
-        tokens.extend(PACKAGING_ALIASES.get(desktop_id, ()))
+        tokens.extend(aliases.get(desktop_id, ()))
     return tuple(token for token in dict.fromkeys(tokens) if token not in drop)
 
 
 APP_EXECUTABLES = MappingProxyType({
-    label: _row(label, executable_tokens, GENERIC_TOKENS)
+    label: _row(label, executable_tokens, EXECUTABLE_ALIASES, GENERIC_TOKENS)
     for label in APPROVED_APPS})
 
 APP_CLASSES = MappingProxyType({
-    label: _row(label, class_tokens, GENERIC_TOKENS)
+    label: _row(label, class_tokens, CLASS_ALIASES, GENERIC_TOKENS)
     for label in APPROVED_APPS})
 
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")

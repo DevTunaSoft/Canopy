@@ -18,6 +18,7 @@
 #include "SingleInstanceGuard.h"
 #include "DockRefusalText.h"
 #include "DockActivation.h"
+#include "EnterActivation.h"
 
 #include <iostream>
 #include <string>
@@ -9370,6 +9371,15 @@ int main(int argc, char *argv[]) {
         return 1;
     }
     startupStage.mark("window_visible");
+    // Enter activates the focused Classic control exactly as Space does. One
+    // filter for the whole process: the two dock capsules, the dock tiles (a
+    // frozen component this must not edit), the top-bar menu buttons and every
+    // panel button take the same rule, and popups - their own windows - are
+    // covered because the filter is installed on the application, not on this
+    // window. Controls that handle Return themselves are untouched; see
+    // EnterActivation.h for the exact condition.
+    canopy::classic::EnterActivation enterActivation;
+    enterActivation.install();
     // First presented frame, not merely a created window: one shot, so the
     // stage is the first swap and never a per-frame cost afterwards.
     QObject::connect(window, &QQuickWindow::frameSwapped, window,

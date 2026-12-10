@@ -248,6 +248,9 @@ MERGED_SHA256 = {
     # QuickControlsOverlay.qml above visible: opened; the scalar MAIN_CPP
     # constants are replaced by the trunk path-keyed tables. Digests
     # recomputed from the merged bytes, not chosen.
+    # Pin refreshed by tools/qa/pin_refresh.py: main.cpp asks the launcher's
+    # capability map after its compiled tables miss, so a window a capability
+    # entry opens is attributed to its tile
     "prototype/classic/main.cpp":
         # Pin refreshed for the host row self-test fix: both fixtures now derive
         # their verdict from the fact a row reports (a shared fact-derived
@@ -412,7 +415,7 @@ MERGED_SHA256 = {
         # Old pin (trunk a6e2e1d6): 3d396b7bd82e64b56a5272a5879aaea702fc35a9c3e1933c7cf5c504e6a0962b
         # Old pin (HEAD): 06688619899de0e09a0831862760e21447601c6c3ce77efc894ca09ed0a80717
         # Old pin (origin/integration/canopy-plasma6-20261127): e7129673d1c58718024299da5e19b3092befc157193a15751507c28245cafffa
-        "526dfd29bf60e8deef5ec2eb64cee5800ecee97024bf13a8fa8644d20d2c3d5c",
+        "2f3194051cf858c6aa2fcf022d5b18d94b0a92baf65d941a0b27402468ab4d70",
     "tests/test_native_display_contract.py":
         "440118874a8c53a8817d2f161101b97d5e717b1eb1a1e9b6c0f4cd3e15e24432",
     "scratch/native_host_wiring/canonical_vectors.json":

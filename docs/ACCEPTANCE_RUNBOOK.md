@@ -561,6 +561,26 @@ cannot state either has nothing to compare against.
      are `VERDICT: FAIL` (a product failure) and `VERDICT: HARNESS_*` (no
      product verdict at all).
 
+     This paragraph describes the launcher before the capability fallback.
+     `SystemAppLauncher` now composes a tile's candidates as the approved ids
+     and then, only when none of them is usable, the entries the session
+     registers for the tile's role MIME type (`text/calendar`) that also
+     declare the tile's category (`Calendar`) — the same pair, in the same
+     order, this check already applies. On an image that ships such a calendar
+     the tile launches it and its row is `outcome=launched` with a
+     `launch_window=` suffix, not a refusal; if it refused anyway, this check
+     would read
+
+     ```text
+     check=contradicted reason=unavailable mime=text/calendar category=Calendar handler=<id> declares_intent
+     ```
+
+     and fail the run, because the session itself names a program that
+     registers the type and declares the category. `pass=8` is then the honest
+     result and the round can report it. On this guest there is still no such
+     entry, so the refusal remains the honest answer, and nothing above is a
+     licence to accept one without the check.
+
 #### Reading a `launch_window=` suffix
 
 35g. A launch writes one line, outcome then observation:

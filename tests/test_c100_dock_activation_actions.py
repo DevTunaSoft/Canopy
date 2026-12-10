@@ -742,6 +742,25 @@ class LauncherAllowlistResolutionTests(HostSourceContract):
     def setUpClass(cls):
         source = (CLASSIC / "SystemAppLauncher.cpp").read_text(encoding="utf-8")
         cls.table = candidate_table(source)
+        cls.source = source
+
+    def test_calendar_falls_back_to_the_session_s_registry(self):
+        """Approved ids first, the registry only when none is usable: SOURCE
+        contract; the compiled proof is the fake-GIO capability cases."""
+        def body(signature):
+            return class_body(self.source, signature)
+        launch, refusal = body("bool SystemAppLauncher::launch"), body("Refusal SystemAppLauncher::refusalFor")
+        self.assertLess(refusal.index("anyShown(approved)"), refusal.index("capabilityCandidates(dockName)"))
+        self.assertLess(launch.index("startFirstShown(approved)"), launch.index("capabilityCandidates(dockName)"))
+        self.assertIn("!approved.contains(startedId)", launch)
+        self.assertIn('{"Calendar", "text/calendar", "Calendar"}', self.source)
+        lookup = body("QStringList SystemAppLauncher::capabilityCandidates")
+        for needle in ("if (!intent)", "g_app_info_get_default_for_type(intent->mime, FALSE)",
+                       "g_app_info_get_all_for_type(intent->mime)", "declaresCategory",
+                       "g_desktop_app_info_get_categories(entry)", "g_app_info_should_show"):
+            self.assertIn(needle, lookup)
+        self.assertNotIn("g_app_info_launch", lookup)
+        self.assertLess(main_cpp().index("match = app;"), main_cpp().index("capabilityAppForToken(token)"))
 
     def test_the_table_is_still_the_eight_approved_tiles(self):
         # Exact dock labels only. Trash is a location, not an application.
@@ -1556,12 +1575,6 @@ class ApprovedDockActivationTests(HostSourceContract):
                 self.assertTrue(outcome in OUTCOME_TOKENS
                                 or outcome.startswith("refused:"))
 
-    def test_mail_refuses_with_its_name_on_screen(self):
-        outcome = self.outcomes["Mail"]
-        self.assertTrue(outcome.startswith("refused:"), outcome)
-        # The fixture fails a refusal whose footer/card text does not contain
-        # the tile name, so TILE_OK is the on-screen proof.
-        self.assertIn("DOCK_ACTIVATION_TILE_OK Mail " + outcome, self.output)
 
     def test_calendar_refuses_on_the_dock_status_card(self):
         outcome = self.outcomes["Calendar"]
@@ -1569,10 +1582,14 @@ class ApprovedDockActivationTests(HostSourceContract):
         self.assertIn("CANOPY_DOCK_DISCLOSURE_SHOWN",
                       tile_segment(self.output, "Calendar"))
 
-    def test_music_refuses_with_its_name_on_screen(self):
-        outcome = self.outcomes["Music"]
-        self.assertTrue(outcome.startswith("refused:"), outcome)
-        self.assertIn("DOCK_ACTIVATION_TILE_OK Music " + outcome, self.output)
+    def test_mail_and_music_refuse_with_their_names_on_screen(self):
+        """TILE_OK is the on-screen proof: the fixture fails a refusal whose
+        footer/card text does not contain the tile name."""
+        for tile in ("Mail", "Music"):
+            outcome = self.outcomes[tile]
+            with self.subTest(tile=tile):
+                self.assertTrue(outcome.startswith("refused:"), outcome)
+                self.assertIn("DOCK_ACTIVATION_TILE_OK %s %s" % (tile, outcome), self.output)
 
     def test_the_three_uninstalled_names_all_refuse(self):
         launched = [tile for tile in ("Mail", "Calendar", "Music")
@@ -1599,4 +1616,5 @@ class ApprovedDockActivationTests(HostSourceContract):
             self.skipTest("this host can launch a terminal")
         self.assertIn("CANOPY_DOCK_DISCLOSURE_SHOWN",
                       tile_segment(self.output, "Terminal"))
+
 

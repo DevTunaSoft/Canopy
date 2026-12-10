@@ -137,6 +137,7 @@ canopy::launch::Sheet sheetFor(const QString &dockName, bool enabled)
     canopy::launch::Sheet sheet;
     const QStringList approved = SystemAppLauncher::candidatesFor(dockName);
     sheet.rowNamed(!approved.isEmpty()).launcher(enabled).entrySupported(true);
+    bool anyUsable = false;
     for (const QString &id : approved) {
         const QByteArray utf8 = id.toUtf8();
         GDesktopAppInfo *info = g_desktop_app_info_new(utf8.constData());
@@ -145,9 +146,14 @@ canopy::launch::Sheet sheetFor(const QString &dockName, bool enabled)
         const bool shown = g_app_info_should_show(G_APP_INFO(info)) != FALSE;
         g_object_unref(info);
         sheet.row(utf8.toStdString(), shown);
+        anyUsable = anyUsable || shown;
     }
+    // The registry is consulted only when the approved ids produced nothing
+    // usable -- the same laziness the fold had before it moved. A fixed id that
+    // resolves is the preference, and asking the registry anyway would both
+    // reorder that preference and cost a query per click for no answer.
     const CapabilityIntent *intent = intentFor(dockName);
-    if (intent) {
+    if (intent && !anyUsable) {
         for (const CapabilityObservation &entry : observeCapability(dockName)) {
             sheet.capability(entry.id.toUtf8().toStdString(), intent->mime,
                              entry.categories.toStdString(), entry.shown);

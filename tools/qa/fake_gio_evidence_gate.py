@@ -61,7 +61,7 @@ SOURCE_SHA256 = {
     # unchanged and three new cases describe the fallback. Both copies of this
     # pin move with the bytes.
     "SystemAppLauncher.cpp": (
-        "ae77cf13602201d07d8a39920abad6a8afddfbb104c60658f95318a7f1b77579"
+        "67a400330c71a91bba0dbe88f57ba0895938c92bf200e731aca8f79c42f08d4d"
     ),
     # The header gained one inline Q_INVOKABLE delegate (refusal(name) ->
     # refusalToken(refusalFor(name))) so QML can read the launcher's own answer

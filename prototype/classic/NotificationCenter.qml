@@ -179,11 +179,11 @@ FocusScope {
             return false
         var allowed
         try {
-            allowed = controller.allowedTopics()
+            allowed = boundedList(controller.allowedTopics())
         } catch (error) {
             return false
         }
-        if (!Array.isArray(allowed) || allowed.length !== contractTopics.length)
+        if (allowed === null || allowed.length !== contractTopics.length)
             return false
         for (var i = 0; i < allowed.length; ++i) {
             if (typeof allowed[i] !== "string"
@@ -344,6 +344,29 @@ FocusScope {
         return row.summary + " — " + row.body
     }
 
+    // Qt hands a C++ QVariantList to QML as a sequence wrapper, not as a JS
+    // Array: `Array.isArray()` is false for it even though it has a length and
+    // indexed members. Every list this panel reads arrives that way - the
+    // backend's `notifications`, a controller's `allowedTopics()`, the panel
+    // model's `view.rows` - so the array test alone would refuse the shipped
+    // sources and name a malformed input that was well formed. Accept either
+    // shape and copy a sequence into a real array; anything without a bounded
+    // integer length still returns null and fails closed.
+    function boundedList(value) {
+        if (value === null || typeof value !== "object")
+            return null
+        var length = value.length
+        if (typeof length !== "number" || !isFinite(length) || length < 0
+                || length !== Math.floor(length))
+            return null
+        if (Array.isArray(value))
+            return value
+        var rows = []
+        for (var i = 0; i < length; ++i)
+            rows.push(value[i])
+        return rows
+    }
+
     // The model's rendered view is accepted whole or rejected whole. A row the
     // model did not return is never added back, and a malformed row rejects
     // the view instead of being dropped here.
@@ -458,8 +481,8 @@ FocusScope {
             reason = reading.state
             return clearPanel()
         }
-        var supplied = reading.supplied
-        if (!Array.isArray(supplied)
+        var supplied = boundedList(reading.supplied)
+        if (supplied === null
                 || (reading.source === "service" && supplied.length > maxServiceItems)
                 || (reading.source === "host" && supplied.length > maxItems)) {
             reason = "invalid-host-notification-source"
@@ -508,6 +531,15 @@ FocusScope {
             view = panelModel.render(accepted)
         } catch (error) {
             view = null
+        }
+        // The shipped bridge is a C++ object, so the rows of its view arrive as
+        // a Qt list - a sequence QML cannot index as an array. Normalise the
+        // view's own row list once, here, before it is validated or bound: the
+        // ListView model and the accepted view then hold the same JS array.
+        if (view && typeof view === "object" && !Array.isArray(view.rows)) {
+            var viewRows = boundedList(view.rows)
+            if (viewRows !== null)
+                view.rows = viewRows
         }
         if (!validPanelView(view)) {
             reason = "invalid-notification-panel-model"

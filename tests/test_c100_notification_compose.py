@@ -539,12 +539,16 @@ int main(int argc, char **argv)
 
     QJSValue controller = engine.evaluate(QString(
         "(function(){ var d=" + json + "; var c={};"
+        "var seq=function(a){ var w={length:a.length};"
+        " for (var i=0;i<a.length;i++) w[i]=a[i]; return w; };"
         "c.state={down:false};"
         "c.connected=function(){return c.state.down !== true;};"
         "c.source=function(){return 'host-events';};"
-        "c.allowedTopics=function(){return ['app.catalog.changed',"
-        "'window.state.changed','session.state.changed','capabilities.report'];};"
-        "c.snapshot=function(){return d.records;}; return c;})()"));
+        "c.allowedTopics=function(){ var t=['app.catalog.changed',"
+        "'window.state.changed','session.state.changed','capabilities.report'];"
+        " return d.arrayLikeTopics === true ? seq(t) : t;};"
+        "c.snapshot=function(){ return d.arrayLikeRecords === true"
+        " ? seq(d.records) : d.records;}; return c;})()"));
     QQmlProperty(centre, "controller").write(QVariant::fromValue(controller));
 
     // A model stand-in that records the exact key set `reload()` handed it for
@@ -564,6 +568,9 @@ int main(int argc, char **argv)
         " var out=[];"
         " for (var t=0;t<rows.length;t++){ var r=rows[t];"
         "  if (m.dismissed[r.identity] !== true) out.push(r); }"
+        " if (d.arrayLikeRows === true) { var w={length:out.length};"
+        "  for (var q=0;q<out.length;q++) w[q]=out[q]; out=w; }"
+        " if (d.shapeLessRows === true) out={ not:'a list' };"
         " return {rows:out, status:'ok', status_line:'', degraded:false,"
         "         truncated:false};};"
         "m.dismiss=function(id){ m.dismissed[id]=true; return true;};"
@@ -778,6 +785,34 @@ class QmlClosedArrivalTests(unittest.TestCase):
                          "invalid-notification-panel-model", output)
         self.assertEqual(values.get("OPENED_ITEM_COUNT"), "0", output)
         self.assertEqual(values.get("OPENED_ROW_VISIBLE"), "0", output)
+
+    def test_the_qt_list_shape_of_the_shipped_sources_is_rendered(self):
+        # A C++ QVariantList reaches QML as a sequence wrapper: it has `length`
+        # and indexed members but `Array.isArray()` is false for it. Measured on
+        # Qt 6.9 for a property, a singleton property, an invokable return and a
+        # list nested in a QVariantMap - the four shapes this panel reads.
+        # NotificationBackend.notifications, a controller's allowedTopics() and
+        # NotificationPanelModelBridge.render()["rows"] are all C++ lists, so a
+        # JS literal array is the one shape the shipped sources never produce.
+        # The probe hands back that exact shape: length-bearing, not an Array.
+        payload = {"records": [notification("n:1")],
+                   "rows": drawn_rows([notification("n:1")]),
+                   "arrayLikeRecords": True, "arrayLikeTopics": True,
+                   "arrayLikeRows": True}
+        values, output = run_qml(payload, "open")
+        self.assertEqual(values.get("OPENED_REASON"), "ok", output)
+        self.assertEqual(values.get("OPENED_STATE"), "has-items", output)
+        self.assertEqual(values.get("OPENED_ITEM_COUNT"), "1", output)
+        self.assertEqual(values.get("OPENED_LIST_COUNT"), "1", output)
+        self.assertEqual(values.get("OPENED_ROW_VISIBLE"), "1", output)
+        # Accepting the sequence must not turn into accepting any object: a row
+        # list with no length is still refused whole, with the named reason.
+        refused = dict(payload)
+        refused["shapeLessRows"] = True
+        values, output = run_qml(refused, "open")
+        self.assertEqual(values.get("OPENED_REASON"),
+                         "invalid-notification-panel-model", output)
+        self.assertEqual(values.get("OPENED_ITEM_COUNT"), "0", output)
 
 
 if __name__ == "__main__":

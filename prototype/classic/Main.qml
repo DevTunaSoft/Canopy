@@ -600,17 +600,27 @@ ApplicationWindow {
         bottomPadding: 0
         hoverEnabled: true
         activeFocusOnTab: true
-        text: root.withheldTiles.length === 1
-              ? root.withheldTiles[0].title + " not offered"
-              : root.withheldTiles.length + " apps not offered"
+        // An empty withheld set is not a count: the capsule is invisible then,
+        // and it must not read "0 apps not offered".
+        text: root.withheldTiles.length === 0
+              ? ""
+              : root.withheldTiles.length === 1
+                ? root.withheldTiles[0].title + " not offered"
+                : root.withheldTiles.length + " apps not offered"
         Accessible.name: text
         Accessible.description: root.withheldTiles.map(function(tile) {
             return root.tileRefusalSentence(tile.title)
         }).join("; ")
-        Accessible.onPressAction: dockWithheldPopup.open()
+        // No Accessible.onPressAction here. QQuickAbstractButton already
+        // publishes exactly one Press action through its own accessible
+        // interface (QQuickAbstractButton::accessiblePressAction), so a second
+        // handler made AT read "Press, Set Focus, Press". This handler is the
+        // one activation every path lands in - pointer, Space, Enter and the
+        // single Press action - and it refuses while the control is not
+        // visible, so an empty withheld set cannot be opened into a popup.
         ToolTip.text: Accessible.description
         ToolTip.visible: hovered || activeFocus
-        onClicked: dockWithheldPopup.open()
+        onClicked: if (visible) dockWithheldPopup.open()
         background: Rectangle {
             radius: canopyTheme.cornerRadius
             // The dock's own approved values, as the Controls capsule uses.
@@ -717,10 +727,14 @@ ApplicationWindow {
         activeFocusOnTab: true
         Accessible.name: "Quick controls"
         Accessible.description: "Open network, sound, power and session controls"
-        Accessible.onPressAction: root.openQuickControls()
+        // No Accessible.onPressAction: the button's own accessible interface
+        // already publishes the one Press action, and a second handler made AT
+        // read "Press, Set Focus, Press" here too. The click handler is the
+        // single activation and it refuses while the control is not visible,
+        // so a hidden capsule cannot be pressed into the panel.
         ToolTip.text: "Quick controls"
         ToolTip.visible: hovered || activeFocus
-        onClicked: root.openQuickControls()
+        onClicked: if (visible) root.openQuickControls()
         background: Rectangle {
             radius: canopyTheme.cornerRadius
             // The capsule sits beside the dock, so it must take the same

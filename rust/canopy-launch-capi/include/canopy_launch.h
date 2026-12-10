@@ -2,13 +2,14 @@
  * rust/canopy-launch-capi/src/capi.rs. Build target: the imported staticlib
  * `canopy_rust_launch`, which only exists when CMake's CANOPY_RUST_LAUNCH is ON.
  *
-/* Six functions: decide one label (with or without the hidden entries named),
- * build one validated plan from a single presence sheet, list the ids the table
- * may start for it, explain the last failure, and count the table reads this
- * thread made. They answer with the table's own answer; none of them launches
- * anything, and a panic inside any of them is caught here and reported as -1
- * rather than allowed to abort the shell. The read counter is a diagnostic for
- * the opt-in probe and changes no answer.
+ * Seven functions: decide one label (with or without the hidden entries
+ * named), build one validated plan from a single presence sheet, resolve one
+ * dock click from a single fact sheet, list the ids the table may start for
+ * it, explain the last failure, and count the table reads this thread made.
+ * They answer with the table's own answer; none of them launches anything, and
+ * a panic inside any of them is caught here and reported as -1 rather than
+ * allowed to abort the shell. The read counter is a diagnostic for the opt-in
+ * probe and changes no answer.
  */
 #ifndef CANOPY_LAUNCH_H
 #define CANOPY_LAUNCH_H
@@ -131,6 +132,84 @@ int canopy_launch_candidates(const char *label, char *out, size_t out_cap);
  * unless it advanced by exactly one, which is the difference between "the two
  * tables agree" and "the ON build actually asked Rust". */
 uint64_t canopy_launch_candidates_reads(void);
+
+/* The intent codes canopy_launch_activation_plan() reports. */
+enum {
+    CANOPY_ACTIVATION_FOCUS = 0,
+    CANOPY_ACTIVATION_LAUNCH = 1,
+    CANOPY_ACTIVATION_REJECT = 2,
+    CANOPY_ACTIVATION_IGNORE = 3,
+    CANOPY_ACTIVATION_PREVIEW = 4,
+    CANOPY_ACTIVATION_PANEL = 5,
+    CANOPY_ACTIVATION_INVALID = -1
+};
+
+/* The verification basis a focused click reports: how strong its claim is. */
+enum {
+    CANOPY_ACTIVATION_UNVERIFIED = 0,
+    CANOPY_ACTIVATION_REQUEST = 1,
+    CANOPY_ACTIVATION_READ_BACK = 2
+};
+
+typedef struct canopy_activation_outcome {
+    int intent;          /* enum above; -1 when no outcome was produced */
+    int refused;         /* 1 refused, 0 the click had an effect, -1 no outcome */
+    uint32_t window_id;  /* the window raised or attempted; 0 when none */
+    int verification;    /* enum above; 0 for anything but "focused" */
+    const char *token;   /* "launched" | "focused" | "preview" | "panel" |
+                            "refused:<reason>" | "invalid"; static storage */
+} canopy_activation_outcome;
+
+/* Resolve one dock click from a single fact sheet.
+ *
+ *   tile        UTF-8 dock label, NUL-terminated ("Browser", "Files", ...).
+ *   facts       one NUL-terminated string; blank lines are ignored and every
+ *               other line is "key=value" from this closed vocabulary:
+ *
+ *                 presence=absent|hidden|visible
+ *                 running=yes|no
+ *                 backend=xcb|wayland|headless
+ *                 authorised=yes|no
+ *                 launcher=on|off
+ *                 surface=ready|unavailable
+ *                 raise=unattempted|accepted|refused
+ *                 read_back=unobserved|matched|mismatched
+ *                 launch=unattempted|accepted|refused
+ *                 preview=unobserved|opened|closed
+ *                 window=<id>[:<owner>[:<pid>[:<class>]]]   (repeatable)
+ *
+ *               An unstated key keeps its fail-closed default. There is no
+ *               optional argument and no NULL tri-state: a fact the caller did
+ *               not observe is spelled ("raise=unattempted"), so NULL is an
+ *               argument failure and never "the caller cannot tell". `hidden`
+ *               is a kind of present, so "not installed but hidden" has no
+ *               spelling at all. In a window row, `-` marks an empty field;
+ *               owner, pid and class are dock labels, and a published owner
+ *               must agree with the evidence beside it.
+ *   out         the intent, whether the click was refused, the window it named,
+ *               its verification basis and the static token.
+ *   line_out    the exact CANOPY_DOCK_ACTIVATED line, NUL-terminated.
+ *   sentence_out the sentence a refusal card shows; empty on success.
+ *   focus_log_out the companion CANOPY_DOCK_FOCUS_* line, or "" when the click
+ *               sent no activation request.
+ *
+ * Returns 0 on success and -1 when no outcome was produced: a null pointer, a
+ * non-UTF-8 argument, a rejected sheet (unknown key, repeated key, a value
+ * outside its vocabulary, a window id outside 1..0xFFFFFFFF, a window
+ * attributed against its own evidence, a required fact such as launch= or
+ * raise= or preview= missing), or a rendered string that does not fit its
+ * buffer. On -1 every output is cleared - out is {-1, -1, 0, 0, "invalid"} and
+ * the first byte of all three buffers is NUL - so no partial outcome is ever
+ * readable. A panic is caught at the Rust boundary, reported the same way, with
+ * the reason in canopy_launch_last_error().
+ *
+ * Nothing here launches, raises, polls or reads the environment: the caller
+ * observes the facts and performs the one action the answer names. */
+int canopy_launch_activation_plan(const char *tile, const char *facts,
+                                  canopy_activation_outcome *out,
+                                  char *line_out, size_t line_cap,
+                                  char *sentence_out, size_t sentence_cap,
+                                  char *focus_log_out, size_t focus_cap);
 
 /* Why the last call on this thread produced no decision, or NULL when it
  * produced one.

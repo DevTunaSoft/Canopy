@@ -62,23 +62,31 @@ mirror's header, and in a documented row of the probe.
 The probe reads the CMake source lists itself and fails if the shipped target
 names the mirror or the `if(NOT CANOPY_RUST_LAUNCH)` branch loses it.
 
-### Parity: 14,412 sheets, four fields each
+### Parity: 14,205 sheets compared, four fields each
 
 `canopy-rust-launch-refusal-probe` (see `refusal-probe.txt`) drives
 `canopy::launch::refuse()` and the compiled-out `mirrorAnswer()` over
 
 * every presence assignment of every table row — 3^7 = 2,187 for Browser down to
-  3^2 = 9 for Calendar, 3,546 row worlds in total;
-* every capability world the Calendar tile can be handed, six of them beyond the
-  empty sheet (one destination, one of the wrong kind, one that declares
-  nothing, one the session hides, and two two-entry worlds that pin offer order)
-  — `9 × 6 = 54`;
+  3^2 = 9 for Calendar, 3,546 row worlds in total, each in both availability
+  arms and both support arms (3,546 × 4 = 14,184);
+* six capability worlds for every label that may resolve by capability, in the
+  same four arms: a destination that declares the tile's category, one of the
+  wrong kind, one that declares no category, one found under another MIME type,
+  one the session hides, and the empty sheet (24);
 * one sheet for a label the table does not name;
-* both availability arms (opted in / not) × both support arms;
 
-and requires identical code, token, chosen id and sentence in every one. The four
-arms times 3,601 worlds is 14,404, plus the eight documented rows = **14,412**,
-asserted as a number so a loop that silently stopped enumerating is red.
+and requires identical code, token and chosen id in every one — 14,205 worlds
+compared. The four worlds whose capability clause names a MIME type the tile
+never asks for are not compared: the plan **refuses the sheet** rather than
+reading round a clause it cannot use, and that refusal is the assertion for
+them. Both counts are printed and the target fails on any disagreement, so a
+loop that silently stopped enumerating is red.
+
+The sentence is not part of the comparison, because the mirror folds the rule
+and stops at the code while the boundary composes the rendering afterwards. It
+is still asserted: an answer that produced a verdict must carry a non-empty
+sentence, or a tile would have nothing to show.
 
 The activation probe is untouched and still reports 19,512 worlds and 19,525
 reads (`canopy-rust-launch-activation-probe`). The C face's own probe
@@ -88,18 +96,19 @@ and a clause for a label with no capability (refused) — 30 checks.
 
 ### One owner, proved by moving one character
 
-`flip-rust.txt`: one character in Rust's `not-installed` token literal.
+`flip-rust.txt`: one token in Rust's `not-installed` literal.
 
-* `cargo test --locked` in `rust/canopy-launch` fails:
+* `cargo test --locked` in `rust/canopy-launch` fails: 34 passed, 1 failed —
   `plan::tests::an_unsatisfied_capability_is_the_refusal_the_old_entry_answered`
-  expects `not-installed` and reads `not-instaled`.
-* `canopy-rust-launch-refusal-probe`, rebuilt against a clean Rust target dir,
-  fails: 16 disagreements over 14,412 worlds, exit 1.
+  expects `not-installed` and reads `not_installed`.
+* `canopy-rust-launch-refusal-probe`, rebuilt against the flip, fails with
+  **13 disagreements** over 14,205 worlds, exit 1.
 
-`flip-cpp.txt`: one character in the compiled-out mirror's token.
+`flip-cpp.txt`: the compiled-out mirror's category test accepts every category.
 
-* The same probe fails — 13 disagreements — because the mirror is the comparison
-  arm, so the comparison still has teeth.
+* The same probe fails — **1 disagreement**, the capability entry that declares
+  another category. That is the only world whose answer depends on the test, so
+  it is also the arm that stops the comparison being decorative.
 * Nothing in the product changes: the file is not in `canopy-classic-spike`'s
   source list, which is the membership assertion above.
 

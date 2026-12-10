@@ -86,9 +86,11 @@ symmetric, and a future change to that is a decision with a test, not a tidy-up.
 
 `SystemAppLauncher.cpp` no longer decides anything: it gathers the row ids it can
 resolve and the registry's entries for the tile's kind into one sheet, and asks.
-The probe proves it over 14,412 sheets — every presence assignment of every table
-row × every capability world the Calendar tile can be handed × both availability
-arms — comparing code, token, chosen id and sentence, and it scans the shipped
+The probe proves it over 14,205 sheets — every presence assignment of every table
+row × both availability arms × both support arms, every capability world a label
+with an intent can be handed, and one unapproved label — comparing code, token
+and chosen id (the sentence is composed after the fold, so it is asserted
+non-empty rather than compared), and it scans the shipped
 source for the two properties that make this an ownership swap: the four refusal
 bodies contain no token or sentence literal, and the shipped target's source list
 does not name the mirror.
@@ -96,7 +98,7 @@ does not name the mirror.
 Both oracles that already existed keep their counts: the activation probe still
 reports 19,512 worlds and 19,525 reads through `canopy_launch_activation_plan`,
 and `tests/parity.rs` still parses every table, sentence and token. The launch
-refusal's own new oracle is `canopy-rust-launch-refusal-probe` at 14,412 worlds,
+refusal's own new oracle is `canopy-rust-launch-refusal-probe` at 14,205 worlds,
 plus the capability-shaped cases added to the C face's probe and to the crate's
 presence guarantees. Nothing was removed to make room, and no Python test was
 added: three assertions in two Python modules that pinned the deleted C++ fold
@@ -131,7 +133,8 @@ inside `if(NOT CANOPY_RUST_LAUNCH)`, and compiled into
 Verified three ways, none of which restates the rule:
 
 * `canopy-rust-launch-refusal-probe` drives `refuse()` and `mirrorAnswer()` over
-  14,412 sheets and requires identical code, token, chosen id and sentence;
+  14,205 sheets and requires identical code, token and chosen id, and a
+  non-empty sentence from every answer the plan produced;
 * it also reads `SystemAppLauncher.cpp` and fails if any of the four refusal
   bodies names a token or a sentence, or stops calling the plan, and reads the
   CMake source lists and fails if the mirror escapes the OFF branch;

@@ -1,17 +1,18 @@
-The one-owner flip, C++ side.
-Edit: prototype/classic/SystemAppLauncherRefusalMirror.cpp, one character in the
-compiled-out mirror's token: "not-installed" -> "not-instaled". This file is
-NOT compiled into canopy-classic-spike in a CANOPY_RUST_LAUNCH=ON build.
+# One rule on the C++ side, nothing else changed:
+#   prototype/classic/SystemAppLauncherRefusalMirror.cpp: declaresCategory()
+#   accepts every category instead of matching the tile's own.
+# One world reddens: the capability entry that declares another category. It is
+# the only world whose answer depends on the category test, so it is the arm
+# that keeps the comparison from being decorative. Reverted before the commit.
 
-$ ./canopy-rust-launch-refusal-probe
-FAIL Browser the Rust answer and the C++ mirror disagree
-     rust:   produced=1 code=1 token=not-installed id= sentence=Browser is not installed on this system
-     mirror: produced=1 code=1 token=not-instaled id= sentence=Browser is not installed on this system
-     rust:   produced=1 code=1 token=not-installed id= sentence=Mail is not installed on this system
-     mirror: produced=1 code=1 token=not-instaled id= sentence=Mail is not installed on this system
-     rust:   produced=1 code=1 token=not-installed id= sentence=Files is not installed on this system
-
-Thirteen rows of the corpus disagreed and the probe exits 1: the mirror is the
-probe's comparison arm, so the comparison still has teeth. The shipped binary
-does not contain this file, which is why the change is invisible to the product
-and visible only here.
+$ ./build/probe/canopy-rust-launch-refusal-probe    (rebuilt against the flip)
+PASS capability, no row: offered code=0 token=available id=org.kde.korganizer.desktop sentence="Calendar could not be launched"
+PASS capability of the wrong kind: not installed code=1 token=not-installed id=- sentence="Calendar is not installed on this system"
+PASS capability hidden: not installed (existing answer) code=1 token=not-installed id=- sentence="Calendar is not installed on this system"
+PASS row hidden: present but hidden code=4 token=hidden id=- sentence="Calendar is present but hidden from this session"
+PASS row entry outranks the capability code=0 token=available id=org.gnome.Calendar.desktop sentence="Calendar could not be launched"
+PASS disabled: opt-in outranks the capability code=2 token=disabled id=- sentence="Calendar cannot be launched: system app launching is off in this session"
+PASS unsupported: the build cannot see entries code=3 token=unsupported id=- sentence="Calendar cannot be launched: this build has no desktop entry support"
+PASS unapproved label: not installed code=1 token=not-installed id=- sentence="NotATile is not installed on this system"
+FAIL Calendar capability=1 arm=3: rust code=1 token=not-installed id=- / mirror code=0 token=available id=capability.entry.desktop
+FAIL launch refusal: 14205 worlds compared, 1 disagreement(s), 4 sheet(s) refused for a foreign MIME clause

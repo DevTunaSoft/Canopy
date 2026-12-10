@@ -33,7 +33,7 @@ so `cargo test --workspace` is not the only thing that runs these tests. Run the
 same tests by hand from this directory:
 
 ```
-cargo test --locked      # 62 tests: 11 decision matrix, 8 plan, 24 activation,
+cargo test --locked      # 62 tests: 11 decision matrix, 8 plan, 16 activation,
                          # 11 activation properties, 6 activation parity statements,
                          # 5 presence properties, 5 source-parity
 ```

@@ -2,14 +2,14 @@
  * rust/canopy-launch-capi/src/capi.rs. Build target: the imported staticlib
  * `canopy_rust_launch`, which only exists when CMake's CANOPY_RUST_LAUNCH is ON.
  *
-/* Seven functions: decide one label (with or without the hidden entries named),
- * build one validated plan from a single presence sheet, resolve one dock click
- * from a single fact sheet, list the ids the table
- * may start for it, explain the last failure, and count the table reads this
- * thread made. They answer with the table's own answer; none of them launches
- * anything, and a panic inside any of them is caught here and reported as -1
- * rather than allowed to abort the shell. The read counter is a diagnostic for
- * the opt-in probe and changes no answer.
+ * Seven functions: decide one label (with or without the hidden entries
+ * named), build one validated plan from a single presence sheet, resolve one
+ * dock click from a single fact sheet, list the ids the table may start for
+ * it, explain the last failure, and count the table reads this thread made.
+ * They answer with the table's own answer; none of them launches anything, and
+ * a panic inside any of them is caught here and reported as -1 rather than
+ * allowed to abort the shell. The read counter is a diagnostic for the opt-in
+ * probe and changes no answer.
  */
 #ifndef CANOPY_LAUNCH_H
 #define CANOPY_LAUNCH_H

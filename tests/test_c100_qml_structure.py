@@ -28,6 +28,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from tests.subtest_tables_support import assert_rows
 
 try:  # direct execution: tests/ is sys.path[0], tests is not importable
     from tests.test_c100_subprocess_bounds import run_required
@@ -75,9 +76,11 @@ class TokenizerHidesNonCodeDelimiters(unittest.TestCase):
     def test_qml_template_interpolation_is_still_code(self):
         source = "Item {\n    property string s: `v ${foo(1}`\n}\n"
         report = analyze(source)
-        self.assertEqual(len(report.errors), 1)
-        self.assertIn("closes '('", report.errors[0].message)
-        self.assertEqual(report.errors[0].line, 2)
+        assert_rows(self, (
+            ("len(report.errors)", self.assertEqual, lambda: len(report.errors), lambda: 1),
+            ("closes '('", self.assertIn, lambda: "closes '('", lambda: report.errors[0].message),
+            ("report.errors[0].line", self.assertEqual, lambda: report.errors[0].line, lambda: 2),
+        ))
 
     # One row per former sibling method; the label is that method's name.
     CLEAN_ROWS_1_CASES = (
@@ -98,10 +101,12 @@ class TokenizerHidesNonCodeDelimiters(unittest.TestCase):
     def test_masking_preserves_length_and_line_numbers(self):
         source = 'Item {\n    text: "}" // }\n}\n'
         masked = structural.mask_source(source, "qml")
-        self.assertEqual(len(masked), len(source))
-        self.assertEqual(masked.count("\n"), source.count("\n"))
-        self.assertEqual(masked[source.index("}")], " ")
-        self.assertEqual(masked[source.index("//") + 3], " ")
+        assert_rows(self, (
+            ("len(masked)", self.assertEqual, lambda: len(masked), lambda: len(source)),
+            ("masked.count(\"\n\")", self.assertEqual, lambda: masked.count("\n"), lambda: source.count("\n")),
+            ("masked[source.index(\"}\")]", self.assertEqual, lambda: masked[source.index("}")], lambda: " "),
+            ("masked[source.index(\"//\") + 3]", self.assertEqual, lambda: masked[source.index("//") + 3], lambda: " "),
+        ))
 
 
 class BalanceReportsBraceLocations(unittest.TestCase):
@@ -132,15 +137,19 @@ class BalanceReportsBraceLocations(unittest.TestCase):
 
     def test_mismatched_bracket_names_both_positions(self):
         report = analyze("Item {\n    property var x: [1, 2}\n}\n")
-        self.assertEqual(len(report.errors), 1)
-        self.assertIn("'}' closes '['", report.errors[0].message)
-        self.assertEqual(report.errors[0].line, 2)
+        assert_rows(self, (
+            ("len(report.errors)", self.assertEqual, lambda: len(report.errors), lambda: 1),
+            ("'}' closes '['", self.assertIn, lambda: "'}' closes '['", lambda: report.errors[0].message),
+            ("report.errors[0].line", self.assertEqual, lambda: report.errors[0].line, lambda: 2),
+        ))
 
     def test_unclosed_parenthesis_reports_opener(self):
         report = analyze("int f() {\n    return (1 + 2;\n", "sample.cpp")
-        self.assertEqual(len(report.errors), 1)
-        self.assertEqual(report.errors[0].line, 2)
-        self.assertIn("unclosed", report.errors[0].message)
+        assert_rows(self, (
+            ("len(report.errors)", self.assertEqual, lambda: len(report.errors), lambda: 1),
+            ("report.errors[0].line", self.assertEqual, lambda: report.errors[0].line, lambda: 2),
+            ("unclosed", self.assertIn, lambda: "unclosed", lambda: report.errors[0].message),
+        ))
 
 
 class QmlIdStructure(unittest.TestCase):
@@ -148,16 +157,20 @@ class QmlIdStructure(unittest.TestCase):
 
     def test_duplicate_id_in_one_scope_fails(self):
         report = analyze("Item {\n    id: root\n    id: root\n}\n")
-        self.assertEqual(len(report.errors), 1)
-        self.assertEqual(report.errors[0].kind, "duplicate-id")
-        self.assertEqual(report.errors[0].line, 3)
-        self.assertIn("first declared at line 2", report.errors[0].message)
+        assert_rows(self, (
+            ("len(report.errors)", self.assertEqual, lambda: len(report.errors), lambda: 1),
+            ("report.errors[0].kind", self.assertEqual, lambda: report.errors[0].kind, lambda: "duplicate-id"),
+            ("report.errors[0].line", self.assertEqual, lambda: report.errors[0].line, lambda: 3),
+            ("first declared at line 2", self.assertIn, lambda: "first declared at line 2", lambda: report.errors[0].message),
+        ))
 
     def test_duplicate_id_in_sibling_objects_fails(self):
         report = analyze("Item {\n    id: root\n    Rectangle { id: root }\n}\n")
-        self.assertEqual(len(report.errors), 1)
-        self.assertEqual(report.errors[0].kind, "duplicate-id")
-        self.assertEqual(report.errors[0].line, 3)
+        assert_rows(self, (
+            ("len(report.errors)", self.assertEqual, lambda: len(report.errors), lambda: 1),
+            ("report.errors[0].kind", self.assertEqual, lambda: report.errors[0].kind, lambda: "duplicate-id"),
+            ("report.errors[0].line", self.assertEqual, lambda: report.errors[0].line, lambda: 3),
+        ))
 
     def test_delegate_id_shadow_is_warning_not_error(self):
         report = analyze(
@@ -168,11 +181,13 @@ class QmlIdStructure(unittest.TestCase):
             "    }\n"
             "}\n"
         )
-        self.assertEqual(report.errors, [])
-        self.assertEqual(len(report.warnings), 1)
-        self.assertEqual(report.warnings[0].severity, "warning")
-        self.assertEqual(report.warnings[0].kind, "id-shadow")
-        self.assertEqual(report.warnings[0].line, 4)
+        assert_rows(self, (
+            ("report.errors", self.assertEqual, lambda: report.errors, lambda: []),
+            ("len(report.warnings)", self.assertEqual, lambda: len(report.warnings), lambda: 1),
+            ("report.warnings[0].severity", self.assertEqual, lambda: report.warnings[0].severity, lambda: "warning"),
+            ("report.warnings[0].kind", self.assertEqual, lambda: report.warnings[0].kind, lambda: "id-shadow"),
+            ("report.warnings[0].line", self.assertEqual, lambda: report.warnings[0].line, lambda: 4),
+        ))
 
     def test_component_id_shadow_is_warning_not_error(self):
         report = analyze(
@@ -183,9 +198,11 @@ class QmlIdStructure(unittest.TestCase):
             "    }\n"
             "}\n"
         )
-        self.assertEqual(report.errors, [])
-        self.assertEqual(len(report.warnings), 1)
-        self.assertIn("shadows outer id 'root'", report.warnings[0].message)
+        assert_rows(self, (
+            ("report.errors", self.assertEqual, lambda: report.errors, lambda: []),
+            ("len(report.warnings)", self.assertEqual, lambda: len(report.warnings), lambda: 1),
+            ("shadows outer id 'root'", self.assertIn, lambda: "shadows outer id 'root'", lambda: report.warnings[0].message),
+        ))
 
     def test_delegate_with_distinct_id_is_clean(self):
         report = analyze(
@@ -209,9 +226,11 @@ class SurfaceAndRepository(unittest.TestCase):
     def test_only_qml_cpp_h_are_recognized(self):
         self.assertEqual(set(structural.LANGUAGES), {".qml", ".cpp", ".h"})
         self.assertIsNone(structural.language_for_path("script.sh"))
-        self.assertEqual(structural.language_for_path("Main.qml"), "qml")
-        self.assertEqual(structural.language_for_path("main.cpp"), "cpp")
-        self.assertEqual(structural.language_for_path("DockTile.h"), "cpp")
+        assert_rows(self, (
+            ("structural.language_for_path(\"Main.qml\")", self.assertEqual, lambda: structural.language_for_path("Main.qml"), lambda: "qml"),
+            ("structural.language_for_path(\"main.cpp\")", self.assertEqual, lambda: structural.language_for_path("main.cpp"), lambda: "cpp"),
+            ("structural.language_for_path(\"DockTile.h\")", self.assertEqual, lambda: structural.language_for_path("DockTile.h"), lambda: "cpp"),
+        ))
 
     def test_default_surface_is_every_classic_qml_cpp_and_header(self):
         discovered = structural.discover(CLASSIC)
@@ -260,9 +279,11 @@ class SurfaceAndRepository(unittest.TestCase):
 
     def test_blind_spots_are_documented(self):
         text = structural.__doc__ or ""
-        self.assertIn("regular-expression", text)
-        self.assertIn("preprocessor", text)
-        self.assertIn("Shell files are deliberately excluded", text)
+        assert_rows(self, (
+            ("regular-expression", self.assertIn, lambda: "regular-expression", lambda: text),
+            ("preprocessor", self.assertIn, lambda: "preprocessor", lambda: text),
+            ("Shell files are deliberately excluded", self.assertIn, lambda: "Shell files are deliberately excluded", lambda: text),
+        ))
 
 
 class MergedCopyNegativeControls(unittest.TestCase):
@@ -317,10 +338,12 @@ class CommandLine(unittest.TestCase):
             path = Path(directory) / "Broken.qml"
             path.write_text("Item {\n    id: root\n}\n}\nTail {}\n", encoding="utf-8")
             result = self.run_tool(str(path))
-        self.assertEqual(result.returncode, 1)
-        self.assertIn("FAIL", result.stdout)
-        self.assertIn("{0}:4".format(path), result.stdout)
-        self.assertIn("Tail {}", result.stdout)
+        assert_rows(self, (
+            ("result.returncode", self.assertEqual, lambda: result.returncode, lambda: 1),
+            ("FAIL", self.assertIn, lambda: "FAIL", lambda: result.stdout),
+            ("\"{0}:4\".format(path)", self.assertIn, lambda: "{0}:4".format(path), lambda: result.stdout),
+            ("Tail {}", self.assertIn, lambda: "Tail {}", lambda: result.stdout),
+        ))
 
     def test_json_output_counts_files_and_errors(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -328,9 +351,11 @@ class CommandLine(unittest.TestCase):
             path.write_text("int f() {\n    return 0;\n", encoding="utf-8")
             result = self.run_tool("--json", str(path))
         payload = json.loads(result.stdout)
-        self.assertEqual(payload["scanned"], 1)
-        self.assertEqual(payload["errors"], 1)
-        self.assertEqual(payload["files"][0]["language"], "cpp")
+        assert_rows(self, (
+            ("payload[\"scanned\"]", self.assertEqual, lambda: payload["scanned"], lambda: 1),
+            ("payload[\"errors\"]", self.assertEqual, lambda: payload["errors"], lambda: 1),
+            ("payload[\"files\"][0][\"language\"]", self.assertEqual, lambda: payload["files"][0]["language"], lambda: "cpp"),
+        ))
 
     def test_shell_argument_is_skipped_not_guessed(self):
         with tempfile.TemporaryDirectory() as directory:

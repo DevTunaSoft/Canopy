@@ -74,6 +74,11 @@ ceiling): every test-adding PR then failed against a number nobody had chosen,
 and the gate became a moratorium instead of a ratchet. An allowance that admits
 one change is not a policy.
 
+What this number does and does not measure, and the per-change instrument
+proposed for the same budget, are analysed in
+`docs/SUITE_BUDGET_INSTRUMENT.md` (2026-12-09). Its patch is prepared and
+unapplied; the constants above are unchanged by it.
+
 ## Balancing
 
 Assignment is longest-processing-time-first over module costs. Costs come from

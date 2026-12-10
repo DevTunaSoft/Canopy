@@ -2486,6 +2486,14 @@ static const AppToken kExecutableTokens[] = {
     {"thunderbird", "Mail"}, {"thunderbird-bin", "Mail"},
     {"thunderbird_thunderbird", "Mail"}, {"evolution", "Mail"},
     {"nemo", "Files"}, {"nautilus", "Files"}, {"thunar", "Files"},
+    // The capability backends start a program when no desktop entry resolves,
+    // so those windows have no desktop id to derive a token from. Every program
+    // FileManagerBackend.cpp / TerminalBackend.cpp may start must be readable
+    // here or the tile cannot see the window it just opened: it shows nothing
+    // running, refuses to raise, and a second click starts a second copy.
+    // `dolphin` is the first Files candidate and the Plasma 6 default.
+    {"dolphin", "Files"}, {"caja", "Files"},
+    {"pcmanfm-qt", "Files"}, {"pcmanfm", "Files"}, {"spacefm", "Files"},
     {"gnome-calendar", "Calendar"}, {"evolution", "Calendar"},
     {"pix", "Photos"}, {"loupe", "Photos"}, {"gthumb", "Photos"},
     {"gwenview", "Photos"},
@@ -2493,6 +2501,12 @@ static const AppToken kExecutableTokens[] = {
     {"elisa", "Music"},
     {"gnome-terminal", "Terminal"}, {"mate-terminal", "Terminal"},
     {"xfce4-terminal", "Terminal"}, {"konsole", "Terminal"},
+    // Capability-backend terminals (TerminalBackend.cpp). `konsole` and
+    // `gnome-terminal` are already above; the rest can only be recognised by
+    // these tokens, because a capability launch carries no desktop id.
+    {"kgx", "Terminal"}, {"lxterminal", "Terminal"}, {"tilix", "Terminal"},
+    {"kitty", "Terminal"}, {"alacritty", "Terminal"},
+    {"terminology", "Terminal"}, {"xterm", "Terminal"},
     {"cinnamon-settings", "Settings"},
     {"gnome-control-center", "Settings"},
     {"xfce4-settings-manager", "Settings"},
@@ -2511,6 +2525,11 @@ static const AppToken kClassTokens[] = {
     {"evolution", "Mail"}, {"org.gnome.evolution", "Mail"},
     {"nemo", "Files"}, {"nautilus", "Files"}, {"thunar", "Files"},
     {"org.gnome.nautilus", "Files"},
+    // Capability-backend programs, same rule as kExecutableTokens: the class
+    // half of WM_CLASS is the program name for these (Dolphin, Caja,
+    // PCManFM-Qt, SpaceFM, and the xterm-family terminal names below).
+    {"dolphin", "Files"}, {"caja", "Files"},
+    {"pcmanfm-qt", "Files"}, {"pcmanfm", "Files"}, {"spacefm", "Files"},
     {"gnome-calendar", "Calendar"}, {"org.gnome.calendar", "Calendar"},
     {"evolution", "Calendar"}, {"org.gnome.evolution", "Calendar"},
     {"pix", "Photos"}, {"loupe", "Photos"}, {"gthumb", "Photos"},
@@ -2523,6 +2542,9 @@ static const AppToken kClassTokens[] = {
     {"gnome-terminal", "Terminal"}, {"org.gnome.terminal", "Terminal"},
     {"mate-terminal", "Terminal"}, {"xfce4-terminal", "Terminal"},
     {"konsole", "Terminal"}, {"org.kde.konsole", "Terminal"},
+    {"kgx", "Terminal"}, {"lxterminal", "Terminal"}, {"tilix", "Terminal"},
+    {"kitty", "Terminal"}, {"alacritty", "Terminal"},
+    {"terminology", "Terminal"}, {"xterm", "Terminal"},
     {"cinnamon-settings", "Settings"},
     {"gnome-control-center", "Settings"},
     {"xfce4-settings-manager", "Settings"}, {"org.gnome.settings", "Settings"},
@@ -6629,6 +6651,15 @@ public:
             result.insert(QStringLiteral("reason"),
                           reading.available ? reading.reason
                                             : QStringLiteral("session-unset"));
+            // The three facts the panel's Session row speaks. Each is its own
+            // field, so the row can name the type and the seat independently
+            // (and report the lock state as unknown, because this reader has no
+            // lock signal). Extra view keys are ignored by trustedView, which
+            // validates the fields it reads and no others.
+            result.insert(QStringLiteral("session_type"),
+                          reading.available ? reading.sessionType : QString());
+            result.insert(QStringLiteral("seat"),
+                          reading.available ? reading.seat : QString());
         }
         return result;
     }
@@ -6697,6 +6728,13 @@ private:
         QString powerRawStatus;
         bool powerOnBattery = false;
         bool powerOnMains = false;
+        // Session facts, published as their own view fields. The panel's row
+        // reads `session_type`, `seat` and `locked` as three separate facts;
+        // folding them into one `detail_kind`/`detail_value` pair could only
+        // ever deliver one of them, which is why a Wayland host was reported
+        // as "Session type unknown".
+        QString sessionType;
+        QString seat;
         // Provenance of this exact row: `none` until a producer answers, then
         // the token of the producer that did (`host-status-file` for the Rust
         // probe, `host-status` for the in-process readers).
@@ -7076,12 +7114,29 @@ private:
             if (desktopToken.match(candidate).hasMatch())
                 desktop = candidate;
         }
+        // The seat is a third fact, not a synonym for the type or the desktop
+        // name. It is bounded by the same token rule the panel accepts, and an
+        // absent or malformed value leaves it empty so the row says "Seat
+        // unknown" instead of borrowing another field.
+        QString seat;
+        const QString rawSeat = qEnvironmentVariableIsSet("XDG_SEAT")
+            ? qEnvironmentVariable("XDG_SEAT") : QString();
+        const QString seatCandidate = rawSeat.trimmed();
+        if (seatCandidate.size() <= 16 && desktopToken.match(seatCandidate).hasMatch())
+            seat = seatCandidate;
         Reading reading;
         reading.available = true;
         // The provider has no lock signal on this path, so the honest token is
         // the current, running session; "locked" is never invented.
         reading.status = QStringLiteral("active");
         reading.reason = reason;
+        // The type and the seat are published as their own fields. The row
+        // reads them separately, so a desktop name can no longer displace the
+        // session type: before this, a host reporting Wayland + KDE reached the
+        // panel as `detail_kind=desktop` and the row said "Session type
+        // unknown" about a session whose type it had just read.
+        reading.sessionType = sessionType;
+        reading.seat = seat;
         if (!desktop.isEmpty()) {
             // The desktop name is a fact even when the type is unset; it is
             // not a session type and does not fill one in.
@@ -8018,8 +8073,6 @@ static bool verifyQuickControlsHostRows(QQuickItem *overlay,
     // answer and is named as such, not as a failure.
     const QVariantMap session = probe.view(QStringLiteral("session"));
     const bool sessionObserved = session.value(QStringLiteral("observed")).toBool();
-    const QString sessionLabel =
-        session.value(QStringLiteral("status_label")).toString();
     static const QString noObservation =
         QStringLiteral("Unavailable — no session status was observed");
     static const QString noSource =
@@ -8035,8 +8088,43 @@ static bool verifyQuickControlsHostRows(QQuickItem *overlay,
             honest = text == delivered.at(i);
             fact = QStringLiteral("the delivered capabilities.report payload");
         } else if (sessionObserved) {
-            honest = !sessionLabel.isEmpty() && text.startsWith(sessionLabel);
-            fact = QStringLiteral("the probe observed \"%1\"").arg(sessionLabel);
+            // The row is whatever the three facts the view publishes mean, in
+            // the panel's own rule: a row that carries a desktop name or a
+            // session type speaks the three statements (unknown where a fact is
+            // absent), and a row that carries neither falls back to the status
+            // label. Expecting the status label in *both* cases is what let a
+            // host that reported wayland + seat0 render "Session type
+            // unknown · Seat unknown · Lock state unknown" and be called honest.
+            const QString type =
+                session.value(QStringLiteral("session_type")).toString();
+            const QString seat = session.value(QStringLiteral("seat")).toString();
+            const QString kind =
+                session.value(QStringLiteral("detail_kind")).toString();
+            const bool threeFacts = kind == QStringLiteral("desktop")
+                    || kind == QStringLiteral("session_type");
+            QString expected;
+            if (threeFacts) {
+                const QString typeStatement = type == QStringLiteral("wayland")
+                        ? QStringLiteral("Wayland session")
+                        : type == QStringLiteral("x11")
+                        ? QStringLiteral("X11 session")
+                        : type == QStringLiteral("mir")
+                        ? QStringLiteral("Mir session")
+                        : type == QStringLiteral("unspecified")
+                        ? QStringLiteral("Session type unspecified")
+                        : QStringLiteral("Session type unknown");
+                const QString seatStatement = seat.isEmpty()
+                        ? QStringLiteral("Seat unknown")
+                        : QStringLiteral("Seat ") + seat;
+                expected = typeStatement + QStringLiteral(" · ")
+                        + seatStatement + QStringLiteral(" · Lock state unknown");
+            } else {
+                expected = session.value(QStringLiteral("status_label")).toString();
+            }
+            honest = text == expected;
+            fact = QStringLiteral("the probe published session_type=\"%1\" "
+                                  "seat=\"%2\" kind=\"%3\", so the row is \"%4\"")
+                    .arg(type, seat, kind, expected);
         } else {
             honest = text == noObservation || text == noSource;
             fact = QStringLiteral("the probe observed no session at all on this"

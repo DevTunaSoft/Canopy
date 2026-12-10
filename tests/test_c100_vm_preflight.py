@@ -24,6 +24,7 @@ from tools.qa.vm_preflight import (  # noqa: E402
     inspect_environment, main, parse_df_available_kb, parse_forwardings,
     parse_sessions,
 )
+from tests.subtest_tables_support import assert_rows
 
 GOOD_INFO = "\n".join((
     'Name="Canopy-Test-Plasma6"',
@@ -158,10 +159,12 @@ class VmPreflightTests(unittest.TestCase):
     def test_vboxmanage_missing_fails_and_guest_skipped(self):
         report, _ = self.inspect(vboxmanage=str(self.tmp / "absent-VBoxManage"))
         self.assertTrue(self.line(report, "vboxmanage", "FAIL").startswith("FAIL"))
-        self.assertIn("not found", self.line(report, "vboxmanage"))
-        self.assertIn("VBoxManage unavailable", self.line(report, "vm", "SKIPPED"))
-        self.assertIn("VBoxManage unavailable", self.line(report, "ssh", "SKIPPED"))
-        self.assertEqual(report.exit_code, 1)
+        assert_rows(self, (
+            ("not found", self.assertIn, lambda: "not found", lambda: self.line(report, "vboxmanage")),
+            ("VBoxManage unavailable", self.assertIn, lambda: "VBoxManage unavailable", lambda: self.line(report, "vm", "SKIPPED")),
+            ("VBoxManage unavailable #2", self.assertIn, lambda: "VBoxManage unavailable", lambda: self.line(report, "ssh", "SKIPPED")),
+            ("report.exit_code", self.assertEqual, lambda: report.exit_code, lambda: 1),
+        ))
 
     def test_vboxmanage_version_reported(self):
         report, _ = self.inspect()
@@ -199,9 +202,11 @@ class VmPreflightTests(unittest.TestCase):
         for name in ("ssh", "session", "screen", "session_type", "lock", "disk_guest"):
             text = self.line(report, name, "SKIPPED")
             self.assertIn("poweroff", text)
-        self.assertNotIn("FAIL", [check.status for check in report.checks])
-        self.assertEqual(report.exit_code, 0)
-        self.assertEqual(report.verdict, "WARNINGS")
+        assert_rows(self, (
+            ("FAIL", self.assertNotIn, lambda: "FAIL", lambda: [check.status for check in report.checks]),
+            ("report.exit_code", self.assertEqual, lambda: report.exit_code, lambda: 0),
+            ("report.verdict", self.assertEqual, lambda: report.verdict, lambda: "WARNINGS"),
+        ))
 
     def test_vm_saved_warns(self):
         runner = self.make(info=GOOD_INFO.replace('VMState="running"', 'VMState="saved"'))
@@ -244,16 +249,20 @@ class VmPreflightTests(unittest.TestCase):
     def test_key_missing_fails_and_ssh_skipped(self):
         missing = self.tmp / "no-such-key"
         report, _ = self.inspect(key_path=str(missing), key_stat=None)
-        self.assertIn("SSH key missing", self.line(report, "key", "FAIL"))
-        self.assertIn("key check failed", self.line(report, "ssh", "SKIPPED"))
-        self.assertIn("SSH key check failed", self.line(report, "session", "SKIPPED"))
+        assert_rows(self, (
+            ("SSH key missing", self.assertIn, lambda: "SSH key missing", lambda: self.line(report, "key", "FAIL")),
+            ("key check failed", self.assertIn, lambda: "key check failed", lambda: self.line(report, "ssh", "SKIPPED")),
+            ("SSH key check failed", self.assertIn, lambda: "SSH key check failed", lambda: self.line(report, "session", "SKIPPED")),
+        ))
 
     def test_key_wrong_permissions_fail(self):
         report, _ = self.inspect(key_stat=self.key_stat(0o100644))
         text = self.line(report, "key", "FAIL")
-        self.assertIn("group/others", text)
-        self.assertIn("0644", text)
-        self.assertEqual(report.exit_code, 1)
+        assert_rows(self, (
+            ("group/others", self.assertIn, lambda: "group/others", lambda: text),
+            ("0644", self.assertIn, lambda: "0644", lambda: text),
+            ("report.exit_code", self.assertEqual, lambda: report.exit_code, lambda: 1),
+        ))
 
     def test_key_group_read_permission_fails(self):
         report, _ = self.inspect(key_stat=self.key_stat(0o100640))
@@ -279,12 +288,13 @@ class VmPreflightTests(unittest.TestCase):
         self.assertIn("timed out after 5s", text)
         ssh_calls = [argv for argv, _ in runner.calls if argv and argv[0] == "ssh"]
         self.assertTrue(ssh_calls)
-        self.assertEqual(ssh_calls[0][-1], "true")
-        self.assertIn("ConnectTimeout=5", ssh_calls[0])
-        # The known-hosts sink must not be a literal file on any platform.
-        self.assertIn("UserKnownHostsFile=/dev/null", ssh_calls[0])
-        self.assertNotIn("UserKnownHostsFile=nul", ssh_calls[0])
-        self.assertEqual(self.line(report, "session", "SKIPPED").split()[0], "SKIPPED")
+        assert_rows(self, (
+            ("ssh_calls[0][-1]", self.assertEqual, lambda: ssh_calls[0][-1], lambda: "true"),
+            ("ConnectTimeout=5", self.assertIn, lambda: "ConnectTimeout=5", lambda: ssh_calls[0]),
+            ("UserKnownHostsFile=/dev/null", self.assertIn, lambda: "UserKnownHostsFile=/dev/null", lambda: ssh_calls[0]),
+            ("UserKnownHostsFile=nul", self.assertNotIn, lambda: "UserKnownHostsFile=nul", lambda: ssh_calls[0]),
+            ("self.line(report, \"session\", \"SKIPPED\").split()[0]", self.assertEqual, lambda: self.line(report, "session", "SKIPPED").split()[0], lambda: "SKIPPED"),
+        ))
 
     def test_ssh_nonzero_fails(self):
         runner = self.make(ssh_rc=255, ssh_err="Permission denied (publickey).")
@@ -344,9 +354,11 @@ class VmPreflightTests(unittest.TestCase):
         lock = "/run/user/1000/canopy-classic-spike.lock"
         report, _ = self.inspect(self.make(locks=lock + "\n", procs_rc=1))
         text = self.line(report, "lock", "WARN")
-        self.assertIn("stale lock", text)
-        self.assertIn(lock, text)
-        self.assertEqual(report.exit_code, 0)
+        assert_rows(self, (
+            ("stale lock", self.assertIn, lambda: "stale lock", lambda: text),
+            ("lock", self.assertIn, lambda: lock, lambda: text),
+            ("report.exit_code", self.assertEqual, lambda: report.exit_code, lambda: 0),
+        ))
 
     def test_live_canopy_lock_fails(self):
         lock = "/run/user/1000/canopy-classic-spike.lock"
@@ -364,9 +376,11 @@ class VmPreflightTests(unittest.TestCase):
     def test_low_host_disk_fails(self):
         report, _ = self.inspect(free_gb=2.0)
         text = self.line(report, "disk_host", "FAIL")
-        self.assertIn("2.0 GiB free", text)
-        self.assertIn("min 10.0 GiB", text)
-        self.assertEqual(report.exit_code, 1)
+        assert_rows(self, (
+            ("2.0 GiB free", self.assertIn, lambda: "2.0 GiB free", lambda: text),
+            ("min 10.0 GiB", self.assertIn, lambda: "min 10.0 GiB", lambda: text),
+            ("report.exit_code", self.assertEqual, lambda: report.exit_code, lambda: 1),
+        ))
 
     def test_low_guest_disk_fails(self):
         df = DF.splitlines()[0] + "\n/dev/sda2 41000000 40999000 1000 100% /"
@@ -394,9 +408,11 @@ class VmPreflightTests(unittest.TestCase):
         self.assertTrue(runner.calls)
         for argv, timeout in runner.calls:
             with self.subTest(argv=argv[:2]):
-                self.assertIsInstance(timeout, float)
-                self.assertGreater(timeout, 0)
-                self.assertLessEqual(timeout, 60.0)
+                assert_rows(self, (
+                    ("timeout", self.assertIsInstance, lambda: timeout, lambda: float),
+                    ("timeout #2", self.assertGreater, lambda: timeout, lambda: 0),
+                    ("timeout #3", self.assertLessEqual, lambda: timeout, lambda: 60.0),
+                ))
 
     def test_never_changes_vm_state_or_writes(self):
         _, runner = self.inspect()
@@ -454,9 +470,11 @@ class VmPreflightTests(unittest.TestCase):
                     key_stat=self.key_stat(),
                     disk_usage=lambda path: SimpleNamespace(free=50 * 1024 ** 3),
                     stream=buffer)
-        self.assertEqual(code, 0)
-        self.assertIn("VERDICT", buffer.getvalue())
-        self.assertIn("WARNINGS", buffer.getvalue())
+        assert_rows(self, (
+            ("code", self.assertEqual, lambda: code, lambda: 0),
+            ("VERDICT", self.assertIn, lambda: "VERDICT", lambda: buffer.getvalue()),
+            ("WARNINGS", self.assertIn, lambda: "WARNINGS", lambda: buffer.getvalue()),
+        ))
 
     def test_exit_one_for_fail(self):
         buffer = io.StringIO()
@@ -483,25 +501,31 @@ class ParsingTests(unittest.TestCase):
         rules = parse_forwardings(
             'Forwarding(0)="ssh,tcp,127.0.0.1,2223,,22"\n'
             'Forwarding(1)="http,tcp,127.0.0.1,8080,,80"')
-        self.assertEqual(len(rules), 2)
-        self.assertEqual(rules[0]["host_port"], "2223")
-        self.assertEqual(rules[1]["protocol"], "tcp")
+        assert_rows(self, (
+            ("len(rules)", self.assertEqual, lambda: len(rules), lambda: 2),
+            ("rules[0][\"host_port\"]", self.assertEqual, lambda: rules[0]["host_port"], lambda: "2223"),
+            ("rules[1][\"protocol\"]", self.assertEqual, lambda: rules[1]["protocol"], lambda: "tcp"),
+        ))
 
     def test_session_rows(self):
         sessions = parse_sessions(" 2  1000  canopy  seat0  tty2\nc1 1000 canopy - -")
-        self.assertEqual(sessions[0]["seat"], "seat0")
-        self.assertEqual(sessions[0]["tty"], "tty2")
-        self.assertEqual(sessions[1]["seat"], "-")
+        assert_rows(self, (
+            ("sessions[0][\"seat\"]", self.assertEqual, lambda: sessions[0]["seat"], lambda: "seat0"),
+            ("sessions[0][\"tty\"]", self.assertEqual, lambda: sessions[0]["tty"], lambda: "tty2"),
+            ("sessions[1][\"seat\"]", self.assertEqual, lambda: sessions[1]["seat"], lambda: "-"),
+        ))
 
     def test_session_rows_with_leader_and_class_columns(self):
         rows = ("33 1000 canopy - 3838 manager - no -\n"
                 "35 1000 canopy seat0 4030 user tty2 no -")
         sessions = parse_sessions(rows)
-        self.assertEqual([row["id"] for row in sessions], ["33", "35"])
-        self.assertEqual(sessions[1]["seat"], "seat0")
-        self.assertEqual(sessions[1]["leader"], "4030")
-        self.assertEqual(sessions[1]["tty"], "tty2")
-        self.assertEqual(sessions[0]["seat"], "-")
+        assert_rows(self, (
+            ("[row[\"id\"] for row in sessions]", self.assertEqual, lambda: [row["id"] for row in sessions], lambda: ["33", "35"]),
+            ("sessions[1][\"seat\"]", self.assertEqual, lambda: sessions[1]["seat"], lambda: "seat0"),
+            ("sessions[1][\"leader\"]", self.assertEqual, lambda: sessions[1]["leader"], lambda: "4030"),
+            ("sessions[1][\"tty\"]", self.assertEqual, lambda: sessions[1]["tty"], lambda: "tty2"),
+            ("sessions[0][\"seat\"]", self.assertEqual, lambda: sessions[0]["seat"], lambda: "-"),
+        ))
 
     def test_df_available_kb(self):
         self.assertEqual(parse_df_available_kb(DF), 30000000)

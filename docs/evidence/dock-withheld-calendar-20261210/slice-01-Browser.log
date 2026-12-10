@@ -1,12 +1,12 @@
 CANOPY_APP_LAUNCH_REQUESTED: "Browser"
 CANOPY_BROWSER_DOCK_LAUNCH_REQUESTED
-[Parent 15550, Main Thread] WARNING: Theme parsing error: gtk.css:1:21: Failed to import: Error opening file /home/canopy/snap/firefox/8107/.config/gtk-3.0/colors.css: No such file or directory: 'glib warning', file /build/firefox/parts/firefox/build/toolkit/xre/nsSigHandlers.cpp:201
+[Parent 12475, Main Thread] WARNING: Theme parsing error: gtk.css:1:21: Failed to import: Error opening file /home/canopy/snap/firefox/8107/.config/gtk-3.0/colors.css: No such file or directory: 'glib warning', file /build/firefox/parts/firefox/build/toolkit/xre/nsSigHandlers.cpp:201
 
-(firefox_firefox:15550): Gtk-WARNING **: 05:33:24.574: Theme parsing error: gtk.css:1:21: Failed to import: Error opening file /home/canopy/snap/firefox/8107/.config/gtk-3.0/colors.css: No such file or directory
-Gtk-Message: 05:33:24.714: Failed to load module "colorreload-gtk-module"
-Gtk-Message: 05:33:24.714: Failed to load module "window-decorations-gtk-module"
-[Parent 15550, Main Thread] WARNING: Failed to mkdir /home/canopy/snap/firefox/8107/.config/ibus/bus: Not a directory: 'glib warning', file /build/firefox/parts/firefox/build/toolkit/xre/nsSigHandlers.cpp:201
+(firefox_firefox:12475): Gtk-WARNING **: 06:31:01.634: Theme parsing error: gtk.css:1:21: Failed to import: Error opening file /home/canopy/snap/firefox/8107/.config/gtk-3.0/colors.css: No such file or directory
+Gtk-Message: 06:31:01.770: Failed to load module "colorreload-gtk-module"
+Gtk-Message: 06:31:01.770: Failed to load module "window-decorations-gtk-module"
+[Parent 12475, Main Thread] WARNING: Failed to mkdir /home/canopy/snap/firefox/8107/.config/ibus/bus: Not a directory: 'glib warning', file /build/firefox/parts/firefox/build/toolkit/xre/nsSigHandlers.cpp:201
 
-(firefox_firefox:15550): IBUS-WARNING **: 05:33:24.773: Failed to mkdir /home/canopy/snap/firefox/8107/.config/ibus/bus: Not a directory
+(firefox_firefox:12475): IBUS-WARNING **: 06:31:02.008: Failed to mkdir /home/canopy/snap/firefox/8107/.config/ibus/bus: Not a directory
 CANOPY_WINDOW_OBSERVER_APPLIED observed 5 attributed 1 owners 1 refs 1
-CANOPY_DOCK_ACTIVATED "Browser" launched launch_window=late window=56623125 raise=accepted latency_ms=17878
+CANOPY_DOCK_ACTIVATED "Browser" launched launch_window=late window=52428821 raise=accepted latency_ms=17190

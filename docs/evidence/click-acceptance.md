@@ -93,8 +93,8 @@ withheld tiles separately so seven offered cannot read as eight declared.
 ## Measured run — `fix/dock-hide-unresolvable-tiles-20261210`, 2026-12-10
 
 Guest `Canopy-Test-Plasma6`, 1920 x 1080 X11, shell restarted from
-`/home/canopy/canopy-click-accept-db0c93d8bf38/prototype/classic/build/canopy-classic-spike`
-(sha256 `41b63ee2b54c08d259f07e46ce4fbd3aeda5183f271d5e0e3a0267410dd4e03a`),
+`/home/canopy/canopy-click-accept-fb5ea66084a0/prototype/classic/build/canopy-classic-spike`
+(sha256 `39c6c25b93e00bb0a4428e2f7dd9bf19a2038d413357bf07d812c78bea7ab4a9`),
 approved art directory `prototype/classic/assets/approved`, all application
 windows closed first, so every app tile launched cold. The dock drew **seven**
 tiles; the centres were derived from AT-SPI at click time: 765, 830, 895, 960,
@@ -102,12 +102,12 @@ tiles; the centres were derived from AT-SPI at click time: 765, 830, 895, 960,
 `docs/evidence/dock-withheld-calendar-20261210/`.
 
 ```
-TILE Browser -> reported launched window=56623125 -> title Mozilla Firefox [Navigator, firefox_firefox] -> PASS (window=56623125)
-TILE Mail -> reported launched window=58720277 -> title Mozilla Thunderbird [Mail, thunderbird_thunderbird] -> PASS (window=58720277)
+TILE Browser -> reported launched window=52428821 -> title Mozilla Firefox [Navigator, firefox_firefox] -> PASS (window=52428821)
+TILE Mail -> reported launched window=54525973 -> title Mozilla Thunderbird [Mail, thunderbird_thunderbird] -> PASS (window=54525973)
 TILE Files -> reported preview -> title - [-] -> PASS (in_window_preview)
-TILE Photos -> reported launched window=60817421 -> title Gwenview [gwenview, gwenview] -> PASS (window=60817421)
-TILE Music -> reported launched window=62914578 -> title Elisa [elisa, elisa] -> PASS (window=62914578)
-TILE Terminal -> reported launched window=65011725 -> title canopy-click-accept-db0c93d8bf38 : bash — Konsole [konsole, konsole] -> PASS (window=65011725)
+TILE Photos -> reported launched window=56623117 -> title Gwenview [gwenview, gwenview] -> PASS (window=56623117)
+TILE Music -> reported launched window=58720274 -> title Elisa [elisa, elisa] -> PASS (window=58720274)
+TILE Terminal -> reported launched window=60817421 -> title canopy-click-accept-fb5ea66084a0 : bash — Konsole [konsole, konsole] -> PASS (window=60817421)
 TILE Settings -> reported panel -> title - [-] -> PASS (in_window_panel)
 TILE Calendar -> withheld -> not-installed (reason stated by the shell)
 VERDICT: PASS offered=7 pass=7 fail=0 withheld=1
@@ -129,7 +129,7 @@ slices `slice-01-Browser.log` … `slice-07-Settings.log`; window snapshots
 
 Guest `Canopy-Test-Plasma6`, 1920 x 1080 X11, shell restarted from
 `/home/canopy/canopy-adf556fb/prototype/classic/build/canopy-classic-spike`
-(sha256 `616cad138067e450fe5149e554515c2ae7b3aa0c4583e6acb5557fb30db1b266`),
+(sha256 `39c6c25b93e00bb0a4428e2f7dd9bf19a2038d413357bf07d812c78bea7ab4a9`),
 all five application windows closed first, so every app tile launched cold.
 Tile centres were derived from AT-SPI at click time: 732, 797, 862, 927, 992,
 1057, 1122, 1187 at y=832.

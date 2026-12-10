@@ -1,12 +1,12 @@
 PASS offered=7 pass=7 fail=0 withheld=1
-commit=db0c93d8bf3839fda726a957a03e0bf03d95cebf
-artifact=/home/canopy/canopy-click-accept-db0c93d8bf38/prototype/classic/build/canopy-classic-spike sha256=41b63ee2b54c08d259f07e46ce4fbd3aeda5183f271d5e0e3a0267410dd4e03a
+commit=fb5ea66084a03312b649f9e919e012172ddb767f
+artifact=/home/canopy/canopy-click-accept-fb5ea66084a0/prototype/classic/build/canopy-classic-spike sha256=39c6c25b93e00bb0a4428e2f7dd9bf19a2038d413357bf07d812c78bea7ab4a9
 tile	outcome	reported_window	window_title	status	detail
-Browser	launched	56623125	Mozilla Firefox	PASS	window=56623125
-Mail	launched	58720277	Mozilla Thunderbird	PASS	window=58720277
+Browser	launched	52428821	Mozilla Firefox	PASS	window=52428821
+Mail	launched	54525973	Mozilla Thunderbird	PASS	window=54525973
 Files	preview	-	-	PASS	in_window_preview
-Photos	launched	60817421	Gwenview	PASS	window=60817421
-Music	launched	62914578	Elisa	PASS	window=62914578
-Terminal	launched	65011725	canopy-click-accept-db0c93d8bf38 : bash — Konsole	PASS	window=65011725
+Photos	launched	56623117	Gwenview	PASS	window=56623117
+Music	launched	58720274	Elisa	PASS	window=58720274
+Terminal	launched	60817421	canopy-click-accept-fb5ea66084a0 : bash — Konsole	PASS	window=60817421
 Settings	panel	-	-	PASS	in_window_panel
 Calendar	-	-	-	WITHHELD	withheld:not-installed

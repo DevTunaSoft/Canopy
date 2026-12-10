@@ -1,24 +1,17 @@
-PLAN ref=HEAD commit=db0c93d8bf3839fda726a957a03e0bf03d95cebf
+PLAN ref=HEAD commit=fb5ea66084a03312b649f9e919e012172ddb767f
 PLAN tiles=8 Browser,Mail,Files,Calendar,Photos,Music,Terminal,Settings
 PLAN source=Main.qml approved branch; compiled allowlist agrees
-PLAN build=git archive db0c93d8bf3839fda726a957a03e0bf03d95cebf -> guest, cmake -G Ninja -j1 --target canopy-classic-spike
+PLAN build=existing artifact /home/canopy/canopy-click-accept-fb5ea66084a0/prototype/classic/build/canopy-classic-spike
 PLAN ssh=canopy@127.0.0.1 port=2223 key=set
 PLAN out=docs/evidence/dock-withheld-calendar-20261210
-ARTIFACT build in /home/canopy/canopy-click-accept-db0c93d8bf38
-SOURCE synced db0c93d8bf3839fda726a957a03e0bf03d95cebf -> /home/canopy/canopy-click-accept-db0c93d8bf38
-CONFIGURE_EXIT=0
-BUILD_EXIT=0
-ARTIFACT=/home/canopy/canopy-click-accept-db0c93d8bf38/prototype/classic/build/canopy-classic-spike
-ARTIFACT_SHA256=41b63ee2b54c08d259f07e46ce4fbd3aeda5183f271d5e0e3a0267410dd4e03a
-ARTIFACT_BYTES=4382640
-ARTIFACT built /home/canopy/canopy-click-accept-db0c93d8bf38/prototype/classic/build/canopy-classic-spike
-ARTIFACT /home/canopy/canopy-click-accept-db0c93d8bf38/prototype/classic/build/canopy-classic-spike sha256=41b63ee2b54c08d259f07e46ce4fbd3aeda5183f271d5e0e3a0267410dd4e03a
-SHELL restart artifact=/home/canopy/canopy-click-accept-db0c93d8bf38/prototype/classic/build/canopy-classic-spike art=/home/canopy/canopy-click-accept-db0c93d8bf38/prototype/classic/assets/approved keep=0
-LAUNCHED pid=15353 log=/home/canopy/canopy-launch.log
+ARTIFACT check /home/canopy/canopy-click-accept-fb5ea66084a0/prototype/classic/build/canopy-classic-spike
+ARTIFACT /home/canopy/canopy-click-accept-fb5ea66084a0/prototype/classic/build/canopy-classic-spike sha256=39c6c25b93e00bb0a4428e2f7dd9bf19a2038d413357bf07d812c78bea7ab4a9
+SHELL restart artifact=/home/canopy/canopy-click-accept-fb5ea66084a0/prototype/classic/build/canopy-classic-spike art=/home/canopy/canopy-click-accept-fb5ea66084a0/prototype/classic/assets/approved keep=0
+LAUNCHED pid=12237 log=/home/canopy/canopy-launch.log
 WINDOW_READY=1
 WITHHELD Calendar
-WINDOW id=54525964
-WINDOW_GEOMETRY WINDOW=54525964
+WINDOW id=48234508
+WINDOW_GEOMETRY WINDOW=48234508
 WINDOW_GEOMETRY X=360
 WINDOW_GEOMETRY Y=152
 WINDOW_GEOMETRY WIDTH=1200
@@ -33,13 +26,13 @@ CLICK tile=Music centre=1025,832
 CLICK tile=Terminal centre=1090,832
 CLICK tile=Settings centre=1155,832
 ROUND_DONE tiles=7 withheld=1
-EVIDENCE pull /home/canopy/click-acceptance-db0c93d8bf38 -> docs/evidence/dock-withheld-calendar-20261210
-TILE Browser -> reported launched window=56623125 -> title Mozilla Firefox [Navigator, firefox_firefox] -> PASS (window=56623125)
-TILE Mail -> reported launched window=58720277 -> title Mozilla Thunderbird [Mail, thunderbird_thunderbird] -> PASS (window=58720277)
+EVIDENCE pull /home/canopy/click-acceptance-fb5ea66084a0 -> docs/evidence/dock-withheld-calendar-20261210
+TILE Browser -> reported launched window=52428821 -> title Mozilla Firefox [Navigator, firefox_firefox] -> PASS (window=52428821)
+TILE Mail -> reported launched window=54525973 -> title Mozilla Thunderbird [Mail, thunderbird_thunderbird] -> PASS (window=54525973)
 TILE Files -> reported preview -> title - [-] -> PASS (in_window_preview)
-TILE Photos -> reported launched window=60817421 -> title Gwenview [gwenview, gwenview] -> PASS (window=60817421)
-TILE Music -> reported launched window=62914578 -> title Elisa [elisa, elisa] -> PASS (window=62914578)
-TILE Terminal -> reported launched window=65011725 -> title canopy-click-accept-db0c93d8bf38 : bash — Konsole [konsole, konsole] -> PASS (window=65011725)
+TILE Photos -> reported launched window=56623117 -> title Gwenview [gwenview, gwenview] -> PASS (window=56623117)
+TILE Music -> reported launched window=58720274 -> title Elisa [elisa, elisa] -> PASS (window=58720274)
+TILE Terminal -> reported launched window=60817421 -> title canopy-click-accept-fb5ea66084a0 : bash — Konsole [konsole, konsole] -> PASS (window=60817421)
 TILE Settings -> reported panel -> title - [-] -> PASS (in_window_panel)
 TILE Calendar -> withheld -> not-installed (reason stated by the shell)
 VERDICT: PASS offered=7 pass=7 fail=0 withheld=1

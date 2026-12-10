@@ -616,7 +616,16 @@ ApplicationWindow {
             // The dock's own approved values, as the Controls capsule uses.
             color: canopyApprovedMode ? "#b0d6e8f6" : canopyTheme.dockSurface
             border.width: dockWithheldAffordance.activeFocus ? 2 : 1
-            border.color: canopyApprovedMode ? "#e1faffff" : canopyTheme.dockBorder
+            // A control a keyboard user can land on has to show that it is
+            // focused. The surface's own edge token (#e1faffff, 1.30:1 against
+            // this fill) is an edge highlight, not a focus cue: widened from
+            // 1px to 2px it changed the border and nothing a person could see.
+            // Focused, the border takes the token DockTile.qml already uses for
+            // the same job on the same surface (#496b82, 4.03:1 here). One
+            // existing token, no new colour, no geometry change.
+            border.color: dockWithheldAffordance.activeFocus
+                          ? (canopyApprovedMode ? "#496b82" : "#aac9f2ff")
+                          : (canopyApprovedMode ? "#e1faffff" : canopyTheme.dockBorder)
         }
         contentItem: Label {
             text: dockWithheldAffordance.text
@@ -723,7 +732,13 @@ ApplicationWindow {
             // These are the dock's own approved values, not new ones.
             color: canopyApprovedMode ? "#b0d6e8f6" : canopyTheme.dockSurface
             border.width: quickControlsAffordance.activeFocus ? 2 : 1
-            border.color: canopyApprovedMode ? "#e1faffff" : canopyTheme.dockBorder
+            // Focused, this takes the same focus token the withheld capsule and
+            // the dock tiles take. The edge highlight it used in both states
+            // measured 1.30:1 against the fill, so the widened border was the
+            // only focus cue and it was invisible.
+            border.color: quickControlsAffordance.activeFocus
+                          ? (canopyApprovedMode ? "#496b82" : "#aac9f2ff")
+                          : (canopyApprovedMode ? "#e1faffff" : canopyTheme.dockBorder)
         }
         contentItem: Label {
             text: "Controls"

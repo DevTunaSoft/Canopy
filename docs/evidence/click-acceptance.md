@@ -93,8 +93,8 @@ withheld tiles separately so seven offered cannot read as eight declared.
 ## Measured run — `fix/dock-hide-unresolvable-tiles-20261210`, 2026-12-10
 
 Guest `Canopy-Test-Plasma6`, 1920 x 1080 X11, shell restarted from
-`/home/canopy/canopy-click-accept-a42d73745a52/prototype/classic/build/canopy-classic-spike`
-(sha256 `8a6a7a4955f5984223fdb887a1e5606dddcd60e703f5536d4b438222da0cc94c`),
+`/home/canopy/canopy-click-accept-db0c93d8bf38/prototype/classic/build/canopy-classic-spike`
+(sha256 `41b63ee2b54c08d259f07e46ce4fbd3aeda5183f271d5e0e3a0267410dd4e03a`),
 approved art directory `prototype/classic/assets/approved`, all application
 windows closed first, so every app tile launched cold. The dock drew **seven**
 tiles; the centres were derived from AT-SPI at click time: 765, 830, 895, 960,
@@ -103,11 +103,11 @@ tiles; the centres were derived from AT-SPI at click time: 765, 830, 895, 960,
 
 ```
 TILE Browser -> reported launched window=56623125 -> title Mozilla Firefox [Navigator, firefox_firefox] -> PASS (window=56623125)
-TILE Mail -> reported launched window=0x03800015 -> title Mozilla Thunderbird [Mail, thunderbird_thunderbird] -> PASS (window=0x03800015)
+TILE Mail -> reported launched window=58720277 -> title Mozilla Thunderbird [Mail, thunderbird_thunderbird] -> PASS (window=58720277)
 TILE Files -> reported preview -> title - [-] -> PASS (in_window_preview)
 TILE Photos -> reported launched window=60817421 -> title Gwenview [gwenview, gwenview] -> PASS (window=60817421)
 TILE Music -> reported launched window=62914578 -> title Elisa [elisa, elisa] -> PASS (window=62914578)
-TILE Terminal -> reported launched window=65011725 -> title canopy-click-accept-a42d73745a52 : bash — Konsole [konsole, konsole] -> PASS (window=65011725)
+TILE Terminal -> reported launched window=65011725 -> title canopy-click-accept-db0c93d8bf38 : bash — Konsole [konsole, konsole] -> PASS (window=65011725)
 TILE Settings -> reported panel -> title - [-] -> PASS (in_window_panel)
 TILE Calendar -> withheld -> not-installed (reason stated by the shell)
 VERDICT: PASS offered=7 pass=7 fail=0 withheld=1

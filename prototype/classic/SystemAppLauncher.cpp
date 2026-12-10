@@ -155,8 +155,19 @@ canopy::launch::Sheet sheetFor(const QString &dockName, bool enabled)
     const CapabilityIntent *intent = intentFor(dockName);
     if (intent && !anyUsable) {
         for (const CapabilityObservation &entry : observeCapability(dockName)) {
+            // The desktop key separates categories with ';' and the plan's sheet
+            // separates its fields with ';' too, so the list is stated the way
+            // the sheet's own vocabulary states it: comma-separated, and '-'
+            // when the entry declares none. Passing the raw key would split one
+            // fact into two fields and the plan would reject the line.
+            QString categories = QString::fromUtf8(entry.categories);
+            categories.replace(QLatin1Char(';'), QLatin1Char(','));
+            while (categories.endsWith(QLatin1Char(',')))
+                categories.chop(1);
             sheet.capability(entry.id.toUtf8().toStdString(), intent->mime,
-                             entry.categories.toStdString(), entry.shown);
+                             categories.isEmpty() ? "-"
+                                                  : categories.toStdString(),
+                             entry.shown);
         }
     }
     return sheet;
@@ -165,9 +176,8 @@ canopy::launch::Sheet sheetFor(const QString &dockName, bool enabled)
 // The one answer a click may act on, for this process's opt-in state.
 canopy::launch::Answer decideLaunch(const QString &dockName, bool enabled)
 {
-    const canopy::launch::Sheet sheet = sheetFor(dockName, enabled);
-    qWarning() << "SHEETDEBUG" << dockName << QString::fromStdString(sheet.text());
-    return canopy::launch::refuse(dockName.toUtf8().toStdString(), sheet);
+    return canopy::launch::refuse(dockName.toUtf8().toStdString(),
+                                  sheetFor(dockName, enabled));
 }
 
 SystemAppLauncher::Refusal refusalOf(int code)

@@ -9,21 +9,32 @@ member/call postfixes. Unsupported syntax raises instead of being guessed.
 
 Nothing here asserts anything and nothing here knows about a specific test.
 This is a tool: it reads QML source and returns values, and the gates that want
-those values import it (``tests/test_c100_cross_panel_sentences.py`` is the
-first). It lives under ``tools/qa/`` for the same reason the other gates'
-readers do — it is code a test drives, not a test — and because the suite-cost
-collector counts ``tests/test_*.py`` only, so test-adjacent tooling belongs
-outside that glob by the project's own scope rule, not by an exemption invented
-for one PR.
+those values import it (``tests/test_c100_cross_panel_sentences.py`` and
+``tests/test_classic_quick_controls_state.py``). It lives under ``tools/qa/``
+for the same reason the other gates' readers do — it is code a test drives, not
+a test — and because the suite-cost collector counts ``tests/test_*.py`` only,
+so test-adjacent tooling belongs outside that glob by the project's own scope
+rule, not by an exemption invented for one PR.
 
-The suite already carries several smaller readers for the same job
-(``tests/test_classic_quick_controls_state.py`` has its own 398-statement JS
-interpreter; there are further mini-parsers for CMake, runbook and pin lines).
-Folding those onto this module is later work, not this change.
+What this reader deliberately does *not* absorb:
+
+* The CMake parser in ``tests/test_c100_qrc_asset_references.py``, the runbook
+  parser in ``tests/test_c100_runbook_flags.py`` and the pin-line parser in
+  ``tests/test_c100_pin_kind_contract.py`` read different dialects. Sharing a
+  lexer with them would mean guessing, which is the failure this module exists
+  to avoid.
+* ``tests/test_c100_qml_tree_integrity.py`` masks a *whole file* before
+  scanning declarations, and must keep going on input this tokenizer rejects
+  (an unterminated quote, a template literal, a stray ``/``). It also has to
+  read backticks, which are not part of the expression subset here. That is a
+  different contract — total and tolerant versus partial and strict — so it
+  stays its own function.
 
 ``typeof`` follows JavaScript: the one operator that can name an undeclared
 binding answers "undefined", which is how a panel asks whether the host
-registered a probe.
+registered a probe. ``undefined`` and ``null`` are distinct values here for
+the same reason: a panel that writes ``x === undefined`` must not also match a
+null, and ``typeof null`` is "object", not "undefined".
 """
 from __future__ import annotations
 
@@ -109,6 +120,18 @@ class QmlSyntaxError(Exception):
 
 class MissingSymbol(Exception):
     """The panel does not declare a function/property the gate needs."""
+
+
+class _Undefined:
+    """JavaScript's ``undefined``: a value of its own, distinct from null."""
+
+    __slots__ = ()
+
+    def __repr__(self):
+        return "undefined"
+
+
+UNDEFINED = _Undefined()
 
 
 class _Return(Exception):
@@ -262,6 +285,55 @@ def _mask_regex(source):
             last = char
         index += 1
     return "".join(masked), regexes
+
+
+def mask(source):
+    """Blank comments and quoted literals, keeping every offset.
+
+    Whole-file structure scans use this: a brace or a declaration inside a
+    string or a comment must not be read as code, and a match offset still has
+    to map back to the line a person can open. Unlike ``_mask_regex`` this is
+    total — a file under audit may be malformed, and the scan has to report the
+    defect rather than abort — and it reads backtick template literals, which
+    the expression subset does not. Newlines are preserved so line numbers do
+    not shift.
+    """
+    out = list(source)
+    index, length = 0, len(source)
+    while index < length:
+        char = source[index]
+        if source.startswith("//", index):
+            end = source.find("\n", index)
+            end = length if end < 0 else end
+            for position in range(index, end):
+                out[position] = " "
+            index = end
+        elif source.startswith("/*", index):
+            end = source.find("*/", index + 2)
+            end = length if end < 0 else end + 2
+            for position in range(index, end):
+                if out[position] != "\n":
+                    out[position] = " "
+            index = end
+        elif char in "\"'`":
+            quote, end = char, index + 1
+            while end < length:
+                if source[end] == "\\":
+                    end += 2
+                    continue
+                if source[end] == quote:
+                    end += 1
+                    break
+                if source[end] == "\n":
+                    break
+                end += 1
+            for position in range(index, min(end, length)):
+                if out[position] != "\n":
+                    out[position] = " "
+            index = end
+        else:
+            index += 1
+    return "".join(out)
 
 
 class _Parser:
@@ -450,8 +522,10 @@ class _Parser:
             return ("lit", True)
         if value == "false":
             return ("lit", False)
-        if value in ("null", "undefined"):
+        if value == "null":
             return ("lit", None)
+        if value == "undefined":
+            return ("lit", UNDEFINED)
         if kind == "ident":
             if value in self.regexes:
                 return ("lit", self.regexes[value])
@@ -490,7 +564,7 @@ class _Parser:
 
 
 def _truthy(value):
-    if value is None or value is False:
+    if value is None or value is False or value is UNDEFINED:
         return False
     if isinstance(value, (int, float)) and not isinstance(value, bool):
         return value != 0
@@ -500,6 +574,8 @@ def _truthy(value):
 
 
 def _strict_equal(left, right):
+    if left is UNDEFINED or right is UNDEFINED:
+        return left is right
     if isinstance(left, bool) != isinstance(right, bool):
         return False
     if left is None or right is None:
@@ -518,8 +594,10 @@ def _strict_equal(left, right):
 
 
 def _js_string_of(value):
-    if value is None:
+    if value is UNDEFINED:
         return "undefined"
+    if value is None:
+        return "null"
     if value is True:
         return "true"
     if value is False:
@@ -532,14 +610,16 @@ def _js_string_of(value):
 
 
 def _member(target, name):
+    if target is UNDEFINED or target is None:
+        return UNDEFINED
     if isinstance(target, dict):
-        return target.get(name)
+        return target.get(name, UNDEFINED)
     if isinstance(target, _Namespace):
-        return target.get(name)
+        return target.members.get(name, UNDEFINED)
     if isinstance(target, _Regex):
         if name == "test":
             return target.matches
-        return None
+        return UNDEFINED
     if isinstance(target, str):
         if name == "length":
             return len(target)
@@ -551,7 +631,7 @@ def _member(target, name):
             return lambda: target.lower()
         if name == "toUpperCase":
             return lambda: target.upper()
-        return None
+        return UNDEFINED
     if isinstance(target, list):
         if name == "length":
             return len(target)
@@ -562,10 +642,8 @@ def _member(target, name):
             return lambda sep=",": sep.join(_js_string_of(i) for i in target)
         if name == "push":
             return target.append
-        return None
-    if name == "length" and target is None:
-        return None
-    return None
+        return UNDEFINED
+    return UNDEFINED
 
 
 def _evaluate(node, env):
@@ -582,11 +660,11 @@ def _evaluate(node, env):
         target = _evaluate(node[1], env)
         key = _evaluate(node[2], env)
         if isinstance(target, dict):
-            return target.get(key)
+            return target.get(key, UNDEFINED)
         if isinstance(target, list) and isinstance(key, (int, float)):
             index = int(key)
-            return target[index] if 0 <= index < len(target) else None
-        return None
+            return target[index] if 0 <= index < len(target) else UNDEFINED
+        return UNDEFINED
     if kind == "array":
         return [_evaluate(item, env) for item in node[1]]
     if kind == "object":
@@ -607,16 +685,18 @@ def _evaluate(node, env):
                 and node[1][1] not in env:
             return "undefined"
         value = _evaluate(node[1], env)
-        if value is None:
+        if value is UNDEFINED:
             return "undefined"
+        if value is None:
+            return "object"
         if isinstance(value, bool):
             return "boolean"
         if isinstance(value, (int, float)):
             return "number"
         if isinstance(value, str):
             return "string"
-        if isinstance(value, _Regex):
-            return "object"
+        if callable(value):
+            return "function"
         return "object"
     if kind == "cond":
         return _evaluate(node[2] if _truthy(_evaluate(node[1], env)) else node[3],
@@ -685,7 +765,7 @@ def _execute_statement(statement, env):
         raise _Return(None if statement[1] is None
                       else _evaluate(statement[1], env))
     if kind == "var":
-        env[statement[1]] = None if statement[2] is None \
+        env[statement[1]] = UNDEFINED if statement[2] is None \
             else _evaluate(statement[2], env)
         return
     if kind == "assign":
@@ -783,10 +863,15 @@ def _balanced(source, opening):
 class Panel:
     """One QML file, parsed and executable under the small evaluator above."""
 
-    def __init__(self, path):
-        self.path = Path(path)
-        self.name = self.path.name
-        self.source = self.path.read_text(encoding="utf-8")
+    def __init__(self, path=None, source=None):
+        if source is not None:
+            self.path = Path(path) if path is not None else None
+            self.name = self.path.name if self.path is not None else "<source>"
+            self.source = source
+        else:
+            self.path = Path(path)
+            self.name = self.path.name
+            self.source = self.path.read_text(encoding="utf-8")
         self.functions = {}
         self.bodies = {}
         self.unparsed = {}
@@ -794,6 +879,18 @@ class Panel:
         self._collect_functions()
         self._collect_properties()
         self.overrides = {}
+
+    @classmethod
+    def from_source(cls, source, name="<source>"):
+        """A panel built from text already in memory, not from a path.
+
+        The callers that need this parse a mutated copy of a shipped file or a
+        fixture string; tying them to a path would mean writing a temp file to
+        read back what they already hold.
+        """
+        panel = cls(source=source)
+        panel.name = name
+        return panel
 
     # -- parsing ---------------------------------------------------------
     def _collect_functions(self):

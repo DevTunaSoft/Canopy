@@ -316,21 +316,12 @@ bool gioLessFallback() {
 
 }  // namespace
 
-int main(int argc, char **argv) {
-    QCoreApplication app(argc, argv);
-    qInstallMessageHandler(captureMessages);
-    if (argc < 2) {
-        fprintf(stderr, "usage: %s <fake-gio-log-path>\n", argv[0]);
-        return 2;
-    }
-    const QString logPath = QString::fromLocal8Bit(argv[1]);
-    bool allPassed = true;
-    int cases = 0;
-
-#ifdef NO_GIO_BUILD
-    allPassed = gioLessFallback();
-    cases = 1;
-#else
+#ifndef NO_GIO_BUILD
+// The eleven cases the fixture has always carried: six dock mappings, the
+// Browser fallback order and the four GIO refusals. launchFailureNoFallback()
+// runs last on purpose -- every case truncates the shared fake-GIO call log, so
+// the bytes left behind are the ones the evidence gate reads back verbatim.
+bool runCoreCases(const QString &logPath, int &cases) {
     const Target targets[] = {
         {"Browser",  "firefox.desktop"},
         {"Terminal", "gnome-terminal.desktop"},
@@ -339,6 +330,7 @@ int main(int argc, char **argv) {
         {"Mail",     "thunderbird.desktop"},
         {"Files",    "nemo.desktop"},
     };
+    bool allPassed = true;
     for (const Target &target : targets) {
         allPassed = positiveMapping(target, logPath) && allPassed;
         ++cases;
@@ -351,14 +343,58 @@ int main(int argc, char **argv) {
     ++cases;
     allPassed = unavailableRefusal(logPath) && allPassed;
     ++cases;
-    allPassed = capabilityOrder(logPath) && allPassed;
+    allPassed = launchFailureNoFallback(logPath) && allPassed;
+    ++cases;
+    return allPassed;
+}
+
+// The three cases that measure the capability fallback, kept in their own
+// argv group so a gate can hold the core count at eleven while this group grows
+// or shrinks on its own evidence.
+bool runCapabilityCases(const QString &logPath, int &cases) {
+    bool allPassed = capabilityOrder(logPath);
     ++cases;
     allPassed = capabilityFallback(logPath) && allPassed;
     ++cases;
     allPassed = capabilityRejectsMailClient(logPath) && allPassed;
     ++cases;
-    allPassed = launchFailureNoFallback(logPath) && allPassed;
-    ++cases;
+    return allPassed;
+}
+#endif
+
+int main(int argc, char **argv) {
+    QCoreApplication app(argc, argv);
+    qInstallMessageHandler(captureMessages);
+    if (argc < 2) {
+        fprintf(stderr, "usage: %s <fake-gio-log-path> [core|capability]\n",
+                argv[0]);
+        return 2;
+    }
+    const QString logPath = QString::fromLocal8Bit(argv[1]);
+    bool allPassed = true;
+    int cases = 0;
+
+#ifdef NO_GIO_BUILD
+    allPassed = gioLessFallback();
+    cases = 1;
+#else
+    // The group is required, never defaulted: one invocation runs one set and
+    // reports that set's count, so no run can describe eleven cases while it
+    // also ran three more under the same summary.
+    if (argc < 3) {
+        fprintf(stderr, "%s: missing case group (core|capability)\n", argv[0]);
+        return 2;
+    }
+    const QString group = QString::fromLocal8Bit(argv[2]);
+    if (group == QStringLiteral("core")) {
+        allPassed = runCoreCases(logPath, cases);
+    } else if (group == QStringLiteral("capability")) {
+        allPassed = runCapabilityCases(logPath, cases);
+    } else {
+        fprintf(stderr, "%s: unknown case group '%s' (core|capability)\n",
+                argv[0], argv[2]);
+        return 2;
+    }
 #endif
 
     printf("SUMMARY: cases=%d result=%s\n", cases,

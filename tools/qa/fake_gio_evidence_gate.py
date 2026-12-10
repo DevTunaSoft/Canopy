@@ -1,10 +1,14 @@
 """Deterministic evidence gate for the synthetic fake-GIO launch fixture.
 
 Reads the logs produced by tools/qa/fake_gio_launch_fixture/run_fixture.sh and
-fails closed unless all fifteen cases, the six desktop-ID mappings, the
-capability order/fallback/negative cases, the four GIO refusal paths, the
-no-GIO refusal and the unmodified production source hashes are exactly as
-contracted. The emitted JSON is explicitly labelled
+fails closed unless every case of every group -- the eleven-case core group,
+the three capability cases, the no-GIO refusal -- plus the six desktop-ID
+mappings, the four GIO refusal paths and the unmodified production source
+hashes are exactly as contracted. The core group's eleven cases are the eleven
+cases that existed before the capability work, and the gate reads them from
+their own log against their own count: the group boundary is enforced, never
+recounted. Each group has its own summary line, so no run can report eleven
+cases while it also ran three more. The emitted JSON is explicitly labelled
 SYNTHETIC / not Mint; it is not real-GIO, desktop, visual or screen-reader
 evidence.
 """
@@ -108,14 +112,22 @@ EXPECTED_REFUSAL_DETAILS = {
     "refusal:no-gio-fallback-build": "7 labels x (canLaunch,launch) all false",
 }
 
-FIXTURE_CASE_NAMES = list(EXPECTED_MAPPING_CALLS) + [
+CORE_CASE_NAMES = list(EXPECTED_MAPPING_CALLS) + [
     "refusal:opt-in-disabled",
     "refusal:unknown-action",
     "refusal:unavailable",
+    "refusal:launch-failure-no-fallback",
+]
+# The capability cases run in their own argv group and their own log. Keeping
+# the two sets apart is what lets the core group stay the eleven cases it is:
+# this gate reads gio-fixture.log against CORE_CASE_NAMES and
+# gio-capability.log against CAPABILITY_CASE_NAMES, so a case that moves
+# between groups -- or a group that silently drops one -- is a mismatch, not a
+# number someone adjusted.
+CAPABILITY_CASE_NAMES = [
     "capability:fixed-ids-win",
     "capability:resolves-the-image-calendar",
     "refusal:capability-rejects-a-mail-client",
-    "refusal:launch-failure-no-fallback",
 ]
 FALLBACK_CASE_NAMES = ["refusal:no-gio-fallback-build"]
 
@@ -218,12 +230,18 @@ def assess(log_dir: Path, verify_sources: bool = True) -> dict:
     if not isinstance(log_dir, Path):
         raise FakeGioEvidenceError("log_dir must be a pathlib.Path")
     fixture_text = _read_text(log_dir / "gio-fixture.log", "gio-fixture.log")
+    capability_text = _read_text(log_dir / "gio-capability.log",
+                                "gio-capability.log")
     fallback_text = _read_text(log_dir / "gio-fallback.log", "gio-fallback.log")
     call_text = _read_text(log_dir / "fake-gio-call-log.txt", "call log")
 
     fixture_cases = _parse_report(
-        fixture_text, FIXTURE_CASE_NAMES,
-        "SUMMARY: cases=14 result=ALL_PASS", "gio-fixture.log",
+        fixture_text, CORE_CASE_NAMES,
+        "SUMMARY: cases=11 result=ALL_PASS", "gio-fixture.log",
+    )
+    capability_cases = _parse_report(
+        capability_text, CAPABILITY_CASE_NAMES,
+        "SUMMARY: cases=3 result=ALL_PASS", "gio-capability.log",
     )
     fallback_cases = _parse_report(
         fallback_text, FALLBACK_CASE_NAMES,
@@ -235,7 +253,8 @@ def assess(log_dir: Path, verify_sources: bool = True) -> dict:
         mapping[name] = _check_mapping_calls(name, fixture_cases[name])
     refusals: Dict[str, str] = {}
     for name, expected in EXPECTED_REFUSAL_DETAILS.items():
-        source = fallback_cases if name in FALLBACK_CASE_NAMES else fixture_cases
+        source = fallback_cases if name in FALLBACK_CASE_NAMES else (
+            capability_cases if name in CAPABILITY_CASE_NAMES else fixture_cases)
         if source[name] != expected:
             raise FakeGioEvidenceError(
                 f"{name}: expected detail {expected!r}, got {source[name]!r}"
@@ -258,6 +277,7 @@ def assess(log_dir: Path, verify_sources: bool = True) -> dict:
         name: _sha256_bytes(path.read_bytes())
         for name, path in (
             ("gio-fixture.log", log_dir / "gio-fixture.log"),
+            ("gio-capability.log", log_dir / "gio-capability.log"),
             ("gio-fallback.log", log_dir / "gio-fallback.log"),
             ("fake-gio-call-log.txt", log_dir / "fake-gio-call-log.txt"),
         )
@@ -273,7 +293,13 @@ def assess(log_dir: Path, verify_sources: bool = True) -> dict:
         "visual_approval": False,
         "screen_reader": "NOT_RUN",
         "source_sha256": sources,
-        "case_count": len(fixture_cases) + len(fallback_cases),
+        "case_count": len(fixture_cases) + len(capability_cases)
+        + len(fallback_cases),
+        "case_groups": {
+            "core": len(fixture_cases),
+            "capability": len(capability_cases),
+            "no_gio_fallback": len(fallback_cases),
+        },
         "mapping": mapping,
         "refusals": refusals,
         "final_call_log": actual_calls,

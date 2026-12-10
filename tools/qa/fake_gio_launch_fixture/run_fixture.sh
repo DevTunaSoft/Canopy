@@ -2,7 +2,8 @@
 # Bounded, deterministic fake-GIO fixture runner for Canopy Classic.
 # Reads production sources from a git object only (default HEAD), verifies
 # their exact SHA-256, builds two Qt6::Core binaries against a fake GIO shim,
-# and gates on 14 mapping/refusal/capability cases + 1 no-GIO refusal case.
+# and gates on an 11-case core group, a 3-case capability group and 1 no-GIO
+# refusal case, each group writing its own log.
 #
 # No GLib/GIO dev package, desktop database, real launch or X server is used.
 # No tracked repository file is written: exports and logs live under OUTPUT_DIR.
@@ -97,16 +98,24 @@ cmake -S "$FIXTURE_NATIVE" -B "$BUILD_NATIVE" -G Ninja \
 echo "STAGE 3: build fake-GIO library, mapped-launch binary, no-GIO binary"
 cmake --build "$BUILD_NATIVE" --parallel 2 2>&1 | tee "$OUTPUT_DIR/build.log"
 
-echo "STAGE 4: run target-mapping and refusal cases"
+echo "STAGE 4: run target-mapping, capability and refusal case groups"
 LOG="$OUTPUT_DIR/fake-gio.log"
 LOG_NATIVE="$(to_native "$LOG")"
-"$BUILD_NATIVE/gio_fixture${EXE_SUFFIX}" "$LOG_NATIVE" 2>&1 \
+# One binary, two argv groups. Every case truncates the shared call log, so the
+# capability group runs FIRST and the core group's last case
+# (launch-failure-no-fallback) is what fake-gio-call-log.txt still holds.
+"$BUILD_NATIVE/gio_fixture${EXE_SUFFIX}" "$LOG_NATIVE" capability 2>&1 \
+  | tee "$OUTPUT_DIR/gio-capability.log"
+"$BUILD_NATIVE/gio_fixture${EXE_SUFFIX}" "$LOG_NATIVE" core 2>&1 \
   | tee "$OUTPUT_DIR/gio-fixture.log"
 "$BUILD_NATIVE/gio_fixture_fallback${EXE_SUFFIX}" "$LOG_NATIVE" 2>&1 \
   | tee "$OUTPUT_DIR/gio-fallback.log"
 
 echo "STAGE 5: verify all case summaries"
-grep -q 'SUMMARY: cases=14 result=ALL_PASS' "$OUTPUT_DIR/gio-fixture.log"
+# Eleven core cases stay eleven because they are eleven; the capability group
+# reports its own count in its own log.
+grep -q 'SUMMARY: cases=11 result=ALL_PASS' "$OUTPUT_DIR/gio-fixture.log"
+grep -q 'SUMMARY: cases=3 result=ALL_PASS' "$OUTPUT_DIR/gio-capability.log"
 grep -q 'SUMMARY: cases=1 result=ALL_PASS' "$OUTPUT_DIR/gio-fallback.log"
 cp "$LOG" "$OUTPUT_DIR/fake-gio-call-log.txt"
 
@@ -117,4 +126,4 @@ fi
 
 echo "CLASSIFICATION: SYNTHETIC fake GIO shim; no real GLib/GIO, no desktop database"
 echo "NOT_MINT: no Linux Mint guest, real desktop session or application launch here"
-echo "GIO_LAUNCH_FIXTURE_PASS: 6 dock mappings, 1 fallback order, 3 capability cases, 4 GIO refusals, 1 no-GIO refusal"
+echo "GIO_LAUNCH_FIXTURE_PASS: 11 core cases (6 dock mappings, 1 fallback order, 4 GIO refusals), 3 capability cases, 1 no-GIO refusal"

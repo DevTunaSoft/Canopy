@@ -65,7 +65,7 @@ except ImportError:  # discovery with tests/ itself on the path
         rendered_visual_half)
 
 from canopy_features.quick_controls import launcher_capability as capability
-from canopy_features.system import app_launcher
+from canopy_features.system import app_launcher, settings_targets
 
 PANEL = ROOT / "prototype" / "classic" / "SettingsPanel.qml"
 CAPABILITY_SOURCE = Path(capability.__file__)
@@ -492,6 +492,319 @@ class PanelBehaviourTests(unittest.TestCase):
     def test_page_failure_message_names_the_page_not_a_generic_error(self):
         result = run_panel(PAGE_TARGET, page_ok=False)
         self.assertIn("could not open the Sound page", result["message"])
+
+
+# ---------------------------------------------------------------------------
+# Quick controls: the same rule, on four rows instead of one button.
+#
+# Measured defect: every row's ``Open Settings`` called
+# ``canopySystemLauncher.launch("Settings")``, i.e. the *dock-label* entry. That
+# entry resolves a desktop file from a fixed candidate list
+# (``cinnamon-settings.desktop``, ``org.gnome.Settings.desktop``,
+# ``xfce4-settings-manager.desktop``) and ``systemsettings.desktop`` is absent
+# from it on purpose, so on a Plasma desktop ``canLaunch("Settings")`` is false
+# and the row's button was disabled -- the panel's button opened the resolved
+# page while the row next to Network could open nothing. The row now asks the
+# resolver for its own page and launches through the argv entry, refusing in
+# the resolver's words when there is no page.
+# ---------------------------------------------------------------------------
+QC_OVERLAY = ROOT / "prototype" / "classic" / "QuickControlsOverlay.qml"
+
+#: The row's routing decision, in dependency order. `viewFor` and `bridgeReady`
+#: are the state model, which other modules own; they are stubbed here so that
+#: the execution measures routing, not status.
+QC_FUNCTIONS = (
+    "settingsEntryAvailable",
+    "settingsTargetFor",
+    "settingsTargetState",
+    "settingsPageLabel",
+    "targetDisclosure",
+    "systemAppsEnabled",
+    "canOpenSettings",
+    "openSettings",
+    "openResolvedSettings",
+    "titleFor",
+)
+
+QC_TARGETS = {
+    "network": {
+        "status": "module",
+        "argv": ["systemsettings", "kcm_networkmanagement"],
+        "module": "kcm_networkmanagement",
+        "title": "Network",
+        "reason": "module-targeted",
+        "disclosure": "System Settings opened on the Network page.",
+    },
+    "refused": {
+        "status": "refused",
+        "argv": [],
+        "module": None,
+        "title": None,
+        "reason": "unknown-domain",
+        "disclosure": "This row has no settings page; nothing was opened.",
+    },
+    "home": {
+        "status": "control-centre",
+        "argv": ["systemsettings"],
+        "module": None,
+        "title": "Network",
+        "reason": "module-not-installed",
+        "disclosure": "This desktop does not provide the Network settings page; "
+                      "System Settings opened at its home page.",
+    },
+    "wrong_program": {
+        "status": "module",
+        "argv": ["gnome-control-center", "kcm_networkmanagement"],
+        "module": "kcm_networkmanagement",
+        "title": "Network",
+        "reason": "module-targeted",
+        "disclosure": "System Settings opened on the Network page.",
+    },
+    "bad_module": {
+        "status": "module",
+        "argv": ["systemsettings", "kcm_Bad Module"],
+        "module": "kcm_Bad Module",
+        "title": "Network",
+        "reason": "module-targeted",
+        "disclosure": "System Settings opened on the Network page.",
+    },
+}
+
+_QC_RESULTS = {}
+
+
+def _qc_scenario(domain, target_json, entry_present, page_ok, home_ok,
+                 system_apps, view_allowed):
+    if entry_present:
+        entry = """
+    var canopySettingsTargetLauncher = {
+        resolveTarget: function (row) {
+            resolutions.push({domain: row});
+            return %s;
+        },
+        launchProgram: function (program, args) {
+            calls.push({slot: "launchProgram", program: program,
+                        arguments: args});
+            return %s;
+        },
+        launchControlCentre: function () {
+            calls.push({slot: "launchControlCentre"});
+            return %s;
+        }
+    };
+""" % (target_json, "true" if page_ok else "false",
+       "true" if home_ok else "false")
+    else:
+        entry = "\n    var canopySettingsTargetLauncher;\n"
+    source = QC_OVERLAY.read_text(encoding="utf-8")
+    functions = "\n\n".join(function_block(source, name)
+                            for name in QC_FUNCTIONS)
+    return """
+out.push((function () {
+    var settingsProgram = "systemsettings";
+    var settingsModuleMaxChars = 60;
+    var settingsApp = "Settings";
+    var selectionMessage = "";
+    var calls = [];
+    var resolutions = [];
+    var canopySystemLaunchEnabled = %s;
+    var viewAllowed = %s;
+    // The state model, stubbed: routing is what this case measures.
+    function viewFor(domain) {
+        return {settings: {allowed: viewAllowed,
+                           disclosure: "Unavailable — no host interface"}};
+    }
+    function bridgeReady() { return viewAllowed; }
+    var canopySystemLauncher = {
+        launch: function (name) {
+            calls.push({slot: "legacy-dock-label", name: name});
+            return true;
+        }
+    };
+%s
+
+%s
+
+    var enabled = canOpenSettings(%s);
+    openSettings(%s);
+    return {calls: calls, resolutions: resolutions,
+            message: selectionMessage, enabled: enabled};
+})());
+""" % ("true" if system_apps else "false",
+       "true" if view_allowed else "false",
+       entry, functions, json.dumps(domain), json.dumps(domain))
+
+
+def run_row(domain, target=QC_TARGETS["network"], entry_present=True,
+            page_ok=True, home_ok=True, system_apps=True, view_allowed=True):
+    """One row's click, executed by the shipped QML handler."""
+    if NODE is None:
+        raise unittest.SkipTest("node is not installed")
+    target_json = "null" if target is None else json.dumps(target,
+                                                           sort_keys=True)
+    case = (domain, target_json, entry_present, page_ok, home_ok,
+            system_apps, view_allowed)
+    if case not in _QC_RESULTS:
+        script = ('"use strict";\nvar out = [];\n'
+                  + _qc_scenario(*case)
+                  + "process.stdout.write(JSON.stringify(out));\n")
+        scratch = Path(os.environ.get("TMPDIR") or tempfile.gettempdir())
+        handle = tempfile.NamedTemporaryFile(
+            mode="w", suffix=".js", prefix="canopy_qc_settings_",
+            dir=str(scratch), delete=False, encoding="utf-8")
+        try:
+            handle.write(script)
+            handle.close()
+            completed = run_bounded([NODE, handle.name], timeout=120,
+                                    cwd=str(ROOT), label="quick controls")
+        finally:
+            Path(handle.name).unlink(missing_ok=True)
+        if completed.returncode != 0:
+            raise AssertionError("row harness failed: %s" % completed.stderr)
+        _QC_RESULTS[case] = json.loads(completed.stdout)[0]
+    return _QC_RESULTS[case]
+
+
+def launch_slots(result):
+    return [call["slot"] for call in result["calls"]]
+
+
+class QuickControlsSettingsSourceTests(unittest.TestCase):
+    """The row handler's shape, before it is executed."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.source = normalized(QC_OVERLAY.read_text(encoding="utf-8"))
+        cls.handler = function_block(cls.source, "openSettings")
+        cls.route = function_block(cls.source, "openResolvedSettings")
+
+    def test_the_row_handler_asks_the_entry_before_the_dock_label(self):
+        self.assertIn("systemAppsEnabled() && settingsEntryAvailable()",
+                      self.handler)
+        self.assertLess(self.handler.index("settingsEntryAvailable()"),
+                        self.handler.index("canopySystemLauncher.launch("))
+
+    def test_the_dock_label_launcher_is_called_in_one_place_only(self):
+        # One legacy branch, never a fallback for a failed page.
+        self.assertEqual(self.source.count("canopySystemLauncher.launch("), 1)
+        self.assertNotIn("canopySystemLauncher", self.route)
+
+    def test_each_argv_slot_is_called_once_in_the_route(self):
+        self.assertEqual(self.route.count("launchProgram("), 1)
+        self.assertEqual(self.route.count("canopySettingsTargetLauncher."
+                                          "launchControlCentre()"), 1)
+
+    def test_the_page_branch_returns_before_the_home_branch(self):
+        self.assertLess(self.route.index('if (state === "page")'),
+                        self.route.index("launchControlCentre()"))
+
+    def test_a_refused_or_unreadable_target_launches_nothing(self):
+        tail = self.route[self.route.index("// Refused, unreadable or absent"):]
+        self.assertIn("nothing was opened", tail)
+        self.assertNotIn("launchProgram(", tail)
+        self.assertNotIn("launchControlCentre(", tail)
+
+    def test_the_program_is_the_resolver_s_program(self):
+        self.assertIn('readonly property string settingsProgram: '
+                      '"%s"' % settings_targets.SETTINGS_PROGRAM, self.source)
+
+    def test_the_module_rule_accepts_every_table_module(self):
+        pattern = re.compile(settings_targets.MODULE_ID_PATTERN)
+        for domain, entry in settings_targets.DOMAIN_TARGETS.items():
+            with self.subTest(domain=domain):
+                self.assertRegex(entry.module, pattern)
+
+    def test_the_one_argv_call_carries_the_resolver_s_program(self):
+        match = re.search(r"launchProgram\(([^,]+),", self.route)
+        if match is None:
+            self.fail("the route has no launchProgram() call")
+        self.assertEqual(match.group(1).strip(), "settingsProgram")
+
+
+@unittest.skipIf(NODE is None, "node is not installed: behaviour not run")
+class QuickControlsSettingsBehaviourTests(unittest.TestCase):
+    """One click per row, executed against counting stubs."""
+
+    def test_a_resolvable_row_opens_its_own_page(self):
+        result = run_row("network")
+        self.assertEqual(result["resolutions"], [{"domain": "network"}])
+        self.assertEqual(result["calls"],
+                         [{"slot": "launchProgram", "program": "systemsettings",
+                           "arguments": ["kcm_networkmanagement"]}])
+        self.assertEqual(result["message"],
+                         "Opened the Network settings page through the "
+                         "host bridge")
+
+    def test_a_resolvable_row_never_calls_the_dock_label_launcher(self):
+        result = run_row("network")
+        self.assertNotIn("legacy-dock-label", launch_slots(result))
+
+    def test_the_row_is_enabled_even_when_the_state_model_denies_settings(self):
+        # The measured gate: settings.allowed came from the dock-label entry's
+        # own canLaunch(), which is false on Plasma, so the button was disabled.
+        result = run_row("network", view_allowed=False)
+        self.assertTrue(result["enabled"])
+        self.assertEqual(launch_slots(result), ["launchProgram"])
+
+    def test_a_refused_target_opens_nothing_and_says_why(self):
+        result = run_row("network", target=QC_TARGETS["refused"])
+        self.assertEqual(result["calls"], [])
+        self.assertEqual(result["message"],
+                         "This row has no settings page; nothing was opened.")
+
+    def test_a_refused_target_is_still_offered_so_it_can_refuse(self):
+        result = run_row("network", target=QC_TARGETS["refused"])
+        self.assertTrue(result["enabled"])
+
+    def test_a_home_target_opens_the_control_centre_only(self):
+        result = run_row("network", target=QC_TARGETS["home"])
+        self.assertEqual(result["calls"], [{"slot": "launchControlCentre"}])
+        self.assertEqual(result["message"], QC_TARGETS["home"]["disclosure"])
+
+    def test_a_failed_page_never_degrades_to_the_home(self):
+        result = run_row("network", page_ok=False)
+        self.assertEqual(launch_slots(result), ["launchProgram"])
+        self.assertIn("could not open the Network page", result["message"])
+        self.assertIn("nothing was opened", result["message"])
+
+    def test_a_refused_home_never_degrades_to_the_page(self):
+        result = run_row("network", target=QC_TARGETS["home"], home_ok=False)
+        self.assertEqual(launch_slots(result), ["launchControlCentre"])
+        self.assertEqual(result["message"],
+                         "Settings bridge could not open system Settings")
+
+    def test_another_program_in_the_target_is_unreadable(self):
+        result = run_row("network", target=QC_TARGETS["wrong_program"])
+        self.assertEqual(result["calls"], [])
+
+    def test_a_malformed_module_is_unreadable(self):
+        result = run_row("network", target=QC_TARGETS["bad_module"])
+        self.assertEqual(result["calls"], [])
+
+    def test_a_non_map_answer_is_unreadable(self):
+        result = run_row("network", target=None, entry_present=True)
+        self.assertEqual(result["calls"], [])
+        self.assertIn("could not be resolved", result["message"])
+
+    def test_every_table_domain_is_asked_for_its_own_target(self):
+        for domain in settings_targets.DOMAINS:
+            with self.subTest(domain=domain):
+                result = run_row(domain)
+                self.assertEqual(result["resolutions"], [{"domain": domain}])
+
+    def test_a_build_without_the_entry_keeps_the_old_route(self):
+        result = run_row("network", entry_present=False)
+        self.assertEqual(result["calls"],
+                         [{"slot": "legacy-dock-label", "name": "Settings"}])
+
+    def test_no_route_starts_more_than_one_thing(self):
+        for target in (QC_TARGETS["network"], QC_TARGETS["refused"],
+                       QC_TARGETS["home"], QC_TARGETS["wrong_program"], None):
+            for entry_present in (True, False):
+                with self.subTest(target=target, entry=entry_present):
+                    result = run_row("network", target=target,
+                                     entry_present=entry_present)
+                    self.assertLessEqual(len(result["calls"]), 1)
 
 
 if __name__ == "__main__":

@@ -187,6 +187,33 @@ int main() {
               CANOPY_LAUNCH_UNSUPPORTED, "unsupported", "",
               "Music cannot be launched: this build has no desktop entry "
               "support");
+    // The capability channel: an entry the desktop registry offers for the
+    // tile's kind and that no table row names. The sheet states the role type
+    // and the categories the entry itself declares, so the plan decides whether
+    // it is this tile's program.
+    checkPlan("Calendar", 1, 1,
+              "@+text/calendar;Calendar;out;org.kde.korganizer.desktop\n", 0,
+              CANOPY_LAUNCH_AVAILABLE, "available",
+              "org.kde.korganizer.desktop", "Calendar could not be launched");
+    // A mail client that registers text/calendar but declares Network and Email
+    // is not a calendar, and a hidden one is not presence: both answer the
+    // refusal the row-shaped answer gives when the row is empty.
+    checkPlan("Calendar", 1, 1,
+              "@+text/calendar;Network,Email;out;thunderbird.desktop\n", 0,
+              CANOPY_LAUNCH_NOT_INSTALLED, "not-installed", "",
+              "Calendar is not installed on this system");
+    checkPlan("Calendar", 1, 1,
+              "@-text/calendar;Calendar;out;org.kde.kalendar.desktop\n", 0,
+              CANOPY_LAUNCH_NOT_INSTALLED, "not-installed", "",
+              "Calendar is not installed on this system");
+    // A capability clause is not a second way to state a row id, and a label
+    // that declares no capability cannot be asked about a kind of program.
+    checkPlan("Calendar", 1, 1,
+              "@+text/calendar;Calendar;out;org.gnome.Calendar.desktop\n", -1,
+              CANOPY_LAUNCH_INVALID, "invalid", "", "");
+    checkPlan("Browser", 1, 1,
+              "@+text/calendar;Calendar;out;org.kde.korganizer.desktop\n", -1,
+              CANOPY_LAUNCH_INVALID, "invalid", "", "");
 
     // The activation entry, on the same machine. The states are the ones the
     // Python table documents; each row's line, sentence and companion log are

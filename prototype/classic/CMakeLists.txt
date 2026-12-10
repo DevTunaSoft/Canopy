@@ -76,6 +76,14 @@ else()
     message(STATUS "gio-unix-2.0 dev package absent: native app launching compiles as a disabled fallback")
     target_link_libraries(canopy-classic-spike PRIVATE Qt6::Quick Qt6::QuickControls2)
 endif()
+# The launch-refusal boundary: the sheet the decision is computed from, and the
+# call into rust/canopy-launch's plan entry. Its OFF-build fold
+# (SystemAppLauncherRefusalMirror.cpp) is added below only when the option is
+# OFF, so the shipped target compiles one owner of the rule.
+target_sources(canopy-classic-spike PRIVATE
+    DockLaunchRefusal.cpp
+    DockLaunchRefusal.h
+)
 # Single-instance guard (pure Qt Core; no display needed). Compiled into the
 # host and into a separate offline QTest binary that runs two real processes.
 target_sources(canopy-classic-spike PRIVATE
@@ -110,7 +118,7 @@ install(TARGETS canopy-classic-spike RUNTIME DESTINATION bin)
 # main.cpp entry point. Run with QT_QPA_PLATFORM=offscreen.
 find_package(Qt6 QUIET COMPONENTS Test)
 if(Qt6Test_FOUND)
-    qt_add_executable(canopy-safe-uri-open-test SafeUriOpenTest.cpp SafeUriOpen.cpp SafeUriOpen.h SystemAppLauncher.cpp SystemAppLauncher.h)
+    qt_add_executable(canopy-safe-uri-open-test SafeUriOpenTest.cpp SafeUriOpen.cpp SafeUriOpen.h SystemAppLauncher.cpp SystemAppLauncher.h DockLaunchRefusal.cpp DockLaunchRefusal.h SystemAppLauncherRefusalMirror.cpp SystemAppLauncherRefusalMirror.h DockRefusalText.cpp DockRefusalText.h)
     target_link_libraries(canopy-safe-uri-open-test PRIVATE Qt6::Core Qt6::Test)
     set_target_properties(canopy-safe-uri-open-test PROPERTIES WIN32_EXECUTABLE OFF)
     if(TARGET PkgConfig::GIO_UNIX)
@@ -231,6 +239,30 @@ if(CANOPY_RUST_LAUNCH)
     enable_testing()
     add_test(NAME canopy-rust-launch-probe COMMAND canopy-rust-launch-probe)
 
+    # The launch-refusal one-owner proof. `canopy::launch::refuse()` is the entry
+    # the shipped launcher calls for every refusal it answers; this target links
+    # it with the OFF build's C++ fold and compares the two over one matrix of
+    # sheets - every row world of every table row, times every capability world a
+    # label can be handed. The mirror is in this target and NOT in
+    # canopy-classic-spike, so the ship has one owner and the comparison still
+    # exists. Qt Core only for DockRefusalText, which is the sentence's mirror.
+    add_executable(canopy-rust-launch-refusal-probe
+        tests/LaunchRefusalProbe.cpp
+        DockLaunchRefusal.cpp DockLaunchRefusal.h
+        SystemAppLauncherRefusalMirror.cpp SystemAppLauncherRefusalMirror.h
+        DockRefusalText.cpp DockRefusalText.h
+    )
+    target_include_directories(canopy-rust-launch-refusal-probe PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR})
+    target_compile_definitions(canopy-rust-launch-refusal-probe PRIVATE
+        CANOPY_RUST_LAUNCH=1
+        "CANOPY_CLASSIC_LAUNCHER_CPP=\"${CMAKE_CURRENT_SOURCE_DIR}/SystemAppLauncher.cpp\""
+        "CANOPY_CLASSIC_CMAKE=\"${CMAKE_CURRENT_SOURCE_DIR}/CMakeLists.txt\"")
+    target_link_libraries(canopy-rust-launch-refusal-probe PRIVATE
+        Qt6::Core canopy_rust_launch)
+    set_target_properties(canopy-rust-launch-refusal-probe PROPERTIES WIN32_EXECUTABLE OFF)
+    add_test(NAME canopy-rust-launch-refusal-probe COMMAND canopy-rust-launch-refusal-probe)
+
     # The dock path's one-owner proof. `canopy::dock::decide()` is the entry the
     # shipped dock calls for every click; this target links it with the OFF
     # build's C++ mirror and compares the two over the same 19,512-world matrix
@@ -273,6 +305,8 @@ if(CANOPY_RUST_LAUNCH)
     add_executable(canopy-rust-launch-table-probe
         tests/RustLaunchTableProbe.cpp
         SystemAppLauncher.cpp SystemAppLauncher.h
+        DockLaunchRefusal.cpp DockLaunchRefusal.h
+        DockRefusalText.cpp DockRefusalText.h
         SafeUriOpen.cpp SafeUriOpen.h)
     target_include_directories(canopy-rust-launch-table-probe PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR})
@@ -315,6 +349,8 @@ if(NOT CANOPY_RUST_LAUNCH)
     target_sources(canopy-classic-spike PRIVATE
         DockActivationMirror.cpp
         DockActivationMirror.h
+        SystemAppLauncherRefusalMirror.cpp
+        SystemAppLauncherRefusalMirror.h
     )
 endif()
 

@@ -329,8 +329,11 @@ MAIN_CPP_SHA256 = {
     # EnterActivation filter after the window is up, so Enter activates a
     # focused Classic control as Space does (audit finding 1); no visual or
     # layout input moved
+    # Pin refreshed by tools/qa/pin_refresh.py: the launch-refusal decision
+    # moved into Rust, so the guarded regions of main.cpp and
+    # SystemAppLauncher.cpp changed while their behaviour did not
     "prototype/classic/main.cpp":
-        "a95737e8c6aedb0ed868e1d8e435d7d345a2410d37db55e906f4a6705cfe54be",
+        "01d89a0fe844f66cecabd3ed171aafa7084e1a47d21f28a0b7bde78f2bb05bea",
 }
 MAIN_CPP_GIT_BLOB_SHA1 = {
     # Pin refreshed by tools/qa/pin_refresh.py: the integration head rewrote
@@ -434,7 +437,10 @@ MAIN_CPP_GIT_BLOB_SHA1 = {
     # EnterActivation filter after the window is up, so Enter activates a
     # focused Classic control as Space does (audit finding 1); no visual or
     # layout input moved
-    "prototype/classic/main.cpp": "476cd5b5725c8ece0a4201170e72bf68f4b3a74b",
+    # Pin refreshed by tools/qa/pin_refresh.py: the launch-refusal decision
+    # moved into Rust, so the guarded regions of main.cpp and
+    # SystemAppLauncher.cpp changed while their behaviour did not
+    "prototype/classic/main.cpp": "74ea21b279f2fee0ad43f14af3ce8819449b4092",
 }
 
 

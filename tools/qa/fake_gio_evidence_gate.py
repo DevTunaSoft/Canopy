@@ -47,6 +47,12 @@ SOURCE_SHA256 = {
     # move, but the fixture must be re-run at this PR's tip before its logs are
     # cited again; the digest proves bytes, not that the run happened.
     #
+    # Refreshed for the one-owner move: the refusal decision left this file.
+    # refusalFor()/tileOffered() now gather the facts into a canopy::launch::Sheet
+    # and ask Rust (or the mirror in a build without the capsule); the GIO calls,
+    # the allowlist and the launch paths did not move. The fixture must be re-run
+    # at this tip before its logs are cited again -- these bytes are not the bytes
+    # its previous logs were produced from.
     # Refreshed for the hidden-entry arm: refusalFor() remembers that an entry
     # resolved and answers Refusal::HiddenEntry instead of folding it into
     # NotInstalled. Refreshed again for the capability fallback: a tile probes
@@ -55,7 +61,7 @@ SOURCE_SHA256 = {
     # unchanged and three new cases describe the fallback. Both copies of this
     # pin move with the bytes.
     "SystemAppLauncher.cpp": (
-        "4be7c3d1d4dcda7c8584c65aaaa922f3a5747b12e04bb6423b9c971878176be4"
+        "de12a9b957137ca17dffa9a38a6c187131c48647b325fb9ec0e7755acfc38e47"
     ),
     # The header gained one inline Q_INVOKABLE delegate (refusal(name) ->
     # refusalToken(refusalFor(name))) so QML can read the launcher's own answer
@@ -67,7 +73,7 @@ SOURCE_SHA256 = {
     # path still matches the hash above, so the fixture's launch path is the
     # source it proved.
     "SystemAppLauncher.h": (
-        "7cf34f38bbcc37349c867ced6e78e23bf57b7d4de6b230984c710c10cd8c7878"
+        "5fa9d8e0be5ca07132b366ac2e569608eaf420e6d7ead53501eac670317f9b29"
     ),
 }
 

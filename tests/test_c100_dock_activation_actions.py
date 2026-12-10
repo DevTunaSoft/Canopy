@@ -874,21 +874,12 @@ class LauncherRefusalReasonTests(HostSourceContract):
             self.source,
             self.source.index(
                 "SystemAppLauncher::Refusal SystemAppLauncher::refusalFor"))
-        # One unconditional way to answer NotInstalled: a label the table does
-        # not name. The loop's answer is conditional, because an entry that
-        # resolved and was not shown is presence - HiddenEntry - and guessing
-        # absence for it is the conflation this arm exists to end. A failed
-        # launch is not a way to answer NotInstalled at all.
-        self.assertEqual(body.count("return Refusal::NotInstalled;"), 1)
-        self.assertIn(
-            "return entryPresent ? Refusal::HiddenEntry : Refusal::NotInstalled;",
-            body)
-        # Opt-in is decided before the desktop database is touched, so a
-        # disabled launcher makes no GIO call and still says "disabled". The
-        # probe itself lives in anyShown(), which refusalFor() reaches only
-        # after the enabled answer.
-        self.assertLess(body.index("return Refusal::Disabled;"),
-                        body.index("anyShown(approved, &entryPresent)"))
+        # The fold is not in this file any more. The body states the facts it can
+        # observe and asks the plan, so it cannot spell the absence arm - or the
+        # hidden one - and cannot answer a second way. A body that grew a
+        # classification back would be the second owner this contract forbids.
+        self.assertIn("decideLaunch(dockName, m_enabled)", body)
+        self.assertNotIn("Refusal::NotInstalled;", body)
         # A build without GIO says so instead of claiming the program is gone.
         self.assertIn("return Refusal::Unsupported;", body[body.index("#else"):])
 
@@ -1687,9 +1678,9 @@ class DockPopulationPolicyTests(HostSourceContract):
         # Opt-in and no-registry answers are not absence.
         self.assertIn("if (!m_enabled)", body)
         self.assertIn("return true;", body[body.index("if (!m_enabled)"):])
-        # The two passes are the approved ids, then the capability candidate.
-        self.assertLess(body.index("anyShown(approved, nullptr)"),
-                        body.index("capabilityCandidates(dockName), nullptr"))
+        # Offered exactly when the plan names something to start: one answer,
+        # gathered from both channels by the one gather its click uses.
+        self.assertIn("decideLaunch(dockName, m_enabled)", body)
         # The GIO-less build never hides a tile.
         self.assertIn("return true;", body[body.index("#else"):])
 

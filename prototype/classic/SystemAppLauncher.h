@@ -22,6 +22,13 @@ public:
     //                 the same fact as absence and may not be said as one
     //   Disabled      this process was not opted in to launching anything
     //   Unsupported   the build has no desktop-entry support at all
+    //
+    // The values are the answer rust/canopy-launch's plan entry returns; this
+    // class maps them and decides none of them. refusalFor() gathers the facts
+    // it can observe (which row ids resolve, which the session hides, which
+    // registry entries declare the tile's category) and the fold that reads them
+    // is compiled in one place: the plan entry, or - with CANOPY_RUST_LAUNCH=OFF
+    // - SystemAppLauncherRefusalMirror.cpp, which is never in a Rust build.
     enum class Refusal { None, NotInstalled, HiddenEntry, Disabled, Unsupported };
 
     explicit SystemAppLauncher(bool enabled, QObject *parent = nullptr);
@@ -48,6 +55,15 @@ public:
     Refusal refusalFor(const QString &dockName) const;
     static QString refusalToken(Refusal refusal);
 
+    // The one sentence a launch refusal earns, naming the tile.
+    //
+    // The plan carries it (Rust owns the text with the token), so the card and
+    // the log cannot describe one answer two ways. With CANOPY_RUST_LAUNCH=OFF
+    // this is DockRefusalText::launchRefusal() over the mirrored code, which is
+    // the same sentence and is pinned to the Rust one by
+    // rust/canopy-launch/tests/parity.rs.
+    Q_INVOKABLE QString refusalSentence(const QString &dockName) const;
+
     // The closed desktop-id vocabulary for one dock label, in launch order.
     // Public so the opt-in table probe can ask the shipped launcher rather
     // than a copy of it; the click path reaches it only through
@@ -71,11 +87,13 @@ public:
     // text/calendar to write .ics files while its Categories name Network and
     // Email.
     //
-    // Order for a label that has a capability: the fixed ids in table order,
-    // then the session's own default entry for the type when it declares the
-    // category, then the remaining registered entries in GIO's order. First
-    // resolvable wins, and launch never falls through to a second program.
-    static QStringList capabilityCandidates(const QString &dockName);
+    // If a label has a capability, refusalFor() states the registry's answer as
+    // one capability clause per entry and the plan decides which of them is a
+    // destination. Order for the plan: the fixed ids in table order, then the
+    // session's own default entry for the type when it declares the category,
+    // then the remaining registered entries in GIO's order. First destination
+    // wins, and launch never falls through to a second program.
+    static QStringList capabilityTokenIds(const QString &dockName);
 
     // The label a capability-resolved entry's window belongs to, by executable
     // basename or desktop-id stem; empty when no label claims the token, or

@@ -36,11 +36,24 @@ pub struct CanopyLaunchRefusal {
     pub token: *const c_char,
 }
 
-const AVAILABLE: &[u8] = b"available\0";
-const NOT_INSTALLED: &[u8] = b"not-installed\0";
-const HIDDEN: &[u8] = b"hidden\0";
-const DISABLED: &[u8] = b"disabled\0";
-const UNSUPPORTED: &[u8] = b"unsupported\0";
+/// The refusal code and its token, in one place.
+///
+/// The token bytes come from [`canopy_launch::token_c`], the crate's single
+/// spelling of the name, so the string a C caller branches on, the string the
+/// shell logs and the string the compiled-out C++ fold is compared against
+/// cannot drift apart. Only `INVALID` is this file's own: it names a state the
+/// crate deliberately has no refusal for.
+fn code_and_token(refusal: Refusal) -> (c_int, &'static [u8]) {
+    let code = match refusal {
+        Refusal::None => 0,
+        Refusal::NotInstalled => 1,
+        Refusal::Disabled => 2,
+        Refusal::Unsupported => 3,
+        Refusal::HiddenEntry => 4,
+    };
+    (code, crate::refusal::token_c(refusal))
+}
+
 const INVALID: &[u8] = b"invalid\0";
 
 /// The message recorded for a payload that was not a `&str` or `String`.
@@ -255,14 +268,25 @@ pub unsafe extern "C" fn canopy_launch_decide_with_hidden(
     )
 }
 
-/// Build one validated launch plan from a single presence sheet.
+/// Build one validated launch plan from a single sheet.
 ///
 /// This is the entry point that cannot express the two-list hybrid: `presence`
 /// is one NUL-terminated string whose non-empty lines are `+<desktop-id>` when
-/// the session shows the entry or `-<desktop-id>` when it resolves but is
-/// hidden. There is no second, optional list to pass `NULL` to, and naming one
-/// id twice is [`crate::plan::PlanError::DuplicateId`], so "present but hidden"
-/// can never be silently folded into "not installed".
+/// the session shows the entry, `-<desktop-id>` when it resolves but is hidden,
+/// or `@<+|-><mime>;<categories>;<out|row>;<desktop-id>` for an entry the desktop
+/// registry offers for the kind of program the label names. There is no second,
+/// optional list to pass `NULL` to, and naming one id twice on either channel is
+/// [`crate::plan::PlanError::DuplicateId`], so "present but hidden" can never be
+/// silently folded into "not installed".
+///
+/// The capability line is what lets this entry answer the whole question
+/// `SystemAppLauncher::refusalFor()` asks, including the entries that are in no
+/// table row - the fallback that makes the Calendar tile work on an image that
+/// ships another desktop's calendar. Its `<mime>` must be the type the label
+/// declares ([`crate::allowlist::CAPABILITIES`]), `<categories>` is what the
+/// entry itself declares (comma-separated, `-` for none), and `<row>` is `out`
+/// for an id outside the label's row; a clause that names a row id is refused
+/// rather than double counted.
 ///
 /// On success `0` is returned and all three outputs describe the same plan:
 /// `out` carries the refusal code and static token, `id_out` the launchable id
@@ -378,13 +402,7 @@ unsafe fn plan_body(
         Err(_) => return -1,
     };
 
-    let (code, token) = match plan.refusal() {
-        Refusal::None => (0, AVAILABLE),
-        Refusal::NotInstalled => (1, NOT_INSTALLED),
-        Refusal::HiddenEntry => (4, HIDDEN),
-        Refusal::Disabled => (2, DISABLED),
-        Refusal::Unsupported => (3, UNSUPPORTED),
-    };
+    let (code, token) = code_and_token(plan.refusal());
     let sentence = plan.sentence();
     let id = plan.desktop_id();
     // A plan promises the id it may launch and the sentence its refusal earns.
@@ -813,17 +831,7 @@ fn decide_body(
         }
     });
 
-    let (code, token) = match decision.refusal {
-        Refusal::None => (0, AVAILABLE),
-        Refusal::NotInstalled => (1, NOT_INSTALLED),
-        // Reachable through `canopy_launch_decide_with_hidden`: the entry
-        // resolved and the session does not show it. It keeps its own code so
-        // a C caller can tell it from "not-installed", which is a different
-        // fact about the machine.
-        Refusal::HiddenEntry => (4, HIDDEN),
-        Refusal::Disabled => (2, DISABLED),
-        Refusal::Unsupported => (3, UNSUPPORTED),
-    };
+    let (code, token) = code_and_token(decision.refusal);
     // SAFETY: `out` is non-null and writable for one `CanopyLaunchRefusal`.
     unsafe {
         *out = CanopyLaunchRefusal {
@@ -1006,7 +1014,7 @@ mod tests {
     extern "C" fn unguarded_control() -> c_int {
         let mut out = CanopyLaunchRefusal {
             refusal: 0,
-            token: AVAILABLE.as_ptr().cast(),
+            token: crate::refusal::token_c(Refusal::None).as_ptr().cast(),
         };
         super::decide_body(
             c"Browser".as_ptr(),

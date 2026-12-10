@@ -1951,10 +1951,19 @@ static QVariantMap toVariantMap(const Decision &decision) {
                decision.desktopId.empty()
                    ? QVariant()
                    : QVariant(QString::fromStdString(decision.desktopId)));
+    // A refused decision carries no argv at all. The panel reads a one-element
+    // argv as the control-centre home, so publishing the program alone for a
+    // refusal would retarget an unknown row to the home page -- the exact
+    // "Open Settings opens somewhere other than the row resolved" defect this
+    // producer exists to remove. Python's refused target has `argv=()`, and
+    // SettingsPanel.qml reads that empty list as `invalid` and launches
+    // nothing.
     QVariantList argv;
-    argv << QString::fromUtf8(kProgram);
-    if (decision.hasArgument)
-        argv << QString::fromStdString(decision.module);
+    if (decision.status != kStatusRefused) {
+        argv << QString::fromUtf8(kProgram);
+        if (decision.hasArgument)
+            argv << QString::fromStdString(decision.module);
+    }
     map.insert(QStringLiteral("argv"), argv);
     map.insert(QStringLiteral("reason"),
                QString::fromStdString(decision.reason));

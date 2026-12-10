@@ -310,13 +310,13 @@ MAIN_CPP_SHA256 = {
     # main.cpp changes, digest and blob id re-measured
     # Pin refreshed by tools/qa/pin_refresh.py: withheld status marker is
     # composed as one token in main.cpp; digest and blob id re-measured
-    # Pin refreshed by tools/qa/pin_refresh.py: the settings Power row renders
-    # its unobserved sentence where it rendered nothing, and the in-process
-    # session probe reports the row unobserved when it read no session fact;
-    # one visible line appears and one blank line goes, no colour, geometry,
-    # font or elision moved
+    # Pin refreshed by tools/qa/pin_refresh.py: A refused settings target must
+    # publish no argv: the panel reads one element as the control-centre home,
+    # so an unknown row opened the home page instead of refusing. Only
+    # toVariantMap's argv shaping changed; no display, QML or approved-art
+    # byte.
     "prototype/classic/main.cpp":
-        "ab4e4fbb72b9e5b9e18ad05754723d773a1acd0880034cc85a07cb1bde86c63a",
+        "a2432fd7fbfcbdac5f01339eb25d57ca9d56d160769baaff07b189ea011c1f87",
 }
 MAIN_CPP_GIT_BLOB_SHA1 = {
     # Pin refreshed by tools/qa/pin_refresh.py: the integration head rewrote
@@ -401,12 +401,12 @@ MAIN_CPP_GIT_BLOB_SHA1 = {
     # main.cpp changes, digest and blob id re-measured
     # Pin refreshed by tools/qa/pin_refresh.py: withheld status marker is
     # composed as one token in main.cpp; digest and blob id re-measured
-    # Pin refreshed by tools/qa/pin_refresh.py: the settings Power row renders
-    # its unobserved sentence where it rendered nothing, and the in-process
-    # session probe reports the row unobserved when it read no session fact;
-    # one visible line appears and one blank line goes, no colour, geometry,
-    # font or elision moved
-    "prototype/classic/main.cpp": "d481bafb3c14bed34ffa425cc78a4a430cb12247",
+    # Pin refreshed by tools/qa/pin_refresh.py: A refused settings target must
+    # publish no argv: the panel reads one element as the control-centre home,
+    # so an unknown row opened the home page instead of refusing. Only
+    # toVariantMap's argv shaping changed; no display, QML or approved-art
+    # byte.
+    "prototype/classic/main.cpp": "fa2e75b5cdb02dc0fe07fac3e412f56a3c7816ed",
 }
 
 

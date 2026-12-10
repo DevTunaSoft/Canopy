@@ -61,6 +61,26 @@ bool declaresCategory(const char *categories, const char *category)
     return padded.contains(QByteArray(";") + category + ";");
 }
 
+// Any entry in `ids` that GIO says this session may show. `present` records
+// that at least one entry resolved at all, which is what separates absence
+// from an entry that exists and is excluded from this session.
+bool anyShown(const QStringList &ids, bool *present)
+{
+    for (const QString &id : ids) {
+        const QByteArray utf8 = id.toUtf8();
+        GDesktopAppInfo *info = g_desktop_app_info_new(utf8.constData());
+        if (!info)
+            continue;
+        if (present)
+            *present = true;
+        const bool available = g_app_info_should_show(G_APP_INFO(info));
+        g_object_unref(info);
+        if (available)
+            return true;
+    }
+    return false;
+}
+
 QString desktopIdOf(GAppInfo *info)
 {
     const char *id = g_app_info_get_id(info);
@@ -364,23 +384,9 @@ SystemAppLauncher::Refusal SystemAppLauncher::refusalFor(
     // vendor entry stays the destination wherever it exists, and the database
     // is not consulted at all on that path.
     bool entryPresent = false;
-    auto anyShown = [&entryPresent](const QStringList &ids) {
-        for (const QString &id : ids) {
-            const QByteArray utf8 = id.toUtf8();
-            GDesktopAppInfo *info = g_desktop_app_info_new(utf8.constData());
-            if (!info)
-                continue;
-            entryPresent = true;
-            const bool available = g_app_info_should_show(G_APP_INFO(info));
-            g_object_unref(info);
-            if (available)
-                return true;
-        }
-        return false;
-    };
-    if (anyShown(approved))
+    if (anyShown(approved, &entryPresent))
         return Refusal::None;
-    if (anyShown(capabilityCandidates(dockName)))
+    if (anyShown(capabilityCandidates(dockName), &entryPresent))
         return Refusal::None;
     return entryPresent ? Refusal::HiddenEntry : Refusal::NotInstalled;
 #else
@@ -388,6 +394,31 @@ SystemAppLauncher::Refusal SystemAppLauncher::refusalFor(
     // Without GIO this build cannot see any desktop entry, so it must not
     // claim the program is missing. It says what it is: unsupported.
     return Refusal::Unsupported;
+#endif
+}
+
+bool SystemAppLauncher::tileOffered(const QString &dockName) const {
+#ifdef CANOPY_HAVE_GIO
+    const QStringList approved = candidatesFor(dockName);
+    // A label the closed table does not name can never be a program. The
+    // approved composition only names labels in that table, so this arm is a
+    // hostile-input guard, not a dock policy.
+    if (approved.isEmpty())
+        return false;
+    // Opt-in first, for the same reason refusalFor() reads it first: a session
+    // that has not opted in has not surveyed the machine, and its dock keeps
+    // the approved composition. The click says why nothing started.
+    if (!m_enabled)
+        return true;
+    if (anyShown(approved, nullptr))
+        return true;
+    // The tile's own capability: a calendar named by the session's registry is
+    // a destination even though no approved vendor id exists.
+    return anyShown(capabilityCandidates(dockName), nullptr);
+#else
+    Q_UNUSED(dockName);
+    // No registry visibility: never hide a tile on ignorance.
+    return true;
 #endif
 }
 

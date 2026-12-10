@@ -23,11 +23,11 @@ def fixture_log():
     return "\n".join(lines) + "\n"
 
 
-# The capability group is a separate log with its own summary; three is the
-# number of cases the group has, so three is what this text says.
+# The capability group is a separate log with its own summary; the case names
+# are read from the gate, so this text cannot drift from the group it describes.
 CAPABILITY_LOG = "".join(
     "CASE_PASS: %s | %s\n" % (name, gate.EXPECTED_REFUSAL_DETAILS[name])
-    for name in gate.CAPABILITY_CASE_NAMES) + "SUMMARY: cases=3 result=ALL_PASS\n"
+    for name in gate.CAPABILITY_CASE_NAMES) + "SUMMARY: cases=%d result=ALL_PASS\n" % len(gate.CAPABILITY_CASE_NAMES)
 FALLBACK_LOG = ("CASE_PASS: %s | %s\nSUMMARY: cases=1 result=ALL_PASS\n"
                 % (gate.FALLBACK_CASE_NAMES[0],
                    gate.EXPECTED_REFUSAL_DETAILS[gate.FALLBACK_CASE_NAMES[0]]))
@@ -61,11 +61,11 @@ class FakeGioEvidenceGateTests(unittest.TestCase):
         self.assertFalse(evidence["real_desktop_launch"])
         self.assertFalse(evidence["visual_approval"])
         self.assertEqual(evidence["screen_reader"], "NOT_RUN")
-        self.assertEqual(evidence["case_count"], 15)
+        self.assertEqual(evidence["case_count"], 16)
         self.assertEqual(evidence["case_groups"],
-                         {"core": 11, "capability": 3, "no_gio_fallback": 1})
+                         {"core": 11, "capability": 4, "no_gio_fallback": 1})
         self.assertEqual(len(evidence["mapping"]), 7)
-        self.assertEqual(len(evidence["refusals"]), 8)
+        self.assertEqual(len(evidence["refusals"]), 9)
         self.assertEqual(len(evidence["artifact_sha256"]), 4)
 
     def test_six_dock_mappings_are_exact(self):
@@ -83,7 +83,7 @@ class FakeGioEvidenceGateTests(unittest.TestCase):
             "".join("%s *%s\n" % (digest, name)
                     for name, digest in sorted(gate.SOURCE_SHA256.items())),
             encoding="utf-8")
-        self.assertEqual(gate.assess(self.log_dir)["case_count"], 15)
+        self.assertEqual(gate.assess(self.log_dir)["case_count"], 16)
 
     def test_wrong_mapping_call_fails_closed(self):
         text = fixture_log().replace(

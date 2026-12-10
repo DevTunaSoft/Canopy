@@ -299,8 +299,19 @@ MAIN_CPP_SHA256 = {
     # Pin refreshed by tools/qa/pin_refresh.py: main.cpp asks the launcher's
     # capability map after its compiled tables miss, so a window a capability
     # entry opens is attributed to its tile
+    # Pin refreshed by tools/qa/pin_refresh.py: dock population filter:
+    # main.cpp states each withheld tile and its count, Main.qml draws the
+    # offered composition, the fake-GIO capability group gains tile-offered
+    # Pin refreshed by tools/qa/pin_refresh.py: dock population bridge and
+    # withheld-tile log: main.cpp publishes canopyDockPopulation and states
+    # each withheld tile; Main.qml asks that bridge instead of the launcher
+    # Pin refreshed by tools/qa/pin_refresh.py: dock status fixtures accept a
+    # withheld tile only when the dock capsule states the launcher sentence;
+    # main.cpp changes, digest and blob id re-measured
+    # Pin refreshed by tools/qa/pin_refresh.py: withheld status marker is
+    # composed as one token in main.cpp; digest and blob id re-measured
     "prototype/classic/main.cpp":
-        "2f3194051cf858c6aa2fcf022d5b18d94b0a92baf65d941a0b27402468ab4d70",
+        "11211b5395c73bb84c7ae062890b8131826409f1540f53f139503b78eeed2d59",
 }
 MAIN_CPP_GIT_BLOB_SHA1 = {
     # Pin refreshed by tools/qa/pin_refresh.py: the integration head rewrote
@@ -374,7 +385,18 @@ MAIN_CPP_GIT_BLOB_SHA1 = {
     # Pin refreshed by tools/qa/pin_refresh.py: main.cpp asks the launcher's
     # capability map after its compiled tables miss, so a window a capability
     # entry opens is attributed to its tile
-    "prototype/classic/main.cpp": "1d4e70d5f1fd58b22c36d7e9648c386747c1083a",
+    # Pin refreshed by tools/qa/pin_refresh.py: dock population filter:
+    # main.cpp states each withheld tile and its count, Main.qml draws the
+    # offered composition, the fake-GIO capability group gains tile-offered
+    # Pin refreshed by tools/qa/pin_refresh.py: dock population bridge and
+    # withheld-tile log: main.cpp publishes canopyDockPopulation and states
+    # each withheld tile; Main.qml asks that bridge instead of the launcher
+    # Pin refreshed by tools/qa/pin_refresh.py: dock status fixtures accept a
+    # withheld tile only when the dock capsule states the launcher sentence;
+    # main.cpp changes, digest and blob id re-measured
+    # Pin refreshed by tools/qa/pin_refresh.py: withheld status marker is
+    # composed as one token in main.cpp; digest and blob id re-measured
+    "prototype/classic/main.cpp": "026a1701f14e17d6a0219078b47cc951b391b210",
 }
 
 

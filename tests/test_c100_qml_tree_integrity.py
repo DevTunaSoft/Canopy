@@ -91,6 +91,7 @@ HOST_CONTEXT_PROPERTIES = frozenset(
         "canopyLauncherCatalog", "canopyNativeDisplay", "canopyNativeHostEvents",
         "canopyNotificationSource", "canopyOwnerIconsPreview",
         "canopyQuickControls",
+        "canopyDockPopulation",
         "canopyReducedMotion", "canopySettingsPreferences",
         "canopySettingsTargetLauncher", "canopyStartupClock",
         "canopyStatusAnnouncer", "canopySystemLaunchEnabled",

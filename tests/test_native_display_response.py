@@ -251,6 +251,17 @@ MERGED_SHA256 = {
     # Pin refreshed by tools/qa/pin_refresh.py: main.cpp asks the launcher's
     # capability map after its compiled tables miss, so a window a capability
     # entry opens is attributed to its tile
+    # Pin refreshed by tools/qa/pin_refresh.py: dock population filter:
+    # main.cpp states each withheld tile and its count, Main.qml draws the
+    # offered composition, the fake-GIO capability group gains tile-offered
+    # Pin refreshed by tools/qa/pin_refresh.py: dock population bridge and
+    # withheld-tile log: main.cpp publishes canopyDockPopulation and states
+    # each withheld tile; Main.qml asks that bridge instead of the launcher
+    # Pin refreshed by tools/qa/pin_refresh.py: dock status fixtures accept a
+    # withheld tile only when the dock capsule states the launcher sentence;
+    # main.cpp changes, digest and blob id re-measured
+    # Pin refreshed by tools/qa/pin_refresh.py: withheld status marker is
+    # composed as one token in main.cpp; digest and blob id re-measured
     "prototype/classic/main.cpp":
         # Pin refreshed for the host row self-test fix: both fixtures now derive
         # their verdict from the fact a row reports (a shared fact-derived
@@ -415,7 +426,7 @@ MERGED_SHA256 = {
         # Old pin (trunk a6e2e1d6): 3d396b7bd82e64b56a5272a5879aaea702fc35a9c3e1933c7cf5c504e6a0962b
         # Old pin (HEAD): 06688619899de0e09a0831862760e21447601c6c3ce77efc894ca09ed0a80717
         # Old pin (origin/integration/canopy-plasma6-20261127): e7129673d1c58718024299da5e19b3092befc157193a15751507c28245cafffa
-        "2f3194051cf858c6aa2fcf022d5b18d94b0a92baf65d941a0b27402468ab4d70",
+        "11211b5395c73bb84c7ae062890b8131826409f1540f53f139503b78eeed2d59",
     "tests/test_native_display_contract.py":
         "440118874a8c53a8817d2f161101b97d5e717b1eb1a1e9b6c0f4cd3e15e24432",
     "scratch/native_host_wiring/canonical_vectors.json":

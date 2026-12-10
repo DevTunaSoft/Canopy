@@ -136,11 +136,12 @@ Both pin files, `tools/qa/fake_gio_launch_fixture/expected-source-sha256.txt`
 and `tools/qa/fake_gio_evidence_gate.py`, carried these values at that change;
 the current values live in those files and nowhere else. The fixture case
 contract at that change was 11 mapping and refusal cases plus the no-GIO
-fallback case, all passing locally. It is now 14 plus the no-GIO case, run as
+fallback case, all passing locally. It is now 15 plus the no-GIO case, run as
 two argv groups in two logs: the eleven original mapping/refusal cases stay
 `gio-fixture.log` (`gio_fixture ... core`, `SUMMARY: cases=11`) and the
 capability fallback's `capability:fixed-ids-win`,
-`capability:resolves-the-image-calendar` and
-`refusal:capability-rejects-a-mail-client` run as `gio_fixture ... capability`
-into `gio-capability.log` (`SUMMARY: cases=3`). The group argument is required,
+`capability:resolves-the-image-calendar`,
+`refusal:capability-rejects-a-mail-client` and `capability:tile-offered` run as
+`gio_fixture ... capability` into `gio-capability.log` (`SUMMARY: cases=4`).
+The group argument is required,
 so no run reports one set's count while it measured another's.

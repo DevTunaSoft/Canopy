@@ -2,13 +2,13 @@
 
 Reads the logs produced by tools/qa/fake_gio_launch_fixture/run_fixture.sh and
 fails closed unless every case of every group -- the eleven-case core group,
-the three capability cases, the no-GIO refusal -- plus the six desktop-ID
+the four capability cases, the no-GIO refusal -- plus the six desktop-ID
 mappings, the four GIO refusal paths and the unmodified production source
 hashes are exactly as contracted. The core group's eleven cases are the eleven
 cases that existed before the capability work, and the gate reads them from
 their own log against their own count: the group boundary is enforced, never
 recounted. Each group has its own summary line, so no run can report eleven
-cases while it also ran three more. The emitted JSON is explicitly labelled
+cases while it also ran four more. The emitted JSON is explicitly labelled
 SYNTHETIC / not Mint; it is not real-GIO, desktop, visual or screen-reader
 evidence.
 """
@@ -55,17 +55,19 @@ SOURCE_SHA256 = {
     # unchanged and three new cases describe the fallback. Both copies of this
     # pin move with the bytes.
     "SystemAppLauncher.cpp": (
-        "4c02dccae88ff0a34e6e50a6b2436d36525771d97df4477cef623be06c6c6f2f"
+        "4be7c3d1d4dcda7c8584c65aaaa922f3a5747b12e04bb6423b9c971878176be4"
     ),
     # The header gained one inline Q_INVOKABLE delegate (refusal(name) ->
     # refusalToken(refusalFor(name))) so QML can read the launcher's own answer
     # instead of guessing from canLaunch(), and later moved candidatesFor() to
-    # the public section for the opt-in table probe. No entry point changed
+    # the public section for the opt-in table probe. It now also declares
+    # tileOffered(), the dock's population probe: false only when no approved
+    # id and no capability candidate resolves here. No entry point changed
     # meaning and no inline body changed: SystemAppLauncher.cpp's decision
     # path still matches the hash above, so the fixture's launch path is the
     # source it proved.
     "SystemAppLauncher.h": (
-        "6c0dce4282117fa96bd47e80de717f50557a46088fdaf35f94a3cd131db1969b"
+        "7cf34f38bbcc37349c867ced6e78e23bf57b7d4de6b230984c710c10cd8c7878"
     ),
 }
 
@@ -108,6 +110,8 @@ EXPECTED_REFUSAL_DETAILS = {
         "table_first=1",
     "refusal:capability-rejects-a-mail-client":
         "can=0 launch=0 launch_calls=0 asked=1",
+    "capability:tile-offered":
+        "calendar_present=1 mail_only=0 disabled=1",
     "refusal:launch-failure-no-fallback": "can=1 launch=0 launch_calls=1",
     "refusal:no-gio-fallback-build": "7 labels x (canLaunch,launch) all false",
 }
@@ -128,6 +132,7 @@ CAPABILITY_CASE_NAMES = [
     "capability:fixed-ids-win",
     "capability:resolves-the-image-calendar",
     "refusal:capability-rejects-a-mail-client",
+    "capability:tile-offered",
 ]
 FALLBACK_CASE_NAMES = ["refusal:no-gio-fallback-build"]
 
@@ -241,7 +246,7 @@ def assess(log_dir: Path, verify_sources: bool = True) -> dict:
     )
     capability_cases = _parse_report(
         capability_text, CAPABILITY_CASE_NAMES,
-        "SUMMARY: cases=3 result=ALL_PASS", "gio-capability.log",
+        "SUMMARY: cases=4 result=ALL_PASS", "gio-capability.log",
     )
     fallback_cases = _parse_report(
         fallback_text, FALLBACK_CASE_NAMES,

@@ -24,7 +24,7 @@ CHILD_TIMEOUT_SECONDS = 30
 
 ROOT = Path(__file__).resolve().parents[1]
 CLASSIC = ROOT / "prototype" / "classic"
-APPROVED_DOCK_FNV64 = 0x4ac162b6d0fd5d40
+APPROVED_DOCK_FNV64 = 0x0b71a2849892ddcf
 DOCK_TILE_GIT_BLOB_SHA1 = "5c27e21caafaa1738a7b8ad3bbe4553eb48614e6"
 APPROVED_MANIFEST_GIT_BLOB_SHA1 = "b120dc891a614ddbc5ef863514424112c02efee6"
 # DockTile.qml minus its three text lines (accessible name, description,

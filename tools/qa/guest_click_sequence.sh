@@ -281,10 +281,11 @@ geometry_fits() { # window-width window-height
 #
 # Anything else is not evidence of activation and can never be a pass.
 # ---------------------------------------------------------------------------
-# The dock's own tile list, read from Main.qml's Repeater: the `:` branch of
-# `model: canopyApprovedMode ? [...] : [...]` is the default (six-tile) dock
-# this harness clicks. A table that disagrees with the rendered dock would
-# click the wrong pixels and then blame the product, so it is refused.
+# The dock's own tile list, read from Main.qml: `previewDockCandidates` is the
+# declared six-tile (non-approved) composition this harness clicks, and the
+# dock draws it through `root.previewDockTiles`. A table that disagrees with
+# the rendered dock would click the wrong pixels and then blame the product, so
+# it is refused.
 SELF=${BASH_SOURCE[0]}
 MAIN_QML=${CANOPY_MAIN_QML:-"$(cd -- "$(dirname -- "$SELF")/../.." >/dev/null 2>&1 && pwd)/prototype/classic/Main.qml"}
 
@@ -292,16 +293,15 @@ dock_tiles_from_main() { # main.qml -> one tile name per line, in row order
     local qml=$1
     [ -r "$qml" ] || return 1
     awk '
-        /model: *canopyApprovedMode/ { inblock = 1; branch = 0; next }
+        /readonly property var previewDockCandidates: *\[/ { inblock = 1; next }
         !inblock { next }
-        /delegate: *DockTile/ { inblock = 0; next }
-        /^[ \t]*: *\[/ { branch = 1 }
+        /^[ \t]*\]/ { exit }
         {
             if (match($0, /title: *"[A-Za-z]+"/)) {
                 name = substr($0, RSTART, RLENGTH)
                 sub(/^title: *"/, "", name)
                 sub(/"$/, "", name)
-                if (branch == 1) printf "%s\n", name
+                printf "%s\n", name
             }
         }
     ' "$qml"

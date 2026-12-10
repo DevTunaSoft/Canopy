@@ -517,10 +517,10 @@ class TileTableTests(unittest.TestCase):
         """A reordered dock must refuse the run, not click the wrong pixels."""
         original = (CLASSIC / "Main.qml").read_text(encoding="utf-8")
         swapped = original.replace(
-            '                        { title: "Files" },\n'
-            '                        { title: "Browser" },',
-            '                        { title: "Browser" },\n'
-            '                        { title: "Files" },')
+            '        { title: "Files" },\n'
+            '        { title: "Browser" },',
+            '        { title: "Browser" },\n'
+            '        { title: "Files" },')
         self.assertNotEqual(swapped, original, "the six-tile block moved")
         with tempfile.TemporaryDirectory() as root:
             doctored = Path(root) / "Main.qml"

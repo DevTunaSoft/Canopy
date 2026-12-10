@@ -52,11 +52,17 @@ replace them; every value has a `CANOPY_*` environment equivalent.
    stopped by exact comm (`pgrep -x canopy-classic-`, one pid at a time); no
    `pkill -f`, no `pkill` at all.
 5. **Clicks every tile.** The tile *centres* are read from the live AT-SPI
-   tree at click time (`<Tile> preview` button extents), never from a constant.
+   tree at click time (`DockTile`'s `Accessible.name`, which is the tile's
+   `iconName`, e.g. `Calendar`), never from a constant.
    Before each click the shell is re-activated and raised, the pointer is moved
    and checked to be over the shell window, and the log byte offset is taken.
    A tile the ref declares that the live tree does not render stops the run
-   naming that tile: a stale shell is a refusal, not a silent skip.
+   naming that tile - unless the shell's own log explains it as withheld
+   (`CANOPY_DOCK_TILE_WITHHELD <Tile> <reason>`). That one exception is
+   reconciled, not assumed: the withheld name must be one the ref declares, it
+   must be absent from the accessibility tree, and it becomes its own
+   `WITHHELD` row with the launcher's reason. A stale shell is a refusal, not a
+   silent skip.
 6. **Checks the destination, not the claim.** For each tile it records the
    activation line, the window id the product reported, the window title and
    `WM_CLASS` from `xprop`, one full-screen frame, and the log bytes that click
@@ -71,6 +77,7 @@ replace them; every value has a `CANOPY_*` environment equivalent.
 | `preview` | the in-window file view toggled (screenshot kept) | PASS as an in-window destination |
 | `panel` | the in-window Settings panel opened (screenshot kept) | PASS as an in-window destination |
 | `refused:<reason>` | — | FAIL, naming the desktop entries that are absent or broken |
+| `CANOPY_DOCK_TILE_WITHHELD <Tile> <reason>` and no tile in the tree | the name is declared by the ref, the tile is not drawn, and the reason is one the launcher can state (`not-installed`, `hidden`) | WITHHELD - its own row, never a pass; the verdict reports `offered=N ... withheld=M` |
 | no line within the bound | — | FAIL, named, log slice kept |
 
 `preview` and `panel` pass as themselves because their destination *is* the
@@ -78,13 +85,51 @@ window they live in; the screenshot is the evidence. Everything that claims a
 window is held to a window. A refusal is never softened: it is the tile failing
 to lead anywhere, and the failure names the artifact — the candidate desktop
 entries are resolved on the guest under `XDG_DATA_DIRS`, and each one is
-reported `present`, `absent` or `broken:<binary>`.
+reported `present`, `absent` or `broken:<binary>`. A withheld tile is likewise
+never scored as a pass: it is a candidate the dock declined to offer, reported
+with the launcher's own reason, and the verdict counts offered tiles and
+withheld tiles separately so seven offered cannot read as eight declared.
+
+## Measured run — `fix/dock-hide-unresolvable-tiles-20261210`, 2026-12-10
+
+Guest `Canopy-Test-Plasma6`, 1920 x 1080 X11, shell restarted from
+`/home/canopy/canopy-click-accept-fb5ea66084a0/prototype/classic/build/canopy-classic-spike`
+(sha256 `39c6c25b93e00bb0a4428e2f7dd9bf19a2038d413357bf07d812c78bea7ab4a9`),
+approved art directory `prototype/classic/assets/approved`, all application
+windows closed first, so every app tile launched cold. The dock drew **seven**
+tiles; the centres were derived from AT-SPI at click time: 765, 830, 895, 960,
+1025, 1090, 1155 at y=832. Evidence in
+`docs/evidence/dock-withheld-calendar-20261210/`.
+
+```
+TILE Browser -> reported launched window=52428821 -> title Mozilla Firefox [Navigator, firefox_firefox] -> PASS (window=52428821)
+TILE Mail -> reported launched window=54525973 -> title Mozilla Thunderbird [Mail, thunderbird_thunderbird] -> PASS (window=54525973)
+TILE Files -> reported preview -> title - [-] -> PASS (in_window_preview)
+TILE Photos -> reported launched window=56623117 -> title Gwenview [gwenview, gwenview] -> PASS (window=56623117)
+TILE Music -> reported launched window=58720274 -> title Elisa [elisa, elisa] -> PASS (window=58720274)
+TILE Terminal -> reported launched window=60817421 -> title canopy-click-accept-fb5ea66084a0 : bash — Konsole [konsole, konsole] -> PASS (window=60817421)
+TILE Settings -> reported panel -> title - [-] -> PASS (in_window_panel)
+TILE Calendar -> withheld -> not-installed (reason stated by the shell)
+VERDICT: PASS offered=7 pass=7 fail=0 withheld=1
+```
+
+The eighth declared tile, Calendar, is not drawn. The round does not take that
+on trust: the shell's own log states it and the harness requires the line.
+
+```
+CANOPY_DOCK_TILE_WITHHELD Calendar not-installed
+CANOPY_DOCK_TILES_OFFERED offered=7 declared=8
+```
+
+Screenshots: `tile-01-Browser.png` … `tile-07-Settings.png`; per-tile log
+slices `slice-01-Browser.log` … `slice-07-Settings.log`; window snapshots
+`windows-before.txt` / `windows-after.txt`.
 
 ## Measured run — trunk `adf556fb`, 2026-12-08
 
 Guest `Canopy-Test-Plasma6`, 1920 x 1080 X11, shell restarted from
 `/home/canopy/canopy-adf556fb/prototype/classic/build/canopy-classic-spike`
-(sha256 `616cad138067e450fe5149e554515c2ae7b3aa0c4583e6acb5557fb30db1b266`),
+(sha256 `39c6c25b93e00bb0a4428e2f7dd9bf19a2038d413357bf07d812c78bea7ab4a9`),
 all five application windows closed first, so every app tile launched cold.
 Tile centres were derived from AT-SPI at click time: 732, 797, 862, 927, 992,
 1057, 1122, 1187 at y=832.

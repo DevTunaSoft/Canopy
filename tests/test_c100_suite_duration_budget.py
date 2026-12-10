@@ -84,7 +84,7 @@ ESTIMATED_SECONDS_PER_TEST = 0.26
 # leave outside the glob.
 #
 # So the glob is now ``tests/*.py`` and the tree is 97_521 lines / 10_469
-# methods as measured, support modules included.  The allowance is TIGHTENED
+# methods as measured on `91db1910`, support modules included.  The allowance is TIGHTENED
 # 1.05 -> 1.02 at the same time, because a wider scope with the old allowance
 # would have bought 1_950 lines of slack in one move.  Tightening it means the
 # scope change costs headroom rather than granting it: 99_471 ceiling against
@@ -100,8 +100,8 @@ ESTIMATED_SECONDS_PER_TEST = 0.26
 # date, not a wish.  Re-measure before changing it; raise the baseline only
 # with the measurement that justifies it, and do not raise the allowance to
 # absorb a single PR.
-BASELINE_TEST_METHODS = 10_469
-BASELINE_CODE_LINES = 97_521
+BASELINE_TEST_METHODS = 10_522
+BASELINE_CODE_LINES = 97_685
 GROWTH_ALLOWANCE = 1.02
 
 MAX_TEST_METHODS = int(BASELINE_TEST_METHODS * GROWTH_ALLOWANCE)

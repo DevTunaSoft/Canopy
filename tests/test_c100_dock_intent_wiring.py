@@ -318,8 +318,13 @@ MAIN_CPP_SHA256 = {
     # Pin refreshed by tools/qa/pin_refresh.py: the settings Power row now
     # names the missing battery and session facts instead of rendering a blank
     # row, and one visible line replaces one blank line
+    # Pin refreshed by tools/qa/pin_refresh.py: a quick-control row's Open
+    # Settings now resolves and launches the row's own page through the argv
+    # entry, so main.cpp and QuickControlsOverlay.qml gained the resolver slot
+    # and the routing; no pixel, geometry, colour or font moved below the
+    # panels' visual boundaries
     "prototype/classic/main.cpp":
-        "0ee9fa1a23c96ae04ef1ff2b27e2981ef5218985cd0319441b6a3041c9eeb0d8",
+        "3398b68d498d88c0f9e1486a2704a8aa562d3cecd135c6b1ab9f82740645c08b",
 }
 MAIN_CPP_GIT_BLOB_SHA1 = {
     # Pin refreshed by tools/qa/pin_refresh.py: the integration head rewrote
@@ -412,7 +417,12 @@ MAIN_CPP_GIT_BLOB_SHA1 = {
     # Pin refreshed by tools/qa/pin_refresh.py: the settings Power row now
     # names the missing battery and session facts instead of rendering a blank
     # row, and one visible line replaces one blank line
-    "prototype/classic/main.cpp": "c36b8a6c8a39a87e00dc61176ccf1f7711d46e95",
+    # Pin refreshed by tools/qa/pin_refresh.py: a quick-control row's Open
+    # Settings now resolves and launches the row's own page through the argv
+    # entry, so main.cpp and QuickControlsOverlay.qml gained the resolver slot
+    # and the routing; no pixel, geometry, colour or font moved below the
+    # panels' visual boundaries
+    "prototype/classic/main.cpp": "3d6066086cf4ae15abf02ee69094ec4915ff36ad",
 }
 
 

@@ -270,6 +270,11 @@ MERGED_SHA256 = {
     # Pin refreshed by tools/qa/pin_refresh.py: the settings Power row now
     # names the missing battery and session facts instead of rendering a blank
     # row, and one visible line replaces one blank line
+    # Pin refreshed by tools/qa/pin_refresh.py: a quick-control row's Open
+    # Settings now resolves and launches the row's own page through the argv
+    # entry, so main.cpp and QuickControlsOverlay.qml gained the resolver slot
+    # and the routing; no pixel, geometry, colour or font moved below the
+    # panels' visual boundaries
     "prototype/classic/main.cpp":
         # Pin refreshed for the host row self-test fix: both fixtures now derive
         # their verdict from the fact a row reports (a shared fact-derived
@@ -434,7 +439,7 @@ MERGED_SHA256 = {
         # Old pin (trunk a6e2e1d6): 3d396b7bd82e64b56a5272a5879aaea702fc35a9c3e1933c7cf5c504e6a0962b
         # Old pin (HEAD): 06688619899de0e09a0831862760e21447601c6c3ce77efc894ca09ed0a80717
         # Old pin (origin/integration/canopy-plasma6-20261127): e7129673d1c58718024299da5e19b3092befc157193a15751507c28245cafffa
-        "0ee9fa1a23c96ae04ef1ff2b27e2981ef5218985cd0319441b6a3041c9eeb0d8",
+        "3398b68d498d88c0f9e1486a2704a8aa562d3cecd135c6b1ab9f82740645c08b",
     "tests/test_native_display_contract.py":
         "440118874a8c53a8817d2f161101b97d5e717b1eb1a1e9b6c0f4cd3e15e24432",
     "scratch/native_host_wiring/canonical_vectors.json":

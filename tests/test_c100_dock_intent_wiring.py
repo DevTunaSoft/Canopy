@@ -321,8 +321,12 @@ MAIN_CPP_SHA256 = {
     # Pin refreshed: reportDockFocus() and reportRunningDockRefusal() state
     # facts and ask canopy::dock::decide() instead of composing the token,
     # the sentence and the companion line themselves
+    # Pin refreshed by tools/qa/pin_refresh.py: the quick-controls Open
+    # Settings button now routes through the resolved settings target instead
+    # of the desktop-entry list, so the overlay and main.cpp pins moved and
+    # nothing below the opened row changed
     "prototype/classic/main.cpp":
-        "c2d9a61407575851669d8be06b8a05a8d452f7a2c8ce3b025f68b33957042642",
+        "ffe4833a695bac7391bb4b9f9c488ada5eb5a2ce84aca576f910822660a1442a",
 }
 MAIN_CPP_GIT_BLOB_SHA1 = {
     # Pin refreshed by tools/qa/pin_refresh.py: the integration head rewrote
@@ -418,7 +422,11 @@ MAIN_CPP_GIT_BLOB_SHA1 = {
     # Pin refreshed: reportDockFocus() and reportRunningDockRefusal() state
     # facts and ask canopy::dock::decide() instead of composing the token,
     # the sentence and the companion line themselves
-    "prototype/classic/main.cpp": "043659befb85eef39e13fec201a31437a1c7fd7f",
+    # Pin refreshed by tools/qa/pin_refresh.py: the quick-controls Open
+    # Settings button now routes through the resolved settings target instead
+    # of the desktop-entry list, so the overlay and main.cpp pins moved and
+    # nothing below the opened row changed
+    "prototype/classic/main.cpp": "f127375338a8f62b4150b69383e0afce1eb899a0",
 }
 
 

@@ -90,6 +90,50 @@ never scored as a pass: it is a candidate the dock declined to offer, reported
 with the launcher's own reason, and the verdict counts offered tiles and
 withheld tiles separately so seven offered cannot read as eight declared.
 
+## Measured run — the rule in the positive direction, 2026-12-10
+
+Same guest, same harness, trunk `dc536bfa`, artifact
+`/home/canopy/canopy-click-accept-dc536bfae371/prototype/classic/build/canopy-classic-spike`
+(sha256 `cf22568b9cfb594146eef91ea90c3310ddaf3ef886dea878980c49ab8b28ff59`),
+built `-j1` with `-DCANOPY_RUST_LAUNCH=OFF`. The withheld run below shows the
+rule refusing. This run shows it **succeeding**: a calendar application appears
+on the image, the tile returns, the click lands in a real window; the
+application is then removed and the tile withdraws again with its sentence still
+on the capsule. Four states, one binary. Evidence in
+`docs/evidence/dock-calendar-capability-20261210/`.
+
+```
+state                   app                 offered pass fail withheld  Calendar
+installed               gnome-calendar 50.0  8       8    0    0         launched window=60817413 "Calendar" [gnome-calendar]
+capability-korganizer   korganizer 25.12.3   8       8    0    0         launched window=60817421 "Calendar  — KOrganizer" [korganizer]
+removed                 none                 7       7    0    1         withheld not-installed
+baseline-restored       none                 7       -    -    1         withheld not-installed
+```
+
+`org.gnome.Calendar.desktop` (`Categories=GNOME;GTK;Office;Calendar;Core;`,
+`MimeType=text/calendar;`) is an id the closed table already names.
+`org.kde.korganizer.desktop` (`Categories=Qt;KDE;Office;Calendar;`,
+`MimeType=text/calendar;`) appears nowhere in that table: it was offered and
+launched through the capability row (`{"Calendar", "text/calendar", "Calendar"}`
+in `SystemAppLauncher.cpp`), which is the rule the withheld run exercised only
+in its refusing direction.
+
+```
+CANOPY_APP_LAUNCH_REQUESTED: "Calendar"
+CANOPY_DOCK_ACTIVATED "Calendar" launched launch_window=late window=60817413 raise=accepted latency_ms=18215
+CANOPY_DOCK_TILES_OFFERED offered=8 declared=8
+```
+
+and after removal:
+
+```
+CANOPY_DOCK_TILE_WITHHELD Calendar not-installed
+CANOPY_DOCK_TILES_OFFERED offered=7 declared=8
+```
+
+The capsule still says `Calendar not offered`, and opening it still reads
+`Calendar is not installed on this system`.
+
 ## Measured run — `fix/dock-hide-unresolvable-tiles-20261210`, 2026-12-10
 
 Guest `Canopy-Test-Plasma6`, 1920 x 1080 X11, shell restarted from
@@ -162,7 +206,8 @@ entry is installed in this guest, so the tile can only refuse. The script names
 the two entries the allowlist would accept (`org.gnome.Calendar.desktop`,
 `org.gnome.Evolution.desktop`), both `absent` in `candidates.tsv`. Install one
 and the same command turns that row green; nothing in the product needs to
-change for the tile to lead somewhere.
+change for the tile to lead somewhere — measured on 2026-12-10 in the run above,
+in both directions.
 
 The second, warm run on the same build (the five apps already open) produced
 `focused` for those five tiles with the same window ids and the same titles,

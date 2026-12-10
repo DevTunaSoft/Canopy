@@ -273,6 +273,11 @@ BASE_VISUAL_PROJECTION_SHA256 = {
     # Pin refreshed by tools/qa/pin_refresh.py: the settings session row
     # states its three facts separately over merged bytes, so one visible line
     # becomes three; no colour, geometry, font or elision moved
+    # Pin refreshed by tools/qa/pin_refresh.py: the settings Power row renders
+    # its unobserved sentence where it rendered nothing, and the in-process
+    # session probe reports the row unobserved when it read no session fact;
+    # one visible line appears and one blank line goes, no colour, geometry,
+    # font or elision moved
     "SettingsPanel.qml":
         # Same non-visual overlay-order change on the trunk; rendered half
         # identical (trunk pin 24a0a7478e452794fcf59e294005e2685a7dbf205de26b6aa1c0972c29509127).
@@ -312,7 +317,7 @@ BASE_VISUAL_PROJECTION_SHA256 = {
         # repeated "Read-only — " prefix and the sound row appends its bounded
         # volume detail. Rendered text only; geometry, colours, fonts and the
         # row delegate are unchanged.
-        "1b4000ed97916090794ef8ea48fda0b6a67f06960449e82e68739d453b5f37a6",
+        "d5addf55b4078ac90079a1bac4d21b43e31630f6e141d92733cce06ef1cdabea",
     # Refreshed by the integrator for the model-driven centre: the panel now
     # draws the rows its model renders, so the caption, the two empty states
     # and the badge count come from the model rather than from an embedded JS

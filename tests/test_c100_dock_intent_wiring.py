@@ -310,8 +310,13 @@ MAIN_CPP_SHA256 = {
     # main.cpp changes, digest and blob id re-measured
     # Pin refreshed by tools/qa/pin_refresh.py: withheld status marker is
     # composed as one token in main.cpp; digest and blob id re-measured
+    # Pin refreshed by tools/qa/pin_refresh.py: the settings Power row renders
+    # its unobserved sentence where it rendered nothing, and the in-process
+    # session probe reports the row unobserved when it read no session fact;
+    # one visible line appears and one blank line goes, no colour, geometry,
+    # font or elision moved
     "prototype/classic/main.cpp":
-        "11211b5395c73bb84c7ae062890b8131826409f1540f53f139503b78eeed2d59",
+        "ab4e4fbb72b9e5b9e18ad05754723d773a1acd0880034cc85a07cb1bde86c63a",
 }
 MAIN_CPP_GIT_BLOB_SHA1 = {
     # Pin refreshed by tools/qa/pin_refresh.py: the integration head rewrote
@@ -396,7 +401,12 @@ MAIN_CPP_GIT_BLOB_SHA1 = {
     # main.cpp changes, digest and blob id re-measured
     # Pin refreshed by tools/qa/pin_refresh.py: withheld status marker is
     # composed as one token in main.cpp; digest and blob id re-measured
-    "prototype/classic/main.cpp": "026a1701f14e17d6a0219078b47cc951b391b210",
+    # Pin refreshed by tools/qa/pin_refresh.py: the settings Power row renders
+    # its unobserved sentence where it rendered nothing, and the in-process
+    # session probe reports the row unobserved when it read no session fact;
+    # one visible line appears and one blank line goes, no colour, geometry,
+    # font or elision moved
+    "prototype/classic/main.cpp": "d481bafb3c14bed34ffa425cc78a4a430cb12247",
 }
 
 

@@ -22,6 +22,7 @@ from canopy_features.quick_controls import host_status_producer as producer
 from canopy_features.quick_controls import host_status_provider as provider
 from canopy_features.quick_controls.host_state import HostStateController
 from tests.subtest_tables_support import assert_rows
+from tools.qa.import_surface import assert_no_forbidden_imports
 
 SOURCE = Path(producer.__file__)
 
@@ -329,18 +330,10 @@ class ExpandedNegativeControlTests(unittest.TestCase):
 
 class PurityTests(unittest.TestCase):
     def test_no_io_process_clock_or_transport_imports(self):
-        tree = ast.parse(SOURCE.read_text(encoding="utf-8"))
-        forbidden = {"os", "sys", "subprocess", "socket", "pathlib", "time",
-                     "datetime", "random", "threading", "multiprocessing",
-                     "signal", "ctypes", "dbus", "gi", "PyQt5", "PySide6"}
-        found = set()
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Import):
-                found.update(alias.name.split(".")[0] for alias in node.names)
-            elif isinstance(node, ast.ImportFrom) and node.module:
-                found.add(node.module.split(".")[0])
-        self.assertFalse(found & forbidden,
-                         "unexpected imports: %r" % (found & forbidden))
+        assert_no_forbidden_imports(self, SOURCE, {
+            "os", "sys", "subprocess", "socket", "pathlib", "time", "datetime",
+            "random", "threading", "multiprocessing", "signal", "ctypes", "dbus",
+            "gi", "PyQt5", "PySide6"})
 
     def test_compose_and_serialize_open_no_files(self):
         with patch("builtins.open", side_effect=AssertionError("file I/O")):

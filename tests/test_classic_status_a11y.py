@@ -407,8 +407,13 @@ BASE_VISUAL_PROJECTION_SHA256 = {
     # geometry, font, elision and every host-event string are unchanged; the
     # projection moved because board properties and functions were added.
     # Old pin: d047bcef07ae331fbb8d2fad7292e57123b5a12cf7849b9de8b71465047a99a2
+    # Pin refreshed by tools/qa/pin_refresh.py: NotificationCenter.qml accepts
+    # the Qt list shape its sources return: one helper function and three call
+    # sites normalise QVariantList sequences into JS arrays. No colour,
+    # geometry, font, elision or visible string changed; the projection covers
+    # every non-Accessible line, so the code change moves the digest.
     "NotificationCenter.qml":
-        "5722d874a933acfe7a955d3478f7ba6985bbb0d03026c7b01a7e9c9e64d5515d",
+        "8b1e5826721650227f1cb0c452c79cec3e82d06cd919530b05afd39e27cc6215",
 }
 
 ANNOUNCE_BEGIN = "// A11Y-ANNOUNCE-BEGIN"

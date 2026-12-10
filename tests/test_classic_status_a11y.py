@@ -423,8 +423,12 @@ BASE_VISUAL_PROJECTION_SHA256 = {
     # Pin refreshed by tools/qa/pin_refresh.py: the notification row delegate
     # declares its required index; no colour, geometry, font, elision or
     # visible string changed
+    # Pin refreshed by tools/qa/pin_refresh.py: the notification centre's
+    # caption is no longer drawn for the all-dismissed state, so the same
+    # sentence is drawn once; no colour, geometry, font, radius, spacing or
+    # visible string changed
     "NotificationCenter.qml":
-        "e29eed7cec9a637d05300f14a34c198adaf43a8e6fa1bf3aa75d08eed7bffe65",
+        "a1959a6faa19cc634cd47cdf2e6fc6ba99af1648eb8e7dcaf59bad22427c764c",
 }
 
 ANNOUNCE_BEGIN = "// A11Y-ANNOUNCE-BEGIN"

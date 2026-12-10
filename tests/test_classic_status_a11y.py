@@ -128,6 +128,10 @@ BASE_VISUAL_PROJECTION_SHA256 = {
     # (LauncherOverlay, PreviewWindow, SettingsPanel, QuickControlsOverlay)
     # and main.cpp's machine-fact guards changed, so their pinned digests move
     # with them.
+    # Pin refreshed by tools/qa/pin_refresh.py: LauncherOverlay.qml gained the
+    # search ranking tier helper and its comments; no colour, geometry, font,
+    # elision, visible string or tile order at rest changed, so the projection
+    # moved on comment and expression lines only
     "LauncherOverlay.qml":
         # Pin refreshed by QA-c100-qrc for the resolvable-icon change: the
         # launcher tile URL now goes through bundledIconUrl(), which can only
@@ -141,7 +145,8 @@ BASE_VISUAL_PROJECTION_SHA256 = {
         # Old pin (#1110 before this merge): 79c6aef27ec7114d086eb61b79c399265065fbee4e3c2015903f42667deb1ab4
         # Old pin (HEAD): 3f1e017698a8e4dbb3f3028d3c9912feb0d46a5ee1562b6d2122d22c39ca89eb
         # Old pin (origin/integration/canopy-plasma6-20261127): a8cd27030dfcad4b2e4b1286c6ed04e26e6ab1488356d8d57f777a85b413600b
-        "ded6f9477e94e71cdbe844db474e6db907049d0d47de7d74804fb0e10ec4552e",
+        # Old pin (before the search ranking): ded6f9477e94e71cdbe844db474e6db907049d0d47de7d74804fb0e10ec4552e
+        "e6bcf9dbc34c863baef3aac40753e1d217c46478ba907423f3bb0b512a71de57",
     # Pin refreshed by tools/qa/pin_refresh.py: #1067 rebased onto #1080 on
     # trunk d329855d: topmostOverlay() reads stack.owner and the carriers
     # write meta[overlayId] = { open: true }; no colour, geometry, font,

@@ -299,8 +299,14 @@ MAIN_CPP_SHA256 = {
     # Pin refreshed by tools/qa/pin_refresh.py: main.cpp asks the launcher's
     # capability map after its compiled tables miss, so a window a capability
     # entry opens is attributed to its tile
+    # Pin refreshed by tools/qa/pin_refresh.py: dock population filter:
+    # main.cpp states each withheld tile and its count, Main.qml draws the
+    # offered composition, the fake-GIO capability group gains tile-offered
+    # Pin refreshed by tools/qa/pin_refresh.py: dock population bridge and
+    # withheld-tile log: main.cpp publishes canopyDockPopulation and states
+    # each withheld tile; Main.qml asks that bridge instead of the launcher
     "prototype/classic/main.cpp":
-        "2f3194051cf858c6aa2fcf022d5b18d94b0a92baf65d941a0b27402468ab4d70",
+        "df61e144b99e08f96dce4cf10ce49bbe68be3edd3bfef359f997c580972b1297",
 }
 MAIN_CPP_GIT_BLOB_SHA1 = {
     # Pin refreshed by tools/qa/pin_refresh.py: the integration head rewrote
@@ -374,7 +380,13 @@ MAIN_CPP_GIT_BLOB_SHA1 = {
     # Pin refreshed by tools/qa/pin_refresh.py: main.cpp asks the launcher's
     # capability map after its compiled tables miss, so a window a capability
     # entry opens is attributed to its tile
-    "prototype/classic/main.cpp": "1d4e70d5f1fd58b22c36d7e9648c386747c1083a",
+    # Pin refreshed by tools/qa/pin_refresh.py: dock population filter:
+    # main.cpp states each withheld tile and its count, Main.qml draws the
+    # offered composition, the fake-GIO capability group gains tile-offered
+    # Pin refreshed by tools/qa/pin_refresh.py: dock population bridge and
+    # withheld-tile log: main.cpp publishes canopyDockPopulation and states
+    # each withheld tile; Main.qml asks that bridge instead of the launcher
+    "prototype/classic/main.cpp": "7fa9ac185372cc9b6d6a05c20e11fc9c681cfe81",
 }
 
 

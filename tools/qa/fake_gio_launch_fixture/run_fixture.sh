@@ -58,6 +58,27 @@ if [ ! -f "$SRC/SafeUriOpen.h" ] && grep -q 'SafeUriOpen.h' "$SRC/SystemAppLaunc
   echo "FAIL: SystemAppLauncher.cpp includes SafeUriOpen.h but $TIP does not provide it" >&2
   exit 1
 fi
+# The refusal boundary is optional per TIP for the same reason: the PR head has
+# it, the integration base predates it. Exported as a unit because
+# DockLaunchRefusal.cpp includes the mirror header, and hashed for the record
+# only -- the pin file stays the two launcher sources, because a boundary file
+# moves whenever the rule does.
+if git -C "$REPO" cat-file -e "$TIP:prototype/classic/DockLaunchRefusal.cpp" 2>/dev/null; then
+  for f in DockLaunchRefusal.cpp DockLaunchRefusal.h \
+           SystemAppLauncherRefusalMirror.cpp SystemAppLauncherRefusalMirror.h; do
+    git -C "$REPO" show "$TIP:prototype/classic/$f" > "$SRC/$f"
+  done
+  (cd "$SRC" && sha256sum DockLaunchRefusal.cpp DockLaunchRefusal.h \
+     SystemAppLauncherRefusalMirror.cpp SystemAppLauncherRefusalMirror.h) \
+    | tee "$OUTPUT_DIR/source-sha256-refusal.txt"
+else
+  echo "DockLaunchRefusal: not present at $TIP (launcher must fold its own rule)" \
+    | tee "$OUTPUT_DIR/source-sha256-refusal.txt"
+fi
+if [ ! -f "$SRC/DockLaunchRefusal.h" ] && grep -q 'DockLaunchRefusal.h' "$SRC/SystemAppLauncher.cpp"; then
+  echo "FAIL: SystemAppLauncher.cpp includes DockLaunchRefusal.h but $TIP does not provide it" >&2
+  exit 1
+fi
 (cd "$SRC" && sha256sum SystemAppLauncher.cpp SystemAppLauncher.h) \
   | tee "$OUTPUT_DIR/source-sha256-check.txt"
 PIN_OK=1

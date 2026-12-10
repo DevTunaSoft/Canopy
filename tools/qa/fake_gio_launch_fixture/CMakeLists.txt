@@ -25,6 +25,19 @@ if(EXISTS "${LAUNCHER_SRC_DIR}/SafeUriOpen.cpp" AND EXISTS "${LAUNCHER_SRC_DIR}/
       "${LAUNCHER_SRC_DIR}/SafeUriOpen.cpp"
       "${LAUNCHER_SRC_DIR}/SafeUriOpen.h")
 endif()
+# The refusal boundary is optional the same way: the PR head has it, the
+# integration base folds the rule inside the launcher. Exported with its mirror
+# because DockLaunchRefusal.cpp includes the mirror header on the OFF arm.
+if(EXISTS "${LAUNCHER_SRC_DIR}/DockLaunchRefusal.cpp" AND EXISTS "${LAUNCHER_SRC_DIR}/DockLaunchRefusal.h")
+  list(APPEND LAUNCHER_OPTIONAL_SOURCES
+      "${LAUNCHER_SRC_DIR}/DockLaunchRefusal.cpp"
+      "${LAUNCHER_SRC_DIR}/DockLaunchRefusal.h")
+  if(EXISTS "${LAUNCHER_SRC_DIR}/SystemAppLauncherRefusalMirror.cpp")
+    list(APPEND LAUNCHER_OPTIONAL_SOURCES
+        "${LAUNCHER_SRC_DIR}/SystemAppLauncherRefusalMirror.cpp"
+        "${LAUNCHER_SRC_DIR}/SystemAppLauncherRefusalMirror.h")
+  endif()
+endif()
 
 find_package(Qt6 6.4 REQUIRED COMPONENTS Core)
 qt_standard_project_setup()

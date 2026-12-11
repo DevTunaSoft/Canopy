@@ -47,6 +47,13 @@ pub mod activation;
 pub mod allowlist;
 pub mod decide;
 pub mod plan;
+/// Launcher search ranking: a validated shadow with no product caller yet.
+///
+/// [`rank`](crate::rank::rank) reproduces the shipped overlay's browse/
+/// search tiers (`LauncherOverlay.qml` `filteredApps`); the host bridge
+/// that would consume it does not expose ranking today, so the overlay
+/// still computes the order itself. Module docs live in `rank.rs`.
+pub mod rank;
 pub mod refusal;
 
 pub use activation::{
@@ -63,4 +70,5 @@ pub use plan::{
     launch_plan, parse_sheet, LaunchPlan, PlanError, PresenceKind, PresenceLine, Sheet,
     MAX_CAPABILITY_FIELD_BYTES, MAX_ID_BYTES, MAX_LABEL_BYTES, MAX_PRESENCE_LINES,
 };
+pub use rank::{match_tier, rank, Tier, MAX_NAME_CHARS, MAX_QUERY_CHARS};
 pub use refusal::{focus_sentence, launch_sentence, token, token_c, FocusRefusal, Refusal};

@@ -144,37 +144,71 @@ class ShellPackLoaderTests(unittest.TestCase):
             with self.subTest(label):
                 document = manifest_document(files=[{v0: v3, v1: digest(QML), v2: v4}])
                 self.assertRefused(self.prepare(document), RefusalReason.PATH_ESCAPE)
+    # One row per former sibling method; the label is that method's name.
+    REFUSAL_ROWS = (
+        # label, expected reason, call that must be refused
+        ('test_symlink_in_pack_is_refused_even_when_unlisted',
+         RefusalReason.PACK_SYMLINK,
+         lambda self: self.prepare(pack_entries=[file_fact("ui/Main.qml", QML),
+                                           EntryFact("docs/link", EntryKind.SYMLINK)])),
+        ('test_non_regular_pack_entry_is_refused',
+         RefusalReason.PACK_ENTRY_NOT_REGULAR,
+         lambda self: self.prepare(pack_entries=[EntryFact("ui/Main.qml", EntryKind.OTHER, len(QML))])),
+        ('test_missing_pack_file_is_refused', RefusalReason.PACK_FILE_MISSING,
+         lambda self: self.prepare(pack_entries=[])),
+        ('test_oversize_pack_file_is_refused', RefusalReason.PACK_FILE_TOO_LARGE,
+         lambda self: self.prepare(pack_entries=[EntryFact("ui/Main.qml", EntryKind.FILE,
+                                                     MAX_FILE_BYTES + 1, digest(QML))])),
+        ('test_digest_mismatch_is_refused', RefusalReason.DIGEST_MISMATCH,
+         lambda self: self.prepare(pack_entries=[file_fact("ui/Main.qml", CARD)])),
+        ('test_missing_digest_is_refused', RefusalReason.DIGEST_MISSING,
+         lambda self: self.prepare(manifest_document(files=[{"path": "ui/Main.qml", "mode": "0644"}]))),
+        ('test_malformed_digest_is_refused', RefusalReason.DIGEST_INVALID,
+         lambda self: self.prepare(manifest_document(files=[{"path": "ui/Main.qml", "sha256": "ABC123",
+                                                       "mode": "0644"}]))),
+        ('test_malformed_mode_is_refused', RefusalReason.MODE_INVALID,
+         lambda self: self.prepare(manifest_document(files=[{"path": "ui/Main.qml", "sha256": digest(QML),
+                                                       "mode": "644"}]))),
+        ('test_execute_bit_on_qml_from_untrusted_pack_is_refused',
+         RefusalReason.EXECUTABLE_QML_UNTRUSTED,
+         lambda self: self.prepare(manifest_document(files=[{"path": "ui/Main.qml", "sha256": digest(QML),
+                                                       "mode": "0755"}]))),
+        ('test_api_minimum_above_host_maximum_is_refused', RefusalReason.API_TOO_NEW,
+         lambda self: self.prepare(manifest_document(api_minimum=3), host_api_max=2)),
+        ('test_invalid_trust_value_is_refused', RefusalReason.TRUST_INVALID,
+         lambda self: self.prepare(manifest_document(trust="trusted"))),
+        ('test_capability_claim_inside_file_entry_is_refused',
+         RefusalReason.CAPABILITY_FIELD_CLAIM,
+         lambda self: self.prepare(manifest_document(files=[{"path": "ui/Main.qml",
+                                                       "sha256": digest(QML), "mode": "0644",
+                                                       "exec": "sh -c payload"}]))),
+        ('test_duplicate_json_key_is_refused', RefusalReason.DUPLICATE_FIELD,
+         lambda self: prepare(json.dumps(manifest_document())[:-1] + ', "trust": "first-party"}',
+                           host_api_max=2, pack_root="/packs/demo", install_root="/state/demo",
+                           pack_entries=[file_fact("ui/Main.qml", QML)])),
+        ('test_duplicate_declared_path_is_refused', RefusalReason.DUPLICATE_PATH,
+         lambda self: self.prepare(manifest_document(files=[
+             {"path": "ui/Main.qml", "sha256": digest(QML), "mode": "0644"},
+             {"path": "ui/Main.qml", "sha256": digest(QML), "mode": "0644"}]))),
+        ('test_oversize_manifest_is_refused', RefusalReason.MANIFEST_TOO_LARGE,
+         lambda self: prepare(b" " * (MAX_MANIFEST_BYTES + 1), host_api_max=2,
+                           pack_root="/packs/demo", install_root="/state/demo",
+                           pack_entries=[])),
+        ('test_non_object_manifest_is_refused', RefusalReason.MANIFEST_MALFORMED,
+         lambda self: prepare("[]", host_api_max=2, pack_root="/packs/demo",
+                           install_root="/state/demo", pack_entries=[])),
+    )
+
+    def test_refusal_rows(self):
+        for label, reason, refused in self.REFUSAL_ROWS:
+            with self.subTest(label):
+                self.assertRefused(refused(self), reason)
 
     # -- pack contents ---------------------------------------------------
 
-    def test_symlink_in_pack_is_refused_even_when_unlisted(self):
-        entries = [
-            file_fact("ui/Main.qml", QML),
-            EntryFact("docs/link", EntryKind.SYMLINK),
-        ]
-        self.assertRefused(
-            self.prepare(pack_entries=entries), RefusalReason.PACK_SYMLINK
-        )
 
-    def test_non_regular_pack_entry_is_refused(self):
-        entries = [EntryFact("ui/Main.qml", EntryKind.OTHER, len(QML))]
-        self.assertRefused(
-            self.prepare(pack_entries=entries),
-            RefusalReason.PACK_ENTRY_NOT_REGULAR,
-        )
 
-    def test_missing_pack_file_is_refused(self):
-        self.assertRefused(
-            self.prepare(pack_entries=[]), RefusalReason.PACK_FILE_MISSING
-        )
 
-    def test_oversize_pack_file_is_refused(self):
-        entries = [EntryFact(
-            "ui/Main.qml", EntryKind.FILE, MAX_FILE_BYTES + 1, digest(QML)
-        )]
-        self.assertRefused(
-            self.prepare(pack_entries=entries), RefusalReason.PACK_FILE_TOO_LARGE
-        )
 
     def test_oversize_pack_total_is_refused(self):
         files = []
@@ -192,37 +226,10 @@ class ShellPackLoaderTests(unittest.TestCase):
 
     # -- digests and modes ----------------------------------------------
 
-    def test_digest_mismatch_is_refused(self):
-        entries = [file_fact("ui/Main.qml", CARD)]
-        self.assertRefused(
-            self.prepare(pack_entries=entries), RefusalReason.DIGEST_MISMATCH
-        )
 
-    def test_missing_digest_is_refused(self):
-        document = manifest_document(files=[
-            {"path": "ui/Main.qml", "mode": "0644"}
-        ])
-        self.assertRefused(self.prepare(document), RefusalReason.DIGEST_MISSING)
 
-    def test_malformed_digest_is_refused(self):
-        document = manifest_document(files=[
-            {"path": "ui/Main.qml", "sha256": "ABC123", "mode": "0644"}
-        ])
-        self.assertRefused(self.prepare(document), RefusalReason.DIGEST_INVALID)
 
-    def test_malformed_mode_is_refused(self):
-        document = manifest_document(files=[
-            {"path": "ui/Main.qml", "sha256": digest(QML), "mode": "644"}
-        ])
-        self.assertRefused(self.prepare(document), RefusalReason.MODE_INVALID)
 
-    def test_execute_bit_on_qml_from_untrusted_pack_is_refused(self):
-        document = manifest_document(files=[
-            {"path": "ui/Main.qml", "sha256": digest(QML), "mode": "0755"}
-        ])
-        self.assertRefused(
-            self.prepare(document), RefusalReason.EXECUTABLE_QML_UNTRUSTED
-        )
 
     def test_execute_bit_on_qml_from_first_party_pack_is_allowed(self):
         document = manifest_document(trust="first-party", files=[
@@ -232,17 +239,7 @@ class ShellPackLoaderTests(unittest.TestCase):
 
     # -- host API and trust ---------------------------------------------
 
-    def test_api_minimum_above_host_maximum_is_refused(self):
-        self.assertRefused(
-            self.prepare(manifest_document(api_minimum=3), host_api_max=2),
-            RefusalReason.API_TOO_NEW,
-        )
 
-    def test_invalid_trust_value_is_refused(self):
-        self.assertRefused(
-            self.prepare(manifest_document(trust="trusted")),
-            RefusalReason.TRUST_INVALID,
-        )
 
     # -- schema closure --------------------------------------------------
 
@@ -253,16 +250,6 @@ class ShellPackLoaderTests(unittest.TestCase):
             self.prepare(document), RefusalReason.CAPABILITY_FIELD_CLAIM
         )
 
-    def test_capability_claim_inside_file_entry_is_refused(self):
-        document = manifest_document(files=[{
-            "path": "ui/Main.qml",
-            "sha256": digest(QML),
-            "mode": "0644",
-            "exec": "sh -c payload",
-        }])
-        self.assertRefused(
-            self.prepare(document), RefusalReason.CAPABILITY_FIELD_CLAIM
-        )
 
     def test_benign_unknown_field_is_refused(self):
         document = manifest_document()
@@ -274,52 +261,9 @@ class ShellPackLoaderTests(unittest.TestCase):
         del document["version"]
         self.assertRefused(self.prepare(document), RefusalReason.MISSING_FIELD)
 
-    def test_duplicate_json_key_is_refused(self):
-        raw = json.dumps(manifest_document())[:-1] + ', "trust": "first-party"}'
-        self.assertRefused(
-            prepare(
-                raw,
-                host_api_max=2,
-                pack_root="/packs/demo",
-                install_root="/state/demo",
-                pack_entries=[file_fact("ui/Main.qml", QML)],
-            ),
-            RefusalReason.DUPLICATE_FIELD,
-        )
 
-    def test_duplicate_declared_path_is_refused(self):
-        document = manifest_document(files=[
-            {"path": "ui/Main.qml", "sha256": digest(QML), "mode": "0644"},
-            {"path": "ui/Main.qml", "sha256": digest(QML), "mode": "0644"},
-        ])
-        self.assertRefused(
-            self.prepare(document), RefusalReason.DUPLICATE_PATH
-        )
 
-    def test_oversize_manifest_is_refused(self):
-        raw = b" " * (MAX_MANIFEST_BYTES + 1)
-        self.assertRefused(
-            prepare(
-                raw,
-                host_api_max=2,
-                pack_root="/packs/demo",
-                install_root="/state/demo",
-                pack_entries=[],
-            ),
-            RefusalReason.MANIFEST_TOO_LARGE,
-        )
 
-    def test_non_object_manifest_is_refused(self):
-        self.assertRefused(
-            prepare(
-                "[]",
-                host_api_max=2,
-                pack_root="/packs/demo",
-                install_root="/state/demo",
-                pack_entries=[],
-            ),
-            RefusalReason.MANIFEST_MALFORMED,
-        )
 
     # -- apply -----------------------------------------------------------
 
@@ -411,46 +355,35 @@ class ShellPackLoaderTests(unittest.TestCase):
             EntryFact("ui", EntryKind.DIRECTORY),
         ])
         self.assertTrue(checked.ok, checked.message)
+    # One row per former sibling method; the label is that method's name.
+    VERIFY_REFUSAL_ROWS = (
+        # label, expected reason, verify call that must be refused
+        ('test_verify_fails_closed_on_extra_installed_file', RefusalReason.INSTALL_VERIFY_EXTRA,
+         lambda self: verify(self.build_prepared(), installed_entries=[
+             file_fact("ui/Main.qml", QML),
+             file_fact("ui/Injected.qml", b"import QtQuick\nItem {}\n")])),
+        ('test_verify_fails_on_missing_file', RefusalReason.INSTALL_VERIFY_MISSING,
+         lambda self: verify(self.build_prepared(), installed_entries=[])),
+        ('test_verify_fails_on_changed_digest', RefusalReason.INSTALL_VERIFY_DIGEST,
+         lambda self: verify(self.build_prepared(),
+                          installed_entries=[file_fact("ui/Main.qml", CARD)])),
+        ('test_verify_fails_on_changed_mode', RefusalReason.INSTALL_VERIFY_MODE,
+         lambda self: verify(self.build_prepared(),
+                          installed_entries=[file_fact("ui/Main.qml", QML, mode=0o600)])),
+        ('test_verify_fails_on_symlinked_install', RefusalReason.INSTALL_VERIFY_SYMLINK,
+         lambda self: verify(self.build_prepared(),
+                          installed_entries=[EntryFact("ui/Main.qml", EntryKind.SYMLINK)])),
+    )
 
-    def test_verify_fails_closed_on_extra_installed_file(self):
-        prepared = self.build_prepared()
-        checked = verify(prepared, installed_entries=[
-            file_fact("ui/Main.qml", QML),
-            file_fact("ui/Injected.qml", b"import QtQuick\nItem {}\n"),
-        ])
-        self.assertRefused(checked, RefusalReason.INSTALL_VERIFY_EXTRA)
+    def test_verify_refusal_rows(self):
+        for label, reason, refused in self.VERIFY_REFUSAL_ROWS:
+            with self.subTest(label):
+                self.assertRefused(refused(self), reason)
 
-    def test_verify_fails_on_missing_file(self):
-        prepared = self.build_prepared()
-        self.assertRefused(
-            verify(prepared, installed_entries=[]),
-            RefusalReason.INSTALL_VERIFY_MISSING,
-        )
 
-    def test_verify_fails_on_changed_digest(self):
-        prepared = self.build_prepared()
-        self.assertRefused(
-            verify(prepared, installed_entries=[file_fact("ui/Main.qml", CARD)]),
-            RefusalReason.INSTALL_VERIFY_DIGEST,
-        )
 
-    def test_verify_fails_on_changed_mode(self):
-        prepared = self.build_prepared()
-        self.assertRefused(
-            verify(prepared, installed_entries=[
-                file_fact("ui/Main.qml", QML, mode=0o600)
-            ]),
-            RefusalReason.INSTALL_VERIFY_MODE,
-        )
 
-    def test_verify_fails_on_symlinked_install(self):
-        prepared = self.build_prepared()
-        self.assertRefused(
-            verify(prepared, installed_entries=[
-                EntryFact("ui/Main.qml", EntryKind.SYMLINK)
-            ]),
-            RefusalReason.INSTALL_VERIFY_SYMLINK,
-        )
+
 
     # -- rollback --------------------------------------------------------
 

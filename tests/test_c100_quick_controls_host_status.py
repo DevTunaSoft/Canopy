@@ -21,6 +21,8 @@ from canopy_core.host_events import CAPABILITIES_TOPIC, TOPICS, HostEvents
 from canopy_features.quick_controls import host_status_producer as producer
 from canopy_features.quick_controls import host_status_provider as provider
 from canopy_features.quick_controls.host_state import HostStateController
+from tests.subtest_tables_support import assert_rows
+from tools.qa.import_surface import assert_no_forbidden_imports
 
 SOURCE = Path(producer.__file__)
 
@@ -44,33 +46,44 @@ class TrustedWireTests(unittest.TestCase):
     def test_emits_exact_bounded_wire_keys_and_types(self):
         record = _compose()
         payload = json.loads(record.to_json_bytes().decode("utf-8"))
-        self.assertEqual(frozenset(payload), WIRE_KEYS)
-        self.assertEqual(payload["topic"], CAPABILITIES_TOPIC)
-        self.assertIn(payload["topic"], TOPICS)
-        self.assertIs(type(payload["topic"]), str)
-        self.assertIs(type(payload["source"]), str)
-        self.assertEqual(payload["source"], "host-status-file")
-        self.assertIs(type(payload["network_connected"]), bool)
-        self.assertIs(payload["network_connected"], True)
-        self.assertIs(type(payload["volume_percent"]), int)
-        self.assertEqual(payload["volume_percent"], 42)
-        self.assertIs(type(payload["battery_charging"]), bool)
-        self.assertIs(payload["battery_charging"], False)
+        assert_rows(self, (
+            ('frozenset(payload)', self.assertEqual, lambda: frozenset(payload), lambda: WIRE_KEYS),
+            ("payload['topic']", self.assertEqual, lambda: payload['topic'], lambda: CAPABILITIES_TOPIC),
+            ("payload['topic'] (assertIn)", self.assertIn, lambda: payload['topic'], lambda: TOPICS),
+            ("type(payload['topic'])", self.assertIs, lambda: type(payload['topic']), lambda: str),
+            ("type(payload['source'])", self.assertIs, lambda: type(payload['source']), lambda: str),
+            ("payload['source']", self.assertEqual, lambda: payload['source'], lambda: 'host-status-file'),
+            ("type(payload['network_connected'])", self.assertIs,
+             lambda: type(payload['network_connected']),
+             lambda: bool),
+            ("payload['network_connected']", self.assertIs, lambda: payload['network_connected'], lambda: True),
+            ("type(payload['volume_percent'])", self.assertIs, lambda: type(payload['volume_percent']), lambda: int),
+            ("payload['volume_percent']", self.assertEqual, lambda: payload['volume_percent'], lambda: 42),
+            ("type(payload['battery_charging'])", self.assertIs,
+             lambda: type(payload['battery_charging']),
+             lambda: bool),
+            ("payload['battery_charging']", self.assertIs, lambda: payload['battery_charging'], lambda: False),
+        ))
 
     def test_omitted_facts_are_absent_not_null_or_fabricated(self):
         payload = json.loads(
             _compose(network_connected=None, battery_charging=None,
                      volume_percent=0).to_json_bytes().decode("utf-8"))
-        self.assertEqual(frozenset(payload),
-                         {"topic", "source", "volume_percent"})
-        self.assertEqual(payload["volume_percent"], 0)
-        self.assertNotIn(None, payload.values())
+        assert_rows(self, (
+            ('frozenset(payload)', self.assertEqual,
+             lambda: frozenset(payload),
+             lambda: {'topic', 'source', 'volume_percent'}),
+            ("payload['volume_percent']", self.assertEqual, lambda: payload['volume_percent'], lambda: 0),
+            ('None', self.assertNotIn, lambda: None, lambda: payload.values()),
+        ))
 
     def test_bytes_are_deterministic_bounded_and_ascii(self):
         first = _compose().to_json_bytes()
-        self.assertIs(type(first), bytes)
-        self.assertEqual(first, _compose().to_json_bytes())
-        self.assertLessEqual(len(first), 16 * 1024)
+        assert_rows(self, (
+            ('type(first)', self.assertIs, lambda: type(first), lambda: bytes),
+            ('first', self.assertEqual, lambda: first, lambda: _compose().to_json_bytes()),
+            ('len(first)', self.assertLessEqual, lambda: len(first), lambda: 16 * 1024),
+        ))
         self.assertTrue(first.isascii())
         self.assertIn(b'"capabilities.report"', first)
 
@@ -90,14 +103,22 @@ class TrustedWireTests(unittest.TestCase):
         payload = dict(_compose().to_dict())
         payload.pop("topic")
         views = HostStateController.from_payload(payload).to_dict()
-        self.assertEqual(views["network"]["status_label"], "Connected")
         # audio_muted is deliberately not emitted (out of scope), so the muted
         # status stays unknown; only the supplied volume detail is published.
-        self.assertEqual(views["audio"]["status"], "unknown")
-        self.assertEqual(views["audio"]["detail_kind"], "volume")
-        self.assertEqual(views["audio"]["detail_value"], 42)
-        self.assertEqual(views["power"]["status_label"], "On battery")
-        self.assertEqual(views["session"]["status"], "unknown")
+        assert_rows(self, (
+            ("network.status_label", self.assertEqual,
+             lambda: views["network"]["status_label"], lambda: "Connected"),
+            ("audio.status", self.assertEqual,
+             lambda: views["audio"]["status"], lambda: "unknown"),
+            ("audio.detail_kind", self.assertEqual,
+             lambda: views["audio"]["detail_kind"], lambda: "volume"),
+            ("audio.detail_value", self.assertEqual,
+             lambda: views["audio"]["detail_value"], lambda: 42),
+            ("power.status_label", self.assertEqual,
+             lambda: views["power"]["status_label"], lambda: "On battery"),
+            ("session.status", self.assertEqual,
+             lambda: views["session"]["status"], lambda: "unknown"),
+        ))
 
     def test_from_payload_projects_trusted_mapping_without_echo(self):
         record = producer.from_payload({
@@ -106,10 +127,14 @@ class TrustedWireTests(unittest.TestCase):
             "other_consumer_field": "not-echoed",
         }, source="host-status-file")
         payload = json.loads(record.to_json_bytes().decode("utf-8"))
-        self.assertEqual(frozenset(payload), WIRE_KEYS - {"battery_charging"})
-        self.assertEqual(payload["volume_percent"], 100)
-        self.assertNotIn("other_consumer_field", payload)
-        self.assertNotIn("not-echoed", json.dumps(payload))
+        assert_rows(self, (
+            ('frozenset(payload)', self.assertEqual,
+             lambda: frozenset(payload),
+             lambda: WIRE_KEYS - {'battery_charging'}),
+            ("payload['volume_percent']", self.assertEqual, lambda: payload['volume_percent'], lambda: 100),
+            ("'other_consumer_field'", self.assertNotIn, lambda: 'other_consumer_field', lambda: payload),
+            ("'not-echoed'", self.assertNotIn, lambda: 'not-echoed', lambda: json.dumps(payload)),
+        ))
 
 
 class FailClosedTests(unittest.TestCase):
@@ -259,9 +284,13 @@ class ExpandedNegativeControlTests(unittest.TestCase):
         before = record.to_json_bytes()
         facts["volume_percent"] = 999
         facts["battery_charging"] = True
-        self.assertEqual(record.to_json_bytes(), before)
-        self.assertEqual(record.to_dict()["volume_percent"], 42)
-        self.assertNotIn("battery_charging", record.to_dict())
+        assert_rows(self, (
+            ('record.to_json_bytes()', self.assertEqual, lambda: record.to_json_bytes(), lambda: before),
+            ("record.to_dict()['volume_percent']", self.assertEqual,
+             lambda: record.to_dict()['volume_percent'],
+             lambda: 42),
+            ("'battery_charging'", self.assertNotIn, lambda: 'battery_charging', lambda: record.to_dict()),
+        ))
 
     def test_byte_cap_boundary_is_strict(self):
         size = len(_compose().to_json_bytes())
@@ -301,18 +330,10 @@ class ExpandedNegativeControlTests(unittest.TestCase):
 
 class PurityTests(unittest.TestCase):
     def test_no_io_process_clock_or_transport_imports(self):
-        tree = ast.parse(SOURCE.read_text(encoding="utf-8"))
-        forbidden = {"os", "sys", "subprocess", "socket", "pathlib", "time",
-                     "datetime", "random", "threading", "multiprocessing",
-                     "signal", "ctypes", "dbus", "gi", "PyQt5", "PySide6"}
-        found = set()
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Import):
-                found.update(alias.name.split(".")[0] for alias in node.names)
-            elif isinstance(node, ast.ImportFrom) and node.module:
-                found.add(node.module.split(".")[0])
-        self.assertFalse(found & forbidden,
-                         "unexpected imports: %r" % (found & forbidden))
+        assert_no_forbidden_imports(self, SOURCE, {
+            "os", "sys", "subprocess", "socket", "pathlib", "time", "datetime",
+            "random", "threading", "multiprocessing", "signal", "ctypes", "dbus",
+            "gi", "PyQt5", "PySide6"})
 
     def test_compose_and_serialize_open_no_files(self):
         with patch("builtins.open", side_effect=AssertionError("file I/O")):
@@ -395,9 +416,14 @@ class _ProviderFixture(unittest.TestCase):
 
     def assertUnavailable(self, reading, reason):
         self.assertFalse(reading.available)
-        self.assertEqual(reading.reason, reason)
-        self.assertIn(reading.reason, provider.REASONS)
-        self.assertLessEqual(len(reading.reason.encode("ascii")), 24)
+        assert_rows(self, (
+            ("reading.reason", self.assertEqual,
+             lambda: reading.reason, lambda: reason),
+            ("reading.reason (assertIn)", self.assertIn,
+             lambda: reading.reason, lambda: provider.REASONS),
+            ("len(reading.reason)", self.assertLessEqual,
+             lambda: len(reading.reason.encode("ascii")), lambda: 24),
+        ))
         self.assertIsNone(reading.value)
 
 
@@ -414,36 +440,49 @@ class HostStatusProviderHappyPathTests(_ProviderFixture):
                          {"connected": True, "interface": "wlan0",
                           "signal": "route"})
         self.assertTrue(status.audio.available)
-        self.assertEqual(status.audio.value.card_index, 0)
-        self.assertEqual(status.audio.value.card_name, "PCH")
-        self.assertEqual(status.audio.value.default_sink, SINK_NAME)
+        assert_rows(self, (
+            ('status.audio.value.card_index', self.assertEqual, lambda: status.audio.value.card_index, lambda: 0),
+            ('status.audio.value.card_name', self.assertEqual, lambda: status.audio.value.card_name, lambda: 'PCH'),
+            ('status.audio.value.default_sink', self.assertEqual,
+             lambda: status.audio.value.default_sink,
+             lambda: SINK_NAME),
+        ))
         self.assertTrue(status.power.available)
-        self.assertEqual(status.power.value.percent, 87)
-        self.assertEqual(status.power.value.status, "discharging")
-        self.assertEqual(status.power.value.device, "BAT0")
+        assert_rows(self, (
+            ('status.power.value.percent', self.assertEqual, lambda: status.power.value.percent, lambda: 87),
+            ('status.power.value.status', self.assertEqual, lambda: status.power.value.status, lambda: 'discharging'),
+            ('status.power.value.device', self.assertEqual, lambda: status.power.value.device, lambda: 'BAT0'),
+        ))
         self.assertTrue(status.session.available)
-        self.assertEqual(status.session.value.session_type, "wayland")
-        self.assertEqual(status.session.value.desktop, "KDE")
-        self.assertIs(status.session.value.locked, False)
-        self.assertEqual(status.session.notes, ("seat-unset", "scope-unset"))
+        assert_rows(self, (
+            ('status.session.value.session_type', self.assertEqual,
+             lambda: status.session.value.session_type,
+             lambda: 'wayland'),
+            ('status.session.value.desktop', self.assertEqual, lambda: status.session.value.desktop, lambda: 'KDE'),
+            ('status.session.value.locked', self.assertIs, lambda: status.session.value.locked, lambda: False),
+            ('status.session.notes', self.assertEqual, lambda: status.session.notes, lambda: ('seat-unset', 'scope-unset')),
+        ))
 
     def test_network_falls_back_to_operstate_without_a_route_table(self):
         self.write("sys/class/net/lo/operstate", "unknown\n")
         self.write("sys/class/net/wlp2s0/operstate", "up\n")
-        paths = self.paths(proc_route=str(self.root / "proc" / "net" / "missing"))
-        status = provider.probe(environ={}, paths=paths)
+        status = self.snapshot(
+            proc_route=str(self.root / "proc" / "net" / "missing"))
         self.assertTrue(status.network.available)
         self.assertEqual(status.network.value.interface, "wlp2s0")
         self.assertEqual(status.network.value.signal, "operstate")
 
     def test_operstate_all_down_is_an_available_disconnected_fact(self):
         self.write("sys/class/net/eth0/operstate", "down\n")
-        paths = self.paths(proc_route=str(self.root / "missing-route"))
-        status = provider.probe(environ={}, paths=paths)
+        status = self.snapshot(proc_route=str(self.root / "missing-route"))
         self.assertTrue(status.network.available)
-        self.assertIs(status.network.value.connected, False)
-        self.assertEqual(status.network.value.interface, "")
-        self.assertEqual(status.network.value.signal, "operstate")
+        assert_rows(self, (
+            ('status.network.value.connected', self.assertIs, lambda: status.network.value.connected, lambda: False),
+            ('status.network.value.interface', self.assertEqual, lambda: status.network.value.interface, lambda: ''),
+            ('status.network.value.signal', self.assertEqual,
+             lambda: status.network.value.signal,
+             lambda: 'operstate'),
+        ))
 
     def test_route_without_a_default_is_disconnected_not_unavailable(self):
         status = self.snapshot(proc_route=self.write("proc/net/no-default",
@@ -463,9 +502,11 @@ class HostStatusProviderHappyPathTests(_ProviderFixture):
         self.write("sys/power_supply/BAT0/status", "garbled\n")
         status = provider.probe(environ={}, paths=self.paths())
         self.assertTrue(status.power.available)
-        self.assertEqual(status.power.value.percent, 87)
-        self.assertEqual(status.power.value.status, "unknown")
-        self.assertEqual(status.power.value.detail, "garbled")
+        assert_rows(self, (
+            ('status.power.value.percent', self.assertEqual, lambda: status.power.value.percent, lambda: 87),
+            ('status.power.value.status', self.assertEqual, lambda: status.power.value.status, lambda: 'unknown'),
+            ('status.power.value.detail', self.assertEqual, lambda: status.power.value.detail, lambda: 'garbled'),
+        ))
 
 
 class HostStatusProviderUnavailableTests(_ProviderFixture):
@@ -478,20 +519,17 @@ class HostStatusProviderUnavailableTests(_ProviderFixture):
         self.assertTrue(status.power.available)
 
     def test_absent_audio_cards_is_unavailable_with_a_reason(self):
-        paths = self.paths(proc_asound_cards=str(self.root / "no-cards"))
-        status = provider.probe(environ={}, paths=paths)
+        status = self.snapshot(proc_asound_cards=str(self.root / "no-cards"))
         self.assertUnavailable(status.audio, "no-audio-cards")
 
     def test_declared_but_absent_default_sink_is_a_note_not_a_failure(self):
-        paths = self.paths(default_sink=str(self.root / "no-sink"))
-        status = provider.probe(environ={}, paths=paths)
+        status = self.snapshot(default_sink=str(self.root / "no-sink"))
         self.assertTrue(status.audio.available)
         self.assertIsNone(status.audio.value.default_sink)
         self.assertEqual(status.audio.notes, ("no-default-sink",))
 
     def test_absent_power_supply_is_no_battery(self):
-        paths = self.paths(sys_power_supply=str(self.root / "no-power"))
-        status = provider.probe(environ={}, paths=paths)
+        status = self.snapshot(sys_power_supply=str(self.root / "no-power"))
         self.assertUnavailable(status.power, "no-battery")
 
     def test_non_battery_devices_are_not_mistaken_for_a_battery(self):
@@ -511,10 +549,16 @@ class HostStatusProviderUnavailableTests(_ProviderFixture):
                                               sys_class_net=str(empty / "net"),
                                               proc_asound_cards=str(empty / "cards"),
                                               sys_power_supply=str(empty / "power")))
-        self.assertUnavailable(status.network, "file-absent")
-        self.assertUnavailable(status.audio, "no-audio-cards")
-        self.assertUnavailable(status.power, "no-battery")
-        self.assertUnavailable(status.session, "session-unset")
+        assert_rows(self, (
+            ("status.network", self.assertUnavailable,
+             lambda: status.network, lambda: "file-absent"),
+            ("status.audio", self.assertUnavailable,
+             lambda: status.audio, lambda: "no-audio-cards"),
+            ("status.power", self.assertUnavailable,
+             lambda: status.power, lambda: "no-battery"),
+            ("status.session", self.assertUnavailable,
+             lambda: status.session, lambda: "session-unset"),
+        ))
         payload = json.loads(status.to_json_bytes().decode("ascii"))
         self.assertEqual(frozenset(payload["domains"]),
                          frozenset(provider.DOMAINS))
@@ -555,8 +599,7 @@ class HostStatusProviderMalformedTests(_ProviderFixture):
     def test_a_directory_where_a_file_is_declared_is_not_read_as_a_value(self):
         directory = self.root / "cards-dir"
         directory.mkdir()
-        paths = self.paths(proc_asound_cards=str(directory))
-        status = provider.probe(environ={}, paths=paths)
+        status = self.snapshot(proc_asound_cards=str(directory))
         self.assertUnavailable(status.audio, "not-regular-file")
 
     def test_truncated_card_list_without_a_valid_card_is_malformed(self):
@@ -598,11 +641,16 @@ class HostStatusProviderSessionTests(_ProviderFixture):
         self.assertTrue(status.session.available)
         # An unrecognised value never becomes an empty type: the row says the
         # type is unspecified instead of letting a consumer fall back to tty.
-        self.assertEqual(status.session.value.session_type, "unspecified")
-        self.assertEqual(status.session.value.desktop, "KDE")
-        self.assertEqual(status.session.notes, ("control-characters",
-                                                "seat-unset", "scope-unset",
-                                                "no-lock-signal"))
+        assert_rows(self, (
+            ('status.session.value.session_type', self.assertEqual,
+             lambda: status.session.value.session_type,
+             lambda: 'unspecified'),
+            ('status.session.value.desktop', self.assertEqual, lambda: status.session.value.desktop, lambda: 'KDE'),
+            ('status.session.notes', self.assertEqual,
+             lambda: status.session.notes,
+             lambda: ('control-characters', 'seat-unset', 'scope-unset',
+                      'no-lock-signal')),
+        ))
 
     def test_non_string_session_value_cannot_claim_a_session(self):
         status = provider.probe(
@@ -768,22 +816,21 @@ class PowerStatusMatrixTests(_ProviderFixture):
 
     def assert_status(self, reading, token, detail, percent):
         self.assertTrue(reading.available)
-        self.assertEqual(reading.value.status, token)
-        self.assertEqual(reading.value.detail, detail)
-        self.assertEqual(reading.value.percent, percent)
-        self.assertIn(reading.value.status, provider.POWER_STATUSES)
+        assert_rows(self, (
+            ("reading.value.status", self.assertEqual,
+             lambda: reading.value.status, lambda: token),
+            ("reading.value.detail", self.assertEqual,
+             lambda: reading.value.detail, lambda: detail),
+            ("reading.value.percent", self.assertEqual,
+             lambda: reading.value.percent, lambda: percent),
+            ("reading.value.status (assertIn)", self.assertIn,
+             lambda: reading.value.status, lambda: provider.POWER_STATUSES),
+        ))
         return reading
 
     def assert_power_row(self, capacity, status, token, detail, percent, **battery):
         row = self.power_row(capacity, status, **battery)
         self.assert_status(row, token, detail, percent)
-        return row
-
-    def assert_power_sentence(self, capacity, status, token, detail, percent,
-                              sentence, **battery):
-        row = self.assert_power_row(capacity, status, token, detail, percent,
-                                    **battery)
-        self.assertEqual(power_sentence(row), sentence)
         return row
 
     # One row per kernel status value. The label is the method name this row
@@ -1036,9 +1083,11 @@ class PowerStatusMatrixTests(_ProviderFixture):
         encoded = payload.to_json_bytes()
         self.assertTrue(encoded.isascii())
         power = json.loads(encoded.decode("ascii"))["domains"]["power"]
-        self.assertEqual(power["value"]["detail"], "Full")
-        self.assertEqual(power["value"]["status"], "full")
-        self.assertEqual(power["value"]["percent"], 100)
+        assert_rows(self, (
+            ("power['value']['detail']", self.assertEqual, lambda: power['value']['detail'], lambda: 'Full'),
+            ("power['value']['status']", self.assertEqual, lambda: power['value']['status'], lambda: 'full'),
+            ("power['value']['percent']", self.assertEqual, lambda: power['value']['percent'], lambda: 100),
+        ))
         self.assertTrue(power["available"])
         self.assertEqual(power["notes"], [])
 
@@ -1152,9 +1201,13 @@ class NetworkRowTotalityTests(_ProviderRowFixture):
     def test_present_route_reports_connected_with_its_interface(self):
         status = provider.probe(environ={}, paths=self.paths())
         self.assertTrue(status.network.available)
-        self.assertIs(status.network.value.connected, True)
-        self.assertEqual(status.network.value.interface, "wlan0")
-        self.assertEqual(status.network.notes, ())
+        assert_rows(self, (
+            ('status.network.value.connected', self.assertIs, lambda: status.network.value.connected, lambda: True),
+            ('status.network.value.interface', self.assertEqual,
+             lambda: status.network.value.interface,
+             lambda: 'wlan0'),
+            ('status.network.notes', self.assertEqual, lambda: status.network.notes, lambda: ()),
+        ))
 
     def test_operstate_reasons_name_what_went_wrong(self):
         rows = (
@@ -1183,8 +1236,7 @@ class NetworkRowTotalityTests(_ProviderRowFixture):
         directory = self.root / "route-is-a-directory"
         directory.mkdir()
         self.write("sys/class/net/eth0/operstate", "up\n")
-        paths = self.paths(proc_route=str(directory))
-        network = provider.probe(environ={}, paths=paths).network
+        network = self.snapshot(proc_route=str(directory)).network
         self.assertTrue(network.available)
         self.assertEqual(network.value.signal, "operstate")
         self.assertEqual(network.value.interface, "eth0")
@@ -1201,16 +1253,16 @@ class NetworkRowTotalityTests(_ProviderRowFixture):
 
     def test_operstate_trailing_newline_and_case_are_understood(self):
         self.write("sys/class/net/eth0/operstate", " Up \n")
-        paths = self.paths(proc_route=str(self.root / "missing-route"))
-        network = provider.probe(environ={}, paths=paths).network
+        network = self.snapshot(
+            proc_route=str(self.root / "missing-route")).network
         self.assertTrue(network.available)
         self.assertIs(network.value.connected, True)
 
     def test_a_down_interface_plus_an_unrecognised_one_carries_a_note(self):
         self.write("sys/class/net/eth0/operstate", "down\n")
         self.write("sys/class/net/eth1/operstate", "dormant\n")
-        paths = self.paths(proc_route=str(self.root / "missing-route"))
-        network = provider.probe(environ={}, paths=paths).network
+        network = self.snapshot(
+            proc_route=str(self.root / "missing-route")).network
         self.assertTrue(network.available)
         self.assertIs(network.value.connected, False)
         self.assertEqual(network.notes, ("malformed-content",))
@@ -1378,12 +1430,14 @@ class SessionRowTotalityTests(_ProviderRowFixture):
         session = self.session_of(
             {"XDG_SESSION_TYPE": "x11", "XDG_SEAT": "seat0"},
             lock_signal=self.write("lock", "locked\n"))
-        self.assertEqual(session.value.session_type, "x11")
-        self.assertEqual(session.value.seat, "seat0")
-        self.assertIs(session.value.locked, True)
         # No display or SSH variable was supplied, so the scope is not known
         # and says so instead of claiming local.
-        self.assertEqual(session.notes, ("scope-unset",))
+        assert_rows(self, (
+            ('session.value.session_type', self.assertEqual, lambda: session.value.session_type, lambda: 'x11'),
+            ('session.value.seat', self.assertEqual, lambda: session.value.seat, lambda: 'seat0'),
+            ('session.value.locked', self.assertIs, lambda: session.value.locked, lambda: True),
+            ('session.notes', self.assertEqual, lambda: session.notes, lambda: ('scope-unset',)),
+        ))
 
     def test_unknown_or_absent_type_says_unspecified_with_a_note(self):
         rows = (
@@ -1426,9 +1480,11 @@ class SessionRowTotalityTests(_ProviderRowFixture):
     def test_invalid_seat_degrades_to_a_note_and_keeps_the_type(self):
         session = self.session_row(XDG_SESSION_TYPE="x11", XDG_SEAT="bad seat")
         self.assertTrue(session.available)
-        self.assertEqual(session.value.session_type, "x11")
-        self.assertEqual(session.value.seat, "")
-        self.assertIn("malformed-content", session.notes)
+        assert_rows(self, (
+            ('session.value.session_type', self.assertEqual, lambda: session.value.session_type, lambda: 'x11'),
+            ('session.value.seat', self.assertEqual, lambda: session.value.seat, lambda: ''),
+            ("'malformed-content'", self.assertIn, lambda: 'malformed-content', lambda: session.notes),
+        ))
 
     def test_lock_file_trailing_newline_is_the_lock_fact(self):
         session = self.session_of({"XDG_SESSION_TYPE": "wayland"},
@@ -1460,9 +1516,11 @@ class SessionRowTotalityTests(_ProviderRowFixture):
             lock_signal=self.write("lock", "locked\n"))
         value = json.loads(record.to_json_bytes().decode("ascii"))[
             "domains"]["session"]["value"]
-        self.assertEqual(value["session_type"], "x11")
-        self.assertEqual(value["seat"], "seat0")
-        self.assertIs(value["locked"], True)
+        assert_rows(self, (
+            ("value['session_type']", self.assertEqual, lambda: value['session_type'], lambda: 'x11'),
+            ("value['seat']", self.assertEqual, lambda: value['seat'], lambda: 'seat0'),
+            ("value['locked']", self.assertIs, lambda: value['locked'], lambda: True),
+        ))
 
 
 if __name__ == "__main__":

@@ -1,0 +1,29 @@
+== case: a row whose module the desktop reports
+modules_mode=full
+modules_count=76
+module_present_network=1
+LAUNCHED pid=10872 log=/home/canopy/canopy-settings-round.log target=unset
+WINDOW_READY=1
+-- module list size and network presence (from launch output above)
+BUTTON_ROW: canopy-classic-spike	button	Quick controls	1206,816 75x32	showing,visible,sensitive,enabled
+CLICK Quick controls at 1243,832
+-- row buttons as the accessibility tree reports them
+canopy-classic-spike	button	Open Session settings	728,694 89x24	showing,visible,sensitive,enabled
+canopy-classic-spike	button	Open Power settings	728,604 89x24	showing,visible,sensitive,enabled
+canopy-classic-spike	button	Open Sound settings	728,514 89x24	showing,visible,sensitive,enabled
+canopy-classic-spike	button	Open Network settings	728,424 89x24	showing,visible,sensitive,enabled,focused
+canopy-classic-spike	button	Open system Settings	0,0 0x0	sensitive,enabled
+canopy-classic-spike	button	Open in file manager	1200,671 138x21	showing,visible,sensitive,enabled
+BUTTON_ROW: canopy-classic-spike	button	Open Network settings	728,424 89x24	showing,visible,sensitive,enabled,focused
+CLICK Open Network settings at 772,436
+-- new window: 0x0300000d
+-- the launched process argv
+pid=10958 argv=systemsettings kcm_networkmanagement 
+-- alert lines from the quick controls
+MESSAGE: canopy-classic-spike	alert	Opened the Network settings page through the host bridge	720,729 480x15	showing,visible,sensitive,enabled
+MESSAGE: canopy-classic-spike	alert	Unavailable — no host notification source	0,0 0x0	sensitive,enabled
+MESSAGE: canopy-classic-spike	alert	Select an installed application to launch	0,0 0x0	sensitive,enabled
+-- product log
+CANOPY_SETTINGS_TARGET_PUBLISHED: "control-centre" "no-row-requested"
+CANOPY_SETTINGS_LAUNCH_REQUESTED systemsettings
+SHOT /home/canopy/evidence/settings-round/row-network-resolves/screenshot.png

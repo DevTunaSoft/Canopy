@@ -2,7 +2,6 @@
 
 Run: python -m unittest tests.test_c100_perf_snapshot_artifact_validator -v
 """
-import ast
 import json
 from pathlib import Path
 import tempfile
@@ -11,6 +10,7 @@ import unittest
 from tools.qa import perf_snapshot_artifact_validator as validator
 from canopy_features.performance.frame_pacing import parse_frame_times
 from canopy_features.performance.performance_snapshot import compose_snapshot
+from tools.qa.import_surface import assert_no_forbidden_imports
 
 
 def _real_frame_artifact(sample):
@@ -453,20 +453,10 @@ class ProducerContractTests(ArtifactShapeTests):
 
 class PurityTests(unittest.TestCase):
     def test_no_runtime_or_visual_imports(self):
-        source = Path(validator.__file__).read_text(encoding="utf-8")
-        tree = ast.parse(source)
-        forbidden = {
+        assert_no_forbidden_imports(self, validator, {
             "subprocess", "socket", "threading", "multiprocessing", "time",
             "datetime", "random", "ctypes", "PyQt6", "PySide6", "requests",
-            "urllib", "shutil", "resource",
-        }
-        imported = set()
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Import):
-                imported.update(alias.name.split(".")[0] for alias in node.names)
-            elif isinstance(node, ast.ImportFrom) and node.module:
-                imported.add(node.module.split(".")[0])
-        self.assertFalse(imported & forbidden)
+            "urllib", "shutil", "resource"})
 
 
 if __name__ == "__main__":

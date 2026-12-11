@@ -37,10 +37,10 @@ from pathlib import Path
 import re
 import shutil
 import sys
-import tempfile
 import textwrap
 import unittest
 from concurrent import futures
+from tests.fixture_files_support import build_tree
 
 try:  # direct execution: tests/ is sys.path[0], tests is not importable
     from tests.test_c100_subprocess_bounds import run_required
@@ -289,20 +289,6 @@ def _git(root, *arguments):
         raise ConflictMarkerGateError(
             "%s failed rc=%d: %s" % (" ".join(command), completed.returncode,
                                      completed.stderr.strip()))
-
-
-def build_tree(case, files):
-    directory = tempfile.TemporaryDirectory()
-    case.addCleanup(directory.cleanup)
-    root = Path(directory.name)
-    for relative_path, content in files.items():
-        target = root / relative_path
-        target.parent.mkdir(parents=True, exist_ok=True)
-        if isinstance(content, bytes):
-            target.write_bytes(content)
-        else:
-            target.write_text(content, encoding="utf-8", newline="")
-    return root
 
 
 def scan_synthetic(case, files):

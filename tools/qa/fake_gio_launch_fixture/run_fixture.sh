@@ -2,7 +2,8 @@
 # Bounded, deterministic fake-GIO fixture runner for Canopy Classic.
 # Reads production sources from a git object only (default HEAD), verifies
 # their exact SHA-256, builds two Qt6::Core binaries against a fake GIO shim,
-# and gates on 11 mapping/refusal cases + 1 no-GIO refusal case.
+# and gates on an 11-case core group, a 4-case capability group and 1 no-GIO
+# refusal case, each group writing its own log.
 #
 # No GLib/GIO dev package, desktop database, real launch or X server is used.
 # No tracked repository file is written: exports and logs live under OUTPUT_DIR.
@@ -24,6 +25,37 @@ FIXTURE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="${REPO:-${GITHUB_WORKSPACE:-C:/Users/X1/Projects/Canopy}}"
 TIP="${TIP:-HEAD}"
 OUTPUT_DIR="${OUTPUT_DIR:-${RUNNER_TEMP:-/tmp}/canopy-fake-gio-launch-fixture}"
+
+# Fail loudly on a relative/missing REPO or OUTPUT_DIR. A relative REPO
+# (e.g. REPO=$(pwd) evaluated in another shell form) previously printed
+# STAGE 1, ran zero cases and exited 0 -- silent green on no evidence.
+# Valid-absolute invocations are byte-identical: this guard exits before
+# any output in the bad cases and is inert otherwise.
+is_absolute_path() {
+  case "$1" in
+    /*) return 0 ;;
+    [A-Za-z]:[/\\]*) return 0 ;;
+    \\*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+if ! is_absolute_path "$REPO"; then
+  echo "FAIL: REPO must be an absolute path (got: $REPO)" >&2
+  echo "FAIL: REPO-relative paths resolve against the caller cwd, not the fixture; pass an absolute REPO" >&2
+  exit 2
+fi
+if [ ! -d "$REPO" ]; then
+  echo "FAIL: REPO does not exist or is not a directory (got: $REPO)" >&2
+  exit 2
+fi
+if ! git -C "$REPO" rev-parse --git-dir >/dev/null 2>&1; then
+  echo "FAIL: REPO is not a git repository (got: $REPO)" >&2
+  exit 2
+fi
+if ! is_absolute_path "$OUTPUT_DIR"; then
+  echo "FAIL: OUTPUT_DIR must be an absolute path (got: $OUTPUT_DIR)" >&2
+  exit 2
+fi
 
 to_native() {
   if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else printf '%s' "$1"; fi
@@ -55,6 +87,29 @@ else
 fi
 if [ ! -f "$SRC/SafeUriOpen.h" ] && grep -q 'SafeUriOpen.h' "$SRC/SystemAppLauncher.cpp"; then
   echo "FAIL: SystemAppLauncher.cpp includes SafeUriOpen.h but $TIP does not provide it" >&2
+  exit 1
+fi
+# The refusal boundary is optional per TIP for the same reason: the PR head has
+# it, the integration base predates it. Exported as a unit because
+# DockLaunchRefusal.cpp includes the mirror header, and hashed for the record
+# only -- the pin file stays the two launcher sources, because a boundary file
+# moves whenever the rule does.
+if git -C "$REPO" cat-file -e "$TIP:prototype/classic/DockLaunchRefusal.cpp" 2>/dev/null; then
+  for f in DockLaunchRefusal.cpp DockLaunchRefusal.h \
+           SystemAppLauncherRefusalMirror.cpp SystemAppLauncherRefusalMirror.h \
+           DockRefusalText.cpp DockRefusalText.h; do
+    git -C "$REPO" show "$TIP:prototype/classic/$f" > "$SRC/$f"
+  done
+  (cd "$SRC" && sha256sum DockLaunchRefusal.cpp DockLaunchRefusal.h \
+     SystemAppLauncherRefusalMirror.cpp SystemAppLauncherRefusalMirror.h \
+     DockRefusalText.cpp DockRefusalText.h) \
+    | tee "$OUTPUT_DIR/source-sha256-refusal.txt"
+else
+  echo "DockLaunchRefusal: not present at $TIP (launcher must fold its own rule)" \
+    | tee "$OUTPUT_DIR/source-sha256-refusal.txt"
+fi
+if [ ! -f "$SRC/DockLaunchRefusal.h" ] && grep -q 'DockLaunchRefusal.h' "$SRC/SystemAppLauncher.cpp"; then
+  echo "FAIL: SystemAppLauncher.cpp includes DockLaunchRefusal.h but $TIP does not provide it" >&2
   exit 1
 fi
 (cd "$SRC" && sha256sum SystemAppLauncher.cpp SystemAppLauncher.h) \
@@ -97,16 +152,36 @@ cmake -S "$FIXTURE_NATIVE" -B "$BUILD_NATIVE" -G Ninja \
 echo "STAGE 3: build fake-GIO library, mapped-launch binary, no-GIO binary"
 cmake --build "$BUILD_NATIVE" --parallel 2 2>&1 | tee "$OUTPUT_DIR/build.log"
 
-echo "STAGE 4: run target-mapping and refusal cases"
+echo "STAGE 4: run target-mapping, capability and refusal case groups"
 LOG="$OUTPUT_DIR/fake-gio.log"
 LOG_NATIVE="$(to_native "$LOG")"
-"$BUILD_NATIVE/gio_fixture${EXE_SUFFIX}" "$LOG_NATIVE" 2>&1 \
+# One binary, two argv groups. Every case truncates the shared call log, so the
+# capability group runs FIRST and the core group's last case
+# (launch-failure-no-fallback) is what fake-gio-call-log.txt still holds.
+"$BUILD_NATIVE/gio_fixture${EXE_SUFFIX}" "$LOG_NATIVE" capability 2>&1 \
+  | tee "$OUTPUT_DIR/gio-capability.log"
+"$BUILD_NATIVE/gio_fixture${EXE_SUFFIX}" "$LOG_NATIVE" core 2>&1 \
   | tee "$OUTPUT_DIR/gio-fixture.log"
 "$BUILD_NATIVE/gio_fixture_fallback${EXE_SUFFIX}" "$LOG_NATIVE" 2>&1 \
   | tee "$OUTPUT_DIR/gio-fallback.log"
 
 echo "STAGE 5: verify all case summaries"
+# Eleven core cases stay eleven because they are eleven; the capability group
+# reports its own count in its own log.
+# Zero-cases guard: never report PASS when no case ran. The greps below fail
+# closed on an empty/missing log, but with set -e and a tee pipe a silent
+# zero-case run could still exit 0; count CASE_PASS lines explicitly.
+TOTAL_CASES=0
+for log in "$OUTPUT_DIR/gio-fixture.log" "$OUTPUT_DIR/gio-capability.log" "$OUTPUT_DIR/gio-fallback.log"; do
+  count="$(grep -c 'CASE_PASS:' "$log" 2>/dev/null || true)"
+  TOTAL_CASES=$((TOTAL_CASES + count))
+done
+if [ "$TOTAL_CASES" -eq 0 ]; then
+  echo "FAIL: zero cases ran (CASE_PASS count=0 across fixture/capability/fallback logs under $OUTPUT_DIR); refusing silent PASS" >&2
+  exit 1
+fi
 grep -q 'SUMMARY: cases=11 result=ALL_PASS' "$OUTPUT_DIR/gio-fixture.log"
+grep -q 'SUMMARY: cases=4 result=ALL_PASS' "$OUTPUT_DIR/gio-capability.log"
 grep -q 'SUMMARY: cases=1 result=ALL_PASS' "$OUTPUT_DIR/gio-fallback.log"
 cp "$LOG" "$OUTPUT_DIR/fake-gio-call-log.txt"
 
@@ -117,4 +192,4 @@ fi
 
 echo "CLASSIFICATION: SYNTHETIC fake GIO shim; no real GLib/GIO, no desktop database"
 echo "NOT_MINT: no Linux Mint guest, real desktop session or application launch here"
-echo "GIO_LAUNCH_FIXTURE_PASS: 6 dock mappings, 1 fallback order, 4 GIO refusals, 1 no-GIO refusal"
+echo "GIO_LAUNCH_FIXTURE_PASS: 11 core cases (6 dock mappings, 1 fallback order, 4 GIO refusals), 4 capability cases, 1 no-GIO refusal"

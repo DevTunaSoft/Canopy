@@ -203,6 +203,11 @@ UNGATED_BRIDGES = {
 # Old sha256: 090110359cba7348576e4143a950465919ed86babaeda810c210fc78af717426
 # Old sha256: 5df9ded8be06a481c95f49f7bf7fd3c677a4041cc960d7fd1bac18d5d090a736
 # Old sha256: e644a4b5df699697c48283b0c5dcf2ecc2870e40a200da64ee80dcec45f6b3b2
+# Rebased 2026-12-09: this branch's scalar constants were superseded by
+# the path-keyed tables trunk introduced (#1061); the dict form is kept and the
+# digest is recomputed from the merged bytes by tools/qa/pin_refresh.py.
+# Old (this branch, dock accessible-name pass): 4d5c717f9d0aa426714d578add7fd0a17d5ad6f4106fac645549e2436d3bd6a9
+# Old blob (this branch): a09f7de17e2c6b8879c1c8614dda58dcbcc35da9
 # Old git blob: 6c13ed3924fb6a0b489170b07a0f680d04b525d2
 # Re-pinned by hand for the window-token fix: the merged bytes carry the
 # settings-target one-path input and the derived window token tables.
@@ -276,8 +281,69 @@ MAIN_CPP_SHA256 = {
     # readBounded->readDeviceBounded delegation and carries the
     # truncated-but-usable policy into readDeviceBounded; digests recomputed
     # from the merged bytes, not chosen.
+    # Pin refreshed by tools/qa/pin_refresh.py: Rebase of the dock
+    # accessible-name pass onto e4a3e273: main.cpp announces each tile's
+    # action (dockTileAction) while keeping trunk's launcher-opt-in two-fact
+    # branch, and DockTile.qml carries #1184's focus ring beside the new tile
+    # text; digests recomputed from the merged bytes
+    # Pin refreshed by tools/qa/pin_refresh.py: rebased 1180: main.cpp keeps
+    # the launcher-opt-in branch explicit (!state.launcherEnabled() first) and
+    # the digests follow the merged bytes
+    # Pin refreshed by tools/qa/pin_refresh.py: Rebased #1213 (Quick Controls
+    # first-open instrument) onto trunk f7812aeb: the union keeps #1180's
+    # named-action/launcher-opt-in behaviour and adds the opt-in open-panel
+    # probe plus four build marks to main.cpp, and two clock marks to
+    # QuickControlsOverlay.qml above visible: opened; the scalar MAIN_CPP
+    # constants are replaced by the trunk path-keyed tables. Digests
+    # recomputed from the merged bytes, not chosen.
+    # Pin refreshed by tools/qa/pin_refresh.py: main.cpp asks the launcher's
+    # capability map after its compiled tables miss, so a window a capability
+    # entry opens is attributed to its tile
+    # Pin refreshed by tools/qa/pin_refresh.py: dock population filter:
+    # main.cpp states each withheld tile and its count, Main.qml draws the
+    # offered composition, the fake-GIO capability group gains tile-offered
+    # Pin refreshed by tools/qa/pin_refresh.py: dock population bridge and
+    # withheld-tile log: main.cpp publishes canopyDockPopulation and states
+    # each withheld tile; Main.qml asks that bridge instead of the launcher
+    # Pin refreshed by tools/qa/pin_refresh.py: dock status fixtures accept a
+    # withheld tile only when the dock capsule states the launcher sentence;
+    # main.cpp changes, digest and blob id re-measured
+    # Pin refreshed by tools/qa/pin_refresh.py: withheld status marker is
+    # composed as one token in main.cpp; digest and blob id re-measured
+    # Pin refreshed by tools/qa/pin_refresh.py: A refused settings target must
+    # publish no argv: the panel reads one element as the control-centre home,
+    # so an unknown row opened the home page instead of refusing. Only
+    # toVariantMap's argv shaping changed; no display, QML or approved-art
+    # byte.
+    # Pin refreshed by tools/qa/pin_refresh.py: the settings Power row now
+    # names the missing battery and session facts instead of rendering a blank
+    # row, and one visible line replaces one blank line
+    # Pin refreshed: reportDockFocus() and reportRunningDockRefusal() state
+    # facts and ask canopy::dock::decide() instead of composing the token,
+    # the sentence and the companion line themselves
+    # Pin refreshed by tools/qa/pin_refresh.py: the quick-controls Open
+    # Settings button now routes through the resolved settings target instead
+    # of the desktop-entry list, so the overlay and main.cpp pins moved and
+    # nothing below the opened row changed
+    # Pin refreshed by tools/qa/pin_refresh.py: main.cpp installs one
+    # EnterActivation filter after the window is up, so Enter activates a
+    # focused Classic control as Space does (audit finding 1); no visual or
+    # layout input moved
+    # Pin refreshed by tools/qa/pin_refresh.py: the launch-refusal decision
+    # moved into Rust, so the guarded regions of main.cpp and
+    # SystemAppLauncher.cpp changed while their behaviour did not
+    # Pin refreshed by tools/qa/pin_refresh.py: capability-token work and
+    # opener handback moved guarded regions of QuickControlsOverlay.qml and
+    # main.cpp while their behaviour contracts were re-proven by parity and
+    # structure tests
+    # Pin refreshed by tools/qa/pin_refresh.py: main.cpp gains the launcher
+    # lifecycle self-test; no visual, dock geometry or QML byte changed
+    # Pin refreshed by tools/qa/pin_refresh.py: Merged trunk be34694d
+    # (launcher lifecycle in main.cpp) with branch size-gate refusal split;
+    # main.cpp pins recomputed for merged bytes, no accept/refuse change
+    # beyond split messages.
     "prototype/classic/main.cpp":
-        "93b722a1c07b201f0b150ce40efc8645189192c19d0d2a3c1540c78572df0b0d",
+        "5036e33c53de3279cdc6861ec43427881be6d5d54273c7bdf6397976502cce50",
 }
 MAIN_CPP_GIT_BLOB_SHA1 = {
     # Pin refreshed by tools/qa/pin_refresh.py: the integration head rewrote
@@ -333,7 +399,68 @@ MAIN_CPP_GIT_BLOB_SHA1 = {
     # readBounded->readDeviceBounded delegation and carries the
     # truncated-but-usable policy into readDeviceBounded; digests recomputed
     # from the merged bytes, not chosen.
-    "prototype/classic/main.cpp": "85ad6aad0e35ba6d646cb08fb3c6861da37192f3",
+    # Pin refreshed by tools/qa/pin_refresh.py: Rebase of the dock
+    # accessible-name pass onto e4a3e273: main.cpp announces each tile's
+    # action (dockTileAction) while keeping trunk's launcher-opt-in two-fact
+    # branch, and DockTile.qml carries #1184's focus ring beside the new tile
+    # text; digests recomputed from the merged bytes
+    # Pin refreshed by tools/qa/pin_refresh.py: rebased 1180: main.cpp keeps
+    # the launcher-opt-in branch explicit (!state.launcherEnabled() first) and
+    # the digests follow the merged bytes
+    # Pin refreshed by tools/qa/pin_refresh.py: Rebased #1213 (Quick Controls
+    # first-open instrument) onto trunk f7812aeb: the union keeps #1180's
+    # named-action/launcher-opt-in behaviour and adds the opt-in open-panel
+    # probe plus four build marks to main.cpp, and two clock marks to
+    # QuickControlsOverlay.qml above visible: opened; the scalar MAIN_CPP
+    # constants are replaced by the trunk path-keyed tables. Digests
+    # recomputed from the merged bytes, not chosen.
+    # Pin refreshed by tools/qa/pin_refresh.py: main.cpp asks the launcher's
+    # capability map after its compiled tables miss, so a window a capability
+    # entry opens is attributed to its tile
+    # Pin refreshed by tools/qa/pin_refresh.py: dock population filter:
+    # main.cpp states each withheld tile and its count, Main.qml draws the
+    # offered composition, the fake-GIO capability group gains tile-offered
+    # Pin refreshed by tools/qa/pin_refresh.py: dock population bridge and
+    # withheld-tile log: main.cpp publishes canopyDockPopulation and states
+    # each withheld tile; Main.qml asks that bridge instead of the launcher
+    # Pin refreshed by tools/qa/pin_refresh.py: dock status fixtures accept a
+    # withheld tile only when the dock capsule states the launcher sentence;
+    # main.cpp changes, digest and blob id re-measured
+    # Pin refreshed by tools/qa/pin_refresh.py: withheld status marker is
+    # composed as one token in main.cpp; digest and blob id re-measured
+    # Pin refreshed by tools/qa/pin_refresh.py: A refused settings target must
+    # publish no argv: the panel reads one element as the control-centre home,
+    # so an unknown row opened the home page instead of refusing. Only
+    # toVariantMap's argv shaping changed; no display, QML or approved-art
+    # byte.
+    # Pin refreshed by tools/qa/pin_refresh.py: the settings Power row now
+    # names the missing battery and session facts instead of rendering a blank
+    # row, and one visible line replaces one blank line
+    # Pin refreshed: reportDockFocus() and reportRunningDockRefusal() state
+    # facts and ask canopy::dock::decide() instead of composing the token,
+    # the sentence and the companion line themselves
+    # Pin refreshed by tools/qa/pin_refresh.py: the quick-controls Open
+    # Settings button now routes through the resolved settings target instead
+    # of the desktop-entry list, so the overlay and main.cpp pins moved and
+    # nothing below the opened row changed
+    # Pin refreshed by tools/qa/pin_refresh.py: main.cpp installs one
+    # EnterActivation filter after the window is up, so Enter activates a
+    # focused Classic control as Space does (audit finding 1); no visual or
+    # layout input moved
+    # Pin refreshed by tools/qa/pin_refresh.py: the launch-refusal decision
+    # moved into Rust, so the guarded regions of main.cpp and
+    # SystemAppLauncher.cpp changed while their behaviour did not
+    # Pin refreshed by tools/qa/pin_refresh.py: capability-token work and
+    # opener handback moved guarded regions of QuickControlsOverlay.qml and
+    # main.cpp while their behaviour contracts were re-proven by parity and
+    # structure tests
+    # Pin refreshed by tools/qa/pin_refresh.py: main.cpp gains the launcher
+    # lifecycle self-test; no visual, dock geometry or QML byte changed
+    # Pin refreshed by tools/qa/pin_refresh.py: Merged trunk be34694d
+    # (launcher lifecycle in main.cpp) with branch size-gate refusal split;
+    # main.cpp pins recomputed for merged bytes, no accept/refuse change
+    # beyond split messages.
+    "prototype/classic/main.cpp": "536f794ad167de75612608549eee5f32173e148a",
 }
 
 

@@ -30,7 +30,6 @@ Run::
     python -m unittest tests.test_c100_badge_document_writer -v
 """
 import errno
-import hashlib
 import json
 import os
 import shutil
@@ -79,15 +78,11 @@ from canopy_features.notifications.badge_document import (
     serialize_badge_document,
     write_badge_document,
 )
+from tests.notification_support import ident
 from tests.subtest_tables_support import assert_rows
 
 MAIL = "org.example.Mail"
 FILES = "org.example.Files"
-
-
-def ident(label):
-    """A stable 64-hex identity, the shape the notification panel emits."""
-    return hashlib.sha256(label.encode("utf-8")).hexdigest()
 
 
 def row(app_id, label, urgency="normal"):

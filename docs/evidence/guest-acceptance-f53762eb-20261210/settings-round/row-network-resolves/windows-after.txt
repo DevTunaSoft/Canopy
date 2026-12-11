@@ -1,0 +1,8 @@
+0x0060000f -1 canopy-plasma6 Desktop @ QRect(0,0 1920x1080) 
+0x0060002a -1 canopy-plasma6 plasmashell
+0x02e0000c  0 canopy-plasma6 Canopy Classic — Technology Spike — Canopy Classic Spike
+0x0300000d  0 canopy-plasma6 Wi-Fi & Networking  — System Settings
+0x0060000f WM_CLASS="plasmashell", "plasmashell" _NET_WM_NAME="Desktop @ QRect(0,0 1920x1080) "
+0x0060002a WM_CLASS="plasmashell", "plasmashell" _NET_WM_NAME="plasmashell"
+0x02e0000c WM_CLASS="canopy-classic-spike", "canopy-classic-spike" _NET_WM_NAME="Canopy Classic — Technology Spike — Canopy Classic Spike"
+0x0300000d WM_CLASS="systemsettings", "systemsettings" _NET_WM_NAME="Wi-Fi & Networking  — System Settings"

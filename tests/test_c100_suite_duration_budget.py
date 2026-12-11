@@ -6,7 +6,8 @@ four workers.  Duration is a quality property: it decides how often the suite
 is run locally, and nothing notices when a change doubles it.
 
 This module never runs the suite and never imports a test module.  It measures
-cost structurally, from the AST of every ``tests/test_*.py`` file:
+cost structurally, from the AST of every ``tests/*.py`` file -- test modules
+and their support modules alike:
 
 * test methods - ``def test...`` functions in a ``unittest.TestCase`` class
   body (local base classes are followed) plus module-level pytest-style
@@ -48,6 +49,10 @@ from typing import Iterator, Mapping
 ROOT = Path(__file__).resolve().parents[1]
 TESTS_DIRNAME = "tests"
 TIMINGS_RELPATH = Path("tools/ci/suite_timings.json")
+# The shard balancer's committed per-module cost, keyed by module stem.  It is
+# the only timings file that exists in the tree, and ``--timings-out`` (the
+# writer ``TIMINGS_RELPATH`` expects) emits the same stem keys.
+MODULE_TIMINGS_RELPATH = Path("tools/ci/module_timings.json")
 
 # A module with more test methods than this is a "large module".
 LARGE_MODULE_METHODS = 200
@@ -73,6 +78,23 @@ ESTIMATED_SECONDS_PER_TEST = 0.26
 # stricter than the one it replaces.  The large-module cap stays at zero and the
 # serial-seconds ceiling is untouched.
 #
+# Re-measured again on 2026-12-09 (042eeec6) when the SCOPE changed, not just
+# the size.  Until this date the collector globbed ``tests/test_*.py`` only, so
+# ``tests/*_support.py`` was a zero-cost bucket: 18 support modules holding
+# 1,922 statement lines that the gate could not see.  Three lanes in one day
+# proposed moving harness code into that bucket to make a red budget go green,
+# and every time it had to be caught by reading the diff.  An instrument with a
+# free hiding place does not measure the tree; it measures what someone chose to
+# leave outside the glob.
+#
+# So the glob is now ``tests/*.py`` and the tree is 97_521 lines / 10_469
+# methods as measured on `91db1910`, support modules included.  The allowance is TIGHTENED
+# 1.05 -> 1.02 at the same time, because a wider scope with the old allowance
+# would have bought 1_950 lines of slack in one move.  Tightening it means the
+# scope change costs headroom rather than granting it: 99_471 ceiling against
+# the 95_884 the narrow scope allowed, for a tree that is 1_922 lines larger
+# than the narrow scope could see.
+#
 # Prior values, for the record:
 #   2026-12-05 83_291 code lines /  9_307 methods at allowance 1.10 (ceiling 91_620)
 #   2026-12-03 55_557 code lines /  6_372 methods at allowance 1.50 (ceiling 83_335)
@@ -82,9 +104,9 @@ ESTIMATED_SECONDS_PER_TEST = 0.26
 # date, not a wish.  Re-measure before changing it; raise the baseline only
 # with the measurement that justifies it, and do not raise the allowance to
 # absorb a single PR.
-BASELINE_TEST_METHODS = 10_124
-BASELINE_CODE_LINES = 91_319
-GROWTH_ALLOWANCE = 1.05
+BASELINE_TEST_METHODS = 10_522
+BASELINE_CODE_LINES = 97_685
+GROWTH_ALLOWANCE = 1.02
 
 MAX_TEST_METHODS = int(BASELINE_TEST_METHODS * GROWTH_ALLOWANCE)
 MAX_CODE_LINES = int(BASELINE_CODE_LINES * GROWTH_ALLOWANCE)
@@ -149,7 +171,10 @@ class SuiteCost:
         """Sum of committed per-module seconds, or None when nothing was measured."""
         if self.timings is None or self.timing_coverage == 0:
             return None
-        return sum(self.timings.get(module.name, 0.0) for module in self.modules)
+        return sum(
+            self.timings.get(Path(module.name).stem, self.timings.get(module.name, 0.0))
+            for module in self.modules
+        )
 
     def large_modules(self, limit: int = LARGE_MODULE_METHODS) -> tuple[ModuleCost, ...]:
         return tuple(module for module in self.modules if module.test_methods > limit)
@@ -242,22 +267,31 @@ def module_cost(path: Path) -> ModuleCost:
 def _load_timings(
     root: Path, modules: tuple[ModuleCost, ...]
 ) -> tuple[dict[str, float] | None, str, int]:
-    """Read the optional committed timings file; absence is recorded, not fatal."""
+    """Read the committed timings file that exists; absence is recorded, not fatal.
+
+    Two writers, two lifetimes: ``suite_timings.json`` is the suite-shaped file
+    a full run could write, and ``module_timings.json`` is the shard balancer's
+    committed table.  Either is read, keys are normalised to module stems (the
+    format both writers emit), and the note names the file actually used.
+    """
     path = root / TIMINGS_RELPATH
     if not path.is_file():
+        path = root / MODULE_TIMINGS_RELPATH
+    if not path.is_file():
         note = (
-            f"no committed timings file at {TIMINGS_RELPATH.as_posix()}; "
-            f"seconds are an ESTIMATE (test methods x {ESTIMATED_SECONDS_PER_TEST} s/test), "
-            "not a measurement"
+            f"no committed timings file at {TIMINGS_RELPATH.as_posix()} or "
+            f"{MODULE_TIMINGS_RELPATH.as_posix()}; seconds are an ESTIMATE "
+            f"(test methods x {ESTIMATED_SECONDS_PER_TEST} s/test), not a measurement"
         )
         return None, note, 0
+    relpath = path.relative_to(root).as_posix()
 
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
-        raise ValueError(f"unreadable timings file {TIMINGS_RELPATH.as_posix()}: {exc}") from exc
+        raise ValueError(f"unreadable timings file {relpath}: {exc}") from exc
     if not isinstance(data, dict):
-        raise ValueError(f"timings file must be a JSON object: {TIMINGS_RELPATH.as_posix()}")
+        raise ValueError(f"timings file must be a JSON object: {relpath}")
 
     timings: dict[str, float] = {}
     for name, value in data.items():
@@ -269,20 +303,29 @@ def _load_timings(
             ) from exc
         if not math.isfinite(seconds) or seconds < 0:
             raise ValueError(f"timings entry for {name!r} is not a finite non-negative number: {value!r}")
-        timings[str(name)] = seconds
+        timings[Path(str(name)).stem] = seconds
 
-    coverage = sum(1 for module in modules if module.name in timings)
+    coverage = sum(1 for module in modules if Path(module.name).stem in timings)
     note = (
-        f"measured timings: {TIMINGS_RELPATH.as_posix()} "
+        f"measured timings: {relpath} "
         f"({coverage}/{len(modules)} modules covered)"
     )
     return timings, note, coverage
 
 
 def collect_suite_cost(root: Path | str = ROOT) -> SuiteCost:
-    """Measure every ``tests/test_*.py`` module under ``root`` plus timings."""
+    """Measure every ``tests/*.py`` module under ``root`` plus timings.
+
+    The glob is deliberately ``*.py`` and not ``test_*.py``. Under the narrower
+    glob, ``tests/*_support.py`` cost zero, so moving harness code there was a
+    free win -- a dodge that three separate lanes reached for in one day and
+    that the review process had to catch by hand each time. Counting the
+    support modules prices them, which makes consolidation into a shared
+    module pay for real (nine copies become one) instead of making
+    relocation pay. There is no zero-cost bucket left in ``tests/``.
+    """
     root = Path(root)
-    modules = tuple(module_cost(path) for path in sorted((root / TESTS_DIRNAME).glob("test_*.py")))
+    modules = tuple(module_cost(path) for path in sorted((root / TESTS_DIRNAME).glob("*.py")))
     timings, note, coverage = _load_timings(root, modules)
     return SuiteCost(modules=modules, timings=timings, timings_note=note, timing_coverage=coverage)
 
@@ -297,6 +340,36 @@ def _top(modules: tuple[ModuleCost, ...], attribute: str, limit: int = 5) -> str
     return ", ".join(f"{module.name} ({getattr(module, attribute)})" for module in ranked)
 
 
+def _top_timed(cost: SuiteCost, limit: int = 5) -> str:
+    """Slowest modules by committed seconds, unit on every number.
+
+    The seconds violation once reused _top(cost.modules, 'code_lines')
+    under a "slowest modules:" heading, so line counts (870, 761, ...)
+    printed where a reader of a seconds sentence took them for seconds --
+    and ranked by size, not time.  Rank by the same timings
+    measured_serial_seconds sums (file-name keys from the suite
+    companion, with a stem fallback for the balancer table), print each
+    figure as seconds, and list an unmeasured module as unmeasured
+    rather than dropping it: the total above the list already excludes it,
+    and a reader cutting cost needs to know what the ranking cannot see.
+    """
+    timings = cost.timings or {}
+    pairs: list[tuple[float | None, ModuleCost]] = []
+    for module in cost.modules:
+        seconds = timings.get(module.name)
+        if seconds is None:
+            seconds = timings.get(Path(module.name).stem)
+        pairs.append((seconds, module))
+    pairs.sort(key=lambda pair: (pair[0] is None, -(pair[0] or 0.0)))
+    parts = []
+    for seconds, module in pairs[:limit]:
+        if seconds is None:
+            parts.append(f"{module.name} (unmeasured)")
+        else:
+            parts.append(f"{module.name} ({seconds:.2f}s)")
+    return ", ".join(parts)
+
+
 def budget_violations(cost: SuiteCost, budget: Budget = DEFAULT_BUDGET) -> list[str]:
     """Return one actionable message per exceeded budget; empty means within budget."""
     violations: list[str] = []
@@ -305,14 +378,14 @@ def budget_violations(cost: SuiteCost, budget: Budget = DEFAULT_BUDGET) -> list[
         violations.append(
             f"test methods: {cost.total_test_methods} > budget {budget.max_test_methods} "
             f"(over by {cost.total_test_methods - budget.max_test_methods}); "
-            f"largest modules: {_top(cost.modules, 'test_methods')}"
+            f"largest modules (test methods): {_top(cost.modules, 'test_methods')}"
         )
 
     if cost.total_code_lines > budget.max_code_lines:
         violations.append(
             f"code lines: {cost.total_code_lines} > budget {budget.max_code_lines} "
             f"(over by {cost.total_code_lines - budget.max_code_lines}); "
-            f"largest modules: {_top(cost.modules, 'code_lines')}"
+            f"largest modules (code lines): {_top(cost.modules, 'code_lines')}"
         )
 
     large = cost.large_modules(budget.large_module_methods)
@@ -331,7 +404,7 @@ def budget_violations(cost: SuiteCost, budget: Budget = DEFAULT_BUDGET) -> list[
         violations.append(
             f"measured suite cost: {measured:.0f}s serial-equivalent > "
             f"budget {budget.max_serial_seconds:.0f}s; "
-            f"slowest modules: {_top(cost.modules, 'code_lines')}"
+            f"slowest modules (seconds): {_top_timed(cost)}"
         )
 
     return violations
@@ -477,7 +550,7 @@ class One(unittest.TestCase):
             self.assertEqual(len(violations), 1)
             message = violations[0]
             self.assertIn(f"code lines: {cost.total_code_lines} > budget 2", message)
-            self.assertIn("largest modules: test_small.py", message)
+            self.assertIn("largest modules (code lines): test_small.py (6)", message)
 
     def test_large_module_definition_is_two_hundred_methods(self):
         with _fixture_tree({"test_big.py": _test_module(LARGE_MODULE_METHODS)}) as root:
@@ -553,7 +626,32 @@ class One(unittest.TestCase):
             self.assertEqual(len(violations), 1)
             self.assertIn("measured suite cost: 3000s", violations[0])
             self.assertIn("budget 2400s", violations[0])
-            self.assertIn("test_slow.py", violations[0])
+            self.assertIn("slowest modules (seconds): test_slow.py (3000.00s)", violations[0])
+
+    def test_measured_budget_ranks_by_seconds_not_code_lines(self):
+        # The seconds arm once ranked by code_lines, so its "slowest" list
+        # printed line counts that readers took for seconds.  The ranking
+        # must follow the committed seconds, every figure must carry its
+        # unit, and an unmeasured module must stay visible at the tail.
+        modules = {
+            "test_big.py": _test_module(20),
+            "test_slow.py": _test_module(2),
+            "test_unmeasured.py": _test_module(3),
+        }
+        timings = {"test_big.py": 10.0, "test_slow.py": 3000.0}
+        with _fixture_tree(modules, timings=timings) as root:
+            cost = collect_suite_cost(root)
+            violations = budget_violations(cost, Budget(max_serial_seconds=2400.0))
+            self.assertEqual(len(violations), 1)
+            message = violations[0]
+            self.assertIn("slowest modules (seconds):", message)
+            self.assertIn("test_slow.py (3000.00s)", message)
+            self.assertIn("test_big.py (10.00s)", message)
+            self.assertIn("test_unmeasured.py (unmeasured)", message)
+            self.assertLess(message.index("test_slow.py"), message.index("test_big.py"))
+            self.assertLess(message.index("test_big.py"), message.index("test_unmeasured.py"))
+            self.assertNotIn("test_slow.py (6)", message)
+            self.assertNotIn("test_big.py (42)", message)
 
     def test_malformed_timings_file_fails_closed(self):
         with _fixture_tree({"test_small.py": _test_module(1)}) as root:

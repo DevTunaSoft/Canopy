@@ -1,0 +1,169 @@
+CANOPY_APPROVED_ART_VERIFIED: eight exact PNG icons and legacy blue wave
+DOCK_CLEAN_EDGES_ACTIVE: exact approved source cleanup selected for normal startup; frozen PNGs and QML geometry unchanged
+CANOPY_ROUNDED_DOCK_VERIFIED: eight original icons, padded, alpha-clipped
+WINDOW_ACTIVATION_ADAPTER_LOADED
+CANOPY_SETTINGS_TARGET_PUBLISHED: "control-centre" "no-row-requested"
+CANOPY_QUICK_CONTROLS_HOST_INJECTED: in-process view() only
+CANOPY_QUICK_CONTROLS_STATUS_INJECTED: bounded read-only probe
+CANOPY_NOTIFICATIONS_STREAM: unavailable reason=notify-filter-unavailable
+CANOPY_CLASSIC_WINDOW_READY
+CANOPY_WINDOW_OBSERVER_STAGE: connection
+CANOPY_WINDOW_OBSERVER_STAGE: symbols "libxcb.so"
+CANOPY_WINDOW_OBSERVER_STAGE: atoms 448 337 67
+CANOPY_WINDOW_OBSERVER_STAGE: root 572
+CANOPY_WINDOW_OBSERVER_APPLIED observed 3 attributed 0 owners 0 refs 0
+CANOPY_WINDOW_OBSERVER_READY: _NET_CLIENT_LIST 2000 ms
+CANOPY_QUICK_CONTROLS_REGISTERED: hidden until requested, one narrow pointer bridge, no visual asset changes
+CANOPY_SETTINGS_PANEL_REGISTERED: hidden until requested, one contract-backed preference, no approved visual changes
+CLASSIC_OVERLAY_ORDER launcher rank 2 z 103
+CLASSIC_OVERLAY_DEFERRED quick_controls rank 3 z 102
+CLASSIC_OVERLAY_DEFERRED settings rank 4 z 101
+CLASSIC_OVERLAY_ORDER notifications rank 5 z 100
+CLASSIC_OVERLAY_ORDER_OK: one ordering drives z and focus rank
+CANOPY_FILES_DOCK_PREVIEW_CONNECTED: toggle owned by the dock delegate
+CANOPY_SYSTEM_APP_DOCK_CONNECTED: opt-in, fixed allowlist only
+CANOPY_BROWSER_DOCK_NATIVE_LAUNCH_CONNECTED
+CANOPY_MAIL_DOCK_NATIVE_LAUNCH_CONNECTED
+CANOPY_REMAINING_DOCK_NATIVE_LAUNCH_CONNECTED "Calendar"
+CANOPY_REMAINING_DOCK_NATIVE_LAUNCH_CONNECTED "Photos"
+CANOPY_TERMINAL_DOCK_NATIVE_LAUNCH_CONNECTED
+CANOPY_INTENT_DOCK_CONNECTED "Music"
+CANOPY_SETTINGS_DOCK_PANEL_CONNECTED
+CANOPY_DOCK_TILES_OFFERED offered=8 declared=8
+CLASSIC_OVERLAY_ORDER launcher rank 2 z 103
+CLASSIC_OVERLAY_DEFERRED quick_controls rank 3 z 102
+CLASSIC_OVERLAY_ORDER settings rank 4 z 101
+CLASSIC_OVERLAY_ORDER notifications rank 5 z 100
+qrc:/Canopy/Classic/SettingsPanel.qml:1372: TypeError: Property 'settableValues' of object SettingsPanel_QMLTYPE_137(0x620a78a7ae30, "canopySettingsPanel") is not a function
+qrc:/Canopy/Classic/SettingsPanel.qml:1372: TypeError: Property 'settableValues' of object SettingsPanel_QMLTYPE_137(0x620a78a7ae30, "canopySettingsPanel") is not a function
+qrc:/Canopy/Classic/SettingsPanel.qml:1372: TypeError: Property 'settableValues' of object SettingsPanel_QMLTYPE_137(0x620a78a7ae30, "canopySettingsPanel") is not a function
+qrc:/Canopy/Classic/SettingsPanel.qml:1372: TypeError: Property 'settableValues' of object SettingsPanel_QMLTYPE_137(0x620a78a7ae30, "canopySettingsPanel") is not a function
+qrc:/Canopy/Classic/SettingsPanel.qml:1372: TypeError: Property 'settableValues' of object SettingsPanel_QMLTYPE_137(0x620a78a7ae30, "canopySettingsPanel") is not a function
+qrc:/Canopy/Classic/SettingsPanel.qml:1372: TypeError: Property 'settableValues' of object SettingsPanel_QMLTYPE_137(0x620a78a7ae30, "canopySettingsPanel") is not a function
+qrc:/Canopy/Classic/SettingsPanel.qml:1372: TypeError: Property 'settableValues' of object SettingsPanel_QMLTYPE_137(0x620a78a7ae30, "canopySettingsPanel") is not a function
+qrc:/Canopy/Classic/SettingsPanel.qml:1372: TypeError: Property 'settableValues' of object SettingsPanel_QMLTYPE_137(0x620a78a7ae30, "canopySettingsPanel") is not a function
+CLASSIC_OVERLAY_ORDER launcher rank 2 z 103
+CLASSIC_OVERLAY_ORDER quick_controls rank 3 z 102
+CLASSIC_OVERLAY_ORDER settings rank 4 z 101
+CLASSIC_OVERLAY_ORDER notifications rank 5 z 100
+qt.accessibility.atspi: AtSpiAdaptor::applicationInterface does not implement "GetApplicationBusAddress" "/org/a11y/atspi/accessible/root"
+CANOPY_APP_LAUNCH_REQUESTED: "Browser"
+CANOPY_BROWSER_DOCK_LAUNCH_REQUESTED
+[Parent 13873, Main Thread] WARNING: Theme parsing error: gtk.css:1:21: Failed to import: Error opening file /home/canopy/snap/firefox/8107/.config/gtk-3.0/colors.css: No such file or directory: 'glib warning', file /build/firefox/parts/firefox/build/toolkit/xre/nsSigHandlers.cpp:201
+
+(firefox_firefox:13873): Gtk-WARNING **: 07:40:56.224: Theme parsing error: gtk.css:1:21: Failed to import: Error opening file /home/canopy/snap/firefox/8107/.config/gtk-3.0/colors.css: No such file or directory
+Gtk-Message: 07:40:56.453: Failed to load module "colorreload-gtk-module"
+Gtk-Message: 07:40:56.453: Failed to load module "window-decorations-gtk-module"
+CANOPY_WINDOW_OBSERVER_APPLIED observed 4 attributed 1 owners 1 refs 1
+CANOPY_DOCK_ACTIVATED "Browser" launched launch_window=late window=56623125 raise=accepted latency_ms=17755
+CANOPY_APP_LAUNCH_REQUESTED: "Mail"
+CANOPY_MAIL_DOCK_LAUNCH_REQUESTED
+[Parent 14464, Main Thread] WARNING: Theme parsing error: gtk.css:1:21: Failed to import: Error opening file /home/canopy/snap/thunderbird/1346/.config/gtk-3.0/colors.css: No such file or directory: 'glib warning', file toolkit/xre/nsSigHandlers.cpp:244
+
+(thunderbird_thunderbird:14464): Gtk-WARNING **: 07:41:27.375: Theme parsing error: gtk.css:1:21: Failed to import: Error opening file /home/canopy/snap/thunderbird/1346/.config/gtk-3.0/colors.css: No such file or directory
+Gtk-Message: 07:41:28.098: Failed to load module "colorreload-gtk-module"
+Gtk-Message: 07:41:28.121: Failed to load module "window-decorations-gtk-module"
+CANOPY_WINDOW_OBSERVER_APPLIED observed 5 attributed 2 owners 2 refs 2
+CANOPY_DOCK_ACTIVATED "Mail" launched launch_window=late window=58720277 raise=accepted latency_ms=39785
+CANOPY_DOCK_ACTIVATED "Files" preview opened
+CANOPY_APP_LAUNCH_REQUESTED: "Calendar"
+CANOPY_REMAINING_DOCK_LAUNCH_REQUESTED "Calendar"
+Connecting to deprecated signal QDBusConnectionInterface::serviceOwnerChanged(QString,QString,QString)
+beginResetModel called on Akonadi::TodoModel(0x5d83ad1a2360, name = "TodoModel") without calling endResetModel first
+beginResetModel called on QIdentityProxyModel(0x5d83ad0b1ae0) without calling endResetModel first
+beginResetModel called on TodoViewSortFilterProxyModel(0x5d83ad0b2770) without calling endResetModel first
+endResetModel called on Akonadi::TodoModel(0x5d83ad1a2360, name = "TodoModel") without calling beginResetModel first
+endResetModel called on QIdentityProxyModel(0x5d83ad0b1ae0) without calling beginResetModel first
+endResetModel called on TodoViewSortFilterProxyModel(0x5d83ad0b2770) without calling beginResetModel first
+org.kde.pim.akonadiserver: Starting up the Akonadi Server...
+qt.qpa.services: Failed to register with host portal QDBusError("org.freedesktop.portal.Error.Failed", "Could not register app ID: App info not found for 'org.kde.akonadi_control'")
+org.kde.pim.akonadiserver: Running DB initializer
+org.kde.pim.akonadiserver: DB initializer done
+Connecting to deprecated signal QDBusConnectionInterface::serviceOwnerChanged(QString,QString,QString)
+org.kde.pim.pimcommonactivities: Plasma activities is not running:  1
+qt.qpa.services: Failed to register with host portal QDBusError("org.freedesktop.portal.Error.Failed", "Could not register app ID: App info not found for 'org.kde.akonadi_migration_agent'")
+qt.qpa.services: Failed to register with host portal QDBusError("org.freedesktop.portal.Error.Failed", "Could not register app ID: App info not found for 'org.kde.akonadi_maildispatcher_agent'")
+qt.qpa.services: Failed to register with host portal QDBusError("org.freedesktop.portal.Error.Failed", "Could not register app ID: App info not found for 'org.kde.akonadi_newmailnotifier_agent'")
+org.kde.pim.akonadicontrol: Akonadi server is now operational.
+CANOPY_WINDOW_OBSERVER_APPLIED observed 6 attributed 3 owners 3 refs 3
+CANOPY_DOCK_ACTIVATED "Calendar" launched launch_window=late window=60817421 raise=accepted latency_ms=28500
+org.kde.pim.akonadiserver: New notification connection (registered as Akonadi::Server::NotificationSubscriber(0x7e270c002130) )
+org.kde.pim.akonadiserver: New notification connection (registered as Akonadi::Server::NotificationSubscriber(0x7e270c0147a0) )
+org.kde.pim.akonadiserver: Subscriber Akonadi::Server::NotificationSubscriber(0x7e270c0147a0) identified as "AgentBaseChangeRecorder - 105532768888288"
+org.kde.pim.akonadiserver: New notification connection (registered as Akonadi::Server::NotificationSubscriber(0x7e270c03c5c0) )
+org.kde.pim.akonadiserver: Subscriber Akonadi::Server::NotificationSubscriber(0x7e270c002130) identified as "ETMCalendarMonitor - 107746235171936"
+org.kde.pim.akonadiserver: Subscriber Akonadi::Server::NotificationSubscriber(0x7e270c03c5c0) identified as "AgentBaseChangeRecorder - 105483371454928"
+org.kde.pim.akonadiserver: New notification connection (registered as Akonadi::Server::NotificationSubscriber(0x7e270c0af170) )
+org.kde.pim.akonadiserver: New notification connection (registered as Akonadi::Server::NotificationSubscriber(0x7e270c099500) )
+org.kde.pim.akonadiserver: New notification connection (registered as Akonadi::Server::NotificationSubscriber(0x7e270c0b66e0) )
+org.kde.pim.akonadiserver: New notification connection (registered as Akonadi::Server::NotificationSubscriber(0x7e270c0b88f0) )
+endResetModel called on Akonadi::CalendarModel(0x5d83aed4fad0, name = "ETM") without calling beginResetModel first
+endResetModel called on Akonadi::KColumnFilterProxyModel(0x5d83aed68100, name = "Remove columns") without calling beginResetModel first
+endResetModel called on Akonadi::CollectionFilterProxyModel(0x5d83aed4ef60, name = "Only show collections") without calling beginResetModel first
+endResetModel called on Akonadi::CheckableProxyModel(0x5d83aed6d5e0, name = "Add checkboxes") without calling beginResetModel first
+endResetModel called on KSelectionProxyModel(0x5d83aed6dac0, name = "Only show items of selected collection") without calling beginResetModel first
+endResetModel called on KSelectionProxyModel(0x5d83aed6dac0, name = "Only show items of selected collection") without calling beginResetModel first
+endResetModel called on KDescendantsProxyModel(0x5d83aed292b0) without calling beginResetModel first
+endResetModel called on Akonadi::CalFilterProxyModel(0x5d83aed6f9c0, name = "KCalendarCore::CalFilter filtering") without calling beginResetModel first
+endResetModel called on Akonadi::CalFilterPartStatusProxyModel(0x5d83aed700c0, name = "PartStatus filtering") without calling beginResetModel first
+endResetModel called on Akonadi::EntityMimeTypeFilterModel(0x5d83aed719e0, name = "Show headers") without calling beginResetModel first
+endResetModel called on Akonadi::KColumnFilterProxyModel(0x5d83aed2edd0, name = "Remove columns") without calling beginResetModel first
+endResetModel called on Akonadi::CollectionFilterProxyModel(0x5d83aed2b150, name = "Only show collections") without calling beginResetModel first
+endResetModel called on Akonadi::CheckableProxyModel(0x5d83aed2acf0, name = "Add checkboxes") without calling beginResetModel first
+endResetModel called on QSortFilterProxyModel(0x5d83ad249d90, name = "Show calendar colors") without calling beginResetModel first
+endResetModel called on QSortFilterProxyModel(0x5d83ad24a370) without calling beginResetModel first
+endResetModel called on QSortFilterProxyModel(0x5d83ad24abd0) without calling beginResetModel first
+endResetModel called on ReparentingModel(0x5d83ad24cd30, name = "searchProxy") without calling beginResetModel first
+endResetModel called on CollectionSortFilterProxyModel(0x5d83ad24d190) without calling beginResetModel first
+endResetModel called on KSelectionProxyModel(0x5d83aed2f7b0, name = "Only show items of selected collection") without calling beginResetModel first
+endResetModel called on Akonadi::CalFilterProxyModel(0x5d83aed31450, name = "KCalendarCore::CalFilter filtering") without calling beginResetModel first
+endResetModel called on Akonadi::CalFilterPartStatusProxyModel(0x5d83aed2e4d0, name = "PartStatus filtering") without calling beginResetModel first
+endResetModel called on Akonadi::EntityMimeTypeFilterModel(0x5d83aed33500, name = "Show headers") without calling beginResetModel first
+endResetModel called on KSelectionProxyModel(0x5d83aed2f7b0, name = "Only show items of selected collection") without calling beginResetModel first
+endResetModel called on Akonadi::CalFilterProxyModel(0x5d83aed31450, name = "KCalendarCore::CalFilter filtering") without calling beginResetModel first
+endResetModel called on Akonadi::CalFilterPartStatusProxyModel(0x5d83aed2e4d0, name = "PartStatus filtering") without calling beginResetModel first
+endResetModel called on Akonadi::EntityMimeTypeFilterModel(0x5d83aed33500, name = "Show headers") without calling beginResetModel first
+endResetModel called on Akonadi::CalFilterPartStatusProxyModel(0x5d83aed38d80) without calling beginResetModel first
+org.kde.pim.akonadiserver: New notification connection (registered as Akonadi::Server::NotificationSubscriber(0x7e270c0e24e0) )
+org.kde.pim.akonadiserver: Subscriber Akonadi::Server::NotificationSubscriber(0x7e270c099500) identified as "AgentBaseChangeRecorder - 98183154341904"
+org.kde.pim.akonadiserver: Subscriber Akonadi::Server::NotificationSubscriber(0x7e270c0b88f0) identified as "akonadi_maildispatcher_agent - 98183154346528"
+org.kde.pim.akonadiserver: Subscriber Akonadi::Server::NotificationSubscriber(0x7e270c0e24e0) identified as "SpecialCollectionsMonitor - 98183187128240"
+org.kde.pim.akonadiserver: New notification connection (registered as Akonadi::Server::NotificationSubscriber(0x7e270c0e5b00) )
+org.kde.pim.akonadiserver: New notification connection (registered as Akonadi::Server::NotificationSubscriber(0x7e270c0e7310) )
+org.kde.pim.akonadiserver: New notification connection (registered as Akonadi::Server::NotificationSubscriber(0x7e270c119460) )
+org.kde.pim.akonadiserver: Subscriber Akonadi::Server::NotificationSubscriber(0x7e270c119460) identified as "AgentBaseChangeRecorder - 94934263630208"
+org.kde.pim.akonadiserver: New notification connection (registered as Akonadi::Server::NotificationSubscriber(0x7e270c11d110) )
+org.kde.pim.akonadiserver: Subscriber Akonadi::Server::NotificationSubscriber(0x7e270c0af170) identified as "TagCacheMonitor - 102820155097080"
+org.kde.pim.akonadiserver: Subscriber Akonadi::Server::NotificationSubscriber(0x7e270c0b66e0) identified as "ETMCalendarMonitor - 102820155251200"
+org.kde.pim.akonadiserver: Subscriber Akonadi::Server::NotificationSubscriber(0x7e270c0e5b00) identified as "ItemMonitorMonitor - 102820124462048"
+org.kde.pim.akonadiserver: New notification connection (registered as Akonadi::Server::NotificationSubscriber(0x7e270c139ad0) )
+org.kde.pim.akonadiserver: Subscriber Akonadi::Server::NotificationSubscriber(0x7e270c0e7310) identified as "AgentBaseChangeRecorder - 97116964522864"
+org.kde.pim.akonadiserver: Subscriber Akonadi::Server::NotificationSubscriber(0x7e270c139ad0) identified as "akonadi_birthdays_resource - 97116964621008"
+org.kde.pim.akonadiserver: Subscriber Akonadi::Server::NotificationSubscriber(0x7e270c11d110) identified as "AgentBaseChangeRecorder - 100066702483392"
+org.kde.pim.maildirresource: the resource is not properly configured: there is no config file for the resource. We create a new one.
+org.kde.pim.akonadiserver: New notification connection (registered as Akonadi::Server::NotificationSubscriber(0x7e270c0984a0) )
+CANOPY_APP_LAUNCH_REQUESTED: "Photos"
+CANOPY_REMAINING_DOCK_LAUNCH_REQUESTED "Photos"
+org.kde.pim.akonadiserver: Subscriber Akonadi::Server::NotificationSubscriber(0x7e270c0984a0) identified as "AgentBaseChangeRecorder - 107258064718480"
+org.kde.pim.akonadiserver: New notification connection (registered as Akonadi::Server::NotificationSubscriber(0x7e270c1a4d80) )
+org.kde.pim.akonadiserver: Subscriber Akonadi::Server::NotificationSubscriber(0x7e270c1a4d80) identified as "AgentBaseChangeRecorder - 109256797702128"
+"No file selected."
+org.kde.pim.akonadiserver: Handler exception when handling command ModifyCollection on connection akonadi_ical_resource_0 (0x5d16aa633150) : Hierarchical RID does not specify an existing collection
+Reload file success: true
+QPainter::begin: Paint device returned engine == 0, type: 2
+QPainter::setOpacity: Painter not active
+QPainter::end: Painter not active, aborted
+CANOPY_WINDOW_OBSERVER_APPLIED observed 7 attributed 4 owners 4 refs 4
+CANOPY_DOCK_ACTIVATED "Photos" launched launch_window=late window=73400333 raise=accepted latency_ms=4691
+CANOPY_APP_LAUNCH_REQUESTED: "Music"
+CANOPY_INTENT_DOCK_LAUNCH_REQUESTED "Music"
+CANOPY_WINDOW_OBSERVER_APPLIED observed 8 attributed 5 owners 5 refs 5
+CANOPY_DOCK_ACTIVATED "Music" launched launch_window=late window=75497490 raise=accepted latency_ms=5017
+CANOPY_APP_LAUNCH_REQUESTED: "Terminal"
+CANOPY_TERMINAL_DOCK_LAUNCH_REQUESTED
+CANOPY_WINDOW_OBSERVER_APPLIED observed 9 attributed 6 owners 6 refs 6
+CANOPY_DOCK_ACTIVATED "Terminal" launched launch_window=late window=77594637 raise=accepted latency_ms=4208
+CANOPY_STATUS_PROBE: probe-absent
+CLASSIC_OVERLAY_EVENT open overlay=settings target= rank= 4
+CANOPY_SETTINGS_DOCK_PANEL_OPENED
+CANOPY_DOCK_ACTIVATED "Settings" panel

@@ -1,11 +1,8 @@
 """Tests for the bounded, immutable host-facing focus-decision snapshot."""
 
-import ast
 from dataclasses import FrozenInstanceError
 import json
-from pathlib import Path
 import unittest
-from types import MappingProxyType
 
 from canopy_features.windows import focus_intents as focus
 from canopy_features.windows import switcher_state as switcher
@@ -13,6 +10,8 @@ from canopy_features.windows import workspace_inventory as inventory
 from tests.snapshot_support import encode as _encode, plain as _plain
 from tests.snapshot_support import switcher_snapshot
 from tests.subtest_tables_support import assert_rows
+from tools.qa.import_surface import assert_no_forbidden_imports
+from tools.qa.snapshot_views import assert_fresh_read_only_view, assert_key_order
 
 
 def _m():
@@ -76,17 +75,9 @@ class FocusDecisionSnapshotTests(unittest.TestCase):
                 setattr(target, field, "mutated")
 
     def test_to_dict_is_fresh_read_only_view(self):
-        record = _compose_clean()
-        view = record.to_dict()
-        again = record.to_dict()
-        self.assertIsInstance(view, MappingProxyType)
-        self.assertIsNot(view, again)
-        for key in ("focus", "workspace", "switcher"):
-            self.assertIsNot(view[key], again[key])
-        with self.assertRaises(TypeError):
-            view["status"] = "tampered"
-        with self.assertRaises(TypeError):
-            view["focus"]["statuses"] = ()
+        assert_fresh_read_only_view(
+            self, _compose_clean(), ("focus", "workspace", "switcher"),
+            ("focus", "statuses", ()))
 
     def test_to_dict_key_order_is_fixed(self):
         view = _compose_clean().to_dict()
@@ -200,18 +191,7 @@ class FocusDecisionSnapshotTests(unittest.TestCase):
             _m().compose(_focus()[0], inv, switcher_snapshot())
 
     def test_purity_ast(self):
-        source = Path(_m().__file__).read_text(encoding="utf-8")
-        imports = set()
-        for node in ast.walk(ast.parse(source)):
-            if isinstance(node, ast.Import):
-                imports.update(alias.name.split(".")[0]
-                               for alias in node.names)
-            elif isinstance(node, ast.ImportFrom) and node.module:
-                imports.add(node.module.split(".")[0])
-        forbidden = {"os", "sys", "socket", "subprocess", "threading",
-                     "time", "datetime", "random", "asyncio", "PySide6",
-                     "PyQt6"}
-        self.assertFalse(imports & forbidden)
+        assert_no_forbidden_imports(self, _m())
 
 
 if __name__ == "__main__":

@@ -4,6 +4,9 @@ All log text here is fabricated fixture input; these tests validate the gate,
 not a real launch, Mint guest or visual result.
 """
 import json
+import os
+import shutil
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -126,6 +129,84 @@ class FakeGioEvidenceGateTests(unittest.TestCase):
         payload = json.loads(output.read_text(encoding="utf-8"))
         self.assertEqual(payload["classification"], "SYNTHETIC")
         self.assertEqual(len(payload["artifact_sha256"]["gio-fixture.log"]), 64)
+
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+RUN_FIXTURE = REPO_ROOT / "tools" / "qa" / "fake_gio_launch_fixture" / "run_fixture.sh"
+MISSING_REASON = "bash is not available on this host"
+
+
+class RunFixturePathGuardTests(unittest.TestCase):
+    """run_fixture.sh must fail loudly on a relative/missing REPO, never
+    silently run zero cases and exit 0 (hit twice in PR #1318: a relative
+    REPO=$(pwd) printed STAGE 1 only and exited 0)."""
+
+    def setUp(self):
+        if shutil.which("bash") is None:
+            self.skipTest(MISSING_REASON)
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.outside = Path(self.tmp.name) / "elsewhere"
+        self.outside.mkdir()
+        self.env = dict(os.environ)
+        self.env.pop("GITHUB_WORKSPACE", None)
+        self.env.pop("RUNNER_TEMP", None)
+
+    # A rejected invocation exits at the guard in <1s. The one accepted
+    # invocation (test_absolute_repo_passes_the_path_guard) runs the whole
+    # fixture: configure+build+16 cases took 146s measured under onlyone.sh
+    # (started 2026-12-11T06:41:07-06:00), so it carries its own larger cap.
+    GUARD_TIMEOUT = 30
+    FULL_FIXTURE_TIMEOUT = 300
+
+    def _invoke(self, repo, output_dir=None, timeout=None):
+        env = dict(self.env)
+        env["REPO"] = repo
+        env["TIP"] = "HEAD"
+        env["OUTPUT_DIR"] = (str(output_dir) if output_dir is not None
+                             else str(Path(self.tmp.name) / "out"))
+        return subprocess.run(
+            ["bash", str(RUN_FIXTURE)], cwd=str(self.outside),
+            env=env, capture_output=True, text=True,
+            timeout=self.GUARD_TIMEOUT if timeout is None else timeout)
+
+    def test_relative_repo_fails_loudly(self):
+        for repo in (".", "wt-fixtureguard3", "./nonexistent"):
+            with self.subTest(repo=repo):
+                completed = self._invoke(repo)
+                output = completed.stdout + completed.stderr
+                self.assertNotEqual(completed.returncode, 0, output[-2000:])
+                self.assertIn("REPO", output)
+                self.assertNotIn("GIO_LAUNCH_FIXTURE_PASS", output)
+
+    def test_missing_repo_fails_loudly(self):
+        missing = str(Path(self.tmp.name) / "no-such-dir")
+        completed = self._invoke(missing)
+        output = completed.stdout + completed.stderr
+        self.assertNotEqual(completed.returncode, 0, output[-2000:])
+        self.assertIn("REPO", output)
+        self.assertNotIn("GIO_LAUNCH_FIXTURE_PASS", output)
+
+    def test_relative_output_dir_fails_loudly(self):
+        completed = self._invoke(str(REPO_ROOT), output_dir="relative-out")
+        output = completed.stdout + completed.stderr
+        self.assertNotEqual(completed.returncode, 0, output[-2000:])
+        self.assertIn("OUTPUT_DIR", output)
+        self.assertNotIn("GIO_LAUNCH_FIXTURE_PASS", output)
+
+    def test_absolute_repo_passes_the_path_guard(self):
+        # Absolute path to a real repo: the guard lets it through and the
+        # full fixture runs to GIO_LAUNCH_FIXTURE_PASS (measured 146s under
+        # onlyone.sh; FULL_FIXTURE_TIMEOUT covers it with headroom).
+        if not (REPO_ROOT / ".git").exists():
+            self.skipTest("not a git checkout")
+        completed = self._invoke(str(REPO_ROOT),
+                                   timeout=self.FULL_FIXTURE_TIMEOUT)
+        output = completed.stdout + completed.stderr
+        self.assertNotIn("must be an absolute path", output)
+        self.assertIn("STAGE 1", output)
+        self.assertEqual(completed.returncode, 0, output[-2000:])
+        self.assertIn("GIO_LAUNCH_FIXTURE_PASS", output)
 
 
 if __name__ == "__main__":

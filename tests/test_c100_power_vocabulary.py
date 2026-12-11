@@ -55,6 +55,9 @@ NOT_CHARGING = "not_charging"
 FULL_LABEL = "Fully charged"
 NOT_CHARGING_LABEL = "Plugged in, not charging"
 UNKNOWN_LABEL = "Unknown — no host status"
+# The sentence the panel and the quick controls both own for "the probe
+# answered, and it has no power observation to report".
+UNREPORTED_POWER = "Unavailable — no battery was observed"
 
 
 def run_js(program: str):
@@ -109,6 +112,7 @@ def panel_sentences(views):
     program = "\n".join((
         qml_function(PANEL, "powerStatusLabel"),
         qml_function(PANEL, "hostStatusAdapter"),
+        qml_function(PANEL, "hostUnreportedSentence"),
         qml_function(PANEL, "hostStateSentence"),
         "const views = " + json.dumps(views) + ";",
         "let index = 0;",
@@ -288,6 +292,18 @@ class SettingsRendersBothStates(unittest.TestCase):
         self.assertEqual(sentences,
                          [FULL_LABEL + " · 100%",
                           NOT_CHARGING_LABEL + " · 60%"])
+
+    def test_the_settings_row_names_a_battery_the_probe_never_observed(self):
+        # The probe answered, and it carries no power observation: a desktop,
+        # a VM or a container. The row must say which fact is missing, exactly
+        # as network, audio and session do -- an empty sentence is a row that
+        # says nothing at all, and the compiled settings fixture refuses it.
+        sentences = panel_sentences([
+            {"domain": "power", "status": "unknown",
+             "status_label": UNKNOWN_LABEL, "observed": False,
+             "source": "none", "detail_kind": "", "detail_value": -1},
+        ])
+        self.assertEqual(sentences, [UNREPORTED_POWER])
 
     def test_the_settings_row_refuses_a_label_the_vocabulary_did_not_write(self):
         sentences = panel_sentences([

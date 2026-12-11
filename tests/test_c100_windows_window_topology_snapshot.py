@@ -1,6 +1,5 @@
 """Tests for the bounded window/topology recovery snapshot composition."""
 
-import ast
 import pathlib
 import unittest
 from dataclasses import FrozenInstanceError
@@ -17,6 +16,8 @@ from canopy_features.windows.window_state_capabilities import (
 from canopy_features.windows.window_close_intents import (
     IntentResult, CloseIntentModel, NO_STATE,
 )
+from tests.subtest_tables_support import assert_rows
+from tools.qa.import_surface import assert_no_forbidden_imports
 
 
 def _m():
@@ -52,22 +53,25 @@ class WindowTopologySnapshotTests(unittest.TestCase):
         recovery = _normal_recovery()
         negotiation, transition = _supported()
         snap = m.compose(recovery, negotiation, transition, _normal_close())
-        self.assertEqual(snap.schema, 1)
-        self.assertEqual(snap.display.sequence, 1)
-        self.assertEqual(snap.display.monitor_count, 1)
-        self.assertEqual(snap.display.connectors, ("eDP-1",))
+        assert_rows(self, (
+            ('snap.schema', self.assertEqual, lambda: snap.schema, lambda: 1),
+            ('snap.display.sequence', self.assertEqual, lambda: snap.display.sequence, lambda: 1),
+            ('snap.display.monitor_count', self.assertEqual, lambda: snap.display.monitor_count, lambda: 1),
+            ('snap.display.connectors', self.assertEqual, lambda: snap.display.connectors, lambda: ('eDP-1',)),
+        ))
         self.assertFalse(snap.display.suspended)
-        self.assertIn("reanchor_primary", snap.display.action_kinds)
-        self.assertEqual(snap.state.backend, "x11")
-        self.assertEqual(snap.state.negotiation_status, "SUPPORTED")
-        self.assertEqual(snap.state.granted,
-                         ("maximize", "minimize", "restore"))
-        self.assertEqual(snap.state.window_state, "maximized")
-        self.assertEqual(snap.state.transition_status, "OK")
-        self.assertEqual(snap.close.decision_count, 1)
-        self.assertEqual(snap.close.statuses, ("CLOSED",))
-        self.assertEqual(snap.close.visible_flags, (False,))
-        self.assertEqual(snap.close.window_ids, ("files.win",))
+        assert_rows(self, (
+            ("'reanchor_primary'", self.assertIn, lambda: 'reanchor_primary', lambda: snap.display.action_kinds),
+            ('snap.state.backend', self.assertEqual, lambda: snap.state.backend, lambda: 'x11'),
+            ('snap.state.negotiation_status', self.assertEqual, lambda: snap.state.negotiation_status, lambda: 'SUPPORTED'),
+            ('snap.state.granted', self.assertEqual, lambda: snap.state.granted, lambda: ('maximize', 'minimize', 'restore')),
+            ('snap.state.window_state', self.assertEqual, lambda: snap.state.window_state, lambda: 'maximized'),
+            ('snap.state.transition_status', self.assertEqual, lambda: snap.state.transition_status, lambda: 'OK'),
+            ('snap.close.decision_count', self.assertEqual, lambda: snap.close.decision_count, lambda: 1),
+            ('snap.close.statuses', self.assertEqual, lambda: snap.close.statuses, lambda: ('CLOSED',)),
+            ('snap.close.visible_flags', self.assertEqual, lambda: snap.close.visible_flags, lambda: (False,)),
+            ('snap.close.window_ids', self.assertEqual, lambda: snap.close.window_ids, lambda: ('files.win',)),
+        ))
 
     def test_record_and_nested_views_are_frozen(self):
         m = _m()
@@ -300,25 +304,15 @@ class WindowTopologySnapshotTests(unittest.TestCase):
         m = _m()
         negotiation, transition = _supported()
         snap = m.compose(_normal_recovery(), negotiation, transition)
-        self.assertEqual(snap.acceptance, "NOT_ESTABLISHED")
-        self.assertEqual(snap.observation, "NOT_PERFORMED")
-        self.assertEqual(snap.to_dict()["acceptance"], "NOT_ESTABLISHED")
-        self.assertEqual(snap.to_dict()["observation"], "NOT_PERFORMED")
+        assert_rows(self, (
+            ('snap.acceptance', self.assertEqual, lambda: snap.acceptance, lambda: 'NOT_ESTABLISHED'),
+            ('snap.observation', self.assertEqual, lambda: snap.observation, lambda: 'NOT_PERFORMED'),
+            ("snap.to_dict()['acceptance']", self.assertEqual, lambda: snap.to_dict()['acceptance'], lambda: 'NOT_ESTABLISHED'),
+            ("snap.to_dict()['observation']", self.assertEqual, lambda: snap.to_dict()['observation'], lambda: 'NOT_PERFORMED'),
+        ))
 
     def test_purity_ast(self):
-        m = _m()
-        source = pathlib.Path(m.__file__).read_text(encoding="utf-8")
-        imports = set()
-        for node in ast.walk(ast.parse(source)):
-            if isinstance(node, ast.Import):
-                imports.update(alias.name.split(".")[0]
-                               for alias in node.names)
-            elif isinstance(node, ast.ImportFrom) and node.module:
-                imports.add(node.module.split(".")[0])
-        forbidden = {"os", "sys", "socket", "subprocess", "threading",
-                     "time", "datetime", "random", "asyncio", "PySide6",
-                     "PyQt6"}
-        self.assertFalse(imports & forbidden)
+        assert_no_forbidden_imports(self, _m())
 
     def test_contradictory_close_status_visible_fails_closed(self):
         # IntentResult is a public frozen dataclass without its own validator,

@@ -9,6 +9,7 @@ const LIB: &str = include_str!("../src/lib.rs");
 const FOCUS: &str = include_str!("../src/focus_order.rs");
 const PINS: &str = include_str!("../src/pinned_items.rs");
 const INDICATORS: &str = include_str!("../src/running_indicators.rs");
+const PANEL: &str = include_str!("../src/panel_model.rs");
 
 #[test]
 fn the_crate_is_std_only() {
@@ -30,6 +31,7 @@ fn no_module_reaches_for_io_time_or_threads() {
         ("focus_order", FOCUS),
         ("pinned_items", PINS),
         ("running_indicators", INDICATORS),
+        ("panel_model", PANEL),
     ] {
         for token in [
             "std::fs",
@@ -59,6 +61,7 @@ fn no_module_has_a_panic_path() {
         ("focus_order", FOCUS),
         ("pinned_items", PINS),
         ("running_indicators", INDICATORS),
+        ("panel_model", PANEL),
     ] {
         for token in [
             "panic!",
@@ -88,4 +91,5 @@ fn every_module_names_its_python_source() {
     assert!(FOCUS.contains("canopy_features/accessibility/focus_order_contract.py"));
     assert!(PINS.contains("canopy_features/dock/dock_pinned_items.py"));
     assert!(INDICATORS.contains("canopy_features/dock/dock_running_indicators.py"));
+    assert!(PANEL.contains("canopy_features/notifications/panel_model.py"));
 }

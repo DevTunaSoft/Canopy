@@ -21,17 +21,21 @@ from pathlib import Path
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-WINDOW = ROOT / "prototype" / "classic" / "PreviewWindow.qml"
-APPROVED = ROOT / "prototype" / "classic" / "assets" / "approved"
-MARKER = "FILES_ESCAPE_AT_HOME_PASS: root Escape closed Files at home"
+WINDOW, APPROVED, MARKER = (
+    ROOT / "prototype" / "classic" / "PreviewWindow.qml",
+    ROOT / "prototype" / "classic" / "assets" / "approved",
+    "FILES_ESCAPE_AT_HOME_PASS: root Escape closed Files at home",
+)
 ROOT_BLOCK = ("    focus: visible\n"
               "    Keys.onEscapePressed: preview.requestClose()")
 
 
 def _built_binary() -> Path | None:
-    override = os.environ.get("CANOPY_CLASSIC_BINARY")
-    builds = (ROOT / "build" / "classic", ROOT / "build")
-    names = ("canopy-classic-spike", "canopy-classic-spike.exe")
+    override, builds, names = (
+        os.environ.get("CANOPY_CLASSIC_BINARY"),
+        (ROOT / "build" / "classic", ROOT / "build"),
+        ("canopy-classic-spike", "canopy-classic-spike.exe"),
+    )
     candidates = [Path(override)] if override else []
     return next((path for path in candidates + [d / n for d in builds for n in names]
                  if path.is_file()), None)
@@ -45,8 +49,10 @@ class FilesEscapeAtHomeTests(unittest.TestCase):
         cls.window = WINDOW.read_text(encoding="utf-8")
 
     def test_the_root_owns_the_close_key_and_the_list_does_not(self):
-        handler = self.window.index("Keys.onEscapePressed")
-        listing = self.window.index("id: fileList")
+        handler, listing = (
+            self.window.index("Keys.onEscapePressed"),
+            self.window.index("id: fileList"),
+        )
         self.assertEqual(self.window.count("Keys.onEscapePressed"), 1)
         self.assertEqual(self.window.count("Keys.onPressed"), 1)
         self.assertIn(ROOT_BLOCK, self.window)

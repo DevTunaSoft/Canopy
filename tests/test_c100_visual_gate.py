@@ -40,13 +40,13 @@ class IdenticalTests(unittest.TestCase):
 
     def test_identical_pair_reports_exact_zeroes(self):
         metrics = CASES["identical"]["metrics"]
-        self.assertEqual(metrics["mean_delta"], 0.0)
-        self.assertEqual(metrics["changed_ratio"], 0.0)
-        self.assertEqual(metrics["max_cell_delta"], 0.0)
-        self.assertEqual(metrics["changed_cells"], 0)
-        self.assertEqual(metrics["total_cells"], 2304)
-        self.assertEqual(metrics["changed_pixels"], 0)
-        self.assertEqual(metrics["max_pixel_delta"], 0)
+        # Zero for every metric an identical pair can move.
+        exact_zeroes = (("mean_delta", 0.0), ("changed_ratio", 0.0), ("max_cell_delta", 0.0),
+                        ("changed_cells", 0), ("total_cells", 2304), ("changed_pixels", 0),
+                        ("max_pixel_delta", 0))
+        for key, expected in exact_zeroes:
+            self.assertEqual(metrics[key], expected)
+
 
     def test_identical_pair_worst_cells_are_zero_deltas(self):
         worst = CASES["identical"]["worst_cells"]
@@ -153,12 +153,11 @@ class BlockTests(unittest.TestCase):
 
     def test_block_numbers(self):
         metrics = CASES["block"]["metrics"]
-        self.assertEqual(metrics["mean_delta"], 24.479167)
-        self.assertEqual(metrics["changed_ratio"], 0.104167)
-        self.assertEqual(metrics["changed_cells"], 240)
-        self.assertEqual(metrics["max_cell_delta"], 235)
-        self.assertEqual(metrics["changed_pixels"], 6000)
-        self.assertEqual(metrics["max_pixel_delta"], 237)
+        numbers = (("mean_delta", 24.479167), ("changed_ratio", 0.104167),
+                   ("changed_cells", 240), ("max_cell_delta", 235),
+                   ("changed_pixels", 6000), ("max_pixel_delta", 237))
+        for key, expected in numbers:
+            self.assertEqual(metrics[key], expected)
 
     def test_block_worst_cell_coordinates(self):
         worst = CASES["block"]["worst_cells"][0]
@@ -177,12 +176,11 @@ class AlphaTests(unittest.TestCase):
 
     def test_alpha_only_change_numbers(self):
         metrics = CASES["alpha"]["metrics"]
-        self.assertEqual(metrics["mean_delta"], 7.9375)
-        self.assertEqual(metrics["changed_cells"], 256)
-        self.assertEqual(metrics["changed_ratio"], 0.0625)
-        self.assertEqual(metrics["max_cell_delta"], 127)
-        self.assertEqual(metrics["changed_pixels"], 256)
-        self.assertEqual(metrics["max_pixel_delta"], 127)
+        numbers = (("mean_delta", 7.9375), ("changed_cells", 256),
+                   ("changed_ratio", 0.0625), ("max_cell_delta", 127),
+                   ("changed_pixels", 256), ("max_pixel_delta", 127))
+        for key, expected in numbers:
+            self.assertEqual(metrics[key], expected)
 
 
 class RefusalTests(unittest.TestCase):
@@ -193,26 +191,35 @@ class RefusalTests(unittest.TestCase):
         self.assertIn(detail_fragment, result["detail"])
         self.assertNotIn("metrics", result)
         self.assertNotIn("failed_thresholds", result)
+    # One row per former sibling method; the label is that method's name.
+    REFUSAL_ROWS = (
+        # label, case, reason, detail fragment, extra needle, extra field
+        ('test_dimensions_differ_is_refused_not_rescaled', 'dimensions',
+         gate.DIMENSIONS_DIFFER, '320x180', '320x181', 'detail'),
+        ('test_sixteen_bit_is_refused_with_bit_depth_reason', 'rgba16',
+         gate.BIT_DEPTH_NOT_8, 'bit depth 16', None, None),
+        ('test_palette_is_refused', 'palette', gate.PALETTE_NOT_SUPPORTED,
+         'palette', None, None),
+        ('test_interlaced_is_refused', 'interlaced', gate.INTERLACED_NOT_SUPPORTED,
+         'Adam7', None, None),
+        ('test_truncated_is_refused', 'truncated', gate.TRUNCATED_PNG,
+         'truncated', None, None),
+        ('test_oversize_is_refused_against_the_bound', 'oversize',
+         gate.FILE_TOO_LARGE, '37038 bytes', '4096', 'detail'),
+    )
 
-    def test_dimensions_differ_is_refused_not_rescaled(self):
-        self.assert_refused("dimensions", gate.DIMENSIONS_DIFFER, "320x180")
-        self.assertIn("320x181", CASES["dimensions"]["detail"])
+    def test_refusal_rows(self):
+        for label, case, reason, fragment, needle, field in self.REFUSAL_ROWS:
+            with self.subTest(label):
+                self.assert_refused(case, reason, fragment)
+                if needle is not None:
+                    self.assertIn(needle, CASES[case][field])
 
-    def test_sixteen_bit_is_refused_with_bit_depth_reason(self):
-        self.assert_refused("rgba16", gate.BIT_DEPTH_NOT_8, "bit depth 16")
 
-    def test_palette_is_refused(self):
-        self.assert_refused("palette", gate.PALETTE_NOT_SUPPORTED, "palette")
 
-    def test_interlaced_is_refused(self):
-        self.assert_refused("interlaced", gate.INTERLACED_NOT_SUPPORTED, "Adam7")
 
-    def test_truncated_is_refused(self):
-        self.assert_refused("truncated", gate.TRUNCATED_PNG, "truncated")
 
-    def test_oversize_is_refused_against_the_bound(self):
-        self.assert_refused("oversize", gate.FILE_TOO_LARGE, "37038 bytes")
-        self.assertIn("4096", CASES["oversize"]["detail"])
+
 
     def test_oversize_pair_passes_when_under_the_default_bound(self):
         result = CASES["oversize_unbounded"]
@@ -257,52 +264,38 @@ class CliTests(unittest.TestCase):
         with redirect_stdout(stdout):
             code = gate.main(argv)
         return code, json.loads(stdout.getvalue())
+    # One row per former sibling method; the label is that method's name.
+    CLI_ROWS = (
+        # label, fixture stem, leading argv, expected exit code, expected fields
+        ('test_cli_pass_exits_zero_and_prints_json', 'identical', (), 0,
+         (('verdict', gate.PASS), ('schema', gate.SCHEMA))),
+        ('test_cli_regressed_exits_one_and_names_the_threshold', 'thin_line', (), 1,
+         (('verdict', gate.REGRESSED), ('failed_thresholds', ['min_changed_pixels']))),
+        ('test_cli_refused_exits_two', 'dimensions', (), 2,
+         (('reason', gate.DIMENSIONS_DIFFER),)),
+        ('test_cli_can_disable_the_supplementary_rule', 'thin_line',
+         ('--min-changed-pixels', '0'), 0,
+         (('verdict', gate.PASS), ('merged_thresholds_verdict', gate.PASS))),
+        ('test_cli_max_bytes_bound_refuses_oversize_input', 'oversize',
+         ('--max-bytes', '4096'), 2, (('reason', gate.FILE_TOO_LARGE),)),
+    )
 
-    def test_cli_pass_exits_zero_and_prints_json(self):
-        code, document = self.run_main(
-            [str(FIXTURES / "identical_before.png"), str(FIXTURES / "identical_after.png")]
-        )
-        self.assertEqual(code, 0)
-        self.assertEqual(document["verdict"], gate.PASS)
-        self.assertEqual(document["schema"], gate.SCHEMA)
+    def test_cli_rows(self):
+        for label, stem, leading, expected_code, expected_fields in self.CLI_ROWS:
+            with self.subTest(label):
+                code, document = self.run_main([
+                    *leading,
+                    str(FIXTURES / (stem + "_before.png")),
+                    str(FIXTURES / (stem + "_after.png")),
+                ])
+                self.assertEqual(code, expected_code)
+                for key, expected in expected_fields:
+                    self.assertEqual(document[key], expected)
 
-    def test_cli_regressed_exits_one_and_names_the_threshold(self):
-        code, document = self.run_main(
-            [str(FIXTURES / "thin_line_before.png"), str(FIXTURES / "thin_line_after.png")]
-        )
-        self.assertEqual(code, 1)
-        self.assertEqual(document["verdict"], gate.REGRESSED)
-        self.assertEqual(document["failed_thresholds"], ["min_changed_pixels"])
 
-    def test_cli_refused_exits_two(self):
-        code, document = self.run_main(
-            [str(FIXTURES / "dimensions_before.png"), str(FIXTURES / "dimensions_after.png")]
-        )
-        self.assertEqual(code, 2)
-        self.assertEqual(document["reason"], gate.DIMENSIONS_DIFFER)
 
-    def test_cli_can_disable_the_supplementary_rule(self):
-        code, document = self.run_main(
-            [
-                "--min-changed-pixels", "0",
-                str(FIXTURES / "thin_line_before.png"),
-                str(FIXTURES / "thin_line_after.png"),
-            ]
-        )
-        self.assertEqual(code, 0)
-        self.assertEqual(document["verdict"], gate.PASS)
-        self.assertEqual(document["merged_thresholds_verdict"], gate.PASS)
 
-    def test_cli_max_bytes_bound_refuses_oversize_input(self):
-        code, document = self.run_main(
-            [
-                "--max-bytes", "4096",
-                str(FIXTURES / "oversize_before.png"),
-                str(FIXTURES / "oversize_after.png"),
-            ]
-        )
-        self.assertEqual(code, 2)
-        self.assertEqual(document["reason"], gate.FILE_TOO_LARGE)
+
 
 
 class ThresholdValidationTests(unittest.TestCase):

@@ -13,6 +13,8 @@ import unittest
 from canopy_features.mint import guest_acceptance_summary as summary
 from canopy_features.mint.guest_acceptance_summary import SummaryError
 
+from tests.hostile_values_support import LyingGate
+
 
 COMMANDS = {
     "mint_guest_preflight": "python3 tools/mint_guest_preflight.py --json",
@@ -44,21 +46,6 @@ class LyingStatus(str):
         return not self.__eq__(other)
 
     __hash__ = str.__hash__
-
-
-class LyingGate(str):
-    """A bounded gate label that impersonates qt_build in an allowlist."""
-
-    def __eq__(self, other):
-        if isinstance(other, str) and other == "qt_build":
-            return True
-        return str.__eq__(self, other)
-
-    def __ne__(self, other):
-        return not self.__eq__(other)
-
-    def __hash__(self):
-        return hash("qt_build")
 
 
 def record(gate, result, excerpt):

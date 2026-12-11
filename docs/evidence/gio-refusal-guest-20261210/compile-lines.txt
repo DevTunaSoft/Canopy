@@ -1,0 +1,5 @@
+## build/classic
+-DCANOPY_HAVE_GIO=1
+-DCANOPY_RUST_LAUNCH=1
+## build/classic-off
+-DCANOPY_HAVE_GIO=1

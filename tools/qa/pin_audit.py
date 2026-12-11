@@ -98,7 +98,8 @@ MANIFEST_TABLE = "manifest.json"
 # Report order, so consecutive runs diff cleanly.  ``unverified`` is last and
 # always present when it has members, because it is the group a reviewer must
 # read.
-GAP_HOW_ORDER = ("git-blob", "sha256", "text-sha256", "unverified")
+GAP_HOW_ORDER = ("git-blob", "sha256", "text-sha256", "split-fidelity-sha256",
+                 "unverified")
 
 UNVERIFIED_MEANING = (
     "The pin is relied on but not recomputed by this audit, so a change to "
@@ -920,9 +921,10 @@ ROSTER_NAME = "GAP"
 ROSTER_OWNER = "tests/test_c100_pin_audit_live.py"
 RENDERED_HALF = "rendered-half-sha256"
 VISUAL_PROJECTION = "visual-projection-sha256"
+SPLIT_FIDELITY = "split-fidelity-sha256"
 ROSTER_PROJECTIONS = (
     "sha256", "text-sha256", "git-blob", RENDERED_HALF, VISUAL_PROJECTION,
-    "unverified",
+    SPLIT_FIDELITY, "unverified",
 )
 _GAP_WIDTH = 78
 
@@ -980,6 +982,32 @@ def _projection_owner(kind: PinKind, root: Path) -> Callable[[str], str]:
     return cast(Callable[[str], str], function)
 
 
+def _split_fidelity_sha256(root: Path, target: str) -> str | None:
+    """Recompute one frozen case digest through the census that freezes it.
+
+    ``target`` is ``<census module>#<Class.test>``.  The census owns the
+    canonicalisation rule (``_inventory``), so the audit asks it instead of
+    keeping a second copy: two copies of a digest rule is how a pin and its
+    check drift apart.  None means the census or the case is not in the tree.
+    """
+
+    module_rel, _, test_id = target.partition("#")
+    path = root / module_rel
+    if not test_id or not path.is_file():
+        return None
+    inventory = getattr(_import_module(path), "_inventory", None)
+    if not callable(inventory):
+        raise PinAuditError(
+            "split census %s has no _inventory(); cannot recompute %s"
+            % (module_rel, test_id))
+    with _repo_on_path(root):
+        sources = inventory()
+    source = sources.get(test_id)
+    if source is None:
+        return None
+    return hashlib.sha256(source.encode("utf-8")).hexdigest()
+
+
 def projection(how: str, root: Path = ROOT) -> str | None:
     """Recompute one roster entry; None when its source is not in the tree.
 
@@ -1003,6 +1031,8 @@ def projection(how: str, root: Path = ROOT) -> str | None:
         return hashlib.sha256(text.encode("utf-8")).hexdigest()
     if kind == "git-blob":
         return _git_blob_sha1(root, target)
+    if kind == SPLIT_FIDELITY:
+        return _split_fidelity_sha256(root, target)
     owner = (KINDS[0] if kind == VISUAL_PROJECTION
              else KINDS[1] if kind == RENDERED_HALF else None)
     if owner is not None:

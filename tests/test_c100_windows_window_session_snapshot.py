@@ -8,7 +8,6 @@ immutable views, deterministic bytes, explicit status derivation and
 fail-closed input validation.
 """
 
-import ast
 from dataclasses import FrozenInstanceError, replace
 import json
 from pathlib import Path
@@ -22,6 +21,8 @@ from canopy_features.windows import workspace_inventory as inventory
 from canopy_features.windows import window_session_snapshot as snapshot
 from tests.snapshot_support import encode as _encode, plain as _plain
 from tests.snapshot_support import switcher_snapshot
+from tests.subtest_tables_support import assert_rows
+from tools.qa.import_surface import assert_no_forbidden_imports, source_of
 
 FEATURES = wsc.WindowStateFeature
 
@@ -61,24 +62,26 @@ class WindowSessionSnapshotTests(unittest.TestCase):
         self.assertIsInstance(record, snapshot.WindowSessionSnapshot)
         self.assertEqual(record.schema, snapshot.SCHEMA)
         self.assertTrue(record.switcher.active)
-        self.assertEqual(record.switcher.current, 10)
-        self.assertEqual(record.switcher.selected, 20)
-        self.assertEqual(record.switcher.window_count, 3)
-        self.assertEqual(record.switcher.order, (10, 20, 30))
-        self.assertEqual(record.workspace.workspace_count, 2)
-        self.assertEqual(record.workspace.identifiers, ("alpha", "beta"))
-        self.assertEqual(record.workspace.problem_count, 0)
-        self.assertEqual(record.portal.session_type, "wayland")
+        assert_rows(self, (
+            ('record.switcher.current', self.assertEqual, lambda: record.switcher.current, lambda: 10),
+            ('record.switcher.selected', self.assertEqual, lambda: record.switcher.selected, lambda: 20),
+            ('record.switcher.window_count', self.assertEqual, lambda: record.switcher.window_count, lambda: 3),
+            ('record.switcher.order', self.assertEqual, lambda: record.switcher.order, lambda: (10, 20, 30)),
+            ('record.workspace.workspace_count', self.assertEqual, lambda: record.workspace.workspace_count, lambda: 2),
+            ('record.workspace.identifiers', self.assertEqual, lambda: record.workspace.identifiers, lambda: ('alpha', 'beta')),
+            ('record.workspace.problem_count', self.assertEqual, lambda: record.workspace.problem_count, lambda: 0),
+            ('record.portal.session_type', self.assertEqual, lambda: record.portal.session_type, lambda: 'wayland'),
+        ))
         self.assertTrue(record.portal.wayland)
-        self.assertEqual(record.portal.window_enumeration, "NOT_PERFORMED")
-        self.assertEqual(record.portal.capability_count, 2)
-        self.assertEqual(record.portal.usable,
-                         ("remote_desktop", "screen_cast"))
-        self.assertEqual(record.portal.denied, ())
-        self.assertEqual(record.negotiation.backend, "x11")
-        self.assertEqual(record.negotiation.status, "SUPPORTED")
-        self.assertEqual(record.negotiation.granted,
-                         ("maximize", "minimize", "restore"))
+        assert_rows(self, (
+            ('record.portal.window_enumeration', self.assertEqual, lambda: record.portal.window_enumeration, lambda: 'NOT_PERFORMED'),
+            ('record.portal.capability_count', self.assertEqual, lambda: record.portal.capability_count, lambda: 2),
+            ('record.portal.usable', self.assertEqual, lambda: record.portal.usable, lambda: ('remote_desktop', 'screen_cast')),
+            ('record.portal.denied', self.assertEqual, lambda: record.portal.denied, lambda: ()),
+            ('record.negotiation.backend', self.assertEqual, lambda: record.negotiation.backend, lambda: 'x11'),
+            ('record.negotiation.status', self.assertEqual, lambda: record.negotiation.status, lambda: 'SUPPORTED'),
+            ('record.negotiation.granted', self.assertEqual, lambda: record.negotiation.granted, lambda: ('maximize', 'minimize', 'restore')),
+        ))
         self.assertTrue(record.negotiation.supported)
         self.assertEqual(record.status, snapshot.STATUS_OK)
 
@@ -279,17 +282,10 @@ class WindowSessionSnapshotTests(unittest.TestCase):
             self.assertNotIn(forbidden, encoded)
 
     def test_module_is_pure(self):
-        source = Path(snapshot.__file__).read_text(encoding="utf-8")
-        tree = ast.parse(source)
-        imported = set()
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Import):
-                imported.update(alias.name for alias in node.names)
-            elif isinstance(node, ast.ImportFrom) and node.module:
-                imported.add(node.module)
-        forbidden = {"time", "datetime", "random", "subprocess", "socket",
-                     "threading", "asyncio", "os", "tempfile"}
-        self.assertFalse(imported & forbidden)
+        source = source_of(snapshot)
+        assert_no_forbidden_imports(self, source, {
+            "time", "datetime", "random", "subprocess", "socket", "threading",
+            "asyncio", "os", "tempfile"})
         self.assertNotIn("open(", source)
 
 

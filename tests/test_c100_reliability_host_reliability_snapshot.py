@@ -7,7 +7,6 @@ composition, bounded embedded collections, immutable views, deterministic
 bytes, explicit status derivation and fail-closed input validation.
 """
 
-import ast
 from dataclasses import FrozenInstanceError
 import json
 from pathlib import Path
@@ -20,6 +19,7 @@ from canopy_features.reliability import host_reliability_snapshot as snapshot
 from canopy_features.windows import switcher_state as switcher
 from tests.snapshot_support import plain as _plain
 from tests.snapshot_support import switcher_snapshot
+from tools.qa.import_surface import assert_no_forbidden_imports, source_of
 
 
 def _clean_startup():
@@ -261,17 +261,10 @@ class HostReliabilitySnapshotTests(unittest.TestCase):
             self.assertNotIn(forbidden, encoded)
 
     def test_module_is_pure(self):
-        source = (Path(snapshot.__file__).read_text(encoding="utf-8"))
-        tree = ast.parse(source)
-        imported = set()
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Import):
-                imported.update(alias.name for alias in node.names)
-            elif isinstance(node, ast.ImportFrom) and node.module:
-                imported.add(node.module)
-        forbidden = {"time", "datetime", "random", "subprocess", "socket",
-                     "threading", "asyncio", "os", "tempfile"}
-        self.assertFalse(imported & forbidden)
+        source = source_of(snapshot)
+        assert_no_forbidden_imports(self, source, {
+            "time", "datetime", "random", "subprocess", "socket", "threading",
+            "asyncio", "os", "tempfile"})
         self.assertNotIn("open(", source)
 
 

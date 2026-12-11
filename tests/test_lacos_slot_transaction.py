@@ -85,8 +85,7 @@ class SlotTransactionTests(unittest.TestCase):
         self.assertEqual(self.marker()["state"], st.STATE_ROLLED_BACK)
 
     def test_rollback_restores_previous_slot_after_second_activation(self):
-        first = self.write_source({"app.txt": b"first"})
-        transaction = self.txn()
+        first, transaction = self.write_source({"app.txt": b"first"}), self.txn()
         self.assertTrue(transaction.stage(self.source, "slot-a", first).ok)
         self.assertTrue(transaction.activate().ok)
 
@@ -318,8 +317,7 @@ class SlotTransactionTests(unittest.TestCase):
 
 
     def test_rollback_restart_recovers_and_stages_a_new_transaction(self):
-        first = self.write_source({"app.txt": b"first"})
-        transaction = self.txn()
+        first, transaction = self.write_source({"app.txt": b"first"}), self.txn()
         self.assertTrue(transaction.stage(self.source, "slot-a", first).ok)
         self.assertTrue(transaction.activate().ok)
 
@@ -358,8 +356,7 @@ class SlotTransactionTests(unittest.TestCase):
         self.assertGreater(restored["generation"], retained["generation"])
 
     def test_failed_second_stage_recovers_and_allows_a_new_stage(self):
-        first = self.write_source({"app.txt": b"first"})
-        transaction = self.txn()
+        first, transaction = self.write_source({"app.txt": b"first"}), self.txn()
         self.assertTrue(transaction.stage(self.source, "slot-a", first).ok)
         self.assertTrue(transaction.activate().ok)
 

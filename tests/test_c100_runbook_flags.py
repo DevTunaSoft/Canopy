@@ -58,6 +58,7 @@ import tempfile
 import unittest
 from dataclasses import dataclass
 from pathlib import Path
+from tests.subtest_tables_support import assert_rows
 
 ROOT = Path(__file__).resolve().parents[1]
 RUNBOOK_RELPATH = "docs/ACCEPTANCE_RUNBOOK.md"
@@ -608,10 +609,12 @@ class ForwardContractTests(AuditCase):
         result = self._audit(runbook, {"tools/qa/capture.sh": SH_TOOL})
         self.assertEqual(len(result.missing_in_tool), 1)
         message = result.missing_in_tool[0]
-        self.assertIn(f"{RUNBOOK_RELPATH}:3", message)
-        self.assertIn("--manifest", message)
-        self.assertIn("tools/qa/capture.sh", message)
-        self.assertEqual(result.undocumented, [])
+        assert_rows(self, (
+            ("f'{RUNBOOK_RELPATH}:3'", self.assertIn, lambda: f'{RUNBOOK_RELPATH}:3', lambda: message),
+            ("'--manifest'", self.assertIn, lambda: '--manifest', lambda: message),
+            ("'tools/qa/capture.sh'", self.assertIn, lambda: 'tools/qa/capture.sh', lambda: message),
+            ('result.undocumented', self.assertEqual, lambda: result.undocumented, lambda: []),
+        ))
 
     def test_flag_present_in_tool_resolves(self):
         runbook = "1. `bash tools/qa/capture.sh --ssh-host 127.0.0.1`\n"
@@ -626,10 +629,12 @@ class ForwardContractTests(AuditCase):
         )
         tools = {"tools/qa/capture.sh": SH_TOOL, "tools/bundle.py": PY_TOOL}
         result = self._audit(runbook, tools)
-        self.assertEqual(len(result.missing_in_tool), 1)
-        self.assertIn("tools/bundle.py", result.missing_in_tool[0])
-        self.assertIn("--ssh-host", result.missing_in_tool[0])
-        self.assertIn(f"{RUNBOOK_RELPATH}:2", result.missing_in_tool[0])
+        assert_rows(self, (
+            ('len(result.missing_in_tool)', self.assertEqual, lambda: len(result.missing_in_tool), lambda: 1),
+            ("'tools/bundle.py'", self.assertIn, lambda: 'tools/bundle.py', lambda: result.missing_in_tool[0]),
+            ("'--ssh-host'", self.assertIn, lambda: '--ssh-host', lambda: result.missing_in_tool[0]),
+            ("f'{RUNBOOK_RELPATH}:2'", self.assertIn, lambda: f'{RUNBOOK_RELPATH}:2', lambda: result.missing_in_tool[0]),
+        ))
 
     def test_inventory_line_is_attributed_to_the_preceding_tool(self):
         runbook = (
@@ -640,9 +645,13 @@ class ForwardContractTests(AuditCase):
             "    Flags: `--ssh-host`, `--ssh-port`, `--bogus-flag`.\n"
         )
         result = self._audit(runbook, {"tools/qa/capture.sh": SH_TOOL})
-        self.assertEqual(len(result.missing_in_tool), 1)
-        self.assertIn("--bogus-flag", result.missing_in_tool[0])
-        self.assertIn(f"{RUNBOOK_RELPATH}:5", result.missing_in_tool[0])
+        assert_rows(self, (
+            ('len(result.missing_in_tool)', self.assertEqual, lambda: len(result.missing_in_tool), lambda: 1),
+            ("'--bogus-flag'", self.assertIn, lambda: '--bogus-flag', lambda: result.missing_in_tool[0]),
+            ("f'{RUNBOOK_RELPATH}:5'", self.assertIn,
+             lambda: f'{RUNBOOK_RELPATH}:5',
+             lambda: result.missing_in_tool[0]),
+        ))
 
     def test_wrapped_inventory_continuation_is_attributed(self):
         runbook = (
@@ -655,11 +664,13 @@ class ForwardContractTests(AuditCase):
             "    (`--help`).\n"
         )
         result = self._audit(runbook, {"tools/qa/capture.sh": SH_TOOL})
-        self.assertEqual(len(result.missing_in_tool), 1)
-        self.assertIn("--bogus-flag", result.missing_in_tool[0])
-        self.assertEqual(
-            result.documented["tools/qa/capture.sh"], {"--ssh-host", "--ssh-port", "--help"}
-        )
+        assert_rows(self, (
+            ('len(result.missing_in_tool)', self.assertEqual, lambda: len(result.missing_in_tool), lambda: 1),
+            ("'--bogus-flag'", self.assertIn, lambda: '--bogus-flag', lambda: result.missing_in_tool[0]),
+            ("result.documented['tools/qa/capture.sh']", self.assertEqual,
+             lambda: result.documented['tools/qa/capture.sh'],
+             lambda: {'--ssh-host', '--ssh-port', '--help'}),
+        ))
 
     def test_prose_after_an_inventory_ends_its_attribution(self):
         runbook = (
@@ -690,9 +701,13 @@ class ForwardContractTests(AuditCase):
             "```\n"
         )
         result = self._audit(runbook, {"tools/qa/capture.sh": SH_TOOL})
-        self.assertEqual(len(result.missing_in_tool), 1)
-        self.assertIn("--bogus-flag", result.missing_in_tool[0])
-        self.assertEqual(sorted(result.documented["tools/qa/capture.sh"]), ["--ssh-host"])
+        assert_rows(self, (
+            ('len(result.missing_in_tool)', self.assertEqual, lambda: len(result.missing_in_tool), lambda: 1),
+            ("'--bogus-flag'", self.assertIn, lambda: '--bogus-flag', lambda: result.missing_in_tool[0]),
+            ("sorted(result.documented['tools/qa/capture.sh'])", self.assertEqual,
+             lambda: sorted(result.documented['tools/qa/capture.sh']),
+             lambda: ['--ssh-host']),
+        ))
 
     def test_heading_that_names_a_file_attributes_its_flags(self):
         runbook = (
@@ -701,9 +716,13 @@ class ForwardContractTests(AuditCase):
             "Run `--ssh-port 2223` and `--nope`.\n"
         )
         result = self._audit(runbook, {"tools/qa/capture.sh": SH_TOOL})
-        self.assertEqual(len(result.missing_in_tool), 1)
-        self.assertIn("--nope", result.missing_in_tool[0])
-        self.assertEqual(result.documented["tools/qa/capture.sh"], {"--ssh-port"})
+        assert_rows(self, (
+            ('len(result.missing_in_tool)', self.assertEqual, lambda: len(result.missing_in_tool), lambda: 1),
+            ("'--nope'", self.assertIn, lambda: '--nope', lambda: result.missing_in_tool[0]),
+            ("result.documented['tools/qa/capture.sh']", self.assertEqual,
+             lambda: result.documented['tools/qa/capture.sh'],
+             lambda: {'--ssh-port'}),
+        ))
 
     def test_heading_that_names_no_file_leaves_its_flags_unattributed(self):
         runbook = (
@@ -716,10 +735,12 @@ class ForwardContractTests(AuditCase):
             "Run `--verbose` on your own time.\n"
         )
         result = self._audit(runbook, {"tools/qa/capture.sh": SH_TOOL})
-        self.assertEqual(result.findings(), [])
-        self.assertEqual([c.flag for c in result.runbook.unattributed()], ["--verbose"])
-        self.assertEqual(result.runbook.unattributed()[0].line, 7)
-        self.assertEqual(result.documented["tools/qa/capture.sh"], {"--ssh-host"})
+        assert_rows(self, (
+            ('result.findings()', self.assertEqual, lambda: result.findings(), lambda: []),
+            ('[c.flag for c in result.runbook.unattribute...', self.assertEqual, lambda: [c.flag for c in result.runbook.unattributed()], lambda: ['--verbose']),
+            ('result.runbook.unattributed()[0].line', self.assertEqual, lambda: result.runbook.unattributed()[0].line, lambda: 7),
+            ("result.documented['tools/qa/capture.sh']", self.assertEqual, lambda: result.documented['tools/qa/capture.sh'], lambda: {'--ssh-host'}),
+        ))
 
     def test_foreign_command_flags_are_not_blamed_on_the_previous_tool(self):
         runbook = (
@@ -747,9 +768,11 @@ class ForwardContractTests(AuditCase):
         result = audit(root=_write_tree(self.root, runbook, {}), tools=specs)
         self.assertEqual(result.findings(), [])
         reasons = {skip.tool: skip.reason for skip in result.skips}
-        self.assertIn("tools/doctor.py", reasons)
-        self.assertIn("PR #903", reasons["tools/doctor.py"])
-        self.assertIn("--json", reasons["tools/doctor.py"])
+        assert_rows(self, (
+            ("'tools/doctor.py'", self.assertIn, lambda: 'tools/doctor.py', lambda: reasons),
+            ("'PR #903'", self.assertIn, lambda: 'PR #903', lambda: reasons['tools/doctor.py']),
+            ("'--json'", self.assertIn, lambda: '--json', lambda: reasons['tools/doctor.py']),
+        ))
 
     def test_absent_tool_without_a_recorded_pull_request_still_skips(self):
         runbook = "1. `python tools/ghost.py --json`\n"
@@ -771,9 +794,11 @@ class ForwardContractTests(AuditCase):
     def test_absent_runbook_is_a_recorded_skip_not_a_crash(self):
         result = audit(root=_write_tree(self.root, None, {}), tools=())
         self.assertIsNone(result.runbook)
-        self.assertEqual(result.findings(), [])
-        self.assertEqual(len(result.skips), 1)
-        self.assertIn(RUNBOOK_RELPATH, result.skips[0].reason)
+        assert_rows(self, (
+            ('result.findings()', self.assertEqual, lambda: result.findings(), lambda: []),
+            ('len(result.skips)', self.assertEqual, lambda: len(result.skips), lambda: 1),
+            ('RUNBOOK_RELPATH', self.assertIn, lambda: RUNBOOK_RELPATH, lambda: result.skips[0].reason),
+        ))
 
     def test_unparsed_tool_never_invents_a_parser(self):
         runbook = "1. `bash tools/qa/mystery.sh --manifest out.json`\n"
@@ -820,12 +845,15 @@ class InverseContractTests(AuditCase):
             ("tools/qa/capture.sh", "--help"): "usage flag",
         }
         result = self._audit(runbook, {"tools/qa/capture.sh": SH_TOOL}, allowlist=allowlist)
-        self.assertEqual(result.findings(), [])
-        self.assertEqual(
-            sorted(flag for _tool, flag, _reason in result.allowlisted),
-            ["--enable-system-apps", "--help"],
-        )
-        self.assertEqual(result.allowlisted[0][2], "opt-in path, not the default run")
+        assert_rows(self, (
+            ('result.findings()', self.assertEqual, lambda: result.findings(), lambda: []),
+            ('sorted((flag for _tool, flag, _reason in result.allowlisted))', self.assertEqual,
+             lambda: sorted((flag for _tool, flag, _reason in result.allowlisted)),
+             lambda: ['--enable-system-apps', '--help']),
+            ('result.allowlisted[0][2]', self.assertEqual,
+             lambda: result.allowlisted[0][2],
+             lambda: 'opt-in path, not the default run'),
+        ))
 
     def test_allowlist_without_a_reason_is_rejected(self):
         runbook = "## Capture\n\n1. `bash tools/qa/capture.sh --ssh-host x`\n\n    Flags: `--ssh-host`.\n"
@@ -853,14 +881,13 @@ class InverseContractTests(AuditCase):
         # The excuse covers the shell tool's --ssh-port and nothing else: its
         # other flags are still reported, and the python tool is judged on its
         # own accepted set.
-        self.assertNotIn("accepts --ssh-port", joined)
-        self.assertIn("--enable-system-apps", joined)
-        self.assertIn("--help", joined)
-        self.assertEqual(
-            [(tool, flag) for tool, flag, _reason in result.allowlisted],
-            [("tools/qa/capture.sh", "--ssh-port")],
-        )
-        self.assertNotIn("tools/bundle.py", joined)
+        assert_rows(self, (
+            ("'accepts --ssh-port'", self.assertNotIn, lambda: 'accepts --ssh-port', lambda: joined),
+            ("'--enable-system-apps'", self.assertIn, lambda: '--enable-system-apps', lambda: joined),
+            ("'--help'", self.assertIn, lambda: '--help', lambda: joined),
+            ('[(tool, flag) for tool, flag, _reason in re...', self.assertEqual, lambda: [(tool, flag) for tool, flag, _reason in result.allowlisted], lambda: [('tools/qa/capture.sh', '--ssh-port')]),
+            ("'tools/bundle.py'", self.assertNotIn, lambda: 'tools/bundle.py', lambda: joined),
+        ))
 
     def test_no_inventory_line_skips_the_inverse_with_a_pull_request_reason(self):
         runbook = "1. `bash tools/qa/capture.sh --ssh-host 127.0.0.1`\n"
@@ -912,9 +939,15 @@ class InverseContractTests(AuditCase):
             "2. `bash tools/qa/capture.sh --ssh-host y`\n"
         )
         result = self._audit(runbook, {"tools/qa/capture.sh": SH_TOOL}, allowlist={})
-        self.assertEqual(len(result.runbook.claims), 2)
-        self.assertEqual(result.documented["tools/qa/capture.sh"], {"--ssh-host"})
-        self.assertEqual(len(result.runbook.attributed()), 2)
+        assert_rows(self, (
+            ('len(result.runbook.claims)', self.assertEqual, lambda: len(result.runbook.claims), lambda: 2),
+            ("result.documented['tools/qa/capture.sh']", self.assertEqual,
+             lambda: result.documented['tools/qa/capture.sh'],
+             lambda: {'--ssh-host'}),
+            ('len(result.runbook.attributed())', self.assertEqual,
+             lambda: len(result.runbook.attributed()),
+             lambda: 2),
+        ))
 
 
 class ParserUnitTests(unittest.TestCase):

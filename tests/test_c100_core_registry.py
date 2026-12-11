@@ -66,23 +66,24 @@ class RejectionCodeTests(unittest.TestCase):
     def test_non_ascii_name_rejected(self):
         self.assertRejected(spec(name="döck.pins"), NON_ASCII_NAME)
 
-    def test_space_in_name_rejected(self):
-        self.assertRejected(spec(name="dock pins"), INVALID_NAME)
+    # One row per former sibling method; the label is that method's name.
+    REJECTED_ROWS_CASES = (
+        # label, v0
+        ('test_space_in_name_rejected', 'dock pins'),
+        ('test_leading_digit_rejected', '9dock'),
+        ('test_empty_dotted_segment_rejected', 'dock..pins'),
+        ('test_leading_separator_rejected', '.dock'),
+        ('test_trailing_separator_rejected', 'dock.'),
+        ('test_non_string_name_rejected', 42),
+    )
 
-    def test_leading_digit_rejected(self):
-        self.assertRejected(spec(name="9dock"), INVALID_NAME)
-
-    def test_empty_dotted_segment_rejected(self):
-        self.assertRejected(spec(name="dock..pins"), INVALID_NAME)
-
-    def test_leading_separator_rejected(self):
-        self.assertRejected(spec(name=".dock"), INVALID_NAME)
-
-    def test_trailing_separator_rejected(self):
-        self.assertRejected(spec(name="dock."), INVALID_NAME)
-
-    def test_non_string_name_rejected(self):
-        self.assertRejected(spec(name=42), INVALID_NAME)
+    def test_rejected_rows(self):
+        for label, v0 in self.REJECTED_ROWS_CASES:
+            with self.subTest(label):
+                # The fixture is per-row: setUp() is what a method
+                # used to get from unittest, and the row mutates it.
+                self.setUp()
+                self.assertRejected(spec(name=v0), INVALID_NAME)
 
     def test_name_over_64_bytes_rejected(self):
         self.assertRejected(spec(name="a" * 65), NAME_TOO_LONG)
@@ -91,33 +92,54 @@ class RejectionCodeTests(unittest.TestCase):
         self.registry.register(spec(name="a" * 64))
         self.assertEqual(self.registry.names(), ("a" * 64,))
 
-    def test_relative_module_path_rejected(self):
+    # One row per former sibling method; the label is that method's name.
+    REJECTED_ROWS_1_CASES = (
+        # label, v0
         # A syntactically legal path that does not start with a project
         # package is refused as outside the package, not as malformed.
-        self.assertRejected(
-            spec(module="dock.dock_pinned_items"), MODULE_OUTSIDE_PACKAGE)
+        ('test_relative_module_path_rejected', 'dock.dock_pinned_items'),
+        ('test_module_outside_package_rejected', 'os.path'),
+        ('test_package_prefix_confusion_rejected', 'canopy_featuresX.dock'),
+        ('test_bare_package_rejected', 'canopy_features'),
+    )
 
-    def test_invalid_module_identifier_rejected(self):
-        self.assertRejected(spec(module="canopy_features.9dock"), INVALID_MODULE)
+    def test_rejected_rows_1(self):
+        for label, v0 in self.REJECTED_ROWS_1_CASES:
+            with self.subTest(label):
+                # The fixture is per-row: setUp() is what a method
+                # used to get from unittest, and the row mutates it.
+                self.setUp()
+                self.assertRejected(spec(module=v0), MODULE_OUTSIDE_PACKAGE)
 
-    def test_empty_module_segment_rejected(self):
-        self.assertRejected(spec(module="canopy_features..dock"), INVALID_MODULE)
+    # One row per former sibling method; the label is that method's name.
+    REJECTED_ROWS_2_CASES = (
+        # label, v0
+        ('test_invalid_module_identifier_rejected', 'canopy_features.9dock'),
+        ('test_empty_module_segment_rejected', 'canopy_features..dock'),
+    )
 
-    def test_module_outside_package_rejected(self):
-        self.assertRejected(spec(module="os.path"), MODULE_OUTSIDE_PACKAGE)
+    def test_rejected_rows_2(self):
+        for label, v0 in self.REJECTED_ROWS_2_CASES:
+            with self.subTest(label):
+                # The fixture is per-row: setUp() is what a method
+                # used to get from unittest, and the row mutates it.
+                self.setUp()
+                self.assertRejected(spec(module=v0), INVALID_MODULE)
 
-    def test_package_prefix_confusion_rejected(self):
-        self.assertRejected(
-            spec(module="canopy_featuresX.dock"), MODULE_OUTSIDE_PACKAGE)
+    # One row per former sibling method; the label is that method's name.
+    REJECTED_ROWS_3_CASES = (
+        # label, v0
+        ('test_non_callable_factory_rejected', 42),
+        ('test_none_factory_rejected', None),
+    )
 
-    def test_bare_package_rejected(self):
-        self.assertRejected(spec(module="canopy_features"), MODULE_OUTSIDE_PACKAGE)
-
-    def test_non_callable_factory_rejected(self):
-        self.assertRejected(spec(factory=42), FACTORY_NOT_CALLABLE)
-
-    def test_none_factory_rejected(self):
-        self.assertRejected(spec(factory=None), FACTORY_NOT_CALLABLE)
+    def test_rejected_rows_3(self):
+        for label, v0 in self.REJECTED_ROWS_3_CASES:
+            with self.subTest(label):
+                # The fixture is per-row: setUp() is what a method
+                # used to get from unittest, and the row mutates it.
+                self.setUp()
+                self.assertRejected(spec(factory=v0), FACTORY_NOT_CALLABLE)
 
     def test_invalid_group_rejected(self):
         self.assertRejected(spec(group="Dock UI"), INVALID_GROUP)

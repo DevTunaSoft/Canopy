@@ -1,0 +1,73 @@
+diff --git a/prototype/classic/Main.qml b/prototype/classic/Main.qml
+index 5ae311ea..b744722c 100644
+--- a/prototype/classic/Main.qml
++++ b/prototype/classic/Main.qml
+@@ -578,6 +578,7 @@ ApplicationWindow {
+     Rectangle {
+         id: dock
+         objectName: "canopyDock"
++        Component.onCompleted: root.startupMark("dock")
+         width: Math.min(root.width - 32, dockRow.implicitWidth + 2 * canopyTheme.dockPadding)
+         height: canopyTheme.dockSize
+         radius: canopyTheme.cornerRadius
+diff --git a/prototype/classic/main.cpp b/prototype/classic/main.cpp
+index 48224cce..c03b65dd 100644
+--- a/prototype/classic/main.cpp
++++ b/prototype/classic/main.cpp
+@@ -6937,17 +6937,27 @@ public:
+             return;
+         std::fprintf(stderr, "CANOPY_STARTUP_STAGE %s %lld\n", stage,
+                      static_cast<long long>(m_timer.elapsed()));
++        // Measurement-only companion line: the wall-clock instant of the same
++        // mark, so process creation before main can be timed against the
++        // parent's own spawn instant instead of against the parent's wake-up
++        // latency. Off unless CANOPY_STARTUP_EPOCH is set.
++        if (m_epoch)
++            std::fprintf(stderr, "CANOPY_STARTUP_EPOCH %s %lld\n", stage,
++                         static_cast<long long>(
++                             QDateTime::currentMSecsSinceEpoch()));
+         std::fflush(stderr);
+     }
+ private:
+     QElapsedTimer m_timer;
+     const bool m_enabled = qEnvironmentVariableIsSet(
+         "CANOPY_STARTUP_TIMING");
++    const bool m_epoch = qEnvironmentVariableIsSet("CANOPY_STARTUP_EPOCH");
+ };
+ }  // namespace canopy_startup
+ 
+ int main(int argc, char *argv[]) {
+     canopy_startup::StageClock startupStage;
++    startupStage.mark("process_begin");
+     QGuiApplication app(argc, argv);
+     startupStage.mark("gui_app_constructed");
+     // Validate Qt-filtered arguments before any window, QML load or event
+@@ -7657,6 +7667,28 @@ int main(int argc, char *argv[]) {
+             QStringLiteral("canopyNativeDisplay"), &nativeDisplay);
+     }
+     startupStage.mark("engine_context_ready");
++    // Measurement-only split of the single engine.load stage, off by default.
++    // "compile" compiles and type-resolves Main.qml without instantiating it,
++    // so probe_compile_done separates compilation from object creation on the
++    // same clock; the engine caches the compiled unit, so the load that follows
++    // pays creation only. "window" constructs and destroys one bare
++    // QQuickWindow, which measures the platform/scenegraph window cost with no
++    // QML object in it. Absent, this is one string compare and the shipped path
++    // is unchanged. No number from this block belongs in a product claim: it
++    // exists to attribute the load stage, not to describe a shipping build.
++    const QByteArray startupProbe = qgetenv("CANOPY_STARTUP_PROBE");
++    if (startupProbe == QByteArrayLiteral("compile")) {
++        QQmlComponent probeComponent(
++            &engine, QUrl(QStringLiteral("qrc:/Canopy/Classic/Main.qml")));
++        startupStage.mark("probe_compile_done");
++    } else if (startupProbe == QByteArrayLiteral("window")) {
++        startupStage.mark("probe_window_begin");
++        {
++            QQuickWindow bareWindow;
++            startupStage.mark("probe_window_created");
++        }
++        startupStage.mark("probe_window_destroyed");
++    }
+     engine.load(QUrl(QStringLiteral("qrc:/Canopy/Classic/Main.qml")));
+     startupStage.mark("main_qml_loaded");
+     if (engine.rootObjects().isEmpty())

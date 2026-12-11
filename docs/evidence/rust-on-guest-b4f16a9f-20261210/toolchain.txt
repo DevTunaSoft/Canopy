@@ -1,0 +1,52 @@
+== the guest, its toolchain, and how Rust got there
+
+guest          Canopy-Test-Plasma6, Ubuntu 26.04 LTS, Linux 7.0.0-48-generic
+               1 vCPU, 3911 MiB RAM, X11 session on :0 at 1920x1080
+start state    cargo: MISSING, rustc: MISSING, rustup: MISSING
+               (no ~/.cargo, no ~/.rustup)
+
+== install: rustup-init, the official script, no package manager involved
+
+url            https://sh.rustup.rs
+sha256         d890e2fef6fa991b19cde2e608199bc1dca4e37f41f884edf8849ff693048de6
+command        bash /tmp/rustup-init.sh -y --profile minimal \
+                   --default-toolchain stable --no-modify-path
+
+No apt/dpkg install was run. The guest's package set is unchanged; `dpkg -l`
+counted 2574 packages before and after. Only ~/.rustup (600M) and ~/.cargo
+(21M) under the build user were created.
+
+== versions
+
+rustup 1.29.3 (edbc831ce 2026-11-02)
+rustc 1.100.1 (20ddd0171 2026-11-25)
+   binary: rustc
+   commit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf
+   commit-date: 2026-11-25
+   host: x86_64-unknown-linux-gnu
+   release: 1.100.1
+   LLVM version: 23.1.5
+cargo 1.100.1 (3acc79c0c 2026-11-05)
+rustup toolchain list: stable-x86_64-unknown-linux-gnu (active, default)
+installed targets: x86_64-unknown-linux-gnu
+
+== the tree's own pin
+
+rust/rust-toolchain.toml says:
+
+    [toolchain]
+    channel = "1.100.1"
+    components = ["clippy", "rustfmt"]
+    profile = "minimal"
+
+The installed stable IS 1.100.1, so the pin and the installed compiler are the
+same version and no second toolchain was downloaded. The pin is not consulted
+by the CMake invocation anyway: rustup resolves a toolchain from the working
+directory, and the archive is built with cwd = the CMake build directory, not
+rust/. Both paths therefore end at 1.100.1, and this run does not depend on
+which of the two selected it.
+
+== the C toolchain the staticlib links against
+
+gcc (Ubuntu 15.2.0-16ubuntu1) 15.2.0
+GNU ld (GNU Binutils for Ubuntu) 2.46

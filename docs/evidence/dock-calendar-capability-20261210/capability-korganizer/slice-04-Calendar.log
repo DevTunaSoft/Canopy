@@ -1,0 +1,70 @@
+CANOPY_APP_LAUNCH_REQUESTED: "Calendar"
+CANOPY_REMAINING_DOCK_LAUNCH_REQUESTED "Calendar"
+Connecting to deprecated signal QDBusConnectionInterface::serviceOwnerChanged(QString,QString,QString)
+beginResetModel called on Akonadi::TodoModel(0x5d83ad1a2360, name = "TodoModel") without calling endResetModel first
+beginResetModel called on QIdentityProxyModel(0x5d83ad0b1ae0) without calling endResetModel first
+beginResetModel called on TodoViewSortFilterProxyModel(0x5d83ad0b2770) without calling endResetModel first
+endResetModel called on Akonadi::TodoModel(0x5d83ad1a2360, name = "TodoModel") without calling beginResetModel first
+endResetModel called on QIdentityProxyModel(0x5d83ad0b1ae0) without calling beginResetModel first
+endResetModel called on TodoViewSortFilterProxyModel(0x5d83ad0b2770) without calling beginResetModel first
+org.kde.pim.akonadiserver: Starting up the Akonadi Server...
+qt.qpa.services: Failed to register with host portal QDBusError("org.freedesktop.portal.Error.Failed", "Could not register app ID: App info not found for 'org.kde.akonadi_control'")
+org.kde.pim.akonadiserver: Running DB initializer
+org.kde.pim.akonadiserver: DB initializer done
+Connecting to deprecated signal QDBusConnectionInterface::serviceOwnerChanged(QString,QString,QString)
+org.kde.pim.pimcommonactivities: Plasma activities is not running:  1
+qt.qpa.services: Failed to register with host portal QDBusError("org.freedesktop.portal.Error.Failed", "Could not register app ID: App info not found for 'org.kde.akonadi_migration_agent'")
+qt.qpa.services: Failed to register with host portal QDBusError("org.freedesktop.portal.Error.Failed", "Could not register app ID: App info not found for 'org.kde.akonadi_maildispatcher_agent'")
+qt.qpa.services: Failed to register with host portal QDBusError("org.freedesktop.portal.Error.Failed", "Could not register app ID: App info not found for 'org.kde.akonadi_newmailnotifier_agent'")
+org.kde.pim.akonadicontrol: Akonadi server is now operational.
+CANOPY_WINDOW_OBSERVER_APPLIED observed 6 attributed 3 owners 3 refs 3
+CANOPY_DOCK_ACTIVATED "Calendar" launched launch_window=late window=60817421 raise=accepted latency_ms=28500
+org.kde.pim.akonadiserver: New notification connection (registered as Akonadi::Server::NotificationSubscriber(0x7e270c002130) )
+org.kde.pim.akonadiserver: New notification connection (registered as Akonadi::Server::NotificationSubscriber(0x7e270c0147a0) )
+org.kde.pim.akonadiserver: Subscriber Akonadi::Server::NotificationSubscriber(0x7e270c0147a0) identified as "AgentBaseChangeRecorder - 105532768888288"
+org.kde.pim.akonadiserver: New notification connection (registered as Akonadi::Server::NotificationSubscriber(0x7e270c03c5c0) )
+org.kde.pim.akonadiserver: Subscriber Akonadi::Server::NotificationSubscriber(0x7e270c002130) identified as "ETMCalendarMonitor - 107746235171936"
+org.kde.pim.akonadiserver: Subscriber Akonadi::Server::NotificationSubscriber(0x7e270c03c5c0) identified as "AgentBaseChangeRecorder - 105483371454928"
+org.kde.pim.akonadiserver: New notification connection (registered as Akonadi::Server::NotificationSubscriber(0x7e270c0af170) )
+org.kde.pim.akonadiserver: New notification connection (registered as Akonadi::Server::NotificationSubscriber(0x7e270c099500) )
+org.kde.pim.akonadiserver: New notification connection (registered as Akonadi::Server::NotificationSubscriber(0x7e270c0b66e0) )
+org.kde.pim.akonadiserver: New notification connection (registered as Akonadi::Server::NotificationSubscriber(0x7e270c0b88f0) )
+endResetModel called on Akonadi::CalendarModel(0x5d83aed4fad0, name = "ETM") without calling beginResetModel first
+endResetModel called on Akonadi::KColumnFilterProxyModel(0x5d83aed68100, name = "Remove columns") without calling beginResetModel first
+endResetModel called on Akonadi::CollectionFilterProxyModel(0x5d83aed4ef60, name = "Only show collections") without calling beginResetModel first
+endResetModel called on Akonadi::CheckableProxyModel(0x5d83aed6d5e0, name = "Add checkboxes") without calling beginResetModel first
+endResetModel called on KSelectionProxyModel(0x5d83aed6dac0, name = "Only show items of selected collection") without calling beginResetModel first
+endResetModel called on KSelectionProxyModel(0x5d83aed6dac0, name = "Only show items of selected collection") without calling beginResetModel first
+endResetModel called on KDescendantsProxyModel(0x5d83aed292b0) without calling beginResetModel first
+endResetModel called on Akonadi::CalFilterProxyModel(0x5d83aed6f9c0, name = "KCalendarCore::CalFilter filtering") without calling beginResetModel first
+endResetModel called on Akonadi::CalFilterPartStatusProxyModel(0x5d83aed700c0, name = "PartStatus filtering") without calling beginResetModel first
+endResetModel called on Akonadi::EntityMimeTypeFilterModel(0x5d83aed719e0, name = "Show headers") without calling beginResetModel first
+endResetModel called on Akonadi::KColumnFilterProxyModel(0x5d83aed2edd0, name = "Remove columns") without calling beginResetModel first
+endResetModel called on Akonadi::CollectionFilterProxyModel(0x5d83aed2b150, name = "Only show collections") without calling beginResetModel first
+endResetModel called on Akonadi::CheckableProxyModel(0x5d83aed2acf0, name = "Add checkboxes") without calling beginResetModel first
+endResetModel called on QSortFilterProxyModel(0x5d83ad249d90, name = "Show calendar colors") without calling beginResetModel first
+endResetModel called on QSortFilterProxyModel(0x5d83ad24a370) without calling beginResetModel first
+endResetModel called on QSortFilterProxyModel(0x5d83ad24abd0) without calling beginResetModel first
+endResetModel called on ReparentingModel(0x5d83ad24cd30, name = "searchProxy") without calling beginResetModel first
+endResetModel called on CollectionSortFilterProxyModel(0x5d83ad24d190) without calling beginResetModel first
+endResetModel called on KSelectionProxyModel(0x5d83aed2f7b0, name = "Only show items of selected collection") without calling beginResetModel first
+endResetModel called on Akonadi::CalFilterProxyModel(0x5d83aed31450, name = "KCalendarCore::CalFilter filtering") without calling beginResetModel first
+endResetModel called on Akonadi::CalFilterPartStatusProxyModel(0x5d83aed2e4d0, name = "PartStatus filtering") without calling beginResetModel first
+endResetModel called on Akonadi::EntityMimeTypeFilterModel(0x5d83aed33500, name = "Show headers") without calling beginResetModel first
+endResetModel called on KSelectionProxyModel(0x5d83aed2f7b0, name = "Only show items of selected collection") without calling beginResetModel first
+endResetModel called on Akonadi::CalFilterProxyModel(0x5d83aed31450, name = "KCalendarCore::CalFilter filtering") without calling beginResetModel first
+endResetModel called on Akonadi::CalFilterPartStatusProxyModel(0x5d83aed2e4d0, name = "PartStatus filtering") without calling beginResetModel first
+endResetModel called on Akonadi::EntityMimeTypeFilterModel(0x5d83aed33500, name = "Show headers") without calling beginResetModel first
+endResetModel called on Akonadi::CalFilterPartStatusProxyModel(0x5d83aed38d80) without calling beginResetModel first
+org.kde.pim.akonadiserver: New notification connection (registered as Akonadi::Server::NotificationSubscriber(0x7e270c0e24e0) )
+org.kde.pim.akonadiserver: Subscriber Akonadi::Server::NotificationSubscriber(0x7e270c099500) identified as "AgentBaseChangeRecorder - 98183154341904"
+org.kde.pim.akonadiserver: Subscriber Akonadi::Server::NotificationSubscriber(0x7e270c0b88f0) identified as "akonadi_maildispatcher_agent - 98183154346528"
+org.kde.pim.akonadiserver: Subscriber Akonadi::Server::NotificationSubscriber(0x7e270c0e24e0) identified as "SpecialCollectionsMonitor - 98183187128240"
+org.kde.pim.akonadiserver: New notification connection (registered as Akonadi::Server::NotificationSubscriber(0x7e270c0e5b00) )
+org.kde.pim.akonadiserver: New notification connection (registered as Akonadi::Server::NotificationSubscriber(0x7e270c0e7310) )
+org.kde.pim.akonadiserver: New notification connection (registered as Akonadi::Server::NotificationSubscriber(0x7e270c119460) )
+org.kde.pim.akonadiserver: Subscriber Akonadi::Server::NotificationSubscriber(0x7e270c119460) identified as "AgentBaseChangeRecorder - 94934263630208"
+org.kde.pim.akonadiserver: New notification connection (registered as Akonadi::Server::NotificationSubscriber(0x7e270c11d110) )
+org.kde.pim.akonadiserver: Subscriber Akonadi::Server::NotificationSubscriber(0x7e270c0af170) identified as "TagCacheMonitor - 102820155097080"
+org.kde.pim.akonadiserver: Subscriber Akonadi::Server::NotificationSubscriber(0x7e270c0b66e0) identified as "ETMCalendarMonitor - 102820155251200"
+org.kde.pim.akonadiserver: Subscriber Akonadi::Server::NotificationSubscriber(0x7e270c0e5b00) identified as "ItemMonitorMonitor - 102820124462048"

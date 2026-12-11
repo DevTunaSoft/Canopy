@@ -24,15 +24,17 @@ try:  # direct execution: tests/ is sys.path[0], tests is not importable
     from tests.test_c100_subprocess_bounds import run_required
 except ImportError:  # pragma: no cover - only the direct-script path
     from test_c100_subprocess_bounds import run_required
+from tests.compiled_probe_cache import cached_build
 from tests.qt_toolchain_support import build_failure_report, toolchain_env
 from tests.qt_toolchain_support import qt_toolchain as _toolchain
 
 ROOT = Path(__file__).resolve().parents[1]
 CLASSIC = ROOT / "prototype" / "classic"
-LAUNCHER = CLASSIC / "LauncherOverlay.qml"
-NOTIFICATIONS = CLASSIC / "NotificationCenter.qml"
-
-DISCLOSURE = "Unavailable — no host notification source"
+LAUNCHER, NOTIFICATIONS, DISCLOSURE = (
+    CLASSIC / "LauncherOverlay.qml",
+    CLASSIC / "NotificationCenter.qml",
+    "Unavailable — no host notification source",
+)
 # Owner-approved launcher palette; a new literal here means new visual identity.
 APPROVED_COLORS = {
     "#263a4f", "#2b3e52", "#2c4055", "#5687b3", "#5c8fb8", "#657b90",
@@ -47,8 +49,7 @@ def read(path: Path) -> str:
 def function_body(source: str, header: str) -> str:
     """Return the balanced-brace body of a QML function, or fail closed."""
     start = source.index(header)
-    brace = source.index("{", start)
-    depth = 0
+    brace, depth = source.index("{", start), 0
     for index in range(brace, len(source)):
         if source[index] == "{":
             depth += 1
@@ -113,14 +114,26 @@ class LauncherGridSourceTests(unittest.TestCase):
 
     def test_notification_status_line_is_rendered_once(self):
         text = read(NOTIFICATIONS)
-        # One disclosure owns the unavailable sentence, and one state line is
-        # visible per state, so no two sentences can say the same thing at once.
+        # One disclosure owns the unavailable sentence, and exactly one state
+        # line is drawn per state: the caption for a filled list, the empty box
+        # when nothing was delivered, the card when everything is dismissed.
+        # The caption used to be drawn for all-dismissed as well, where it
+        # repeated the card's sentence verbatim in a second live item.
         self.assertEqual(text.count("text: notificationCenter.emptyMessage()"), 1)
         self.assertIn("visible: text !== \"\"", text)
         self.assertEqual(text.count("canopyNotificationEmptyStateLine"), 1)
+        self.assertEqual(text.count("canopyNotificationAllDismissedLine"), 1)
         self.assertEqual(
             text.count("visible: notificationCenter.notificationState === \"empty\""), 1)
-        self.assertIn(
+        self.assertEqual(
+            text.count("visible: notificationCenter.notificationState "
+                       "=== \"all-dismissed\""), 1)
+        # The two live items drawn for a filled list: the list itself and the
+        # caption that counts it.  Nothing else is visible in that state.
+        self.assertEqual(
+            text.count("visible: notificationCenter.notificationState "
+                       "=== \"has-items\""), 2)
+        self.assertNotIn(
             "visible: notificationCenter.notificationState !== \"empty\"", text)
         # The three state sentences are declared once each, by the model,
         # never duplicated as literals in the layout.
@@ -340,8 +353,7 @@ class LauncherGridCompiledTests(unittest.TestCase):
             work = Path(folder)
             source = work / "probe.cpp"
             source.write_text(PROBE, encoding="utf-8")
-            binary = work / "probe.exe"
-            include_args = ["-I" + includes]
+            binary, include_args = work / "probe.exe", ["-I" + includes]
             for module in ("QtCore", "QtGui", "QtQml", "QtQuick"):
                 module_dir = Path(includes) / module
                 if module_dir.is_dir():
@@ -351,9 +363,13 @@ class LauncherGridCompiledTests(unittest.TestCase):
                            "-lQt6Gui", "-lQt6Core", "-o", str(binary)]
 
             def compile_once():
-                built = run_required(compile_cmd, 180, cwd=str(work), text=False,
-                                     label="g++ compiled launcher grid probe",
-                                     env=toolchain_env(gpp))
+                built = cached_build(
+                    compile_cmd, cwd=str(work), env=toolchain_env(gpp),
+                    label="g++ compiled launcher grid probe",
+                    run=lambda argv: run_required(
+                        argv, 180, cwd=str(work), text=False,
+                        label="g++ compiled launcher grid probe",
+                        env=toolchain_env(gpp)))
                 built.stdout = (built.stdout or b"") + (built.stderr or b"")
                 return built
             built = compile_once()

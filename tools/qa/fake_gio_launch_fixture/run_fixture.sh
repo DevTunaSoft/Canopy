@@ -26,6 +26,37 @@ REPO="${REPO:-${GITHUB_WORKSPACE:-C:/Users/X1/Projects/Canopy}}"
 TIP="${TIP:-HEAD}"
 OUTPUT_DIR="${OUTPUT_DIR:-${RUNNER_TEMP:-/tmp}/canopy-fake-gio-launch-fixture}"
 
+# Fail loudly on a relative/missing REPO or OUTPUT_DIR. A relative REPO
+# (e.g. REPO=$(pwd) evaluated in another shell form) previously printed
+# STAGE 1, ran zero cases and exited 0 -- silent green on no evidence.
+# Valid-absolute invocations are byte-identical: this guard exits before
+# any output in the bad cases and is inert otherwise.
+is_absolute_path() {
+  case "$1" in
+    /*) return 0 ;;
+    [A-Za-z]:[/\\]*) return 0 ;;
+    \\*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+if ! is_absolute_path "$REPO"; then
+  echo "FAIL: REPO must be an absolute path (got: $REPO)" >&2
+  echo "FAIL: REPO-relative paths resolve against the caller cwd, not the fixture; pass an absolute REPO" >&2
+  exit 2
+fi
+if [ ! -d "$REPO" ]; then
+  echo "FAIL: REPO does not exist or is not a directory (got: $REPO)" >&2
+  exit 2
+fi
+if ! git -C "$REPO" rev-parse --git-dir >/dev/null 2>&1; then
+  echo "FAIL: REPO is not a git repository (got: $REPO)" >&2
+  exit 2
+fi
+if ! is_absolute_path "$OUTPUT_DIR"; then
+  echo "FAIL: OUTPUT_DIR must be an absolute path (got: $OUTPUT_DIR)" >&2
+  exit 2
+fi
+
 to_native() {
   if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else printf '%s' "$1"; fi
 }
@@ -137,6 +168,18 @@ LOG_NATIVE="$(to_native "$LOG")"
 echo "STAGE 5: verify all case summaries"
 # Twelve core cases stay twelve because they are twelve; the capability group
 # reports its own count in its own log.
+# Zero-cases guard: never report PASS when no case ran. The greps below fail
+# closed on an empty/missing log, but with set -e and a tee pipe a silent
+# zero-case run could still exit 0; count CASE_PASS lines explicitly.
+TOTAL_CASES=0
+for log in "$OUTPUT_DIR/gio-fixture.log" "$OUTPUT_DIR/gio-capability.log" "$OUTPUT_DIR/gio-fallback.log"; do
+  count="$(grep -c 'CASE_PASS:' "$log" 2>/dev/null || true)"
+  TOTAL_CASES=$((TOTAL_CASES + count))
+done
+if [ "$TOTAL_CASES" -eq 0 ]; then
+  echo "FAIL: zero cases ran (CASE_PASS count=0 across fixture/capability/fallback logs under $OUTPUT_DIR); refusing silent PASS" >&2
+  exit 1
+fi
 grep -q 'SUMMARY: cases=12 result=ALL_PASS' "$OUTPUT_DIR/gio-fixture.log"
 grep -q 'SUMMARY: cases=4 result=ALL_PASS' "$OUTPUT_DIR/gio-capability.log"
 grep -q 'SUMMARY: cases=1 result=ALL_PASS' "$OUTPUT_DIR/gio-fallback.log"

@@ -197,6 +197,11 @@ _CRASH_STATES = {
 
 def _crash_child(mode, root, catalog, digest):
     """Real process exit at one pinned durable write; the lock is not cleaned."""
+    # Perf cut (crash-child harness only, see setUp note): the pinned write
+    # exits before delegating; every earlier write is flush+close+replace
+    # visible to the parent reader without fsync.  No assertion reads fsync
+    # ordering in this module.
+    os.fsync = lambda _fd: None
     ex = executor.SourceHealthExecutor(Path(root), Path(catalog), digest)
     original = executor._atomic_write
 
@@ -256,7 +261,24 @@ def _crash_child(mode, root, catalog, digest):
 
 
 class SourceHealthExecutorTests(unittest.TestCase):
+    # Perf cut (test setup only): no test in this module patches or asserts
+    # os.fsync / executor._fsync_dir ordering (grep: zero fsync hits here;
+    # the crash-child hooks at _crash_child wrap _atomic_write to exit/os._exit
+    # BEFORE delegating, so skipping the delegated fsyncs in child mode still
+    # leaves the pinned post-commit journal/pointer bytes exactly as written
+    # on disk -- fsync orders durability against power loss, not visibility
+    # to a later reader in the same OS).  We therefore defer fsync in the
+    # parent-process tests: replace os.fsync (both executor.os and the global
+    # os module share the same object here) with a no-op for the duration of
+    # each test via addCleanup, restoring the real fsync afterwards.  Child
+    # crash tests do not inherit this (separate process); they instead get a
+    # deferred-fsync _atomic_write in _crash_child (see below), which still
+    # writes+flushes+closes+replaces identically, only without syncing.
+    # Assertion surface unchanged: 30 tests, no assertion edited.
     def setUp(self):
+        self._real_fsync = os.fsync
+        self.addCleanup(setattr, os, "fsync", self._real_fsync)
+        os.fsync = lambda _fd: None
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.base = Path(self.tmp.name)

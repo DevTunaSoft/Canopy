@@ -10,7 +10,7 @@ Seams (see ``SEAM_MODULES``):
 
 * registry -> launcher catalogue          (ran)
 * preferences store -> settings panel     (ran)
-* notification rows -> panel model        (skipped if the module is absent)
+* notification rows -> panel model        (ran)
 * dock pin order -> dock presentation     (ran)
 * window contract -> dock active window   (skipped: no bridge at this head)
 * window contract EWMH allowlist          (ran)
@@ -43,7 +43,9 @@ from canopy_features.launcher import catalog_search
 from canopy_features.launcher import desktop_entry_parser
 from canopy_features.launcher import launcher_catalog_ingest
 from canopy_features.notifications import center_badge
+from canopy_features.notifications import dismissal_store
 from canopy_features.notifications import host_snapshot_producer
+from canopy_features.notifications import panel_model
 from canopy_features.settings import preferences_store
 from canopy_features.settings import shell_pack_selection
 from canopy_features.windows import native_window_management
@@ -70,7 +72,11 @@ SEAM_WINDOW_EWMH, SEAM_PACK_STATUS, SEAM_NOTIFICATION_BADGE, SEAM_LAUNCHER_CHAIN
 SEAM_MODULES = {
     SEAM_REGISTRY: ("canopy_core.registry", "canopy_core.shell_host"),
     SEAM_PREFERENCES: ("canopy_features.settings.preferences_store",),
-    SEAM_NOTIFICATION_PANEL: ("canopy_features.notifications.panel_model",),
+    SEAM_NOTIFICATION_PANEL: (
+        "canopy_features.notifications.host_snapshot_producer",
+        "canopy_features.notifications.panel_model",
+        "canopy_features.notifications.dismissal_store",
+    ),
     SEAM_DOCK_PINS: (
         "canopy_features.dock.dock_pin_persistence",
         "canopy_features.dock.dock_pinned_items",
@@ -316,12 +322,101 @@ class ShellCompositionTests(unittest.TestCase):
     # -- seam 3 ---------------------------------------------------------
     def test_03_notification_rows_to_panel_model(self):
         self._require(SEAM_NOTIFICATION_PANEL)
-        # The module appeared after this test's head; do not guess its API.
-        # Record the honest reason instead of a false pass.
-        self._skip(
-            SEAM_NOTIFICATION_PANEL,
-            "notification panel model is importable but its row/dismissal API "
-            "postdates this composition test; seam not exercised here")
+        tmp = tempfile.TemporaryDirectory(prefix="canopy-c100-notifications-")
+        self.addCleanup(tmp.cleanup)
+        store_path = Path(tmp.name) / "dismissals.json"
+
+        producer = host_snapshot_producer.HostSnapshotProducer()
+        self.addCleanup(producer.close)
+        producer.publish("app.catalog.changed", {"item_count": 3})
+        producer.publish("session.state.changed", {"state": "active"})
+        snapshot = producer.snapshot()
+        producer.close()
+        self.assertEqual(
+            len(snapshot.records), 2,
+            self._msg("canopy_features.notifications.host_snapshot_producer",
+                      "each delivered host event must become exactly one row"))
+
+        store = dismissal_store.DismissalStore(store_path)
+        self.assertEqual(
+            store.status, dismissal_store.STATUS_MISSING,
+            self._msg("canopy_features.notifications.dismissal_store",
+                      "a fresh durable store must start missing, not corrupt"))
+        model = panel_model.NotificationPanelModel(store)
+        view = model.render(snapshot)
+        self.assertEqual(
+            view.status, panel_model.STATUS_OK,
+            self._msg("canopy_features.notifications.panel_model",
+                      "a healthy durable store must yield an ok panel view"))
+        self.assertEqual(
+            view.degraded, False,
+            self._msg("canopy_features.notifications.panel_model",
+                      "a healthy durable store must not degrade the panel"))
+        self.assertEqual(
+            tuple(row.identity for row in view.rows),
+            tuple(panel_model.panel_identity(record.id)
+                  for record in snapshot.records),
+            self._msg("canopy_features.notifications.panel_model",
+                      "panel identities must be the canonical ids of the rows"))
+        self.assertEqual(
+            tuple(dismissal_store.notification_identity(record.id)
+                  for record in snapshot.records),
+            tuple(row.identity for row in view.rows),
+            self._msg("canopy_features.notifications.dismissal_store",
+                      "the store identity adapter must agree with the panel"))
+        self.assertEqual(
+            tuple(row.summary for row in view.rows),
+            tuple(record.title for record in snapshot.records),
+            self._msg("canopy_features.notifications.panel_model",
+                      "panel summaries must render the produced row titles"))
+        self.assertEqual(
+            tuple(row.dismiss_available for row in view.rows), (True, True),
+            self._msg("canopy_features.notifications.panel_model",
+                      "every produced row must offer dismissal on a healthy store"))
+        self.assertEqual(
+            tuple(row.reason for row in view.rows),
+            (panel_model.REASON_NONE, panel_model.REASON_NONE),
+            self._msg("canopy_features.notifications.panel_model",
+                      "no produced row may carry a dismissal refusal reason"))
+
+        dismissed_identity = view.rows[0].identity
+        self.assertEqual(
+            model.dismiss(dismissed_identity), True,
+            self._msg("canopy_features.notifications.panel_model",
+                      "dismissing a rendered row must persist through the store"))
+        self.assertEqual(
+            store.is_dismissed(dismissed_identity), True,
+            self._msg("canopy_features.notifications.dismissal_store",
+                      "the durable store must remember the dismissal"))
+        self.assertEqual(
+            store.status, dismissal_store.STATUS_OK,
+            self._msg("canopy_features.notifications.dismissal_store",
+                      "the store must report ok after a persisted dismissal"))
+        after = model.render(snapshot)
+        self.assertEqual(
+            tuple(row.identity for row in after.rows),
+            (view.rows[1].identity,),
+            self._msg("canopy_features.notifications.panel_model",
+                      "the dismissed row must disappear on the next render"))
+        self.assertEqual(
+            store.unmatched_count(
+                {row.identity for row in view.rows}), 0,
+            self._msg("canopy_features.notifications.dismissal_store",
+                      "every remembered dismissal must be claimed by a live row"))
+
+        reopened = dismissal_store.DismissalStore(store_path)
+        self.assertEqual(
+            reopened.is_dismissed(dismissed_identity), True,
+            self._msg("canopy_features.notifications.dismissal_store",
+                      "a reopened store must remember the dismissal from disk"))
+        reopened_view = panel_model.NotificationPanelModel(reopened).render(
+            snapshot)
+        self.assertEqual(
+            tuple(row.identity for row in reopened_view.rows),
+            (view.rows[1].identity,),
+            self._msg("canopy_features.notifications.panel_model",
+                      "a panel reopened from disk must keep the row dismissed"))
+        self._done(SEAM_NOTIFICATION_PANEL)
 
     # -- seam 4 ---------------------------------------------------------
     def test_04_dock_pin_order_to_presentation(self):

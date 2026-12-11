@@ -6,12 +6,18 @@ not a real launch, Mint guest or visual result.
 import json
 import os
 import shutil
-import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 
 from tools.qa import fake_gio_evidence_gate as gate
+
+try:  # direct execution: tests/ is sys.path[0], tests is not importable
+    from tests.qt_toolchain_support import qt_toolchain
+    from tests.test_c100_subprocess_bounds import run_bounded
+except ImportError:  # pragma: no cover - only the direct-script path
+    from qt_toolchain_support import qt_toolchain
+    from test_c100_subprocess_bounds import run_bounded
 
 
 def fixture_log():
@@ -165,10 +171,15 @@ class RunFixturePathGuardTests(unittest.TestCase):
         env["TIP"] = "HEAD"
         env["OUTPUT_DIR"] = (str(output_dir) if output_dir is not None
                              else str(Path(self.tmp.name) / "out"))
-        return subprocess.run(
-            ["bash", str(RUN_FIXTURE)], cwd=str(self.outside),
-            env=env, capture_output=True, text=True,
-            timeout=self.GUARD_TIMEOUT if timeout is None else timeout)
+        # bash spawns the fixture's cmake/ninja/compiler tree, so a direct
+        # subprocess.run(timeout=) would kill only bash and leave the tree
+        # holding the pipes (tests/test_c100_subprocess_tree_bound.py);
+        # run_bounded kills the tree and returns the same CompletedProcess
+        # shape (returncode/stdout/stderr) these tests assert on.
+        return run_bounded(
+            ["bash", str(RUN_FIXTURE)],
+            timeout=self.GUARD_TIMEOUT if timeout is None else timeout,
+            cwd=str(self.outside), env=env)
 
     def test_relative_repo_fails_loudly(self):
         for repo in (".", "wt-fixtureguard3", "./nonexistent"):
@@ -200,6 +211,25 @@ class RunFixturePathGuardTests(unittest.TestCase):
         # onlyone.sh; FULL_FIXTURE_TIMEOUT covers it with headroom).
         if not (REPO_ROOT / ".git").exists():
             self.skipTest("not a git checkout")
+        # Missing toolchain -> skip with a stated reason (the sibling Qt
+        # gate shape: qt_toolchain() -> None -> SkipTest). The foundation
+        # full-suite job (.github/workflows/foundation.yml) installs no
+        # cmake/ninja/Qt6, so the full fixture cannot configure there; the
+        # dedicated fixture workflow (classic-launch-fixture.yml) installs
+        # them and runs run_fixture.sh directly. A present toolchain runs
+        # the test and any build failure fails below naming the artifact.
+        missing = [name for name in ("cmake", "ninja")
+                   if shutil.which(name) is None]
+        if qt_toolchain(require_qmake=True) is None:
+            missing.append("Qt 6 (qmake6 and its g++)")
+        if missing:
+            self.skipTest(
+                "fake-GIO fixture toolchain absent here (missing: %s): "
+                "the full fixture needs cmake+ninja+Qt6 to configure and "
+                "build; the foundation full-suite job installs no fixture "
+                "toolchain (classic-launch-fixture.yml runs the fixture "
+                "directly)"
+                % ", ".join(missing))
         completed = self._invoke(str(REPO_ROOT),
                                    timeout=self.FULL_FIXTURE_TIMEOUT)
         output = completed.stdout + completed.stderr

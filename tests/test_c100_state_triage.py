@@ -65,10 +65,10 @@ class CensusTests(unittest.TestCase):
         self.assertEqual(verdict.rule_id, rule_id, state_id)
 
     def test_census_counts_are_the_remeasured_totals(self):
-        self.assertEqual(self.census.total, 523)
+        self.assertEqual(self.census.total, 522)
         self.assertEqual(
             {bucket: self.census.by_bucket.get(bucket, 0) for bucket in st.BUCKETS},
-            {st.OVER: 497, st.GAP: 21, st.FAC: 5},
+            {st.OVER: 497, st.GAP: 20, st.FAC: 5},
         )
 
     def test_rule_census_is_disjoint_and_totals_the_missing_count(self):
@@ -156,8 +156,8 @@ class CensusTests(unittest.TestCase):
         self.assertEqual(self.matrix.total, 1280)
         self.assertEqual(self.matrix.reachable, 524)
         self.assertEqual(self.matrix.impossible, 756)
-        self.assertEqual(self.matrix.covered, 1)
-        self.assertEqual(self.matrix.missing, 523)
+        self.assertEqual(self.matrix.covered, 2)
+        self.assertEqual(self.matrix.missing, 522)
 
 
 class SourceTests(unittest.TestCase):
@@ -194,7 +194,7 @@ class SourceTests(unittest.TestCase):
             code = st.main(["--format", "json"])
         self.assertEqual(code, 0)
         document = json.loads(out.getvalue())
-        self.assertEqual(document["buckets"]["total"], 523)
+        self.assertEqual(document["buckets"]["total"], 522)
         self.assertEqual(document["buckets"][st.OVER], 497)
         self.assertEqual(document["buckets"][st.FAC], 5)
 

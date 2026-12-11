@@ -336,8 +336,10 @@ MAIN_CPP_SHA256 = {
     # opener handback moved guarded regions of QuickControlsOverlay.qml and
     # main.cpp while their behaviour contracts were re-proven by parity and
     # structure tests
+    # Pin refreshed by tools/qa/pin_refresh.py: merged trunk into #1046
+    # reclaim; pin recompute for merged sources
     "prototype/classic/main.cpp":
-        "2c35ce698b17e202a200be7d66f0875c4045b3fe052d96005ed01615beeb7e59",
+        "18f70c470af19db52011144484451a4fc918757ac7e9e2fdc2a812bb8e6a0d76",
 }
 MAIN_CPP_GIT_BLOB_SHA1 = {
     # Pin refreshed by tools/qa/pin_refresh.py: the integration head rewrote
@@ -448,7 +450,9 @@ MAIN_CPP_GIT_BLOB_SHA1 = {
     # opener handback moved guarded regions of QuickControlsOverlay.qml and
     # main.cpp while their behaviour contracts were re-proven by parity and
     # structure tests
-    "prototype/classic/main.cpp": "959dc0eb976a022605a96d9ac021b6c39331bfaf",
+    # Pin refreshed by tools/qa/pin_refresh.py: merged trunk into #1046
+    # reclaim; pin recompute for merged sources
+    "prototype/classic/main.cpp": "5aea20db23c7f9c7c0fc31f2c0f43f8d13b13862",
 }
 
 

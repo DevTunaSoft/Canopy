@@ -287,6 +287,8 @@ MERGED_SHA256 = {
     # opener handback moved guarded regions of QuickControlsOverlay.qml and
     # main.cpp while their behaviour contracts were re-proven by parity and
     # structure tests
+    # Pin refreshed by tools/qa/pin_refresh.py: merged trunk into #1046
+    # reclaim; pin recompute for merged sources
     "prototype/classic/main.cpp":
         # Pin refreshed for the host row self-test fix: both fixtures now derive
         # their verdict from the fact a row reports (a shared fact-derived
@@ -460,7 +462,7 @@ MERGED_SHA256 = {
         # instead of composing it, which is the whole of this digest's change.
         # Size-gate refusal messages now name the cause (no accept/refuse
         # change); no display-response, geometry, QML or art bytes changed.
-        "2c35ce698b17e202a200be7d66f0875c4045b3fe052d96005ed01615beeb7e59",
+        "18f70c470af19db52011144484451a4fc918757ac7e9e2fdc2a812bb8e6a0d76",
     "tests/test_native_display_contract.py":
         "440118874a8c53a8817d2f161101b97d5e717b1eb1a1e9b6c0f4cd3e15e24432",
     "scratch/native_host_wiring/canonical_vectors.json":

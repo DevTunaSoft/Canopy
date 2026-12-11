@@ -338,8 +338,12 @@ MAIN_CPP_SHA256 = {
     # structure tests
     # Pin refreshed by tools/qa/pin_refresh.py: main.cpp gains the launcher
     # lifecycle self-test; no visual, dock geometry or QML byte changed
+    # Pin refreshed by tools/qa/pin_refresh.py: Merged trunk be34694d
+    # (launcher lifecycle in main.cpp) with branch size-gate refusal split;
+    # main.cpp pins recomputed for merged bytes, no accept/refuse change
+    # beyond split messages.
     "prototype/classic/main.cpp":
-        "82bdddaf8a789b21becb079503233351d579031c571df28638ebdb73575e4387",
+        "5036e33c53de3279cdc6861ec43427881be6d5d54273c7bdf6397976502cce50",
 }
 MAIN_CPP_GIT_BLOB_SHA1 = {
     # Pin refreshed by tools/qa/pin_refresh.py: the integration head rewrote
@@ -452,7 +456,11 @@ MAIN_CPP_GIT_BLOB_SHA1 = {
     # structure tests
     # Pin refreshed by tools/qa/pin_refresh.py: main.cpp gains the launcher
     # lifecycle self-test; no visual, dock geometry or QML byte changed
-    "prototype/classic/main.cpp": "d1d53f77b1e8e0dc8b9c8c4a0bf78478ce6b1009",
+    # Pin refreshed by tools/qa/pin_refresh.py: Merged trunk be34694d
+    # (launcher lifecycle in main.cpp) with branch size-gate refusal split;
+    # main.cpp pins recomputed for merged bytes, no accept/refuse change
+    # beyond split messages.
+    "prototype/classic/main.cpp": "536f794ad167de75612608549eee5f32173e148a",
 }
 
 

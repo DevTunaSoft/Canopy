@@ -30,12 +30,31 @@ Design rules
   read-only store). A fake implements the same five members; no import of the
   concrete store is required.
 
-* **Stable identity.** The host snapshot's ``id`` is the only field the host
-  guarantees to be stable and unique per event, so it is the identity input.
-  :func:`panel_identity` returns a domain-tagged, length-framed SHA-256 hex
-  digest (64 lowercase hex characters) of that id. The digest is what the
-  dismissal store remembers, and it is unchanged across restarts because it
-  depends on nothing but the id. A row whose ``id`` is absent, blank,
+* **Canonical identity.** The host snapshot's ``id`` is the only field the
+  host guarantees to be stable and unique per event, so it is the *only*
+  identity input. :func:`panel_identity` returns a domain-tagged,
+  length-framed SHA-256 hex digest (64 lowercase hex characters) of that id,
+  and that digest is the one identity this codebase derives for a
+  notification. The dismissal store's ``notification_identity`` is a thin
+  adapter over this function, not a second scheme; there is exactly one
+  hashing implementation.
+
+  This derivation was chosen over a digest of the row's text fields because
+  it is the only one the panel can compute at all, and the only one that
+  survives the events the panel actually sees:
+
+  - *Re-delivery.* The host repeats the same event ``id`` for a repeated
+    event, so the digest is unchanged and the dismissal still holds. A
+    content digest would move whenever the sender re-stamped its timestamp.
+  - *A sender text edit.* The id names the event, not its wording; an edited
+    title or body stays the same notification, so it stays dismissed. A
+    content digest would resurrect a row the user already dismissed.
+  - *No sequence number.* The panel holds a snapshot row and no producer
+    ordinal; the id is self-contained. A digest that requires ``sequence``
+    cannot be derived here without asking the panel for state it does not
+    have.
+
+  A row whose ``id`` is absent, blank,
   non-text, oversized or contains a control character has no computable
   identity: it is still rendered, with Dismiss unavailable and the named
   reason ``identity-unavailable``. A row that is not a mapping or a record
@@ -82,6 +101,7 @@ from typing import Protocol
 __all__ = [
     "IDENTITY_DOMAIN",
     "MAX_APP_CHARS",
+    "MAX_ARRIVAL",
     "MAX_BODY_CHARS",
     "MAX_HORIZON_CHARS",
     "MAX_ID_BYTES",
@@ -123,6 +143,10 @@ MAX_APP_CHARS = 64
 MAX_SUMMARY_CHARS = 120
 MAX_BODY_CHARS = 280
 MAX_TOPIC_CHARS = 64
+
+# An arrival time is an epoch second from the transport. The bound is the
+# 2100-01-01 UTC ceiling the QML date formatter can still represent.
+MAX_ARRIVAL = 4_102_444_800
 
 # A prune horizon is either this maximum sequence or one timestamp.
 MAX_SEQUENCE = 2**63 - 1
@@ -210,13 +234,14 @@ class PanelRow:
     summary: str
     body: str
     topic: str
+    arrival: object
     dismiss_available: bool
     reason: str
 
     def as_dict(self):
         return {"identity": self.identity, "app": self.app,
                 "summary": self.summary, "body": self.body,
-                "topic": self.topic,
+                "topic": self.topic, "arrival": self.arrival,
                 "dismiss_available": self.dismiss_available,
                 "reason": self.reason}
 
@@ -244,6 +269,7 @@ class _Candidate:
     summary: str
     body: str
     topic: str
+    arrival: object
     reason: str
 
 
@@ -276,12 +302,20 @@ def _validate_horizon(horizon):
 
 
 def panel_identity(host_id):
-    """Return the stable 64-hex dismissal identity for one host row id.
+    """Return the canonical 64-hex dismissal identity for one host row id.
+
+    This is the single identity derivation in the codebase. The dismissal
+    store, the badge model and any host wiring all key on exactly this value;
+    :func:`canopy_features.notifications.dismissal_store.notification_identity`
+    is an adapter that calls it. Text fields, timestamps and sequence numbers
+    never enter the digest: they are presentation and ordering data, not
+    identity, and folding them in would resurrect a dismissed row after a
+    re-delivery or a sender edit.
 
     ``None`` means the id cannot identify a notification (absent, blank,
-    non-text, oversized, control characters or unencodable). Length-prefixing
-    keeps the encoding injective, so no id value can forge a component
-    boundary.
+    non-text, oversized, control characters or unencodable) and is a refusal,
+    not an alternative digest. Length-prefixing keeps the encoding injective,
+    so no id value can forge a component boundary.
     """
     if type(host_id) is not str or not host_id:
         return None
@@ -341,6 +375,13 @@ def _clean_text(value, limit):
             continue
         kept.append(char)
     return "".join(kept)[:limit]
+
+
+def _arrival(value):
+    """Return a valid epoch-second arrival or ``None``; never raise."""
+    if type(value) is int and 0 <= value <= MAX_ARRIVAL:
+        return value
+    return None
 
 
 def _snapshot_rows(snapshot):
@@ -445,13 +486,21 @@ class NotificationPanelModel:
             if identity is None:
                 reason = (REASON_IDENTITY_UNAVAILABLE if structured
                           else REASON_MALFORMED_ROW)
+            app = _safe_field(row, "app")
+            if type(app) is not str:
+                # The host-event projection historically carried its display
+                # sender in ``source``. A notification record carries it in
+                # ``app``; only fall back when ``app`` is absent, never when a
+                # sender legitimately sent an empty name.
+                app = _safe_field(row, "source")
             candidates.append(_Candidate(
                 identity=identity,
-                app=_clean_text(_safe_field(row, "source"), MAX_APP_CHARS),
+                app=_clean_text(app, MAX_APP_CHARS),
                 summary=_clean_text(_safe_field(row, "title"),
                                     MAX_SUMMARY_CHARS),
                 body=_clean_text(_safe_field(row, "body"), MAX_BODY_CHARS),
                 topic=_clean_text(_safe_field(row, "topic"), MAX_TOPIC_CHARS),
+                arrival=_arrival(_safe_field(row, "arrival")),
                 reason=reason))
 
         probe = self._probe()
@@ -485,6 +534,7 @@ class NotificationPanelModel:
                 summary=candidate.summary,
                 body=candidate.body,
                 topic=candidate.topic,
+                arrival=candidate.arrival,
                 dismiss_available=available,
                 reason=reason))
 

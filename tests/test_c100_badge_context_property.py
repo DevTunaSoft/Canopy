@@ -12,9 +12,20 @@ that Qt converts the seeded ``QVariantMap`` into the JS object the dock reads;
 that needs a compiled run on a host with Qt.
 """
 import re
-import subprocess
 import unittest
 from pathlib import Path
+
+try:  # direct execution: tests/ is sys.path[0], tests is not importable
+    from tests.test_c100_subprocess_bounds import run_required
+except ImportError:  # pragma: no cover - only the direct-script path
+    from test_c100_subprocess_bounds import run_required
+
+# Measured per site over three runs of this module at this tip (2026-12-04,
+# loaded host): the slowest child took 0.50 s, the median child
+# 0.22 s.  The bound is six times the median, never less than twice the
+# slowest observation, rounded up to a 30 s multiple; the per-site table is
+# pinned in tests/test_c100_subprocess_bounds.py (MEASUREMENTS).
+CHILD_TIMEOUT_SECONDS = 30
 
 ROOT = Path(__file__).resolve().parents[1]
 CLASSIC = ROOT / "prototype" / "classic"
@@ -23,8 +34,10 @@ MAIN_QML = (CLASSIC / "Main.qml").read_text(encoding="utf-8")
 
 PROPERTY = "canopyNotificationBadges"
 # The dock's own read guard (prototype/classic/Main.qml, PR #971), verbatim.
-CONSUMER_GUARD = 'typeof canopyNotificationBadges !== "undefined"'
-FRAMING_REVIEW = "canopyIconFramingReview"
+CONSUMER_GUARD, FRAMING_REVIEW = (
+    'typeof canopyNotificationBadges !== "undefined"',
+    "canopyIconFramingReview",
+)
 
 REGISTRATION = re.compile(
     r'engine\.rootContext\(\)->setContextProperty\(\s*'
@@ -58,8 +71,10 @@ class BadgeContextPropertyTests(unittest.TestCase):
             "with its QVariantMap value inline")
 
     def test_initial_view_is_absent_with_an_empty_counts_map(self):
-        declaration = _offset(MAIN_CPP, "QVariantMap notificationBadges;")
-        registration = _offset(MAIN_CPP, "canopyNotificationBadges")
+        declaration, registration = (
+            _offset(MAIN_CPP, "QVariantMap notificationBadges;"),
+            _offset(MAIN_CPP, "canopyNotificationBadges"),
+        )
         block = MAIN_CPP[declaration:registration]
         self.assertLess(declaration, registration)
         # Exactly two keys, in order: status, then counts.
@@ -83,8 +98,10 @@ class BadgeContextPropertyTests(unittest.TestCase):
         self.assertIn("QVariant::fromValue(notificationBadges)",
                       self.match.group("value").replace("\n", " "))
         # Published before the QML root loads, so the first binding sees it.
-        registration = _offset(MAIN_CPP, "canopyNotificationBadges")
-        load = _offset(MAIN_CPP, "engine.load(QUrl(")
+        registration, load = (
+            _offset(MAIN_CPP, "canopyNotificationBadges"),
+            _offset(MAIN_CPP, "engine.load(QUrl("),
+        )
         self.assertLess(registration, load)
         self.assertIn('qrc:/Canopy/Classic/Main.qml', MAIN_CPP[load:load + 200])
 
@@ -106,9 +123,11 @@ class BadgeContextPropertyTests(unittest.TestCase):
             self.assertNotIn("canopyNotificationBadgeView", MAIN_QML)
 
     def test_registration_shares_the_setup_path_with_framing_review(self):
-        main_start = _offset(MAIN_CPP, "\nint main(")
-        framing = _offset(MAIN_CPP, 'QStringLiteral("canopyIconFramingReview")')
-        badge = _offset(MAIN_CPP, "canopyNotificationBadges")
+        main_start, framing, badge = (
+            _offset(MAIN_CPP, "\nint main("),
+            _offset(MAIN_CPP, 'QStringLiteral("canopyIconFramingReview")'),
+            _offset(MAIN_CPP, "canopyNotificationBadges"),
+        )
         self.assertGreater(framing, main_start)
         self.assertGreater(badge, main_start)
         # No top-level function boundary between them: both live in main().
@@ -143,16 +162,20 @@ class QmlUntouchedTests(unittest.TestCase):
 
     def test_working_tree_has_no_qml_changes(self):
         try:
-            inside = subprocess.run(
+            probe = run_required(
                 ["git", "-C", str(ROOT), "rev-parse", "--is-inside-work-tree"],
-                capture_output=True, text=True, check=True).stdout.strip()
-        except (OSError, subprocess.CalledProcessError):
+                CHILD_TIMEOUT_SECONDS, label="git rev-parse --is-inside-work-tree")
+        except OSError:
             self.skipTest("no git metadata in this checkout")
-        self.assertEqual(inside, "true")
-        changed = subprocess.run(
+        if probe.returncode != 0:
+            self.skipTest("no git metadata in this checkout")
+        self.assertEqual(probe.stdout.strip(), "true")
+        status = run_required(
             ["git", "-C", str(ROOT), "status", "--porcelain", "--", "*.qml"],
-            capture_output=True, text=True, check=True).stdout.strip()
-        self.assertEqual(changed, "", "this change must not touch any QML file")
+            CHILD_TIMEOUT_SECONDS, label="git status --porcelain -- *.qml")
+        self.assertEqual(status.returncode, 0, status.stderr)
+        self.assertEqual(status.stdout.strip(), "",
+                         "this change must not touch any QML file")
 
 
 if __name__ == "__main__":

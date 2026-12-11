@@ -133,6 +133,15 @@ to_native() {
 mkdir -p "$BUILD_DIR"
 BUILD_DIR=$(cd -- "$BUILD_DIR" && pwd)
 
+# Native MSYS2 compilers inherit the POSIX /tmp path as TMP/TEMP in some
+# launchers and then fall back to C:\WINDOWS for scratch files (permission
+# denied). Pin all three to a writable native path for this run.
+if [ "$IS_WINDOWS" -eq 1 ]; then
+    mkdir -p "$ARTIFACTS/tmp"
+    CANOPY_TMP=$(to_native "$ARTIFACTS/tmp")
+    export TMPDIR="$CANOPY_TMP" TMP="$CANOPY_TMP" TEMP="$CANOPY_TMP"
+fi
+
 # A shared build lock serialises configure/build on a developer machine where
 # several agents use the same checkout. CI has one job per runner, so the lock
 # is opt-in there; on Windows/MSYS it defaults on, matching the shared
@@ -228,23 +237,48 @@ if ! grep -q '^Qt6Test_DIR:' "$BUILD_DIR/CMakeCache.txt" 2>/dev/null; then
     exit 0
 fi
 
+# ---------------------------------------------------------------------------
+# Rust launch table: only when the configure actually turned it on. Reading the
+# cache instead of assuming ON means a -DCANOPY_RUST_LAUNCH=OFF tree asks ctest
+# for tests it never registered, which ctest would report as "No tests were
+# found" and this script would fail on - the safe direction.
+# ---------------------------------------------------------------------------
+RUST_BUILD_TARGETS=""
+RUST_BIN_TESTS=""
+RUST_CTEST_NAMES=""
+if grep -qx 'CANOPY_RUST_LAUNCH:BOOL=ON' "$BUILD_DIR/CMakeCache.txt"; then
+    RUST_BIN_TESTS="canopy-rust-launch-probe canopy-rust-launch-table-probe canopy-rust-launch-activation-probe canopy-rust-launch-refusal-probe"
+    RUST_BUILD_TARGETS=$RUST_BIN_TESTS
+    # The two crate tests run `cargo test` through CTest: the crates are their
+    # own workspace roots, so the Rust workflow's `cargo test --workspace`
+    # cannot reach them and this gate is the only thing that executes them.
+    RUST_CTEST_NAMES="$RUST_BIN_TESTS canopy-rust-launch-crate-tests canopy-rust-launch-capi-crate-tests"
+    note "RUST_LAUNCH: CANOPY_RUST_LAUNCH=ON; building the four probes and running both crates' cargo tests"
+else
+    note "RUST_LAUNCH: CANOPY_RUST_LAUNCH=OFF in CMakeCache.txt; the launch table, its probes and its crate tests are not configured"
+fi
+
 if [ "$DO_BUILD" -eq 1 ]; then
     # Named targets, not "build everything": an unknown target fails the run, so
     # a Qt6Test-less configure cannot masquerade as a build with no tests.
-    note "BUILD: canopy-safe-uri-open-test canopy-single-instance-test"
+    note "BUILD: canopy-safe-uri-open-test canopy-single-instance-test canopy-dock-refusal-text-test canopy-file-manager-backend-test canopy-classic-spike ${RUST_BUILD_TARGETS}"
     cmake --build "$CMAKE_BUILD" --target canopy-safe-uri-open-test \
-        canopy-single-instance-test --parallel "$JOBS"
+        canopy-single-instance-test canopy-dock-refusal-text-test \
+        canopy-file-manager-backend-test $RUST_BUILD_TARGETS \
+        canopy-classic-spike --parallel "$JOBS"
 else
     note "BUILD: skipped (--no-build), verifying the existing binaries are not stale"
 fi
 
-QTESTS=(canopy-safe-uri-open-test canopy-single-instance-test)
-for test_name in "${QTESTS[@]}"; do
+QTESTS=(canopy-safe-uri-open-test canopy-single-instance-test \
+        canopy-dock-refusal-text-test canopy-file-manager-backend-test)
+# The Rust probes are binaries too, so --no-build must not hide a stale one.
+for test_name in "${QTESTS[@]}" $RUST_BIN_TESTS; do
     exe="$BUILD_DIR/$test_name"
     [ -f "$exe" ] || exe="$BUILD_DIR/$test_name.exe"
     [ -f "$exe" ] || die "expected binary $test_name was not produced in $BUILD_DIR"
     # --no-build must not hide a stale binary: compare against every input that
-    # can change these two targets.
+    # can change these targets.
     for input in \
         "$SOURCE_ROOT/prototype/classic/CMakeLists.txt" \
         "$SOURCE_ROOT/prototype/classic/SafeUriOpen.cpp" \
@@ -252,24 +286,53 @@ for test_name in "${QTESTS[@]}"; do
         "$SOURCE_ROOT/prototype/classic/SafeUriOpenTest.cpp" \
         "$SOURCE_ROOT/prototype/classic/SystemAppLauncher.cpp" \
         "$SOURCE_ROOT/prototype/classic/SystemAppLauncher.h" \
+        "$SOURCE_ROOT/prototype/classic/DockRefusalText.cpp" \
+        "$SOURCE_ROOT/prototype/classic/DockRefusalText.h" \
+        "$SOURCE_ROOT/prototype/classic/tests/DockRefusalTextTest.cpp" \
         "$SOURCE_ROOT/prototype/classic/SingleInstanceGuard.cpp" \
         "$SOURCE_ROOT/prototype/classic/SingleInstanceGuard.h" \
-        "$SOURCE_ROOT/prototype/classic/tests/SingleInstanceGuardTest.cpp"; do
+        "$SOURCE_ROOT/prototype/classic/tests/SingleInstanceGuardTest.cpp" \
+        "$SOURCE_ROOT/prototype/classic/tests/RustLaunchProbe.cpp" \
+        "$SOURCE_ROOT/prototype/classic/tests/RustLaunchTableProbe.cpp" \
+        "$SOURCE_ROOT/prototype/classic/tests/DockActivationProbe.cpp" \
+        "$SOURCE_ROOT/prototype/classic/tests/LaunchRefusalProbe.cpp" \
+        "$SOURCE_ROOT/prototype/classic/DockLaunchRefusal.cpp" \
+        "$SOURCE_ROOT/prototype/classic/DockLaunchRefusal.h" \
+        "$SOURCE_ROOT/prototype/classic/SystemAppLauncherRefusalMirror.cpp" \
+        "$SOURCE_ROOT/prototype/classic/SystemAppLauncherRefusalMirror.h"; do
         if [ -f "$input" ] && [ "$input" -nt "$exe" ]; then
             die "$test_name is older than $input; rerun without --no-build"
         fi
     done
 done
 
+# The offscreen interaction self-tests run the real compiled shell, so it is a
+# gate input too. --no-build may not hide an older binary.
+CLASSIC_EXE="$BUILD_DIR/canopy-classic-spike"
+[ -f "$CLASSIC_EXE" ] || CLASSIC_EXE="$CLASSIC_EXE.exe"
+[ -f "$CLASSIC_EXE" ] || die "expected binary canopy-classic-spike was not produced in $BUILD_DIR"
+if [ "$DO_BUILD" -eq 0 ]; then
+    newer=$(find "$SOURCE_ROOT/prototype/classic" -maxdepth 1 \
+        \( -name '*.qml' -o -name '*.cpp' -o -name '*.h' \) \
+        -newer "$CLASSIC_EXE" -print -quit)
+    [ -z "$newer" ] || die "canopy-classic-spike is older than $newer; rerun without --no-build"
+fi
+
 CTEST_LOG="$ARTIFACTS/ctest.log"
 CTEST_JUNIT="$ARTIFACTS/ctest-junit.xml"
 JUNIT_ARG=$(to_native "$CTEST_JUNIT")
 rm -f "$CTEST_JUNIT"
 
-note "CTEST: canopy-safe-uri-open-test, canopy_single_instance_guard"
+CTEST_PATTERN="^(canopy-safe-uri-open-test|canopy_single_instance_guard|canopy-dock-refusal-text-test|canopy-file-manager-backend-test"
+if [ -n "$RUST_CTEST_NAMES" ]; then
+    CTEST_PATTERN="$CTEST_PATTERN|$(printf '%s' "$RUST_CTEST_NAMES" | tr ' ' '|')"
+fi
+CTEST_PATTERN="$CTEST_PATTERN)\$"
+
+note "CTEST: $CTEST_PATTERN"
 ctest_rc=0
 ( cd "$BUILD_DIR" && ctest -V \
-    -R '^(canopy-safe-uri-open-test|canopy_single_instance_guard)$' \
+    -R "$CTEST_PATTERN" \
     --output-junit "$JUNIT_ARG" ) >"$CTEST_LOG" 2>&1 || ctest_rc=$?
 cat "$CTEST_LOG"
 
@@ -278,8 +341,10 @@ if [ ! -f "$CTEST_JUNIT" ]; then
     die "ctest exited $ctest_rc and wrote no junit report; see $CTEST_LOG"
 fi
 
-# ctest names, not binary names: the guard is that both registered tests ran.
-CTEST_NAMES=(canopy-safe-uri-open-test canopy_single_instance_guard)
+# ctest names, not binary names: the guard is that every registered test ran.
+CTEST_NAMES=(canopy-safe-uri-open-test canopy_single_instance_guard \
+             canopy-dock-refusal-text-test canopy-file-manager-backend-test \
+             $RUST_CTEST_NAMES)
 python3 - "$JUNIT_ARG" "${CTEST_NAMES[@]}" \
     <<'PY' || die "ctest results did not satisfy the gate (see $CTEST_LOG)"
 import sys
@@ -337,6 +402,60 @@ if [ "$ctest_rc" -ne 0 ]; then
     record "| ctest process | FAIL (exit $ctest_rc) |"
     die "ctest exited $ctest_rc; see $CTEST_LOG"
 fi
+
+# ---------------------------------------------------------------------------
+# Offscreen interaction contracts: overlay exclusivity/Escape/focus and menu
+# ACTS-or-DISCLOSES classification. These execute the compiled QML scene, not
+# source text. Each run is capped at 10 seconds and prints one bounded report.
+# ---------------------------------------------------------------------------
+run_interaction_selftest() {
+    local name=$1
+    local flag=$2
+    local marker=$3
+    local log="$ARTIFACTS/$flag.log"
+    local rc=0
+    if have timeout; then
+        QT_QPA_PLATFORM=offscreen QT_LOGGING_TO_CONSOLE=1 \
+        QT_FORCE_STDERR_LOGGING=1 \
+        CANOPY_SINGLE_INSTANCE_LOCK="$ARTIFACTS/$flag.lock" \
+            timeout 10 "$CLASSIC_EXE" "$flag" >"$log" 2>&1 || rc=$?
+    else
+        QT_QPA_PLATFORM=offscreen QT_LOGGING_TO_CONSOLE=1 \
+        QT_FORCE_STDERR_LOGGING=1 \
+        CANOPY_SINGLE_INSTANCE_LOCK="$ARTIFACTS/$flag.lock" \
+            "$CLASSIC_EXE" "$flag" >"$log" 2>&1 || rc=$?
+    fi
+    # Keep the CI log bounded even if a platform emits extra warnings.
+    tail -n 60 "$log"
+    if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then
+        record "| $name | FAIL (exceeded 10s) |"
+        die "$name exceeded its 10 second bound"
+    fi
+    if [ "$rc" -ne 0 ]; then
+        record "| $name | FAIL (exit $rc) |"
+        die "$name failed; see $log"
+    fi
+    if grep -q "${marker}_FAIL:" "$log"; then
+        record "| $name | FAIL (reported violation) |"
+        die "$name reported a violation but exited 0; see $log"
+    fi
+    if ! grep -q "${marker}_DONE: checks=[0-9][0-9]* failures=0" "$log"; then
+        record "| $name | FAIL (no complete report) |"
+        die "$name did not print a complete ${marker}_DONE report; see $log"
+    fi
+    local assertions
+    assertions=$(grep -c "${marker}_PASS:" "$log" || true)
+    [ "${assertions:-0}" -gt 0 ] \
+        || { record "| $name | FAIL (zero assertions) |"; \
+             die "$name printed no PASS assertions"; }
+    record "| $name | PASS ($assertions assertions) |"
+    note "$marker: PASS ($assertions assertions in $log)"
+}
+
+run_interaction_selftest "Overlay interaction contract" \
+    --self-test-overlays SELFTEST_OVERLAYS
+run_interaction_selftest "Menu classification contract" \
+    --self-test-menus SELFTEST_MENUS
 
 # A QTest binary that runs zero cases still exits 0. On hosts where ctest
 # relays the child's stdout (Linux CI, the gate that matters) require one

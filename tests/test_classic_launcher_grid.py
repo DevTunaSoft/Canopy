@@ -20,12 +20,21 @@ import tempfile
 import time
 import unittest
 
+try:  # direct execution: tests/ is sys.path[0], tests is not importable
+    from tests.test_c100_subprocess_bounds import run_required
+except ImportError:  # pragma: no cover - only the direct-script path
+    from test_c100_subprocess_bounds import run_required
+from tests.compiled_probe_cache import cached_build
+from tests.qt_toolchain_support import build_failure_report, toolchain_env
+from tests.qt_toolchain_support import qt_toolchain as _toolchain
+
 ROOT = Path(__file__).resolve().parents[1]
 CLASSIC = ROOT / "prototype" / "classic"
-LAUNCHER = CLASSIC / "LauncherOverlay.qml"
-NOTIFICATIONS = CLASSIC / "NotificationCenter.qml"
-
-DISCLOSURE = "Unavailable — no host notification source"
+LAUNCHER, NOTIFICATIONS, DISCLOSURE = (
+    CLASSIC / "LauncherOverlay.qml",
+    CLASSIC / "NotificationCenter.qml",
+    "Unavailable — no host notification source",
+)
 # Owner-approved launcher palette; a new literal here means new visual identity.
 APPROVED_COLORS = {
     "#263a4f", "#2b3e52", "#2c4055", "#5687b3", "#5c8fb8", "#657b90",
@@ -40,8 +49,7 @@ def read(path: Path) -> str:
 def function_body(source: str, header: str) -> str:
     """Return the balanced-brace body of a QML function, or fail closed."""
     start = source.index(header)
-    brace = source.index("{", start)
-    depth = 0
+    brace, depth = source.index("{", start), 0
     for index in range(brace, len(source)):
         if source[index] == "{":
             depth += 1
@@ -106,14 +114,26 @@ class LauncherGridSourceTests(unittest.TestCase):
 
     def test_notification_status_line_is_rendered_once(self):
         text = read(NOTIFICATIONS)
-        # One disclosure owns the unavailable sentence, and one state line is
-        # visible per state, so no two sentences can say the same thing at once.
+        # One disclosure owns the unavailable sentence, and exactly one state
+        # line is drawn per state: the caption for a filled list, the empty box
+        # when nothing was delivered, the card when everything is dismissed.
+        # The caption used to be drawn for all-dismissed as well, where it
+        # repeated the card's sentence verbatim in a second live item.
         self.assertEqual(text.count("text: notificationCenter.emptyMessage()"), 1)
         self.assertIn("visible: text !== \"\"", text)
         self.assertEqual(text.count("canopyNotificationEmptyStateLine"), 1)
+        self.assertEqual(text.count("canopyNotificationAllDismissedLine"), 1)
         self.assertEqual(
             text.count("visible: notificationCenter.notificationState === \"empty\""), 1)
-        self.assertIn(
+        self.assertEqual(
+            text.count("visible: notificationCenter.notificationState "
+                       "=== \"all-dismissed\""), 1)
+        # The two live items drawn for a filled list: the list itself and the
+        # caption that counts it.  Nothing else is visible in that state.
+        self.assertEqual(
+            text.count("visible: notificationCenter.notificationState "
+                       "=== \"has-items\""), 2)
+        self.assertNotIn(
             "visible: notificationCenter.notificationState !== \"empty\"", text)
         # The three state sentences are declared once each, by the model,
         # never duplicated as literals in the layout.
@@ -323,41 +343,6 @@ int main(int argc, char **argv) {
 
 
 
-def _toolchain():
-    """Return (g++, include dir, lib dir) or None when Qt 6 is absent."""
-    gpp = os.environ.get("CANOPY_QT_GPP")
-    if not gpp:
-        for candidate in (shutil.which("g++"), "C:/msys64/ucrt64/bin/g++.exe",
-                          "/usr/bin/g++"):
-            if candidate and Path(candidate).is_file():
-                gpp = candidate
-                break
-    if not gpp or not Path(gpp).is_file():
-        return None
-    qmake = os.environ.get("CANOPY_QT_QMAKE")
-    if not qmake:
-        for candidate in (shutil.which("qmake6"),
-                          "C:/msys64/ucrt64/bin/qmake6.exe", "/usr/bin/qmake6"):
-            if candidate and Path(candidate).is_file():
-                qmake = candidate
-                break
-    if qmake:
-        def query(flag):
-            result = subprocess.run([qmake, "-query", flag],
-                                    stdout=subprocess.PIPE,
-                                    stderr=subprocess.PIPE, timeout=30,
-                                    check=False)
-            return result.stdout.decode("utf-8", "replace").strip()
-        includes, libs = query("QT_INSTALL_HEADERS"), query("QT_INSTALL_LIBS")
-    else:
-        base = Path(gpp).resolve().parent.parent
-        includes, libs = str(base / "include" / "qt6"), str(base / "lib")
-    if not includes or not libs or not Path(includes).is_dir() \
-            or not Path(libs).is_dir():
-        return None
-    return gpp, includes, libs
-
-
 @unittest.skipUnless(_toolchain(), "Qt 6 C++ toolchain not available")
 class LauncherGridCompiledTests(unittest.TestCase):
     """Real compile/run checks; skipped only for an absent toolchain."""
@@ -368,8 +353,7 @@ class LauncherGridCompiledTests(unittest.TestCase):
             work = Path(folder)
             source = work / "probe.cpp"
             source.write_text(PROBE, encoding="utf-8")
-            binary = work / "probe.exe"
-            include_args = ["-I" + includes]
+            binary, include_args = work / "probe.exe", ["-I" + includes]
             for module in ("QtCore", "QtGui", "QtQml", "QtQuick"):
                 module_dir = Path(includes) / module
                 if module_dir.is_dir():
@@ -379,26 +363,37 @@ class LauncherGridCompiledTests(unittest.TestCase):
                            "-lQt6Gui", "-lQt6Core", "-o", str(binary)]
 
             def compile_once():
-                return subprocess.run(compile_cmd, cwd=str(work),
-                                      stdout=subprocess.PIPE,
-                                      stderr=subprocess.STDOUT, timeout=180,
-                                      check=False)
+                built = cached_build(
+                    compile_cmd, cwd=str(work), env=toolchain_env(gpp),
+                    label="g++ compiled launcher grid probe",
+                    run=lambda argv: run_required(
+                        argv, 180, cwd=str(work), text=False,
+                        label="g++ compiled launcher grid probe",
+                        env=toolchain_env(gpp)))
+                built.stdout = (built.stdout or b"") + (built.stderr or b"")
+                return built
             built = compile_once()
             if built.returncode != 0 and not built.stdout.strip():
                 time.sleep(2)
                 built = compile_once()
             if built.returncode != 0:
-                message = built.stdout.decode("utf-8", "replace")[-4000:]
-                if not message.strip():
-                    self.skipTest("Qt compiler produced no diagnostics "
-                                  "under suite load")
-                self.fail("Qt probe compile failed:\n" + message)
+                # Not a skip.  The toolchain is present -- this module is only
+                # reached because qt_toolchain() returned one -- so a compile
+                # that fails is a failure, and one that fails silently is the
+                # driver failing to start, which the report names.
+                self.fail(build_failure_report(
+                    compile_cmd, built.stdout.decode("utf-8", "replace"),
+                    compiler=gpp, libs=libs, returncode=built.returncode,
+                    context="the compiled launcher grid probe did not build"))
 
-            env = os.environ.copy()
+            env = toolchain_env(gpp)
             env["QT_QPA_PLATFORM"] = "offscreen"
             env["QT_FORCE_STDERR_LOGGING"] = "1"
             env["QT_QUICK_CONTROLS_STYLE"] = "Basic"
             env.pop("DISPLAY", None)
+            # bounds: leaf probe - this child is the compiled probe whose C++ source is a constant in
+            # this module; that source has no QProcess, std::system or popen, and the
+            # test drives one pure computation, so it cannot spawn.
             run = subprocess.run([str(binary), str(LAUNCHER),
                                   str(NOTIFICATIONS)],
                                  env=env, cwd=str(work),

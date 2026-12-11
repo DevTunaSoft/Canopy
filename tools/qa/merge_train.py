@@ -26,6 +26,17 @@ Refusals (checked before any write, so a refused branch is never touched):
 
 ``DRAFT``             the pull request is a draft;
 ``WRONG_BASE``        its base is not the configured trunk;
+``STACKED_ON_OPEN_PARENT``
+                      its head already contains the commits of another open
+                      pull request in the queue, so merging it would land that
+                      pull request's changes without its head; the parent is
+                      named. Established from local git evidence, never from
+                      the base *string*: a child retargeted to the trunk is
+                      refused while its parent is open;
+``STACK_EVIDENCE_UNAVAILABLE``
+                      the local clone could not answer the stack question (a
+                      head is not fetched); the pull is refused instead of
+                      guessed at;
 ``PROTECTED_ASSET``   its diff contains a pinned owner asset; the offending
                       path is reported;
 ``NOT_OPEN``          it is already closed or merged;
@@ -36,6 +47,13 @@ Refusals (checked before any write, so a refused branch is never touched):
                       head this run synced itself is re-admitted instead, but
 ``HEAD_KEPT_MOVING``  it moved to a head this run created more than
                       ``MAX_READMISSIONS`` times, so it is spinning.
+
+The stack guard reads a local clone, never the network: the trunk and the
+queued heads must already be fetched (``git fetch origin`` plus the pull
+request refs). A head that is absent from the clone makes the pull requiring
+it ``STACK_EVIDENCE_UNAVAILABLE`` instead of admitted unchecked, and the
+``run_start`` event records ``stack_guard: local`` or ``absent`` so a run that
+had no evidence is visible afterwards.
 
 The train stops instead of merging anything further at the first of:
 
@@ -81,6 +99,11 @@ MAX_POLL_ROUNDS_CEILING = 100_000
 SHA40 = re.compile(r"[0-9a-f]{40}\Z")
 MAX_PATH_CHARS = 4096
 
+#: Git is spawned for every ancestry and diff question. On Windows a console
+#: child can fail to initialise under load (STATUS_DLL_INIT_FAILED); no window
+#: and no stdin is both cheaper and impossible to hang on a prompt.
+NO_CONSOLE_FLAGS = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
+
 #: Mirrors ``tools/protected_asset_guard.PROTECTED_FILES``. The test suite
 #: asserts set equality against that module, so drifting away fails closed.
 PROTECTED_ASSET_PATHS: tuple[str, ...] = (
@@ -122,12 +145,19 @@ MAX_READMISSIONS = 2
 REFUSAL_REASONS = frozenset({
     "DRAFT",
     "WRONG_BASE",
+    "STACKED_ON_OPEN_PARENT",
+    "STACK_EVIDENCE_UNAVAILABLE",
     "PROTECTED_ASSET",
     "NOT_OPEN",
     "MERGE_CONFLICT",
     "SYNC_CONFLICT",
     "HEAD_CHANGED",
     "HEAD_KEPT_MOVING",
+    "CLAIM_AMBIGUOUS",
+    "CLAIM_UNREACHABLE",
+    "CLAIM_HEAD_MOVED",
+    "CLAIM_REFRESH_FAILED",
+    "CLAIM_GATE_FAILED",
 })
 
 STOP_REASONS = frozenset({
@@ -332,6 +362,167 @@ def protected_asset_hit(paths: Iterable[str]) -> str | None:
 
 
 # --------------------------------------------------------------------------
+# Local stack evidence
+# --------------------------------------------------------------------------
+
+
+class StackProbeError(RuntimeError):
+    """The local clone cannot answer a stack question. Admission fails closed."""
+
+
+class StackProbe(Protocol):
+    """Three read-only questions about commits that are already fetched.
+
+    ``contains(a, b)``     ``a``'s commits are all in ``b``'s history;
+    ``range_paths(b, h)``  the files a pull request based on ``b`` would change
+                           (three-dot: ``merge-base(b, h)..h``);
+    ``diff_paths(a, b)``   the files that differ between two commits directly
+                           (two-dot).
+    """
+
+    def contains(self, ancestor: str, descendant: str) -> bool: ...
+
+    def range_paths(self, base: str, head: str) -> tuple[str, ...]: ...
+
+    def diff_paths(self, older: str, newer: str) -> tuple[str, ...]: ...
+
+
+class GitStackProbe:
+    """Commit ancestry and range diffs from a local clone. No network, no writes.
+
+    The train has no fetch of its own, by design: the operator fetching the
+    queue is what makes the evidence available. Every method resolves a branch
+    name or a 40-hex sha against ``refs/remotes/origin/<name>`` and the object
+    database, and raises :class:`StackProbeError` when neither resolves, so an
+    unfetched head is a refusal rather than a silent pass.
+
+    Answers are memoised per resolved commit: ancestry is answered from one
+    ``git rev-list`` per head, and a range diff is computed once per commit
+    pair. A queue of *n* pull requests is *n* history reads, not *n²* processes.
+    """
+
+    def __init__(self, repo: str | os.PathLike[str], trunk: str, *,
+                 git: str = "git", timeout: float = 60.0) -> None:
+        self._repo = str(repo)
+        self._trunk = trunk
+        self._git_bin = git
+        self._timeout = timeout
+        self._resolved: dict[str, str | None] = {}
+        self._history: dict[str, frozenset[str]] = {}
+        self._paths: dict[tuple[str, str, str], tuple[str, ...]] = {}
+        self._shallow: bool | None = None
+
+    # -- plumbing ----------------------------------------------------------
+
+    def _run(self, args: Sequence[str], *, check: bool = True) -> subprocess.CompletedProcess:
+        try:
+            proc = subprocess.run(
+                [self._git_bin, "-C", self._repo, *args],
+                capture_output=True, text=True, encoding="utf-8",
+                errors="surrogateescape", timeout=self._timeout, check=False,
+                stdin=subprocess.DEVNULL,
+                creationflags=NO_CONSOLE_FLAGS,
+            )
+        except (OSError, subprocess.SubprocessError) as exc:
+            raise StackProbeError("GIT_UNAVAILABLE") from exc
+        if check and proc.returncode != 0:
+            raise StackProbeError("GIT_FAILED:%s" % " ".join(args[:2]))
+        return proc
+
+    def resolve(self, ref: str) -> str | None:
+        """The commit *ref* names, trying the remote-tracking ref as a fallback."""
+        if not isinstance(ref, str) or not ref or ref.startswith("-"):
+            raise StackProbeError("BAD_REF")
+        if any(char.isspace() or char == "\x00" for char in ref):
+            raise StackProbeError("BAD_REF")
+        if ref in self._resolved:
+            return self._resolved[ref]
+        found = None
+        for candidate in (ref, "refs/remotes/origin/%s" % ref):
+            proc = self._run(
+                ["rev-parse", "--verify", "--quiet", candidate + "^{commit}"],
+                check=False,
+            )
+            sha = proc.stdout.strip()
+            if proc.returncode == 0 and SHA40.fullmatch(sha):
+                found = sha
+                break
+        self._resolved[ref] = found
+        return found
+
+    def _require(self, ref: str) -> str:
+        sha = self.resolve(ref)
+        if sha is None:
+            raise StackProbeError("REF_UNRESOLVED:%s" % ref[:80])
+        return sha
+
+    @staticmethod
+    def _split(raw: str) -> tuple[str, ...]:
+        return tuple(part for part in raw.split("\x00") if part)
+
+    def _diff(self, mode: str, older: str, newer: str) -> tuple[str, ...]:
+        a, b = self._require(older), self._require(newer)
+        key = (mode, a, b)
+        cached = self._paths.get(key)
+        if cached is not None:
+            return cached
+        spec = "%s...%s" % (a, b) if mode == "range" else "%s..%s" % (a, b)
+        proc = self._run([
+            "diff", "--name-only", "--no-renames", "-z", spec, "--",
+        ])
+        paths = self._split(proc.stdout)
+        self._paths[key] = paths
+        return paths
+
+    # -- questions ---------------------------------------------------------
+
+    def _history_of(self, ref: str) -> frozenset[str]:
+        sha = self._require(ref)
+        cached = self._history.get(sha)
+        if cached is not None:
+            return cached
+        if self._shallow is None:
+            proc = self._run(["rev-parse", "--is-shallow-repository"], check=False)
+            self._shallow = proc.returncode == 0 and proc.stdout.strip() == "true"
+        if self._shallow:
+            # History below the shallow boundary is absent: an ancestor that
+            # crosses it would read as "not contained", admitting a stack.
+            raise StackProbeError("SHALLOW_REPOSITORY")
+        proc = self._run(["rev-list", sha])
+        commits = frozenset(line for line in proc.stdout.splitlines() if SHA40.fullmatch(line))
+        if not commits:
+            raise StackProbeError("EMPTY_HISTORY")
+        self._history[sha] = commits
+        return commits
+
+    def contains(self, ancestor: str, descendant: str) -> bool:
+        return self._require(ancestor) in self._history_of(descendant)
+
+    def range_paths(self, base: str, head: str) -> tuple[str, ...]:
+        """Files the pull request ``base..head`` would change, as GitHub diffs it."""
+        return self._diff("range", base, head)
+
+    def diff_paths(self, older: str, newer: str) -> tuple[str, ...]:
+        """Files that differ between two commits, ignoring their merge base."""
+        return self._diff("direct", older, newer)
+
+
+def carried_paths(own: Iterable[str], parent: Iterable[str],
+                  rewritten: Iterable[str]) -> list[str]:
+    """Paths the child's diff takes from *parent* without touching them again.
+
+    ``own`` is the child's range diff, ``parent`` the parent's range diff and
+    ``rewritten`` the child's direct diff against the parent head. A path in
+    both ranges that the child does not change relative to the parent is
+    inherited content: the child's diff contains the parent's change and the
+    child is not independently mergeable. A path both branches edit on their
+    own is excluded, which is what keeps two independent edits of one file from
+    being mistaken for a stack.
+    """
+    return sorted(set(own) & set(parent) - set(rewritten))
+
+
+# --------------------------------------------------------------------------
 # The train
 # --------------------------------------------------------------------------
 
@@ -371,6 +562,7 @@ class MergeTrain:
         dry_run: bool = False,
         clock: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], None] = time.sleep,
+        stack_probe: StackProbe | None = None,
     ) -> None:
         if (
             type(trunk) is not str
@@ -393,12 +585,17 @@ class MergeTrain:
         self._sync_heads: dict[int, set[str]] = {}
         self._halt_reason = ""
         self._trunk_sha = ""
+        self._stack_probe = stack_probe
+        self._queue: tuple[int, ...] = ()
+        self._peer_pulls: dict[int, PullRequest] = {}
 
     # -- public ------------------------------------------------------------
 
     def run(self, numbers: Sequence[int]) -> TrainResult:
         pulls = validate_pull_numbers(numbers)
         self._events.records.clear()
+        self._queue = pulls
+        self._peer_pulls.clear()
         if self._dry_run:
             return self._plan(pulls)
 
@@ -410,6 +607,7 @@ class MergeTrain:
             pulls=list(pulls),
             dry_run=False,
             limits=self._limits.as_dict(),
+            stack_guard="local" if self._stack_probe is not None else "absent",
         )
         self._trunk_sha = self._read_trunk()
         if self._halted:
@@ -703,6 +901,118 @@ class MergeTrain:
 
     # -- phases ------------------------------------------------------------
 
+    def _open_peers(self, exclude: int) -> list[PullRequest] | None:
+        """Queued pulls that are still open and not already in the trunk.
+
+        Each peer is read at most once per run (no per-pair network call); a
+        peer that has landed since the snapshot is filtered by commit ancestry
+        against the trunk tip this train knows, not by the snapshot's state.
+        """
+        peers: list[PullRequest] = []
+        probe = self._stack_probe
+        assert probe is not None
+        for number in self._queue:
+            if number == exclude:
+                continue
+            pull = self._peer_pulls.get(number)
+            if pull is None:
+                pull = self._read(number)
+                if pull is None:
+                    if self._halted:
+                        return None
+                    raise StackProbeError("PEER_UNREADABLE")
+                self._peer_pulls[number] = pull
+            if pull.state != "OPEN":
+                continue
+            if probe.contains(pull.head, self._trunk_sha):
+                continue
+            peers.append(pull)
+        return peers
+
+    def _nearest_parent(self, hits: Sequence[PullRequest]) -> PullRequest:
+        """The closest open ancestor: the hit no other hit descends from."""
+        if len(hits) == 1:
+            return hits[0]
+        probe = self._stack_probe
+        assert probe is not None
+        nearest = [
+            candidate for candidate in hits
+            if not any(
+                other.number != candidate.number
+                and probe.contains(candidate.head, other.head)
+                for other in hits
+            )
+        ]
+        return sorted(nearest or hits, key=lambda pull: pull.number)[0]
+
+    def _stack_verdict(self, candidate: PullRequest, own_paths: Sequence[str],
+                       peers: Sequence[PullRequest]):
+        """Return ``(parent, basis, extra)`` when the candidate is stacked, else None.
+
+        ``COMMIT_ANCESTRY`` is exact: the peer's head is an ancestor of the
+        candidate's head, so merging the candidate lands the peer's commits.
+        ``CARRIED_PATHS`` is the backstop for a peer that was rebased after the
+        child forked: ancestry no longer connects them, but the child's range
+        diff still contains the peer's files unchanged.
+
+        Blind spots, all of which fail closed (refuse) or need the peer in the
+        queue: a parent outside the queue is invisible to both rules; a child
+        that also rewrites every path the parent touched is invisible to the
+        path rule (ancestry still catches it unless the parent was rebased); a
+        branch that independently makes an identical change looks stacked; and
+        a parent squash-merged while its PR still reads OPEN is not an ancestor
+        of the trunk, so its child stays refused until the PR closes.
+        """
+        probe = self._stack_probe
+        assert probe is not None
+        hits = [
+            peer for peer in peers
+            if peer.head == candidate.head
+            or probe.contains(peer.head, candidate.head)
+        ]
+        if hits:
+            return self._nearest_parent(hits), "COMMIT_ANCESTRY", {}
+        for peer in peers:
+            # A candidate the peer descends from is the parent, not a child:
+            # its own diff is the origin of the peer's paths, not a copy.
+            if probe.contains(candidate.head, peer.head):
+                continue
+            inherited = carried_paths(
+                own_paths,
+                probe.range_paths(self._trunk_sha, peer.head),
+                probe.diff_paths(peer.head, candidate.head),
+            )
+            if inherited:
+                return peer, "CARRIED_PATHS", {
+                    "paths": inherited[:8],
+                    "path_count": len(inherited),
+                }
+        return None
+
+    def _stack_allows(self, result: TrainResult, candidate: PullRequest,
+                      own_paths: Sequence[str]) -> bool:
+        """Decide admission from what the diff contains, never from its base string."""
+        if self._stack_probe is None:
+            return True
+        try:
+            peers = self._open_peers(candidate.number)
+            if peers is None:
+                return False
+            verdict = self._stack_verdict(candidate, own_paths, peers)
+        except StackProbeError as exc:
+            self._refuse(
+                result, candidate.number, "STACK_EVIDENCE_UNAVAILABLE",
+                detail=str(exc)[:120] or "STACK_PROBE_ERROR",
+            )
+            return False
+        if verdict is None:
+            return True
+        parent, basis, extra = verdict
+        fields = {"parent": parent.number, "parent_head": parent.head, "basis": basis}
+        fields.update(extra)
+        self._refuse(result, candidate.number, "STACKED_ON_OPEN_PARENT", **fields)
+        return False
+
     def _admit(self, result: TrainResult, number: int, seq: int) -> _Tracked | None:
         pull = self._read(number)
         if pull is None:
@@ -719,6 +1029,10 @@ class MergeTrain:
 
         paths = self._call(lambda: self._client.changed_paths(number), pr=number)
         if paths is None:
+            return None
+        if not self._stack_allows(result, pull, paths):
+            return None
+        if self._halted:
             return None
         hit = protected_asset_hit(paths)
         if hit is not None:
@@ -808,6 +1122,71 @@ class MergeTrain:
             trunk_sha=self._trunk_sha,
             attempt=tracked.syncs,
         )
+        # The merge above changed the head, so the body's tested-commit claim
+        # now names the previous head. Re-point it before the queue spends a
+        # window on a gate that would refuse every step for bookkeeping.
+        self._refresh_claim(result, tracked, before)
+
+    # -- the claim refresh -------------------------------------------------
+
+    CLAIM_REFUSALS = {
+        "AMBIGUOUS": "CLAIM_AMBIGUOUS",
+        "UNREACHABLE": "CLAIM_UNREACHABLE",
+        "HEAD_MOVED": "CLAIM_HEAD_MOVED",
+        "REWRITE_FAILED": "CLAIM_REFRESH_FAILED",
+    }
+
+    def _refresh_claim(self, result: TrainResult, tracked: _Tracked,
+                       previous: str) -> None:
+        """Re-point the body's tested-commit claim at the head this sync made.
+
+        A client without the capability keeps the loop's previous behaviour:
+        the refresh is a lander capability, not a rule of the loop, so a
+        contract-test client with no body to edit changes nothing.
+
+        A client that has it and refuses -- two candidate commits, a claim the
+        head does not descend from, an edit that did not land -- is refused
+        here, before the merge, because the claim gate would fail that pull
+        request anyway and the thirty-minute window is what this train exists
+        to protect.
+        """
+        hook = getattr(self._client, "refresh_claim", None)
+        if hook is None:
+            return
+        report = self._call(
+            lambda: hook(tracked.number, previous_head=previous,
+                         expected_head=tracked.head),
+            pr=tracked.number,
+        )
+        if self._halted:
+            tracked.phase = "FAILED"
+            return
+        if not isinstance(report, dict):
+            self._refuse(result, tracked.number, "CLAIM_REFRESH_FAILED",
+                         detail="the refresh returned no report")
+            tracked.phase = "FAILED"
+            return
+        kind = report.get("kind")
+        gate = report.get("gate") or {}
+        self._events.emit(
+            "claim_refresh",
+            pr=tracked.number,
+            kind=kind,
+            cue=report.get("cue"),
+            from_head=previous,
+            to_head=tracked.head,
+            reason=(report.get("reason") or "")[:200],
+        )
+        refusal = self.CLAIM_REFUSALS.get(kind)
+        if refusal is not None:
+            self._refuse(result, tracked.number, refusal,
+                         detail=(report.get("reason") or "")[:200])
+            tracked.phase = "FAILED"
+            return
+        if gate.get("outcome") == "FAIL":
+            self._refuse(result, tracked.number, "CLAIM_GATE_FAILED",
+                         line=(gate.get("line") or "")[:300])
+            tracked.phase = "FAILED"
 
     # -- dry run -----------------------------------------------------------
 
@@ -821,6 +1200,7 @@ class MergeTrain:
             pulls=list(pulls),
             dry_run=True,
             limits=self._limits.as_dict(),
+            stack_guard="local" if self._stack_probe is not None else "absent",
         )
         self._trunk_sha = self._read_trunk()
         if self._halted:
@@ -840,6 +1220,10 @@ class MergeTrain:
                 continue
             paths = self._call(lambda: self._client.changed_paths(number), pr=number)
             if paths is None:
+                break
+            if not self._stack_allows(result, pull, paths):
+                continue
+            if self._halted:
                 break
             hit = protected_asset_hit(paths)
             if hit is not None:
@@ -1106,6 +1490,8 @@ def format_report(result: TrainResult, trunk: str = "") -> str:
             detail = ": " + row["file"]
         elif row.get("base"):
             detail = " (base " + row["base"] + ")"
+        elif row.get("parent"):
+            detail = " (stacked on open #%d, %s)" % (row["parent"], row.get("basis", "?"))
         lines.append("    #%d %s%s" % (row["pr"], row["reason"], detail))
     lines.append("  timed out (%d):" % len(result.timed_out))
     for row in result.timed_out:
@@ -1221,15 +1607,6 @@ class GhClient:
         if match:
             return "HTTP_" + match.group(1)
         return "GH_EXIT_" + str(code)
-
-    def _api(self, method: str, path: str, fields: dict | None = None) -> str:
-        args = ["api", "--method", method, path, "-H", "Accept: application/vnd.github+json"]
-        for key, value in (fields or {}).items():
-            args += ["-f", "%s=%s" % (key, value)]
-        code, out, err = self._run(args)
-        if code != 0:
-            raise GitHubError(self._error_token(code, err))
-        return out
 
     # -- capabilities ------------------------------------------------------
 
@@ -1365,6 +1742,32 @@ class GhClient:
             raise GitHubError("MALFORMED_MERGE_RESPONSE")
         return MergeResult(True, "MERGED", sha)
 
+    def refresh_claim(self, number: int, *, previous_head: str,
+                      expected_head: str) -> dict:
+        """Re-point the body's tested-commit claim at *expected_head*.
+
+        Delegates to ``tools/qa/claim_refresh.py``: one read of the body, one
+        compare for reachability, one body edit only when the claim is stale
+        but honest, and the production claim gate afterwards.  A refusal comes
+        back as a report rather than an exception, so the train can name the
+        reason and spend the window on the next pull request.
+        """
+        from tools.qa import claim_refresh
+
+        try:
+            return claim_refresh.refresh_pull_request(
+                self._slug, number, head_sha=expected_head,
+                previous_head=previous_head, gh=self._gh,
+                timeout=self._timeout,
+            )
+        except claim_refresh.RefreshError as exc:
+            return {
+                "kind": claim_refresh.REWRITE_FAILED,
+                "reason": str(exc)[:200],
+                "cue": None,
+                "gate": None,
+            }
+
 
 # --------------------------------------------------------------------------
 # CLI
@@ -1383,6 +1786,9 @@ def build_parser() -> argparse.ArgumentParser:
                         help="pull request numbers, in preferred merge order")
     parser.add_argument("--repo-slug", default=None, metavar="OWNER/NAME",
                         help="GitHub repository; resolved with `gh repo view` when omitted")
+    parser.add_argument("--repo", default=".", metavar="PATH",
+                        help="local clone the stack guard reads already-fetched refs "
+                             "from (default: the current directory)")
     parser.add_argument("--max-concurrent", type=int, default=4,
                         help="branches with CI in flight at once (default 4)")
     parser.add_argument("--per-pr-deadline", type=float, default=3600.0, metavar="SECONDS",
@@ -1512,7 +1918,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         with train_lock(lock_path):
             events = EventLog(stream=event_stream)
-            train = MergeTrain(client, args.trunk, limits, events=events, dry_run=args.dry_run)
+            train = MergeTrain(
+                client, args.trunk, limits, events=events, dry_run=args.dry_run,
+                stack_probe=GitStackProbe(args.repo, args.trunk),
+            )
             result = train.run(pulls)
     except TrainLockError as exc:
         print("merge-train: %s" % exc, file=sys.stderr)

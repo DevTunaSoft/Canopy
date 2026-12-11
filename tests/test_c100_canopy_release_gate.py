@@ -64,6 +64,28 @@ def snapshot(dep=None, verd=None):
     }
 
 
+def _snapshot_with_dependency(**overrides):
+    """A snapshot whose dependency record carries the given field overrides."""
+    return snapshot(dep=dict(dependency(), **overrides))
+
+
+def _snapshot_with_verdict(gate_status=None, **overrides):
+    """A snapshot whose verdict record is overridden, optionally at gate R078."""
+    verd = verdict_record()
+    verd.update(overrides)
+    if gate_status is not None:
+        verd["gates"]["R078"] = gate_status
+    return snapshot(verd=verd)
+
+
+def _snapshot_with_unknown_gate():
+    """A verdict that names a gate the contract does not know."""
+    verd = verdict_record()
+    del verd["gates"]["R078"]
+    verd["gates"]["R999"] = "PASS"
+    return snapshot(verd=verd)
+
+
 NEGATIVE_CLAIMS = (
     "release_approved", "linux_mint_acceptance_proven", "owner_visual_approval",
     "real_mint_run_proven", "runner_proven", "merge_performed",
@@ -132,9 +154,30 @@ class RealVerdictTests(unittest.TestCase):
             self.assertNotIn(marker, rendered)
 
     def test_deterministic_bytes(self):
-        snap = snapshot()
-        self.assertEqual(json.dumps(gate.evaluate(snap), sort_keys=True),
-                         json.dumps(gate.evaluate(snap), sort_keys=True))
+        expected = {
+            "status": "RELEASE_READINESS_REPORTED",
+            "schema": 1,
+            "release_ready": False,
+            "blocker_count": 5,
+            "blocker_tokens": ("MINT_HOLD", "P0_HOLD", "R086_HOLD",
+                               "RUNNER_HOLD", "VISUAL_HOLD"),
+            "dependency_hold_reasons": (),
+            "held_pr_count": 0,
+            "gates_checked": 7,
+            "release_approved": False,
+            "linux_mint_acceptance_proven": False,
+            "owner_visual_approval": False,
+            "real_mint_run_proven": False,
+            "runner_proven": False,
+            "merge_performed": False,
+            "network_accessed": False,
+            "process_launched": False,
+        }
+        for _ in range(2):
+            observed = gate.evaluate(snapshot())
+            self.assertEqual(observed, expected)
+            self.assertEqual(json.dumps(observed, sort_keys=True),
+                             json.dumps(expected, sort_keys=True))
 
     def test_blocker_tokens_sorted_and_unique(self):
         out = gate.evaluate(snapshot())
@@ -143,6 +186,33 @@ class RealVerdictTests(unittest.TestCase):
 
 
 class IntegrityTests(unittest.TestCase):
+    # One row per former sibling method; the label is that method's name and the
+    # row body is that method's own snapshot with the differing field bound.
+    REJECTED_SNAPSHOT_ROWS = (
+        # label, snapshot that must be refused
+        ('test_dependency_negative_claim_flip_rejected',
+         lambda: _snapshot_with_dependency(merge_performed=True)),
+        ('test_wrong_dependency_status',
+         lambda: _snapshot_with_dependency(status="APPROVED")),
+        ('test_unhashable_dependency_hold_token_fails_closed',
+         lambda: snapshot(dep=dependency(reasons=([],)))),
+        ('test_wrong_gate_id_rejected', _snapshot_with_unknown_gate),
+        ('test_wrong_gate_status_rejected',
+         lambda: _snapshot_with_verdict(gate_status="APPROVED")),
+        ('test_unhashable_gate_status_fails_closed',
+         lambda: _snapshot_with_verdict(gate_status=[])),
+        ('test_wrong_integrity_token_rejected',
+         lambda: snapshot(verd=verdict_record(integrity="APPROVED"))),
+        ('test_wrong_verdict_token_rejected',
+         lambda: _snapshot_with_verdict(verdict="RELEASE_APPROVED")),
+    )
+
+    def test_rejected_snapshot_rows(self):
+        for label, build in self.REJECTED_SNAPSHOT_ROWS:
+            with self.subTest(label):
+                with self.assertRaises(gate.ReleaseGateError):
+                    gate.evaluate(build())
+
     def test_bad_wrapper(self):
         for bad in (None, 7, [], "x", {}, dict(snapshot(), extra=1)):
             with self.subTest(bad=type(bad).__name__), \
@@ -156,58 +226,12 @@ class IntegrityTests(unittest.TestCase):
             with self.subTest(bad=bad), self.assertRaises(gate.ReleaseGateError):
                 gate.evaluate(snap)
 
-    def test_dependency_negative_claim_flip_rejected(self):
-        dep = dependency()
-        dep["merge_performed"] = True
-        with self.assertRaises(gate.ReleaseGateError):
-            gate.evaluate(snapshot(dep=dep))
-
-    def test_wrong_dependency_status(self):
-        dep = dependency()
-        dep["status"] = "APPROVED"
-        with self.assertRaises(gate.ReleaseGateError):
-            gate.evaluate(snapshot(dep=dep))
-
-    def test_unhashable_dependency_hold_token_fails_closed(self):
-        dep = dependency(reasons=([],))
-        with self.assertRaises(gate.ReleaseGateError):
-            gate.evaluate(snapshot(dep=dep))
-
     def test_bad_dependency_counts(self):
         for value in (-1, True, "1", None):
             dep = dependency()
             dep["held_count"] = value
             with self.subTest(value=value), self.assertRaises(gate.ReleaseGateError):
                 gate.evaluate(snapshot(dep=dep))
-
-    def test_wrong_gate_id_rejected(self):
-        verd = verdict_record()
-        del verd["gates"]["R078"]
-        verd["gates"]["R999"] = "PASS"
-        with self.assertRaises(gate.ReleaseGateError):
-            gate.evaluate(snapshot(verd=verd))
-
-    def test_wrong_gate_status_rejected(self):
-        verd = verdict_record()
-        verd["gates"]["R078"] = "APPROVED"
-        with self.assertRaises(gate.ReleaseGateError):
-            gate.evaluate(snapshot(verd=verd))
-
-    def test_unhashable_gate_status_fails_closed(self):
-        verd = verdict_record()
-        verd["gates"]["R078"] = []
-        with self.assertRaises(gate.ReleaseGateError):
-            gate.evaluate(snapshot(verd=verd))
-
-    def test_wrong_integrity_token_rejected(self):
-        with self.assertRaises(gate.ReleaseGateError):
-            gate.evaluate(snapshot(verd=verdict_record(integrity="APPROVED")))
-
-    def test_wrong_verdict_token_rejected(self):
-        verd = verdict_record()
-        verd["verdict"] = "RELEASE_APPROVED"
-        with self.assertRaises(gate.ReleaseGateError):
-            gate.evaluate(snapshot(verd=verd))
 
     def test_no_echo_in_errors(self):
         dep = dependency()
@@ -337,28 +361,56 @@ class JsonFileTests(unittest.TestCase):
         self.assertIn("CANOPY_RELEASE_GATE_FAIL:", err.getvalue())
 
 
-class PurityTests(unittest.TestCase):
-    def test_no_network_process_or_repo_io(self):
-        source = Path(gate.__file__).resolve().read_text(encoding="utf-8")
-        tree = ast.parse(source)
-        allowed = {"argparse", "json", "os", "pathlib", "stat", "sys"}
-        forbidden = {
-            "time", "random", "subprocess", "socket", "threading", "datetime",
-            "multiprocessing", "ctypes", "importlib", "urllib", "requests",
-        }
-        for node in ast.walk(tree):
+# The release/perf gates are held to one purity program: no forbidden import,
+# every import named on the gate's own allowlist, and no process/system call.
+# The program lives here, beside the first gate, and the sibling gates import
+# the mixin rather than copying it. Every gate keeps its own test *name* so no
+# test identity moves; only the twenty duplicated lines of bodies collapse.
+GATE_FORBIDDEN_IMPORTS = frozenset({
+    "time", "random", "subprocess", "socket", "threading", "datetime",
+    "multiprocessing", "ctypes",
+})
+GATE_FORBIDDEN_ATTRS = frozenset({"system", "popen", "Popen"})
+
+
+class GatePurityMixin:
+    """Purity assertions parameterised by the gate's own allowlist.
+
+    A subclass sets ``PURE_MODULE`` (the gate module) and ``PURE_ALLOWED`` (the
+    imports that module may use). ``PURE_FORBIDDEN``/``PURE_FORBIDDEN_ATTRS``
+    are widened where a gate has earned a stricter policy. This is a plain
+    mixin, not a ``TestCase``, so unittest never collects it on its own.
+    """
+
+    PURE_MODULE = None
+    PURE_ALLOWED: frozenset = frozenset()
+    PURE_FORBIDDEN = GATE_FORBIDDEN_IMPORTS
+    PURE_FORBIDDEN_ATTRS = GATE_FORBIDDEN_ATTRS
+
+    def assert_gate_is_pure(self):
+        source = Path(self.PURE_MODULE.__file__).resolve().read_text(encoding="utf-8")
+        for node in ast.walk(ast.parse(source)):
             if isinstance(node, ast.Import):
                 for alias in node.names:
                     top = alias.name.split(".")[0]
-                    self.assertNotIn(top, forbidden)
-                    self.assertIn(top, allowed)
+                    self.assertNotIn(top, self.PURE_FORBIDDEN)
+                    self.assertIn(top, self.PURE_ALLOWED)
             elif isinstance(node, ast.ImportFrom):
                 top = (node.module or "").split(".")[0]
-                self.assertNotIn(top, forbidden)
-                self.assertIn(top, allowed)
+                self.assertNotIn(top, self.PURE_FORBIDDEN)
+                self.assertIn(top, self.PURE_ALLOWED)
             elif isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
-                self.assertNotIn(node.func.attr, {"system", "popen", "Popen",
-                                                  "urlopen", "geteuid"})
+                self.assertNotIn(node.func.attr, self.PURE_FORBIDDEN_ATTRS)
+
+
+class PurityTests(GatePurityMixin, unittest.TestCase):
+    PURE_MODULE = gate
+    PURE_ALLOWED = frozenset({"argparse", "json", "os", "pathlib", "stat", "sys"})
+    PURE_FORBIDDEN = GATE_FORBIDDEN_IMPORTS | {"importlib", "urllib", "requests"}
+    PURE_FORBIDDEN_ATTRS = GATE_FORBIDDEN_ATTRS | {"urlopen", "geteuid"}
+
+    def test_no_network_process_or_repo_io(self):
+        self.assert_gate_is_pure()
 
     def test_never_emits_approval(self):
         source = Path(gate.__file__).resolve().read_text(encoding="utf-8")

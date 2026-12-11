@@ -51,6 +51,22 @@ const PROBE_ONLY: &[(&str, &str)] = &[
          its only caller.",
     ),
     (
+        "canopy_launch_rank",
+        "the ranking the shipped overlay computes itself in \
+         LauncherOverlay.qml; no shipped C++ calls it yet because the pending \
+         host bridge (the LauncherCatalogBridge in main.cpp) does not expose \
+         ranking today. It mirrors filteredApps there until that bridge wires \
+         the call in, and RustLaunchProbe.cpp is its only caller for now.",
+    ),
+    (
+        "canopy_launch_rank_reads",
+        "observability only, the companion of canopy_launch_candidates_reads: \
+         the counter lives in Rust so a C++ answer cannot move it, which is \
+         what makes \"the ON build asked Rust to rank\" a measurement. It is \
+         read by the ranking probe (RustLaunchProbe.cpp) around every \
+         canopy_launch_rank() call, never by shipped code.",
+    ),
+    (
         "canopy_launch_candidates_reads",
         "observability only, and probe-only by design: the counter lives in Rust \
          so a C++ answer cannot move it, which is what makes \"the ON build \

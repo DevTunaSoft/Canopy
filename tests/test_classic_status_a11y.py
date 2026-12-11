@@ -206,6 +206,8 @@ BASE_VISUAL_PROJECTION_SHA256 = {
     # entry, so main.cpp and QuickControlsOverlay.qml gained the resolver slot
     # and the routing; no pixel, geometry, colour or font moved below the
     # panels' visual boundaries
+    # Pin refreshed by tools/qa/pin_refresh.py: two QML overlays changed to
+    # trap Tab and Shift+Tab; the pins record their bytes
     "QuickControlsOverlay.qml":
         # Pin refreshed for the power vocabulary: labelForStatus() names the
         # fifth kernel state ("Fully charged", "Plugged in, not charging") and
@@ -259,7 +261,7 @@ BASE_VISUAL_PROJECTION_SHA256 = {
         # Old pin (branch): b7bcf960a01dd6e62e25af7d2834248e5fb158a9b5f3826dfa03db2c0ee0ef24
         # Old pin (HEAD): 6780dd39cd67a0b9ce38a4d580e7d2cf5c41ac337a991947457fcb67c6cde978
         # Old pin (origin/integration/canopy-plasma6-20261127): d3b539fa12dcff1159625ddc9a2e629c029d0c69fe444e98414c2d40481bd3b9
-        "50a12317488c42f262368ca42fad231bb01c04a8a0274e93e446af906dad74a0",
+        "61b387dee5bb7150865a290394da21ce10ca178674f9d8a72d076a6af7360793",
     # Pin resolved from a merge conflict by tools/qa/pin_merge_resolve.py:
     # merge of trunk dbae33e4 into the refusal-truth branch: digest recomputed
     # from the merged bytes
@@ -427,8 +429,10 @@ BASE_VISUAL_PROJECTION_SHA256 = {
     # caption is no longer drawn for the all-dismissed state, so the same
     # sentence is drawn once; no colour, geometry, font, radius, spacing or
     # visible string changed
+    # Pin refreshed by tools/qa/pin_refresh.py: two QML overlays changed to
+    # trap Tab and Shift+Tab; the pins record their bytes
     "NotificationCenter.qml":
-        "a1959a6faa19cc634cd47cdf2e6fc6ba99af1648eb8e7dcaf59bad22427c764c",
+        "5714b013b09ee2aa89df879204921553a515de089c13b0789d7f72e95634ec9e",
 }
 
 ANNOUNCE_BEGIN = "// A11Y-ANNOUNCE-BEGIN"

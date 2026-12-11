@@ -77,6 +77,34 @@ def _executable_tokens(desktop_id: str) -> list:
 
 DERIVATIONS = {"kClassTokens": _class_tokens, "kExecutableTokens": _executable_tokens}
 
+#: Where a tile can start a program with no desktop id at all.
+BACKENDS = {"Files": "FileManagerBackend.cpp", "Terminal": "TerminalBackend.cpp"}
+_CANDIDATES = re.compile(r"candidates\(\)\s*\{(.*?)\n\}", re.S)
+_CANDIDATE_ENTRY = re.compile(r"\{([^{}]*)\}")
+_PROGRAM = re.compile(r'QStringLiteral\("([^"]+)"\)')
+#: Launcher shims, not window owners: `xdg-open` execs the session's handler and
+#: `x-terminal-emulator` is an alternatives symlink, so neither can be a live
+#: window's executable name.
+SHIMS = frozenset(("xdg-open", "x-terminal-emulator"))
+
+
+def _capability() -> dict:
+    """``{program: frozenset(labels)}`` a capability backend may start.
+
+    Parsed from the backend sources here, not through the observer module, so a
+    bug in that module's own derivation cannot vouch for the compiled tables.
+    """
+    table = {}
+    for label, name in BACKENDS.items():
+        match = _CANDIDATES.search(_source(name))
+        if match is None:
+            raise AssertionError(name + " no longer declares candidates()")
+        for entry in _CANDIDATE_ENTRY.findall(match.group(1)):
+            literal = _PROGRAM.search(entry)
+            if literal and literal.group(1) not in SHIMS:
+                table.setdefault(literal.group(1), set()).add(label)
+    return {token: frozenset(labels) for token, labels in table.items()}
+
 
 def _derived(derive) -> dict:
     """``{token: frozenset(labels)}`` an id table implies, aliases excluded."""
@@ -136,12 +164,14 @@ class CompiledTokenParityTests(unittest.TestCase):
                                      "%s lacks %r for %s" % (name, token, sorted(labels)))
 
     def test_no_compiled_token_is_undeclared(self):
+        capability = _capability()
         for name, derive in DERIVATIONS.items():
             derived = _derived(derive)
             aliases = _aliases(name)
             for token, labels in sorted(_compiled(name).items()):
                 with self.subTest(table=name, token=token):
-                    expected = derived.get(token) or aliases.get(token)
+                    expected = (derived.get(token) or aliases.get(token)
+                                or capability.get(token))
                     self.assertIsNotNone(
                         expected, "%s carries %r, which no id explains" % (name, token))
                     self.assertEqual(labels, expected)
@@ -208,6 +238,43 @@ class AliasKindTests(unittest.TestCase):
                 self.assertIn(token, declared.packaging_alias_tokens())
                 self.assertTrue(any(token in tokens for tokens in
                                     declared.CLASS_ALIASES.values()))
+
+
+class CapabilityTokenTests(unittest.TestCase):
+    """A program a tile may start must be a window the dock can recognise.
+
+    A capability launch carries no desktop id, so nothing in the launch table
+    derives its window's tokens. The measured Files defect: the tile starts
+    ``dolphin`` (the first candidate, Plasma 6's default) and the shell has no
+    token for it, so the window it just opened is invisible to attribution --
+    no running dot, no raise, and a second click starts a second Dolphin.
+    """
+
+    def test_the_backends_still_declare_candidates(self):
+        capability = _capability()
+        self.assertIn("dolphin", capability)
+        self.assertEqual(capability["dolphin"], frozenset(("Files",)))
+        self.assertIn("xterm", capability)
+        self.assertEqual(capability["xterm"], frozenset(("Terminal",)))
+
+    def test_every_capability_program_is_attributable(self):
+        capability = _capability()
+        self.assertTrue(capability)
+        for name in DERIVATIONS:
+            compiled = _compiled(name)
+            for program, labels in sorted(capability.items()):
+                with self.subTest(table=name, program=program):
+                    self.assertEqual(
+                        compiled.get(program), labels,
+                        "%s cannot recognise %r, which a tile may start"
+                        % (name, program))
+
+    def test_the_python_mirror_carries_them_too(self):
+        for program, labels in sorted(_capability().items()):
+            for table in (declared.APP_EXECUTABLES, declared.APP_CLASSES):
+                for label in labels:
+                    with self.subTest(program=program, label=label):
+                        self.assertIn(program, table[label])
 
 
 class MeasuredPropertyBytesTests(unittest.TestCase):

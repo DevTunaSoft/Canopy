@@ -2602,6 +2602,14 @@ static const AppToken kExecutableTokens[] = {
     {"thunderbird", "Mail"}, {"thunderbird-bin", "Mail"},
     {"thunderbird_thunderbird", "Mail"}, {"evolution", "Mail"},
     {"nemo", "Files"}, {"nautilus", "Files"}, {"thunar", "Files"},
+    // Capability backends start a program when no desktop entry resolves,
+    // so those windows have no desktop id to derive a token from. Every program
+    // FileManagerBackend.cpp / TerminalBackend.cpp may start must be readable
+    // here or the tile cannot see the window it just opened: it shows nothing
+    // running, refuses to raise, and a second click starts a second copy.
+    // `dolphin` is the first Files candidate and the Plasma 6 default.
+    {"dolphin", "Files"}, {"caja", "Files"},
+    {"pcmanfm-qt", "Files"}, {"pcmanfm", "Files"}, {"spacefm", "Files"},
     {"gnome-calendar", "Calendar"}, {"evolution", "Calendar"},
     {"pix", "Photos"}, {"loupe", "Photos"}, {"gthumb", "Photos"},
     {"gwenview", "Photos"},
@@ -2609,6 +2617,12 @@ static const AppToken kExecutableTokens[] = {
     {"elisa", "Music"},
     {"gnome-terminal", "Terminal"}, {"mate-terminal", "Terminal"},
     {"xfce4-terminal", "Terminal"}, {"konsole", "Terminal"},
+    // Capability-backend terminals (TerminalBackend.cpp). `konsole` and
+    // `gnome-terminal` are already above; the rest can only be recognised by
+    // these tokens, because a capability launch carries no desktop id.
+    {"kgx", "Terminal"}, {"lxterminal", "Terminal"}, {"tilix", "Terminal"},
+    {"kitty", "Terminal"}, {"alacritty", "Terminal"},
+    {"terminology", "Terminal"}, {"xterm", "Terminal"},
     {"cinnamon-settings", "Settings"},
     {"gnome-control-center", "Settings"},
     {"xfce4-settings-manager", "Settings"},
@@ -2627,6 +2641,11 @@ static const AppToken kClassTokens[] = {
     {"evolution", "Mail"}, {"org.gnome.evolution", "Mail"},
     {"nemo", "Files"}, {"nautilus", "Files"}, {"thunar", "Files"},
     {"org.gnome.nautilus", "Files"},
+    // Capability-backend programs, same rule as kExecutableTokens: the class
+    // half of WM_CLASS is the program name for these (Dolphin, Caja,
+    // PCManFM-Qt, SpaceFM, and the xterm-family terminal names below).
+    {"dolphin", "Files"}, {"caja", "Files"},
+    {"pcmanfm-qt", "Files"}, {"pcmanfm", "Files"}, {"spacefm", "Files"},
     {"gnome-calendar", "Calendar"}, {"org.gnome.calendar", "Calendar"},
     {"evolution", "Calendar"}, {"org.gnome.evolution", "Calendar"},
     {"pix", "Photos"}, {"loupe", "Photos"}, {"gthumb", "Photos"},
@@ -2639,6 +2658,9 @@ static const AppToken kClassTokens[] = {
     {"gnome-terminal", "Terminal"}, {"org.gnome.terminal", "Terminal"},
     {"mate-terminal", "Terminal"}, {"xfce4-terminal", "Terminal"},
     {"konsole", "Terminal"}, {"org.kde.konsole", "Terminal"},
+    {"kgx", "Terminal"}, {"lxterminal", "Terminal"}, {"tilix", "Terminal"},
+    {"kitty", "Terminal"}, {"alacritty", "Terminal"},
+    {"terminology", "Terminal"}, {"xterm", "Terminal"},
     {"cinnamon-settings", "Settings"},
     {"gnome-control-center", "Settings"},
     {"xfce4-settings-manager", "Settings"}, {"org.gnome.settings", "Settings"},

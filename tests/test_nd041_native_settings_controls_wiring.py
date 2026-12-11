@@ -99,12 +99,16 @@ RENDERED_VISUAL_SHA256 = {
     # elision or visible string moved
     # Pin refreshed by tools/qa/pin_refresh.py: two QML overlays changed to
     # trap Tab and Shift+Tab; the pins record their bytes
+    # Pin refreshed by tools/qa/pin_refresh.py: capability-token work and
+    # opener handback moved guarded regions of QuickControlsOverlay.qml and
+    # main.cpp while their behaviour contracts were re-proven by parity and
+    # structure tests
     "QuickControlsOverlay.qml":
         # Same reconciliation, quick-controls half, merged with #752's
         # removal of the duplicate per-domain names: the row's status line
         # names the missing observation and the composed accessible name is
         # joined with the em dash. Rendered text only.
-        "938e7233f90abcc353dd46195364926c966ef33ef20f0f4fcac4bca6456a4529",
+        "b8980301696d54fd805843feaad6dfdbf632d6399fd67ea3f88867e4fbc2ea98",
 }
 
 FORBIDDEN = (

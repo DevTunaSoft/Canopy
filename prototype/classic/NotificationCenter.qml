@@ -1383,6 +1383,17 @@ FocusScope {
                 // is announced as an untyped client.
                 Accessible.role: Accessible.ListItem
                 Accessible.name: notificationCenter.rowAccessibleName(modelData)
+                // Tab is trapped inside this panel in both directions. Without
+                // these two the forward walk wrapped but Shift+Tab from the
+                // first row stepped out onto the menu bar behind the scrim.
+                Keys.onTabPressed: function(event) {
+                    notificationCenter.focusCycleNext()
+                    event.accepted = true
+                }
+                Keys.onBacktabPressed: function(event) {
+                    notificationCenter.focusCyclePrevious()
+                    event.accepted = true
+                }
 
                 Column {
                     anchors.left: parent.left

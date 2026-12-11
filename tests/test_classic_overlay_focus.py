@@ -8,9 +8,13 @@ Documented Escape precedence, topmost first:
 
     menu, launcher, quick controls, settings, notifications
 
-The menu and quick-controls components are owned elsewhere. Their ranks are
+The menu and settings components are owned elsewhere. Their ranks are
 fixed here so the three owned overlays agree with the same order, and so a
 future change cannot silently renumber one overlay without failing this file.
+
+Quick controls now lives in this tree as `QuickControlsOverlay.qml`; it carries
+the same `focusCycle` rule and the keyboard sweep in
+`tests/test_classic_keyboard_sweep.py` measures it instead of parsing it.
 """
 from __future__ import annotations
 

@@ -1136,6 +1136,35 @@ FocusScope {
             quickControls.forceActiveFocus()
     }
 
+    // Tab walks this panel's own stops and wraps, like the other overlays.
+    // Without it the chain left the panel at its seventh control and carried on
+    // through the desktop behind it, so a person who opens the panel with the
+    // keyboard could not get back to it without walking the whole shell again.
+    // Wrapping is not a trap: Escape, handled by this same focus scope, closes
+    // the panel.
+    function focusCycle(step) {
+        if (!quickControls.opened)
+            return false
+        var targets = focusTargets()
+        if (targets.length === 0)
+            return false
+        var current = Window.window ? Window.window.activeFocusItem : null
+        var index = targets.indexOf(current)
+        if (index < 0)
+            index = step > 0 ? -1 : 0
+        var next = (index + step + targets.length) % targets.length
+        targets[next].forceActiveFocus()
+        return true
+    }
+
+    function focusCycleNext() {
+        return focusCycle(1)
+    }
+
+    function focusCyclePrevious() {
+        return focusCycle(-1)
+    }
+
     function claimOverlayFocus() {
         var stack = overlayStack()
         if (stack) {
@@ -1262,6 +1291,14 @@ FocusScope {
     visible: opened
     focus: opened
     Keys.onEscapePressed: quickControls.closeControls()
+    Keys.onTabPressed: function(event) {
+        quickControls.focusCycleNext()
+        event.accepted = true
+    }
+    Keys.onBacktabPressed: function(event) {
+        quickControls.focusCyclePrevious()
+        event.accepted = true
+    }
 
     Rectangle {
         objectName: "canopyQuickControlsScrim"
@@ -1425,6 +1462,17 @@ FocusScope {
                                         + quickControls.titleFor(modelData)
                                         + " settings"
                                 onClicked: quickControls.openSettings(modelData)
+                                // Tab belongs to the panel, not the desktop
+                                // behind it: the same wiring the launcher's own
+                                // buttons carry.
+                                Keys.onTabPressed: function(event) {
+                                    quickControls.focusCycleNext()
+                                    event.accepted = true
+                                }
+                                Keys.onBacktabPressed: function(event) {
+                                    quickControls.focusCyclePrevious()
+                                    event.accepted = true
+                                }
                                 background: Rectangle {
                                     radius: 8
                                     color: settingsButton.enabled
@@ -1454,6 +1502,14 @@ FocusScope {
                                 Accessible.name: text
                                 Accessible.description: quickControls.disclosureFor(modelData)
                                 onClicked: quickControls.requestControl(modelData)
+                                Keys.onTabPressed: function(event) {
+                                    quickControls.focusCycleNext()
+                                    event.accepted = true
+                                }
+                                Keys.onBacktabPressed: function(event) {
+                                    quickControls.focusCyclePrevious()
+                                    event.accepted = true
+                                }
                                 background: Rectangle {
                                     radius: 8
                                     color: controlButton.enabled

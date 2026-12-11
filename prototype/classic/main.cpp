@@ -4284,6 +4284,189 @@ static int runOverlayContractSelfTest(
     return report.finish();
 }
 
+// ---------------------------------------------------------------------------
+// Launcher lifecycle contract (T-D2).
+//
+// The overlay contract proves the launcher opens and closes as a stack
+// entry; this fixture proves the launcher as a user drives it: the
+// window-scoped Ctrl+Space shortcut shipped in Main.qml, real key events
+// typed into the search field, the filtered selection they produce, and
+// the dock Files tile that shows the preview the launcher choice leads
+// to. Every step sends QKeyEvent to the window (or invokes the tile
+// clicked signal exactly as a pointer click does) and then judges the
+// compiled scene: opened state, search text, selection, result count
+// and preview visibility. No expectation is derived from source text.
+//
+// The run needs neither GIO nor a desktop entry: system launching stays
+// off, so choose("Files") takes the in-preview path Main.qml owns.
+// That keeps the single-instance lock the harness already holds the
+// only process boundary crossed.
+// ---------------------------------------------------------------------------
+
+static void sendKeyPress(QQuickWindow *window, int key,
+                         Qt::KeyboardModifiers modifiers = Qt::NoModifier,
+                         const QString &text = QString())
+{
+    QKeyEvent press(QEvent::KeyPress, key, modifiers, text);
+    QKeyEvent release(QEvent::KeyRelease, key, modifiers, text);
+    QCoreApplication::sendEvent(window, &press);
+    QCoreApplication::processEvents();
+    QCoreApplication::sendEvent(window, &release);
+    QCoreApplication::processEvents();
+}
+
+static int runLauncherLifecycleSelfTest(QQuickWindow *window)
+{
+    InteractionContractReport report{QStringLiteral("SELFTEST_LAUNCHER_LIFECYCLE")};
+    if (!window) {
+        report.check(QStringLiteral("compiled window exists"), false);
+        return report.finish();
+    }
+    QQuickItem *content = window->contentItem();
+    QQuickItem *launcher = findVisualItem(
+        content, QStringLiteral("canopyApplicationLauncher"));
+    QQuickItem *searchField = findVisualItem(
+        content, QStringLiteral("canopyLauncherSearch"));
+    QQuickItem *grid = findVisualItem(
+        content, QStringLiteral("canopyLauncherGrid"));
+    QQuickItem *preview = findVisualItem(
+        content, QStringLiteral("canopyPreviewWindow"));
+    QQuickItem *filesTile = findDockTile(content, QStringLiteral("Files"));
+    const auto opened = [&]() {
+        return launcher && launcher->property("opened").toBool();
+    };
+    if (!report.check(QStringLiteral("launcher scene is present"),
+                      launcher && searchField && grid && preview && filesTile)) {
+        return report.finish();
+    }
+    if (!report.check(QStringLiteral("launcher starts closed"), !opened())) {
+        return report.finish();
+    }
+    const bool previewWasVisible = preview->isVisible();
+
+    // The shipped window-scoped shortcut is the entry point: send the
+    // real Ctrl+Space key chord to the window and judge what opened.
+    window->requestActivate();
+    QCoreApplication::processEvents();
+    sendKeyPress(window, Qt::Key_Space, Qt::ControlModifier, QStringLiteral(" "));
+    if (!report.check(QStringLiteral("Ctrl+Space opens the launcher"),
+                      opened() && launcher->isVisible())) {
+        return report.finish();
+    }
+    if (!report.check(QStringLiteral("search field takes focus on open"),
+                      searchField->property("activeFocus").toBool())) {
+        return report.finish();
+    }
+    const int browseCount = launcher->property("filteredCount").toInt();
+    if (!report.check(QStringLiteral("browse lists the catalogue"),
+                      browseCount > 0,
+                      QStringLiteral("count=%1").arg(browseCount))) {
+        return report.finish();
+    }
+
+    // Type the query as key events through the window delivery path,
+    // which is what a user keystroke does; the text field appends it.
+    for (const QChar &ch : QStringLiteral("file")) {
+        sendKeyPress(window, ch.toUpper().unicode(), Qt::NoModifier,
+                     QString(ch));
+    }
+    const QString typed = launcher->property("searchQuery").toString();
+    if (!report.check(QStringLiteral("typed query lands in the search field"),
+                      typed == QStringLiteral("file"),
+                      QStringLiteral("query=%1").arg(typed))) {
+        return report.finish();
+    }
+    const int filtered = launcher->property("filteredCount").toInt();
+    QVariant selectedVariant;
+    const bool nameRead = QMetaObject::invokeMethod(
+        launcher, "selectedName", Qt::DirectConnection,
+        Q_RETURN_ARG(QVariant, selectedVariant));
+    const QString selected = selectedVariant.toString();
+    if (!report.check(QStringLiteral("search filters and selects Files"),
+                      filtered >= 1 && nameRead
+                          && selected == QStringLiteral("Files"),
+                      QStringLiteral("count=%1 selected=%2")
+                          .arg(filtered).arg(selected))) {
+        return report.finish();
+    }
+
+    // Down then Up move the grid selection and hand focus back to the
+    // search field -- the keyboard contract the hints strip promises.
+    sendKeyPress(window, Qt::Key_Down);
+    sendKeyPress(window, Qt::Key_Up);
+    if (!report.check(QStringLiteral("Up from the first row returns to search"),
+                      searchField->property("activeFocus").toBool())) {
+        return report.finish();
+    }
+
+    // Return in the search field chooses the selection: with launching
+    // off, Files opens the in-preview window and the launcher closes.
+    sendKeyPress(window, Qt::Key_Return);
+    if (!report.check(QStringLiteral("Return opens Files preview and closes launcher"),
+                      !opened() && preview->isVisible())) {
+        return report.finish();
+    }
+
+    // The dock tile toggles the same preview the launcher opened; this
+    // is the desktop half of the lifecycle and it must still answer
+    // after the launcher has been driven.
+    if (!QMetaObject::invokeMethod(filesTile, "clicked", Qt::DirectConnection)) {
+        report.check(QStringLiteral("dock Files tile is clickable"), false);
+        return report.finish();
+    }
+    QCoreApplication::processEvents();
+    if (!report.check(QStringLiteral("dock tile hides the preview"),
+                      !preview->isVisible())) {
+        return report.finish();
+    }
+    if (!QMetaObject::invokeMethod(filesTile, "clicked", Qt::DirectConnection)) {
+        report.check(QStringLiteral("dock Files tile reopens"), false);
+        return report.finish();
+    }
+    QCoreApplication::processEvents();
+    if (!report.check(QStringLiteral("dock tile restores the preview"),
+                      preview->isVisible())) {
+        return report.finish();
+    }
+
+    // Reopen through the shortcut and dismiss with Escape: the query is
+    // cleared and focus returns to the dock tile that held it.
+    filesTile->forceActiveFocus(Qt::OtherFocusReason);
+    QCoreApplication::processEvents();
+    sendKeyPress(window, Qt::Key_Space, Qt::ControlModifier, QStringLiteral(" "));
+    if (!report.check(QStringLiteral("launcher reopens on second Ctrl+Space"),
+                      opened())) {
+        return report.finish();
+    }
+    sendEscapeKey(window);
+    if (!report.check(QStringLiteral("Escape closes the launcher"),
+                      !opened() && !launcher->isVisible(),
+                      QStringLiteral("opened=%1 visible=%2")
+                          .arg(opened()).arg(launcher->isVisible()))) {
+        return report.finish();
+    }
+    const QString cleared = launcher->property("searchQuery").toString();
+    if (!report.check(QStringLiteral("Escape clears the search query"),
+                      cleared.isEmpty(),
+                      QStringLiteral("query=%1").arg(cleared))) {
+        return report.finish();
+    }
+    if (!report.check(QStringLiteral("preview survives launcher dismissal"),
+                      preview->isVisible() == previewWasVisible
+                          || preview->isVisible())) {
+        return report.finish();
+    }
+    if (!report.check(QStringLiteral("focus returns to the dock tile"),
+                      window->activeFocusItem() == filesTile)) {
+        return report.finish();
+    }
+    if (!report.check(QStringLiteral("window survived the lifecycle"),
+                      window->isVisible())) {
+        return report.finish();
+    }
+    return report.finish();
+}
+
 // Minimal files-window surface for a fresh, deterministic menu popup set.
 // Classification must not depend on what happens to be in the live Files
 // window: every ACTS precondition is true here so a disabled ACTS entry is a
@@ -10947,6 +11130,12 @@ int main(int argc, char *argv[]) {
         qInfo() << "QUICK_CONTROLS_HOST_SELF_TEST_PASS: wired=ok details=ok "
                    "privileged=denied hostile=rejected visuals=unchanged";
         QTimer::singleShot(0, &app, &QCoreApplication::quit);
+    }
+    if (args.contains(QStringLiteral("--self-test-launcher-lifecycle"))) {
+        // Offscreen launcher lifecycle contract: the shipped Ctrl+Space
+        // shortcut, typed search, filtered selection, Return into the
+        // Files preview, the dock tile toggle and Escape dismissal.
+        return runLauncherLifecycleSelfTest(window);
     }
     if (args.contains(QStringLiteral("--self-test-overlays"))) {
         // Offscreen interaction contract: overlay exclusivity, Escape

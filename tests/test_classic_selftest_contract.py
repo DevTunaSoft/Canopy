@@ -101,7 +101,8 @@ class InteractionSelfTestSource(unittest.TestCase):
         # against the entries actually listed rather than against a magic number
         # that every union of two flag-adding branches would have to bump.  The
         # floor records that both overlay/menu flags and the power-matrix flag
-        # are still present: 46 before either branch, 48 after the union.
+        # are still present: 46 before either branch, 48 after the union, 49
+        # once the launcher lifecycle flag joined.
         entries = re.findall(r'"[^"]+"', block)
         self.assertEqual(len(entries), int(match.group(1)))
         self.assertGreaterEqual(int(match.group(1)), 48)

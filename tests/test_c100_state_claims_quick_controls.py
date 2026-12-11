@@ -25,10 +25,17 @@ from __future__ import annotations
 
 from pathlib import Path
 import os
-import shutil
-import subprocess
 import tempfile
 import unittest
+
+try:  # direct execution: tests/ is sys.path[0], tests is not importable
+    from tests.qt_toolchain_support import qt_toolchain as _toolchain
+    from tests.qt_toolchain_support import toolchain_env as _tool_env
+    from tests.test_c100_subprocess_bounds import run_required
+except ImportError:  # pragma: no cover - only the direct-script path
+    from qt_toolchain_support import qt_toolchain as _toolchain
+    from qt_toolchain_support import toolchain_env as _tool_env
+    from test_c100_subprocess_bounds import run_required
 
 ROOT = Path(__file__).resolve().parents[1]
 CLASSIC = ROOT / "prototype" / "classic"
@@ -133,61 +140,6 @@ def probe_source() -> str:
     return PROBE_HEADER + "\n" + bridge_class_source() + "\n" + PROBE_MAIN
 
 
-def _toolchain():
-    """Return (g++, include dir, lib dir) or None when Qt 6 is absent."""
-    qmake = os.environ.get("CANOPY_QT_QMAKE")
-    if not qmake:
-        for candidate in (shutil.which("qmake6"),
-                          "C:/msys64/ucrt64/bin/qmake6.exe", "/usr/bin/qmake6"):
-            if candidate and Path(candidate).is_file():
-                qmake = candidate
-                break
-    if qmake and not Path(qmake).is_file():
-        qmake = None
-    gpp = os.environ.get("CANOPY_QT_GPP")
-    if not gpp:
-        candidates = []
-        if qmake:
-            # The compiler has to be the one this Qt was built with.  A g++
-            # from another mingw distribution links a different C runtime and
-            # fails on startup symbols this probe never calls (measured on
-            # Windows: WinLibs g++ resolved first from PATH, an MSYS2 Qt 6
-            # installed beside it).
-            candidates.extend([str(Path(qmake).parent / "g++.exe"),
-                               str(Path(qmake).parent / "g++")])
-        candidates.extend([shutil.which("g++"),
-                           "C:/msys64/ucrt64/bin/g++.exe", "/usr/bin/g++"])
-        for candidate in candidates:
-            if candidate and Path(candidate).is_file():
-                gpp = candidate
-                break
-    if not gpp or not Path(gpp).is_file():
-        return None
-    if qmake:
-        def query(flag):
-            result = subprocess.run([qmake, "-query", flag],
-                                    stdout=subprocess.PIPE,
-                                    stderr=subprocess.PIPE, timeout=30,
-                                    check=False)
-            return result.stdout.decode("utf-8", "replace").strip()
-
-        includes, libs = query("QT_INSTALL_HEADERS"), query("QT_INSTALL_LIBS")
-    else:
-        base = Path(gpp).resolve().parent.parent
-        includes, libs = str(base / "include" / "qt6"), str(base / "lib")
-    if not includes or not libs or not Path(includes).is_dir() \
-            or not Path(libs).is_dir():
-        return None
-    return gpp, includes, libs
-
-
-def _tool_env(gpp):
-    """A PATH that lets g++ find its own cc1plus DLLs on this host."""
-    env = os.environ.copy()
-    env["PATH"] = str(Path(gpp).parent) + os.pathsep + env.get("PATH", "")
-    return env
-
-
 def compiled_probe(folder: Path):
     """Compile the probe once; return its path or skip with the reason."""
     toolchain = _toolchain()
@@ -207,11 +159,12 @@ def compiled_probe(folder: Path):
         "-L" + libs, "-lQt6Quick", "-lQt6Qml", "-lQt6Test", "-lQt6Gui",
         "-lQt6Core", "-o", str(binary),
     ]
-    built = subprocess.run(command, cwd=str(folder),
-                           env=_tool_env(gpp), stdout=subprocess.PIPE,
-                           stderr=subprocess.STDOUT, timeout=240, check=False)
+    built = run_required(command, timeout=240, cwd=str(folder),
+                         env=_tool_env(gpp), text=False,
+                         label="g++ compiled quick-controls bridge probe")
     if built.returncode != 0:
-        message = built.stdout.decode("utf-8", "replace")[-4000:]
+        message = ((built.stdout or b"") + (built.stderr or b"")).decode(
+            "utf-8", "replace")[-4000:]
         raise AssertionError("quick-controls probe compile failed:\n" + message)
     return binary
 
@@ -253,7 +206,7 @@ class AffordanceSourceContractTests(unittest.TestCase):
             self.main_qml.index("id: quickControlsAffordance"):
         ]
         affordance = affordance[:affordance.index("\n    }\n")]
-        self.assertIn("onClicked: root.openQuickControls()", affordance)
+        self.assertIn("onClicked: if (visible) root.openQuickControls()", affordance)
         self.assertIn('objectName: "canopyQuickControlsAffordance"', affordance)
 
         function = self.main_qml[
@@ -282,20 +235,17 @@ class QuickControlsBridgeCompiledTests(unittest.TestCase):
         cls._tmp.cleanup()
 
     def run_probe(self, mode="open"):
-        env = os.environ.copy()
+        env = _tool_env(self.gpp)
         env["QT_QPA_PLATFORM"] = "offscreen"
         env["QT_FORCE_STDERR_LOGGING"] = "1"
         env["QT_QUICK_CONTROLS_STYLE"] = "Basic"
         env.pop("DISPLAY", None)
-        env["PATH"] = (str(Path(self.gpp).parent) + os.pathsep
-                       + env.get("PATH", ""))
-        result = subprocess.run(
+        result = run_required(
             [str(self.binary), str(OVERLAY_QML), mode],
-            env=env, cwd=str(Path(self.binary).parent),
-            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-            timeout=120, check=False,
-        )
-        output = result.stdout.decode("utf-8", "replace")
+            timeout=120, env=env, cwd=str(Path(self.binary).parent),
+            text=False, label="quick-controls bridge probe")
+        output = ((result.stdout or b"") + (result.stderr or b"")).decode(
+            "utf-8", "replace")
         self.assertEqual(result.returncode, 0, output[-4000:])
         self.assertNotIn("QML_ERROR", output, output[-4000:])
         return output

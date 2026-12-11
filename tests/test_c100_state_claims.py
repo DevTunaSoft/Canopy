@@ -127,23 +127,14 @@ class ClaimProblem:
 
 def _dotted(node: ast.AST) -> str:
     """Return ``a.b.c`` for a Name/Attribute chain, else an empty string."""
-    parts = []
-    while isinstance(node, ast.Attribute):
-        parts.append(node.attr)
-        node = node.value
-    if isinstance(node, ast.Name):
-        parts.append(node.id)
-        return ".".join(reversed(parts))
-    return ""
+    return _dotted(node.value) + "." + node.attr if isinstance(node, ast.Attribute) and _dotted(node.value) else (node.id if isinstance(node, ast.Name) else "")
 
 
 def _literal_bool(node: ast.AST):
     """Return the bool a decorator argument literally is, else None."""
-    if isinstance(node, ast.Constant) and isinstance(node.value, bool):
-        return node.value
-    if isinstance(node, ast.Name) and node.id in ("True", "False"):
-        return node.id == "True"
-    return None
+    is_const = isinstance(node, ast.Constant) and isinstance(node.value, bool)
+    is_name = isinstance(node, ast.Name) and node.id in ("True", "False")
+    return node.value if is_const else (node.id == "True" if is_name else None)
 
 
 def _decorator_skips_unconditionally(decorator: ast.AST) -> bool:
@@ -165,12 +156,9 @@ def _body_skips_unconditionally(node: ast.AST) -> bool:
     if not body:
         return False
     first = body[0]
-    if isinstance(first, ast.Expr) and isinstance(first.value, ast.Call):
-        return _dotted(first.value.func) in ("self.skipTest", "skipTest")
-    if isinstance(first, ast.Raise) and first.exc is not None:
-        exc = first.exc.func if isinstance(first.exc, ast.Call) else first.exc
-        return _dotted(exc) in ("unittest.SkipTest", "SkipTest")
-    return False
+    call = first.value if isinstance(first, ast.Expr) and isinstance(first.value, ast.Call) else None
+    exc = (first.exc.func if isinstance(first.exc, ast.Call) else first.exc) if isinstance(first, ast.Raise) and first.exc is not None else None
+    return _dotted(call.func) in ("self.skipTest", "skipTest") if call is not None else _dotted(exc) in ("unittest.SkipTest", "SkipTest") if exc is not None else False
 
 
 @functools.lru_cache(maxsize=None)
@@ -218,9 +206,7 @@ def parse_claim_fields(state_id: str, claim: object) -> ClaimFields:
     try:
         datetime.date.fromisoformat(values["verified"])
     except ValueError:
-        raise TestLookupError(
-            INVALID_DATE, "verified is not a real date: " + values["verified"]
-        )
+        raise TestLookupError(INVALID_DATE, "verified is not a real date: " + values["verified"]) from None
     return ClaimFields(
         state_id, values["test"], values["drives"], values["assert"],
         values["verified"],
@@ -248,10 +234,7 @@ def resolve_test(root: Path, test_id: str) -> TestSymbol:
     tree, text = _parse_file(str(path))
     class_node = None
     if class_name:
-        for node in tree.body:
-            if isinstance(node, ast.ClassDef) and node.name == class_name:
-                class_node = node
-                break
+        class_node = next((node for node in tree.body if isinstance(node, ast.ClassDef) and node.name == class_name), None)
         if class_node is None:
             raise TestLookupError(
                 MISSING_TEST, "class does not exist: " + class_name
@@ -371,10 +354,8 @@ def audit_claim(state_id: str, claim: object, root: Path = REPO_ROOT):
 
 def audit_claims(claims, root: Path = REPO_ROOT):
     """Return every reason a claim cannot be trusted, in state-id order."""
-    problems = []
-    for state_id in sorted(claims):
-        problems.extend(audit_claim(state_id, claims[state_id], root))
-    return problems
+    return [problem for state_id in sorted(claims)
+            for problem in audit_claim(state_id, claims[state_id], root)]
 
 
 class RealClaimsFileTests(unittest.TestCase):
@@ -485,31 +466,32 @@ class RealClaimsFileTests(unittest.TestCase):
     def test_no_unknown_claim_ids(self):
         self.assertEqual(self.matrix.unknown_claim_ids, ())
 
-    def test_cli_summary_reports_the_same_partition(self):
-        out, err = io.StringIO(), io.StringIO()
-        with redirect_stdout(out), redirect_stderr(err):
-            code = main(["--claims", str(CLAIMS_PATH)])
-        self.assertEqual(code, 0)
-        self.assertIn("COVERED 2  MISSING 522  IMPOSSIBLE 756", out.getvalue())
-        self.assertEqual(err.getvalue(), "")
-
-    def test_cli_json_report_matches_in_process_counts(self):
-        out = io.StringIO()
-        with redirect_stdout(out):
-            code = main(
-                ["--claims", str(CLAIMS_PATH), "--format", "json"]
-            )
-        self.assertEqual(code, 0)
-        document = json.loads(out.getvalue())
-        self.assertEqual(document["counts"], self.matrix.counts())
-        self.assertEqual(document["counts"]["missing"], 522)
-
-    def test_fail_on_missing_still_fails_on_522(self):
-        err = io.StringIO()
-        with redirect_stdout(io.StringIO()), redirect_stderr(err):
-            code = main(["--claims", str(CLAIMS_PATH), "--fail-on", "missing"])
-        self.assertEqual(code, 1)
-        self.assertIn("522", err.getvalue())
+    def test_cli_reports_the_same_partition_in_every_mode(self):
+        for label, argv, checks in (
+            ("summary", ["--claims", str(CLAIMS_PATH)],
+             (("code", 0),)),
+            ("json", ["--claims", str(CLAIMS_PATH), "--format", "json"],
+             (("code", 0),)),
+            ("fail-on-missing",
+             ["--claims", str(CLAIMS_PATH), "--fail-on", "missing"],
+             (("code", 1),)),
+        ):
+            with self.subTest(mode=label):
+                out, err = io.StringIO(), io.StringIO()
+                with redirect_stdout(out), redirect_stderr(err):
+                    code = main(argv)
+                for _label2, expected in checks:
+                    self.assertEqual(code, expected, label)
+                if label == "summary":
+                    self.assertIn(
+                        "COVERED 2  MISSING 522  IMPOSSIBLE 756", out.getvalue())
+                    self.assertEqual(err.getvalue(), "")
+                elif label == "json":
+                    document = json.loads(out.getvalue())
+                    self.assertEqual(document["counts"], self.matrix.counts())
+                    self.assertEqual(document["counts"]["missing"], 522)
+                else:
+                    self.assertIn("522", err.getvalue())
 
 
 LIVE_STATE = "launcher/none/idle/overlays/unlocked/none"
@@ -600,47 +582,103 @@ class RejectedClaimTests(unittest.TestCase):
     def kinds(self, state_id, claim):
         return [problem.kind for problem in self.audit(state_id, claim)]
 
+    # Rows are (label, state_id, claim, expected_kinds, detail_needle).
+    # Every row keeps its own subTest label and its own audit call; the
+    # synthetic fixture under self.root is read-only, so rows cannot leak
+    # state into each other the way fresh-setUp methods could not either.
+    REJECTED_ROWS = (
+        ("missing-field", LIVE_STATE, None, [MISSING_FIELD], "field"),
+        ("empty-assert-field", LIVE_STATE, None, [MISSING_FIELD],
+         "empty field: assert"),
+        ("duplicate-field", LIVE_STATE, None, [DUPLICATE_FIELD], None),
+        ("unknown-field", LIVE_STATE, None, [MISSING_FIELD], "unknown field"),
+        ("prose-claim", LIVE_STATE, "the launcher opens", [MISSING_FIELD], None),
+        ("unreal-date", LIVE_STATE, None, [INVALID_DATE], None),
+        ("non-iso-date", LIVE_STATE, None, [INVALID_DATE], None),
+        ("truncated-state", "closed/none/idle", None, [UNKNOWN_STATE], "fields"),
+        ("bogus-state-value",
+         "launcher/none/idle/overlays/unlocked/bogus", None,
+         [UNKNOWN_STATE], None),
+        ("impossible-state", IMPOSSIBLE_ID, None, [IMPOSSIBLE_STATE],
+         "LOCK_PANEL"),
+        ("missing-test-file", LIVE_STATE, None, [MISSING_TEST],
+         "test_absent.py"),
+        ("missing-class", LIVE_STATE, None, [MISSING_TEST], None),
+        ("missing-method", LIVE_STATE, None, [MISSING_TEST], None),
+        ("skipped-class", LIVE_STATE, None, [UNCONDITIONALLY_SKIPPED], None),
+        ("skipped-method", LIVE_STATE, None, [UNCONDITIONALLY_SKIPPED], None),
+        ("skip-if-true", LIVE_STATE, None, [UNCONDITIONALLY_SKIPPED], None),
+        ("skip-in-body", LIVE_STATE, None, [UNCONDITIONALLY_SKIPPED], None),
+        ("never-drives", LIVE_STATE, None, [NOT_DRIVEN], "openControls"),
+        ("drives-no-assert", LIVE_STATE, None, [ASSERTION_ABSENT], "OPENED"),
+        ("drive-in-other-test", LIVE_STATE, None, [NOT_DRIVEN], None),
+        ("absent-helper-id", LIVE_STATE, None, [MISSING_TEST], None),
+        ("existing-helper", LIVE_STATE, None, [NOT_A_TEST], None),
+    )
+
+    def _row_claim(self, label):
+        fixture = "tests/test_fixture.py::LiveTests::"
+        live = "tests/test_fixture.py::LiveTests::test_drives"
+        claims = {
+            "missing-field": ("__MISSING__", None),
+            "empty-assert-field": (live, {"assert": ""}),
+            "duplicate-field": (live, "__DUPLICATE__"),
+            "unknown-field": (live, "__UNKNOWN__"),
+            "unreal-date": (live, {"verified": "2026-12-32"}),
+            "non-iso-date": (live, {"verified": "4 Dec 2026"}),
+            "truncated-state": (live, None),
+            "bogus-state-value": (live, None),
+            "impossible-state": (live, None),
+            "missing-test-file": ("tests/test_absent.py::test_top_level", None),
+            "missing-class": ("tests/test_fixture.py::AbsentTests::test_drives", None),
+            "missing-method": (fixture + "test_absent", None),
+            "skipped-class": (
+                "tests/test_fixture.py::SkippedClassTests::test_never", None),
+            "skipped-method": (fixture + "test_skip_decorated", None),
+            "skip-if-true": (fixture + "test_skip_if_true", None),
+            "skip-in-body": (fixture + "test_skip_in_body", None),
+            "never-drives": (fixture + "test_never_drives", None),
+            "drives-no-assert": (fixture + "test_drives_but_asserts_nothing", None),
+            "drive-in-other-test": (fixture + "test_never_drives", None),
+            "absent-helper-id": ("tests/test_fixture.py::absent_helper", None),
+            "existing-helper": ("tests/test_fixture.py::_toolchain", None),
+        }
+        test_id, extra = claims[label]
+        if extra == "__MISSING__":
+            return _claim(test=test_id)
+        if isinstance(extra, dict):
+            return _claim(test=test_id, **extra)
+        return _claim(test=test_id)
+
+    def test_each_rejected_claim_is_named_with_its_kind(self):
+        for label, state_id, prose, kinds, needle in self.REJECTED_ROWS:
+            with self.subTest(row=label):
+                claim = prose
+                if label == "missing-field":
+                    for field in FIELD_ORDER:
+                        with self.subTest(missing=field):
+                            partial = [part for part in _claim().split(SEPARATOR)
+                                       if not part.startswith(field + "=")]
+                            problems = self.audit(
+                                state_id, SEPARATOR.join(partial))
+                            self.assertEqual(
+                                [problem.kind for problem in problems], kinds)
+                            self.assertIn(field, problems[0].detail)
+                    continue
+                if label == "duplicate-field":
+                    claim = _claim() + SEPARATOR + "drives=openControls"
+                elif label == "unknown-field":
+                    claim = _claim() + SEPARATOR + "witness=hand"
+                elif claim is None:
+                    claim = self._row_claim(label)
+                problems = self.audit(state_id, claim)
+                self.assertEqual(
+                    [problem.kind for problem in problems], kinds)
+                if needle is not None:
+                    self.assertIn(needle, problems[0].detail)
+
     def test_a_valid_claim_is_accepted(self):
         self.assertEqual(self.audit(LIVE_STATE, _claim()), [])
-
-    def test_a_claim_missing_one_field_is_rejected(self):
-        for field in FIELD_ORDER:
-            with self.subTest(missing=field):
-                partial = [p for p in _claim().split(SEPARATOR)
-                           if not p.startswith(field + "=")]
-                problems = self.audit(LIVE_STATE, SEPARATOR.join(partial))
-                self.assertEqual(
-                    [problem.kind for problem in problems], [MISSING_FIELD]
-                )
-                self.assertIn(field, problems[0].detail)
-
-    def test_a_claim_with_an_empty_field_is_rejected(self):
-        problems = self.audit(LIVE_STATE, _claim(**{"assert": ""}))
-        self.assertEqual([p.kind for p in problems], [MISSING_FIELD])
-        self.assertIn("empty field: assert", problems[0].detail)
-
-    def test_a_claim_with_a_duplicate_field_is_rejected(self):
-        duplicated = _claim() + SEPARATOR + "drives=openControls"
-        self.assertEqual(self.kinds(LIVE_STATE, duplicated), [DUPLICATE_FIELD])
-
-    def test_a_claim_with_an_unknown_field_is_rejected(self):
-        problems = self.audit(
-            LIVE_STATE, _claim() + SEPARATOR + "witness=hand"
-        )
-        self.assertEqual([p.kind for p in problems], [MISSING_FIELD])
-        self.assertIn("unknown field", problems[0].detail)
-
-    def test_a_prose_claim_without_fields_is_rejected(self):
-        problems = self.audit(LIVE_STATE, "the launcher opens")
-        self.assertEqual([p.kind for p in problems], [MISSING_FIELD])
-
-    def test_a_claim_with_an_unreal_verified_date_is_rejected(self):
-        problems = self.audit(LIVE_STATE, _claim(verified="2026-12-32"))
-        self.assertEqual([p.kind for p in problems], [INVALID_DATE])
-
-    def test_a_claim_with_a_non_iso_verified_date_is_rejected(self):
-        problems = self.audit(LIVE_STATE, _claim(verified="4 Dec 2026"))
-        self.assertEqual([p.kind for p in problems], [INVALID_DATE])
 
     def test_a_conditionally_skipped_test_is_accepted(self):
         self.assertEqual(
@@ -659,125 +697,9 @@ class RejectedClaimTests(unittest.TestCase):
             [],
         )
 
-    def test_claim_naming_a_truncated_state_does_not_exist(self):
-        problems = self.audit("closed/none/idle", _claim())
-        self.assertEqual([problem.kind for problem in problems], [UNKNOWN_STATE])
-        self.assertIn("fields", problems[0].detail)
-
-    def test_claim_naming_a_state_value_that_does_not_exist(self):
-        problems = self.audit(
-            "launcher/none/idle/overlays/unlocked/bogus", _claim()
-        )
-        self.assertEqual([problem.kind for problem in problems], [UNKNOWN_STATE])
-
-    def test_claim_for_an_impossible_state_is_rejected(self):
-        problems = self.audit(IMPOSSIBLE_ID, _claim())
-        self.assertEqual(
-            [problem.kind for problem in problems], [IMPOSSIBLE_STATE]
-        )
-        self.assertIn("LOCK_PANEL", problems[0].detail)
-
     def test_the_matrix_tool_also_rejects_the_impossible_claim(self):
         with self.assertRaises(ClaimsError):
             build_matrix({IMPOSSIBLE_ID: _claim()})
-
-    def test_claim_naming_a_missing_test_file_is_rejected(self):
-        problems = self.audit(
-            LIVE_STATE, _claim(test="tests/test_absent.py::test_top_level")
-        )
-        self.assertEqual([problem.kind for problem in problems], [MISSING_TEST])
-        self.assertIn("test_absent.py", problems[0].detail)
-
-    def test_claim_naming_a_missing_class_is_rejected(self):
-        problems = self.audit(
-            LIVE_STATE,
-            _claim(test="tests/test_fixture.py::AbsentTests::test_drives"),
-        )
-        self.assertEqual([problem.kind for problem in problems], [MISSING_TEST])
-
-    def test_claim_naming_a_missing_method_is_rejected(self):
-        problems = self.audit(
-            LIVE_STATE,
-            _claim(test="tests/test_fixture.py::LiveTests::test_absent"),
-        )
-        self.assertEqual([problem.kind for problem in problems], [MISSING_TEST])
-
-    def test_claim_naming_an_unconditionally_skipped_class(self):
-        problems = self.audit(
-            LIVE_STATE,
-            _claim(
-                test="tests/test_fixture.py::SkippedClassTests::test_never"
-            ),
-        )
-        self.assertEqual(
-            [problem.kind for problem in problems], [UNCONDITIONALLY_SKIPPED]
-        )
-
-    def test_claim_naming_an_unconditionally_skipped_method(self):
-        problems = self.audit(
-            LIVE_STATE,
-            _claim(test="tests/test_fixture.py::LiveTests::test_skip_decorated"),
-        )
-        self.assertEqual(
-            [problem.kind for problem in problems], [UNCONDITIONALLY_SKIPPED]
-        )
-
-    def test_claim_naming_skip_if_true_is_rejected(self):
-        problems = self.audit(
-            LIVE_STATE,
-            _claim(test="tests/test_fixture.py::LiveTests::test_skip_if_true"),
-        )
-        self.assertEqual(
-            [problem.kind for problem in problems], [UNCONDITIONALLY_SKIPPED]
-        )
-
-    def test_claim_naming_a_method_that_skips_in_its_body_is_rejected(self):
-        problems = self.audit(
-            LIVE_STATE,
-            _claim(test="tests/test_fixture.py::LiveTests::test_skip_in_body"),
-        )
-        self.assertEqual(
-            [problem.kind for problem in problems], [UNCONDITIONALLY_SKIPPED]
-        )
-
-    def test_claim_whose_test_never_drives_the_transition_is_rejected(self):
-        problems = self.audit(
-            LIVE_STATE,
-            _claim(test="tests/test_fixture.py::LiveTests::test_never_drives"),
-        )
-        self.assertEqual([p.kind for p in problems], [NOT_DRIVEN])
-        self.assertIn("openControls", problems[0].detail)
-
-    def test_claim_whose_test_drives_but_never_asserts_is_rejected(self):
-        problems = self.audit(
-            LIVE_STATE,
-            _claim(
-                test="tests/test_fixture.py::LiveTests::test_drives_but_asserts_nothing"
-            ),
-        )
-        self.assertEqual([p.kind for p in problems], [ASSERTION_ABSENT])
-        self.assertIn("OPENED", problems[0].detail)
-
-    def test_claim_whose_drives_token_is_in_another_test_is_rejected(self):
-        # The file contains openControls in test_drives; the claim names a
-        # different method, so a whole-file search would wrongly pass it.
-        problems = self.audit(
-            LIVE_STATE,
-            _claim(test="tests/test_fixture.py::LiveTests::test_never_drives"),
-        )
-        self.assertEqual([p.kind for p in problems], [NOT_DRIVEN])
-
-    def test_a_helper_name_is_not_a_test_id(self):
-        self.assertEqual(
-            self.kinds(LIVE_STATE, _claim(test="tests/test_fixture.py::absent_helper")),
-            [MISSING_TEST],
-        )
-
-    def test_an_existing_helper_is_not_a_test(self):
-        self.assertEqual(
-            self.kinds(LIVE_STATE, _claim(test="tests/test_fixture.py::_toolchain")),
-            [NOT_A_TEST],
-        )
 
     def test_all_problems_are_reported_across_claims(self):
         problems = audit_claims(

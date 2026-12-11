@@ -30,6 +30,7 @@ from tools.qa.state_matrix import build_matrix, load_claims  # noqa: E402
 
 QUICK_CONTROLS = "quick-controls/none/idle/overlays/unlocked/none"
 SETTINGS = "settings/none/idle/overlays/unlocked/none"
+LAUNCHER = "launcher/none/idle/overlays/unlocked/none"
 
 
 def run_cli(*argv):
@@ -49,8 +50,8 @@ class CountTests(unittest.TestCase):
         self.assertEqual(matrix.total, 1280)
         self.assertEqual(matrix.reachable, 524)
         self.assertEqual(matrix.impossible, 756)
-        self.assertEqual(matrix.covered, 1)
-        self.assertEqual(matrix.missing, 523)
+        self.assertEqual(matrix.covered, 2)
+        self.assertEqual(matrix.missing, 522)
 
     def test_reachable_plus_impossible_is_the_whole_product(self):
         matrix = shipped_matrix()
@@ -58,11 +59,13 @@ class CountTests(unittest.TestCase):
         self.assertEqual(sum(matrix.impossible_by_rule.values()), matrix.impossible)
         self.assertEqual(matrix.covered + matrix.missing, matrix.reachable)
 
-    def test_covered_set_is_exactly_the_settings_state(self):
+    def test_covered_set_is_exactly_the_two_driven_states(self):
         matrix = shipped_matrix()
         covered = dict(verify.covered_states(matrix))
-        self.assertEqual(set(covered), {SETTINGS})
+        self.assertEqual(set(covered), {SETTINGS, QUICK_CONTROLS})
         self.assertIn("test_classic_settings_reachability.py", covered[SETTINGS])
+        self.assertIn(
+            "test_c100_state_claims_quick_controls.py", covered[QUICK_CONTROLS])
 
     def test_every_covered_claim_is_honest(self):
         matrix = shipped_matrix()
@@ -96,7 +99,7 @@ class DocsAgreementTests(unittest.TestCase):
             shutil.copyfile(verify.QUALITY_PATH, copy)
             original = copy.read_text(encoding="utf-8")
             inflated = original.replace(
-                "| 1280 | 524 | 756 | 1 | 523 |",
+                "| 1280 | 524 | 756 | 2 | 522 |",
                 "| 1280 | 524 | 756 | 10 | 514 |",
             )
             self.assertNotEqual(inflated, original)
@@ -109,8 +112,8 @@ class DocsAgreementTests(unittest.TestCase):
         errors, summary = check_foundation.validate_state_matrix()
         self.assertEqual(errors, [])
         self.assertIn("1280 total", summary)
-        self.assertIn("1 covered", summary)
-        self.assertIn("523 missing", summary)
+        self.assertIn("2 covered", summary)
+        self.assertIn("522 missing", summary)
 
 
 class SkipPathTests(unittest.TestCase):
@@ -142,14 +145,18 @@ class SkipPathTests(unittest.TestCase):
 
 class NegativeControlTests(unittest.TestCase):
     def _ledger_with_one_extra_claim(self, directory):
+        # The shipped ledger already carries the honest quick-controls claim,
+        # so the negative control needs a genuinely dishonest extra: a claim
+        # whose asserted token never appears after the drive is rejected by
+        # audit_claim() even though the raw enumerator still counts it.
         body = {
             "schema": 1,
             "claims": dict(load_claims(verify.CLAIMS_PATH)),
         }
-        body["claims"][QUICK_CONTROLS] = (
+        body["claims"][LAUNCHER] = (
             "test=tests/test_c100_state_claims_quick_controls.py::"
             "QuickControlsBridgeCompiledTests::test_bridge_open_transitions_the_real_overlay"
-            " | drives=QuickControlsBridge | assert=BRIDGE_OPENED 1"
+            " | drives=QuickControlsBridge | assert=NEVER_PRINTED_TOKEN"
             " | verified=2026-12-04"
         )
         path = Path(directory) / "claims.json"
@@ -160,10 +167,12 @@ class NegativeControlTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="canopy-claims-") as directory:
             path = self._ledger_with_one_extra_claim(directory)
             matrix = build_matrix(load_claims(path))
-            self.assertEqual(matrix.covered, 2)
-            audit = verify.audit_claim(QUICK_CONTROLS, matrix.claims[QUICK_CONTROLS])
+            self.assertEqual(matrix.covered, 3)
+            audit = verify.audit_claim(LAUNCHER, matrix.claims[LAUNCHER])
             self.assertFalse(audit.honest)
-            self.assertTrue(any("test method not found" in p for p in audit.problems))
+            self.assertTrue(
+                any("assert token absent" in p for p in audit.problems),
+                audit.problems)
             errors, _ = verify.foundation_report(root=ROOT, claims_path=path)
             self.assertTrue(any("not transition-dependent" in e for e in errors), errors)
 
@@ -191,11 +200,12 @@ class MachineReadableTests(unittest.TestCase):
         self.assertEqual(document["matrix"]["total"], 1280)
         self.assertEqual(document["matrix"]["reachable"], 524)
         self.assertEqual(document["matrix"]["impossible"], 756)
-        self.assertEqual(document["matrix"]["covered"], 1)
-        self.assertEqual(document["matrix"]["missing"], 523)
+        self.assertEqual(document["matrix"]["covered"], 2)
+        self.assertEqual(document["matrix"]["missing"], 522)
         self.assertTrue(document["docs"]["agree"])
         self.assertEqual(
-            {entry["state"] for entry in document["covered"]}, {SETTINGS}
+            {entry["state"] for entry in document["covered"]},
+            {SETTINGS, QUICK_CONTROLS}
         )
 
 

@@ -277,7 +277,7 @@ fn the_hidden_fact_reaches_the_c_face_as_code_four() {
 
     let refusal = read("rust/canopy-launch/src/refusal.rs");
     assert!(
-        refusal.contains("Refusal::HiddenEntry => \"hidden\""),
+        refusal.contains("Refusal::HiddenEntry => b\"hidden\\0\""),
         "the hidden refusal lost its stable token"
     );
 
@@ -287,7 +287,7 @@ fn the_hidden_fact_reaches_the_c_face_as_code_four() {
         "the C face cannot construct the hidden fact, so code 4 is unreachable"
     );
     assert!(
-        capi.contains("Refusal::HiddenEntry => (4, HIDDEN)"),
+        capi.contains("Refusal::HiddenEntry => 4"),
         "the C face no longer maps a hidden entry to code 4"
     );
 

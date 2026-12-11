@@ -350,6 +350,26 @@ def _directive_for(blocks, lineno):
     return None
 
 
+#: Memoised scan results, keyed by file stamp.  The scan is read-only and
+#: deterministic for a given repo state: one timed-site pass per file per
+#: process is enough for every test in this module, and any rewrite changes
+#: ``st_mtime_ns``/``st_size`` and so invalidates the entry.  The scan-level
+#: key adds the root and the stamps of every globbed module.
+_TIMED_SITES_CACHE = {}
+_SCAN_CACHE = {}
+_STRAY_CACHE = {}
+
+
+def _file_stamp(path):
+    """``(st_mtime_ns, st_size)`` for *path* -- the cache stamp for one file."""
+    stat = path.stat()
+    return (stat.st_mtime_ns, stat.st_size)
+
+
+def _file_cache_key(path):
+    return (str(path),) + _file_stamp(path)
+
+
 def timed_direct_sites(path: pathlib.Path):
     """Every direct, timed ``subprocess`` call in *path*, with its verdict.
 
@@ -358,6 +378,10 @@ def timed_direct_sites(path: pathlib.Path):
     is one whose child is a single image, either a known leaf program or a
     child declared with ``# bounds: leaf`` and a reason.
     """
+    key = _file_cache_key(path)
+    cached = _TIMED_SITES_CACHE.get(key)
+    if cached is not None:
+        return list(cached)
     source = path.read_text(encoding="utf-8-sig")
     try:
         tree = ast.parse(source, filename=str(path))
@@ -403,14 +427,21 @@ def timed_direct_sites(path: pathlib.Path):
         if directive is not None and verdict == "undeclared":
             verdict = "declared-leaf"
         sites.append(TimedSite(path.name, node.lineno, name, token, verdict, directive))
+    _TIMED_SITES_CACHE[key] = tuple(sites)
     return sites
 
 
 def scan_timed_sites(root=None):
     """Map every ``test_*.py`` module to its direct, timed subprocess calls."""
     root = pathlib.Path(root or TESTS_DIR)
-    return {path.name: timed_direct_sites(path)
-            for path in sorted(root.glob(TEST_MODULES_GLOB))}
+    paths = sorted(root.glob(TEST_MODULES_GLOB))
+    key = (str(root), tuple((path.name,) + _file_stamp(path) for path in paths))
+    cached = _SCAN_CACHE.get(key)
+    if cached is not None:
+        return {name: list(sites) for name, sites in cached.items()}
+    scanned = {path.name: timed_direct_sites(path) for path in paths}
+    _SCAN_CACHE[key] = {name: list(sites) for name, sites in scanned.items()}
+    return scanned
 
 
 def tree_bound_offenders(sites_by_module):
@@ -467,15 +498,21 @@ def leaf_directive_problems(sites_by_module):
     return problems
 
 
-def stray_directives(path: pathlib.Path):
+def stray_directives(path: pathlib.Path, sites=None):
     """Line numbers of ``# bounds: leaf`` markers that excuse no timed call.
 
     A marker is attached when its comment block ends on the line of a timed
     call, so a declaration left behind by a deleted call is reported instead of
     silently excusing the next site.
     """
+    key = _file_cache_key(path)
+    cached = _STRAY_CACHE.get(key)
+    if cached is not None:
+        return list(cached)
     source = path.read_text(encoding="utf-8-sig")
-    call_lines = {site.line for site in timed_direct_sites(path)}
+    if sites is None:
+        sites = timed_direct_sites(path)
+    call_lines = {site.line for site in sites}
     stray = []
     for block in _comment_blocks(source):
         marker = [line for line, text in block if LEAF_DIRECTIVE in text]
@@ -485,6 +522,7 @@ def stray_directives(path: pathlib.Path):
         if last in call_lines or last + 1 in call_lines:
             continue
         stray.append(marker[0])
+    _STRAY_CACHE[key] = tuple(stray)
     return stray
 
 
@@ -703,8 +741,9 @@ class TreeSpawningContractTests(unittest.TestCase):
 
     def test_no_leaf_declaration_is_stray(self):
         stray = {}
+        scanned = scan_timed_sites()
         for path in sorted(TESTS_DIR.glob(TEST_MODULES_GLOB)):
-            lines = stray_directives(path)
+            lines = stray_directives(path, scanned.get(path.name))
             if lines:
                 stray[path.name] = lines
         self.assertEqual(stray, {},

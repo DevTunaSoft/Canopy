@@ -336,6 +336,53 @@ def _write_exec(path, text):
 
 from tests.subtest_tables_support import require_each, require_values
 
+_STUB_FN_SOURCES = (
+    ("xdg-settings", "STUB_XDG_SETTINGS"),
+    ("gio", "STUB_GIO"),
+    ("xdotool", "STUB_XDOTOOL"),
+    ("wmctrl", "STUB_WMCTRL"),
+    ("import", "STUB_IMPORT"),
+    ("pkill", "STUB_PKILL"),
+)
+
+
+def _stub_function(name, body):
+    """One PATH stub body as a bash function in a guarded subshell.
+
+    The body is the executed stub minus its shebang, with ``exit N``
+    rewritten to ``return N`` (a function cannot exit the round shell).
+    The subshell restores the isolation an exec gave: a fresh shell state,
+    no ``-e``/``-u`` leakage into the round, no variable leakage back, and
+    the same argv (``$1``... is the function's first argument). State that
+    must survive a call -- windows, clicks, log, screenshots -- is files
+    under ``$STUB_STATE`` either way, exactly as with the executables.
+    """
+    lines = body.replace("\r\n", "\n").replace("\r", "\n").splitlines()
+    if lines and lines[0].startswith("#!"):
+        lines = lines[1:]
+    source = "\n".join(re.sub(r"\bexit\b", "return", line)
+                         for line in lines)
+    return (f"{name}() {{ (\n"
+            f"    set +e\n"
+            f"    set +u\n"
+            f"{source}\n"
+            f"); }}\n")
+
+
+def _exported_stub_env():
+    """BASH_FUNC_* env entries exporting every stub as a function.
+
+    bash imports ``BASH_FUNC_<name>%%`` variables on startup, so the child
+    ``bash guest_click_round.sh`` finds the functions before PATH. On a
+    host whose bash does not import them the PATH executables in
+    ``Harness.bin`` still answer, with identical output.
+    """
+    env = {}
+    for name, const in _STUB_FN_SOURCES:
+        env[f"BASH_FUNC_{name}%%"] = _stub_function(
+            name, globals()[const])
+    return env
+
 
 class Harness:
     """One stub guest: probes, xdotool, wmctrl, import and pkill on PATH."""
@@ -377,6 +424,13 @@ class Harness:
             args += ("--window-polls", "2")
         env = dict(os.environ)
         env["PATH"] = str(self.bin) + os.pathsep + env.get("PATH", "")
+        # Exported stub functions (see _stub_function below) shadow the
+        # executables in self.bin for the child bash; the files stay as the
+        # PATH fallback if the child cannot import functions. Importing a
+        # function costs no spawn, so a six-tile round no longer pays an
+        # exec per probe, click, window poll and screenshot; the call site
+        # in the script is unchanged either way.
+        env.update(_exported_stub_env())
         env["STUB_STATE"] = _msys(self.state)
         env["STUB_MODE"] = self.mode
         env["STUB_XDG_MODE"] = self.xdg_mode

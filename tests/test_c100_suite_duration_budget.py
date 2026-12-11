@@ -49,6 +49,10 @@ from typing import Iterator, Mapping
 ROOT = Path(__file__).resolve().parents[1]
 TESTS_DIRNAME = "tests"
 TIMINGS_RELPATH = Path("tools/ci/suite_timings.json")
+# The shard balancer's committed per-module cost, keyed by module stem.  It is
+# the only timings file that exists in the tree, and ``--timings-out`` (the
+# writer ``TIMINGS_RELPATH`` expects) emits the same stem keys.
+MODULE_TIMINGS_RELPATH = Path("tools/ci/module_timings.json")
 
 # A module with more test methods than this is a "large module".
 LARGE_MODULE_METHODS = 200
@@ -167,7 +171,10 @@ class SuiteCost:
         """Sum of committed per-module seconds, or None when nothing was measured."""
         if self.timings is None or self.timing_coverage == 0:
             return None
-        return sum(self.timings.get(module.name, 0.0) for module in self.modules)
+        return sum(
+            self.timings.get(Path(module.name).stem, self.timings.get(module.name, 0.0))
+            for module in self.modules
+        )
 
     def large_modules(self, limit: int = LARGE_MODULE_METHODS) -> tuple[ModuleCost, ...]:
         return tuple(module for module in self.modules if module.test_methods > limit)
@@ -260,22 +267,31 @@ def module_cost(path: Path) -> ModuleCost:
 def _load_timings(
     root: Path, modules: tuple[ModuleCost, ...]
 ) -> tuple[dict[str, float] | None, str, int]:
-    """Read the optional committed timings file; absence is recorded, not fatal."""
+    """Read the committed timings file that exists; absence is recorded, not fatal.
+
+    Two writers, two lifetimes: ``suite_timings.json`` is the suite-shaped file
+    a full run could write, and ``module_timings.json`` is the shard balancer's
+    committed table.  Either is read, keys are normalised to module stems (the
+    format both writers emit), and the note names the file actually used.
+    """
     path = root / TIMINGS_RELPATH
     if not path.is_file():
+        path = root / MODULE_TIMINGS_RELPATH
+    if not path.is_file():
         note = (
-            f"no committed timings file at {TIMINGS_RELPATH.as_posix()}; "
-            f"seconds are an ESTIMATE (test methods x {ESTIMATED_SECONDS_PER_TEST} s/test), "
-            "not a measurement"
+            f"no committed timings file at {TIMINGS_RELPATH.as_posix()} or "
+            f"{MODULE_TIMINGS_RELPATH.as_posix()}; seconds are an ESTIMATE "
+            f"(test methods x {ESTIMATED_SECONDS_PER_TEST} s/test), not a measurement"
         )
         return None, note, 0
+    relpath = path.relative_to(root).as_posix()
 
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
-        raise ValueError(f"unreadable timings file {TIMINGS_RELPATH.as_posix()}: {exc}") from exc
+        raise ValueError(f"unreadable timings file {relpath}: {exc}") from exc
     if not isinstance(data, dict):
-        raise ValueError(f"timings file must be a JSON object: {TIMINGS_RELPATH.as_posix()}")
+        raise ValueError(f"timings file must be a JSON object: {relpath}")
 
     timings: dict[str, float] = {}
     for name, value in data.items():
@@ -287,11 +303,11 @@ def _load_timings(
             ) from exc
         if not math.isfinite(seconds) or seconds < 0:
             raise ValueError(f"timings entry for {name!r} is not a finite non-negative number: {value!r}")
-        timings[str(name)] = seconds
+        timings[Path(str(name)).stem] = seconds
 
-    coverage = sum(1 for module in modules if module.name in timings)
+    coverage = sum(1 for module in modules if Path(module.name).stem in timings)
     note = (
-        f"measured timings: {TIMINGS_RELPATH.as_posix()} "
+        f"measured timings: {relpath} "
         f"({coverage}/{len(modules)} modules covered)"
     )
     return timings, note, coverage

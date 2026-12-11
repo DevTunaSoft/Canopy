@@ -58,6 +58,7 @@ from typing import Callable, Mapping, Optional, Sequence, Tuple
 
 from canopy_features.system.launch_allowlist import (
     LABELS,
+    capability_programs_for,
     class_tokens,
     executable_tokens,
     ids_for,
@@ -205,12 +206,32 @@ def _row(label: str, derive, aliases, drop=frozenset()) -> Tuple[str, ...]:
     return tuple(token for token in dict.fromkeys(tokens) if token not in drop)
 
 
+def _capability_tokens(label: str) -> Tuple[str, ...]:
+    """Tokens for programs the tile's capability backend can start.
+
+    These launches have no desktop id, so nothing in the allowlist derives
+    them; the backend's own ``candidates()`` table is the source. Both the
+    executable basename and the WM_CLASS class half are the program name for
+    these programs (``dolphin``, ``xterm``, ``alacritty``), so the same token
+    serves both tables.
+    """
+    return tuple(token for token in capability_programs_for(label)
+                 if token not in GENERIC_TOKENS)
+
+
+# Capability-backend programs join both tables: the same program name is the
+# executable basename and, for these, the WM_CLASS class half. The alias split
+# above stays intact -- capability tokens are appended after the per-kind row.
 APP_EXECUTABLES = MappingProxyType({
-    label: _row(label, executable_tokens, EXECUTABLE_ALIASES, GENERIC_TOKENS)
+    label: tuple(dict.fromkeys(
+        _row(label, executable_tokens, EXECUTABLE_ALIASES, GENERIC_TOKENS)
+        + _capability_tokens(label)))
     for label in APPROVED_APPS})
 
 APP_CLASSES = MappingProxyType({
-    label: _row(label, class_tokens, CLASS_ALIASES, GENERIC_TOKENS)
+    label: tuple(dict.fromkeys(
+        _row(label, class_tokens, CLASS_ALIASES, GENERIC_TOKENS)
+        + _capability_tokens(label)))
     for label in APPROVED_APPS})
 
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")

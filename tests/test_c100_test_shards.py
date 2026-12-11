@@ -20,6 +20,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from tests.subtest_tables_support import require_each, require_values
 
 try:  # direct execution: tests/ is sys.path[0], tests is not importable
     from tests.test_c100_subprocess_bounds import run_required
@@ -121,20 +122,6 @@ def _pad(body: str, size: int) -> str:
     return padded
 
 
-def require_each(case, container, needles):
-    """Assert every needle appears in ``container`` (one subTest row each)."""
-    for needle in needles:
-        with case.subTest(needle=needle):
-            case.assertIn(needle, container)
-
-
-def require_values(case, view, rows):
-    """Assert ``view[key]`` equals each table value (one subTest row each)."""
-    for key, value in rows:
-        with case.subTest(key=key):
-            case.assertEqual(view[key], value)
-
-
 class FakeRepo:
     """A throwaway repo root holding a generated ``tests/`` directory."""
 
@@ -222,8 +209,10 @@ class AssignmentTests(RunnerTestCase):
     def test_assignment_is_deterministic_across_runs(self):
         modules = [f"test_m{i:02d}" for i in range(23)]
         sizes = {name: (i * 37) % 4000 for i, name in enumerate(modules)}
-        first = RUNNER.assign_shards(modules, sizes, 4)
-        second = RUNNER.assign_shards(list(reversed(modules)), sizes, 4)
+        first, second = (
+            RUNNER.assign_shards(modules, sizes, 4),
+            RUNNER.assign_shards(list(reversed(modules)), sizes, 4),
+        )
         self.assertEqual(first, second)
 
     def test_assignment_covers_every_module_exactly_once(self):
@@ -247,8 +236,10 @@ class AssignmentTests(RunnerTestCase):
         sizes["test_m00"] = 10000
         sizes["test_m01"] = 8000
         buckets = RUNNER.assign_shards(modules, sizes, 4)
-        weights = [RUNNER.shard_weight(bucket, sizes) for bucket in buckets]
-        where = {name: index for index, bucket in enumerate(buckets) for name in bucket}
+        weights, where = (
+            [RUNNER.shard_weight(bucket, sizes) for bucket in buckets],
+            {name: index for index, bucket in enumerate(buckets) for name in bucket},
+        )
         # The two heaviest modules must never share a shard.
         self.assertNotEqual(where["test_m00"], where["test_m01"])
         # The heaviest shard is the big module plus only a trickle of fillers.
@@ -286,9 +277,11 @@ class AssignmentTests(RunnerTestCase):
         self.assertEqual(costs, {"test_a": 100.0, "test_b": 300.0})
 
     def test_measured_durations_override_the_size_proxy(self):
-        modules = ["test_small_slow", "test_big_fast", "test_medium"]
-        sizes = {"test_small_slow": 10, "test_big_fast": 10000, "test_medium": 1000}
-        durations = {"test_small_slow": 300.0, "test_big_fast": 1.0}
+        modules, sizes, durations = (
+            ["test_small_slow", "test_big_fast", "test_medium"],
+            {"test_small_slow": 10, "test_big_fast": 10000, "test_medium": 1000},
+            {"test_small_slow": 300.0, "test_big_fast": 1.0},
+        )
         costs = RUNNER.module_costs(modules, sizes, durations)
         require_values(self, costs, (("test_small_slow", 300.0), ("test_big_fast", 1.0)))
         # Unmeasured modules are priced in seconds via the median throughput,
@@ -298,9 +291,11 @@ class AssignmentTests(RunnerTestCase):
         self.assertLess(costs["test_medium"], 300.0)
 
     def test_measured_costs_separate_the_slow_module(self):
-        modules = ["test_slow", "test_big", "test_c", "test_d"]
-        sizes = {"test_slow": 10, "test_big": 9000, "test_c": 50, "test_d": 50}
-        durations = {"test_slow": 400.0, "test_big": 5.0, "test_c": 0.1, "test_d": 0.1}
+        modules, sizes, durations = (
+            ["test_slow", "test_big", "test_c", "test_d"],
+            {"test_slow": 10, "test_big": 9000, "test_c": 50, "test_d": 50},
+            {"test_slow": 400.0, "test_big": 5.0, "test_c": 0.1, "test_d": 0.1},
+        )
         costs = RUNNER.module_costs(modules, sizes, durations)
         buckets = RUNNER.assign_shards(modules, sizes, 2, costs=costs)
         where = {name: index for index, bucket in enumerate(buckets) for name in bucket}
@@ -320,8 +315,10 @@ class AssignmentTests(RunnerTestCase):
 class ListModeTests(RunnerTestCase):
     def test_list_prints_assignment_without_running(self):
         repo = self.repo()
-        names = repo.add_many([f"test_m{i:02d}" for i in range(8)])
-        proc = repo.run("-w", "4", "--list", json_out=False)
+        names, proc = (
+            repo.add_many([f"test_m{i:02d}" for i in range(8)]),
+            repo.run("-w", "4", "--list", json_out=False),
+        )
         self.assertEqual(proc.returncode, 0, proc.stderr)
         for name in names:
             self.assertIn(name, proc.stdout)
@@ -333,8 +330,10 @@ class ListModeTests(RunnerTestCase):
     def test_list_output_identical_across_two_runs(self):
         repo = self.repo()
         repo.add_many([f"test_m{i:02d}" for i in range(13)], size=700 + 13 * 11)
-        first = repo.run("-w", "3", "--list", json_out=False)
-        second = repo.run("-w", "3", "--list", json_out=False)
+        first, second = (
+            repo.run("-w", "3", "--list", json_out=False),
+            repo.run("-w", "3", "--list", json_out=False),
+        )
         self.assertEqual(first.returncode, 0)
         self.assertEqual(first.stdout, second.stdout)
 
@@ -346,8 +345,10 @@ class ListModeTests(RunnerTestCase):
 
     def test_list_shows_estimates_when_timings_are_supplied(self):
         repo = self.repo()
-        names = repo.add_many([f"test_m{i:02d}" for i in range(6)], size=1000)
-        timings = repo.root / "timings.json"
+        names, timings = (
+            repo.add_many([f"test_m{i:02d}" for i in range(6)], size=1000),
+            repo.root / "timings.json",
+        )
         timings.write_text(json.dumps({name: 10.0 for name in names}), encoding="utf-8")
         proc = repo.run("-w", "2", "--list", "--timings", timings, json_out=False)
         self.assertEqual(proc.returncode, 0, proc.stderr)
@@ -470,8 +471,7 @@ class ExecutionTests(RunnerTestCase):
         self.assertLessEqual(shard["output_bytes"], 4096)
 
     def test_uneven_distribution_stays_balanced(self):
-        repo = self.repo()
-        names = []
+        repo, names = self.repo(), []
         for index in range(16):
             names.append(repo.add(f"test_m{index:02d}", PASS_BODY, size=512 + 900 * index))
         proc = repo.run("-w", "4")

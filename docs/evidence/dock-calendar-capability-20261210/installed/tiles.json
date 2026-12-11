@@ -1,0 +1,150 @@
+{
+ "tiles": {
+  "Settings": {
+   "x": 1158,
+   "y": 797,
+   "w": 58,
+   "h": 70,
+   "cx": 1187,
+   "cy": 832
+  },
+  "Terminal": {
+   "x": 1093,
+   "y": 797,
+   "w": 58,
+   "h": 70,
+   "cx": 1122,
+   "cy": 832
+  },
+  "Music": {
+   "x": 1028,
+   "y": 797,
+   "w": 58,
+   "h": 70,
+   "cx": 1057,
+   "cy": 832
+  },
+  "Photos": {
+   "x": 963,
+   "y": 797,
+   "w": 58,
+   "h": 70,
+   "cx": 992,
+   "cy": 832
+  },
+  "Calendar": {
+   "x": 898,
+   "y": 797,
+   "w": 58,
+   "h": 70,
+   "cx": 927,
+   "cy": 832
+  },
+  "Files": {
+   "x": 833,
+   "y": 797,
+   "w": 58,
+   "h": 70,
+   "cx": 862,
+   "cy": 832
+  },
+  "Mail": {
+   "x": 768,
+   "y": 797,
+   "w": 58,
+   "h": 70,
+   "cx": 797,
+   "cy": 832
+  },
+  "Browser": {
+   "x": 703,
+   "y": 797,
+   "w": 58,
+   "h": 70,
+   "cx": 732,
+   "cy": 832
+  }
+ },
+ "candidates": [
+  {
+   "tile": "Settings",
+   "extents": [
+    1158,
+    797,
+    58,
+    70
+   ],
+   "showing": true
+  },
+  {
+   "tile": "Terminal",
+   "extents": [
+    1093,
+    797,
+    58,
+    70
+   ],
+   "showing": true
+  },
+  {
+   "tile": "Music",
+   "extents": [
+    1028,
+    797,
+    58,
+    70
+   ],
+   "showing": true
+  },
+  {
+   "tile": "Photos",
+   "extents": [
+    963,
+    797,
+    58,
+    70
+   ],
+   "showing": true
+  },
+  {
+   "tile": "Calendar",
+   "extents": [
+    898,
+    797,
+    58,
+    70
+   ],
+   "showing": true
+  },
+  {
+   "tile": "Files",
+   "extents": [
+    833,
+    797,
+    58,
+    70
+   ],
+   "showing": true
+  },
+  {
+   "tile": "Mail",
+   "extents": [
+    768,
+    797,
+    58,
+    70
+   ],
+   "showing": true
+  },
+  {
+   "tile": "Browser",
+   "extents": [
+    703,
+    797,
+    58,
+    70
+   ],
+   "showing": true
+  }
+ ]
+}

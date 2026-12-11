@@ -46,7 +46,6 @@ Run::
 
     python -m unittest tests.test_c100_badge_producer_wiring -v
 """
-import hashlib
 import json
 import re
 import unittest
@@ -64,6 +63,8 @@ from canopy_features.notifications.badge_model import (
     BadgeModelError,
     build_badge,
 )
+from tests.notification_support import ident, row
+from tests.subtest_tables_support import assert_one_rows, assert_rows
 
 # The context property the compiled shell publishes and the dock reads.
 PROPERTY = "canopyNotificationBadges"
@@ -110,22 +111,8 @@ CHOSEN_UPDATE_MECHANISM = "reregister-per-update"
 
 APP_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}\Z")
 
-UNSET = object()
-
 
 # -- fixtures ---------------------------------------------------------------
-def ident(label):
-    """A stable 64-hex identity, the shape the panel model emits."""
-    return hashlib.sha256(label.encode("utf-8")).hexdigest()
-
-
-def row(app, label, urgency=UNSET):
-    value = {"app_id": app, "identity": ident(label) if label else label}
-    if urgency is not UNSET:
-        value["urgency"] = urgency
-    return value
-
-
 def render(rows):
     """The panel-style rendered rows for every row in ``rows``."""
     return [{"identity": r["identity"], "app": r["app_id"]} for r in rows]
@@ -346,11 +333,13 @@ class PublishedDocumentTests(unittest.TestCase):
 
     def test_document_keys_are_exactly_the_eight_published_keys(self):
         document = self.producer.build(self.rows, self.panel)
-        self.assertEqual(len(document), 8)
-        self.assertEqual(set(document), set(PUBLISHED_KEYS))
-        self.assertEqual(tuple(document), PUBLISHED_KEYS)
         # QML reads two of them; the other six are for a later consumer.
-        self.assertEqual(len(set(PUBLISHED_KEYS) - set(QML_READ_KEYS)), 6)
+        assert_rows(self, (
+            ("len(document)", self.assertEqual, lambda: len(document), lambda: 8),
+            ("set(document)", self.assertEqual, lambda: set(document), lambda: set(PUBLISHED_KEYS)),
+            ("tuple(document)", self.assertEqual, lambda: tuple(document), lambda: PUBLISHED_KEYS),
+            ("len(set(PUBLISHED_KEYS) - set(QML_READ_KEYS))", self.assertEqual, lambda: len(set(PUBLISHED_KEYS) - set(QML_READ_KEYS)), lambda: 6),
+        ))
 
     def test_counts_is_the_frozen_views_own_mapping(self):
         view = build_badge(self.rows, self.panel)
@@ -358,28 +347,34 @@ class PublishedDocumentTests(unittest.TestCase):
         self.assertEqual(to_plain(document["counts"]), view.counts)
         self.assertEqual(to_plain(document["breakdown"]),
                          [badge.as_dict() for badge in view.badges])
-        self.assertEqual(document["total"], view.total)
-        self.assertEqual(document["unrendered"], view.unrendered)
-        self.assertEqual(list(document["notices"]), list(view.notices))
+        assert_rows(self, (
+            ("total", self.assertEqual, lambda: document["total"], lambda: view.total),
+            ("unrendered", self.assertEqual, lambda: document["unrendered"], lambda: view.unrendered),
+            ("list(document[\"notices\"])", self.assertEqual, lambda: list(document["notices"]), lambda: list(view.notices)),
+        ))
 
     def test_counts_are_exact_ints_keyed_by_a_dock_app_id(self):
         document = self.producer.build(self.rows, self.panel)
         self.assertEqual(sorted(document["counts"]), ["chat", "mail"])
         for app_id, count in document["counts"].items():
             with self.subTest(app=app_id):
-                self.assertRegex(app_id, APP_ID)
-                self.assertIs(type(count), int)
-                self.assertNotIsInstance(count, bool)
-                self.assertGreater(count, 0)
+                assert_rows(self, (
+                    ("app_id", self.assertRegex, lambda: app_id, lambda: APP_ID),
+                    ("type(count)", self.assertIs, lambda: type(count), lambda: int),
+                    ("count", self.assertNotIsInstance, lambda: count, lambda: bool),
+                    ("count #2", self.assertGreater, lambda: count, lambda: 0),
+                ))
 
     def test_document_survives_the_qvariantmap_conversion(self):
         document = self.producer.build(self.rows, self.panel)
         converted = as_qvariant(document)
-        self.assertEqual(converted, to_plain(document))
-        self.assertEqual(set(converted), set(PUBLISHED_KEYS))
         # Round-tripping must not lose or invent a count.
-        self.assertEqual(converted["counts"], to_plain(document["counts"]))
-        self.assertEqual(converted["total"], document["total"])
+        assert_rows(self, (
+            ("converted", self.assertEqual, lambda: converted, lambda: to_plain(document)),
+            ("set(converted)", self.assertEqual, lambda: set(converted), lambda: set(PUBLISHED_KEYS)),
+            ("counts", self.assertEqual, lambda: converted["counts"], lambda: to_plain(document["counts"])),
+            ("total", self.assertEqual, lambda: converted["total"], lambda: document["total"]),
+        ))
 
     def test_document_is_immutable_in_both_depths(self):
         document = self.producer.build(self.rows, self.panel)
@@ -434,9 +429,11 @@ class UpdateMechanismTests(unittest.TestCase):
         self.assertEqual(CHOSEN_UPDATE_MECHANISM, "reregister-per-update")
         document = self.producer.build(self.rows, self.panel)
         # A value, not an object: nothing in it can notify anyone.
-        self.assertFalse(any(callable(value) for value in document.values()))
-        self.assertFalse(hasattr(document, "changed"))
-        self.assertFalse(hasattr(document, "connect"))
+        assert_one_rows(self, (
+            ("any(callable(value) for value in document.values())", self.assertFalse, lambda: any(callable(value) for value in document.values())),
+            ("hasattr(document, \"changed\")", self.assertFalse, lambda: hasattr(document, "changed")),
+            ("hasattr(document, \"connect\")", self.assertFalse, lambda: hasattr(document, "connect")),
+        ))
 
     def test_a_registered_snapshot_does_not_follow_the_model(self):
         self.producer.update(self.rows, self.panel)
@@ -472,9 +469,11 @@ class UpdateMechanismTests(unittest.TestCase):
     def test_each_update_reregisters_exactly_once(self):
         for _ in range(3):
             self.producer.update(self.rows, self.panel)
-        self.assertEqual(self.producer.updates, 3)
-        self.assertEqual(self.producer.publications, 3)
-        self.assertEqual(self.holder.registrations, 1 + self.producer.updates)
+        assert_rows(self, (
+            ("self.producer.updates", self.assertEqual, lambda: self.producer.updates, lambda: 3),
+            ("self.producer.publications", self.assertEqual, lambda: self.producer.publications, lambda: 3),
+            ("self.holder.registrations", self.assertEqual, lambda: self.holder.registrations, lambda: 1 + self.producer.updates),
+        ))
 
     def test_a_register_once_producer_is_permanently_stale(self):
         producer = RegisterOnceProducer(self.holder.reregister)
@@ -527,10 +526,12 @@ class DegradationTests(unittest.TestCase):
         stale = [{"identity": ident("elsewhere"), "app": "chat"}]
         document = self.producer.build(self.rows, stale)
         check_document(self, document)
-        self.assertEqual(document["status"], STATUS_STALE)
-        self.assertEqual(document["reason"], REASON_RENDERED_STALE)
-        self.assertEqual(document["counts"], {})
-        self.assertEqual(document["total"], 0)
+        assert_rows(self, (
+            ("status", self.assertEqual, lambda: document["status"], lambda: STATUS_STALE),
+            ("reason", self.assertEqual, lambda: document["reason"], lambda: REASON_RENDERED_STALE),
+            ("counts", self.assertEqual, lambda: document["counts"], lambda: {}),
+            ("total", self.assertEqual, lambda: document["total"], lambda: 0),
+        ))
 
     def test_absent_and_stale_render_no_badge(self):
         documents = (self.producer.build(self.rows, None),
@@ -539,10 +540,12 @@ class DegradationTests(unittest.TestCase):
                                       "app": "chat"}]))
         for document in documents:
             with self.subTest(status=document["status"]):
-                self.assertNotEqual(document["status"], STATUS_OK)
-                self.assertEqual(qml_badge_label(document, "mail"), "")
-                self.assertEqual(qml_badge_label(document, ""), "")
-                self.assertEqual(sum(document["counts"].values()), 0)
+                assert_rows(self, (
+                    ("status", self.assertNotEqual, lambda: document["status"], lambda: STATUS_OK),
+                    ("qml_badge_label(document, \"mail\")", self.assertEqual, lambda: qml_badge_label(document, "mail"), lambda: ""),
+                    ("qml_badge_label(document, \"\")", self.assertEqual, lambda: qml_badge_label(document, ""), lambda: ""),
+                    ("sum(document[\"counts\"].values())", self.assertEqual, lambda: sum(document["counts"].values()), lambda: 0),
+                ))
 
     def test_a_failed_build_publishes_absent_not_an_empty_ok(self):
         with self.assertRaises(BadgeModelError) as caught:
@@ -551,13 +554,15 @@ class DegradationTests(unittest.TestCase):
 
         document = self.producer.build("not a list", [])
         check_document(self, document)
-        self.assertEqual(document["status"], STATUS_ABSENT)
-        self.assertNotEqual(document["status"], STATUS_OK)
-        self.assertEqual(document["reason"], REASON_BUILD_FAILED)
-        self.assertEqual(document["counts"], {})
-        self.assertEqual(document["total"], 0)
-        self.assertEqual(qml_badge_label(document, "mail"), "")
-        self.assertEqual(document["status_line"], STATUS_LINE_BUILD_FAILED)
+        assert_rows(self, (
+            ("status", self.assertEqual, lambda: document["status"], lambda: STATUS_ABSENT),
+            ("status #2", self.assertNotEqual, lambda: document["status"], lambda: STATUS_OK),
+            ("reason", self.assertEqual, lambda: document["reason"], lambda: REASON_BUILD_FAILED),
+            ("counts", self.assertEqual, lambda: document["counts"], lambda: {}),
+            ("total", self.assertEqual, lambda: document["total"], lambda: 0),
+            ("qml_badge_label(document, \"mail\")", self.assertEqual, lambda: qml_badge_label(document, "mail"), lambda: ""),
+            ("status_line", self.assertEqual, lambda: document["status_line"], lambda: STATUS_LINE_BUILD_FAILED),
+        ))
 
     def test_a_hostile_row_sequence_publishes_absent_instead_of_raising(self):
         hostile = HostileList([row("mail", "m1")])
@@ -565,39 +570,47 @@ class DegradationTests(unittest.TestCase):
             build_badge(hostile, [])
         document = self.producer.build(hostile, [])
         check_document(self, document)
-        self.assertEqual(document["status"], STATUS_ABSENT)
-        self.assertEqual(document["reason"], REASON_BUILD_FAILED)
-        self.assertEqual(document["counts"], {})
+        assert_rows(self, (
+            ("status", self.assertEqual, lambda: document["status"], lambda: STATUS_ABSENT),
+            ("reason", self.assertEqual, lambda: document["reason"], lambda: REASON_BUILD_FAILED),
+            ("counts", self.assertEqual, lambda: document["counts"], lambda: {}),
+        ))
 
     def test_publishing_absent_clears_a_previous_count(self):
         panel = render(self.rows)
         self.producer.update(self.rows, panel)
         self.assertEqual(qml_badge_label(self.holder.value(), "mail"), "2")
         self.producer.update("not a list", [])
-        self.assertEqual(self.holder.value()["status"], STATUS_ABSENT)
-        self.assertEqual(self.holder.value()["counts"], {})
-        self.assertEqual(qml_badge_label(self.holder.value(), "mail"), "")
+        assert_rows(self, (
+            ("status", self.assertEqual, lambda: self.holder.value()["status"], lambda: STATUS_ABSENT),
+            ("counts", self.assertEqual, lambda: self.holder.value()["counts"], lambda: {}),
+            ("qml_badge_label(self.holder.value(), \"mail\")", self.assertEqual, lambda: qml_badge_label(self.holder.value(), "mail"), lambda: ""),
+        ))
 
     def test_swallowing_a_failed_build_leaves_the_old_count(self):
         producer = SwallowingProducer(self.holder.reregister)
         producer.update(self.rows, render(self.rows))
         producer.update("not a list", [])
-        self.assertEqual(producer.publications, 1)
-        self.assertEqual(self.holder.registrations, 2)
-        self.assertEqual(producer.last["status"], STATUS_ABSENT)
         # The defect: the dock still advertises two unread notifications.
-        self.assertEqual(qml_badge_label(self.holder.value(), "mail"), "2")
+        assert_rows(self, (
+            ("producer.publications", self.assertEqual, lambda: producer.publications, lambda: 1),
+            ("self.holder.registrations", self.assertEqual, lambda: self.holder.registrations, lambda: 2),
+            ("status", self.assertEqual, lambda: producer.last["status"], lambda: STATUS_ABSENT),
+            ("qml_badge_label(self.holder.value(), \"mail\")", self.assertEqual, lambda: qml_badge_label(self.holder.value(), "mail"), lambda: "2"),
+        ))
 
     def test_empty_rendered_list_is_a_legitimate_ok_with_no_badge(self):
         document = self.producer.build(self.rows, [])
         check_document(self, document)
-        self.assertEqual(document["status"], STATUS_OK)
-        self.assertEqual(document["reason"], REASON_NONE)
-        self.assertEqual(document["counts"], {})
-        self.assertEqual(document["unrendered"], len(self.rows))
-        self.assertEqual(qml_badge_label(document, "mail"), "")
         # And it must not be confused with a producer failure.
-        self.assertNotEqual(document["status"], STATUS_ABSENT)
+        assert_rows(self, (
+            ("status", self.assertEqual, lambda: document["status"], lambda: STATUS_OK),
+            ("reason", self.assertEqual, lambda: document["reason"], lambda: REASON_NONE),
+            ("counts", self.assertEqual, lambda: document["counts"], lambda: {}),
+            ("unrendered", self.assertEqual, lambda: document["unrendered"], lambda: len(self.rows)),
+            ("qml_badge_label(document, \"mail\")", self.assertEqual, lambda: qml_badge_label(document, "mail"), lambda: ""),
+            ("status #2", self.assertNotEqual, lambda: document["status"], lambda: STATUS_ABSENT),
+        ))
 
     def test_the_build_failed_reason_is_not_a_model_reason(self):
         self.assertNotIn(REASON_BUILD_FAILED,
@@ -651,9 +664,11 @@ class ShellGateTests(unittest.TestCase):
         # contract, and why an in-place update is a silent freeze.
         document["counts"]["mail"] = 42
         document["status"] = STATUS_STALE
-        self.assertIsNot(self.holder.value(), document)
-        self.assertEqual(qml_badge_label(self.holder.value(), "mail"), "1")
-        self.assertEqual(self.holder.value()["counts"], {"mail": 1})
+        assert_rows(self, (
+            ("self.holder.value()", self.assertIsNot, lambda: self.holder.value(), lambda: document),
+            ("qml_badge_label(self.holder.value(), \"mail\")", self.assertEqual, lambda: qml_badge_label(self.holder.value(), "mail"), lambda: "1"),
+            ("counts", self.assertEqual, lambda: self.holder.value()["counts"], lambda: {"mail": 1}),
+        ))
 
 
 # -- rule 4: the projection is the only counter ----------------------------
@@ -682,9 +697,11 @@ class ProjectionAuthorityTests(unittest.TestCase):
             raw[item["app_id"]] = raw.get(item["app_id"], 0) + 1
         self.assertEqual(raw, {"mail": 3, "chat": 1})
         document = self.producer.build(self.rows, panel)
-        self.assertNotEqual(to_plain(document["counts"]), raw)
-        self.assertEqual(document["total"], 2)
-        self.assertLess(document["total"], sum(raw.values()))
+        assert_rows(self, (
+            ("to_plain(document[\"counts\"])", self.assertNotEqual, lambda: to_plain(document["counts"]), lambda: raw),
+            ("total", self.assertEqual, lambda: document["total"], lambda: 2),
+            ("total #2", self.assertLess, lambda: document["total"], lambda: sum(raw.values())),
+        ))
 
     def test_a_rendered_identity_under_another_app_is_not_counted(self):
         panel = [{"identity": ident("m1"), "app": "chat"}]
@@ -700,20 +717,24 @@ class ProjectionAuthorityTests(unittest.TestCase):
         duplicated = [row("mail", "m1"), row("mail", "m1")]
         document = self.producer.build(duplicated, render(duplicated))
         check_document(self, document)
-        self.assertEqual(to_plain(document["counts"]), {"mail": 1})
-        self.assertEqual(len(document["breakdown"]), 1)
-        self.assertEqual(document["breakdown"][0]["suppressed"], 1)
-        self.assertEqual(document["total"], 1)
+        assert_rows(self, (
+            ("to_plain(document[\"counts\"])", self.assertEqual, lambda: to_plain(document["counts"]), lambda: {"mail": 1}),
+            ("len(document[\"breakdown\"])", self.assertEqual, lambda: len(document["breakdown"]), lambda: 1),
+            ("suppressed", self.assertEqual, lambda: document["breakdown"][0]["suppressed"], lambda: 1),
+            ("total", self.assertEqual, lambda: document["total"], lambda: 1),
+        ))
 
     def test_read_rows_are_not_counted(self):
         panel = render(self.rows)
         read = {item["identity"]: True for item in self.rows}
         document = self.producer.build(self.rows, panel, read_state=read)
         check_document(self, document)
-        self.assertEqual(document["status"], STATUS_OK)
-        self.assertEqual(document["counts"], {})
-        self.assertEqual(document["total"], 0)
-        self.assertEqual(qml_badge_label(document, "mail"), "")
+        assert_rows(self, (
+            ("status", self.assertEqual, lambda: document["status"], lambda: STATUS_OK),
+            ("counts", self.assertEqual, lambda: document["counts"], lambda: {}),
+            ("total", self.assertEqual, lambda: document["total"], lambda: 0),
+            ("qml_badge_label(document, \"mail\")", self.assertEqual, lambda: qml_badge_label(document, "mail"), lambda: ""),
+        ))
 
     def test_the_producer_takes_no_counts_of_its_own(self):
         panel = render(self.rows)

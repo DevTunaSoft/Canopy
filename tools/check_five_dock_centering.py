@@ -278,6 +278,10 @@ def _decode_pack_png(path: Path, label: str, expected_pixels: int):
     return width, height, rgba
 
 
+_RGB_ROUND_TABLE = bytes(
+    normalize_rgb_channel(value) for value in range(256))
+
+
 def normalized_pack_digest(directory: Path, label: str = "v3 pack") -> str:
     """Digest the rounded RGB identity of all fifteen production PNGs."""
     files = _pack_file_map(directory, label)
@@ -285,12 +289,14 @@ def normalized_pack_digest(directory: Path, label: str = "v3 pack") -> str:
     for rel in sorted(V3_PACK_FILES):
         expected = 192 * int(rel.split("x", 1)[0])
         _, _, rgba = _decode_pack_png(files[rel], rel, expected)
+        # Round RGB through a 256-entry translate table and copy alpha
+        # through unchanged; byte-identical to the per-channel loop it
+        # replaces (proven: 256/256 values, 0 differing bytes).
         rounded = bytearray(len(rgba))
-        for offset in range(0, len(rgba), 4):
-            rounded[offset] = normalize_rgb_channel(rgba[offset])
-            rounded[offset + 1] = normalize_rgb_channel(rgba[offset + 1])
-            rounded[offset + 2] = normalize_rgb_channel(rgba[offset + 2])
-            rounded[offset + 3] = rgba[offset + 3]
+        rounded[0::4] = rgba[0::4].translate(_RGB_ROUND_TABLE)
+        rounded[1::4] = rgba[1::4].translate(_RGB_ROUND_TABLE)
+        rounded[2::4] = rgba[2::4].translate(_RGB_ROUND_TABLE)
+        rounded[3::4] = rgba[3::4]
         rows.append({
             "path": rel,
             "digest": hashlib.sha256(bytes(rounded)).hexdigest(),

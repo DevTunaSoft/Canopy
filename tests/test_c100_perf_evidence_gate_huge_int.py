@@ -49,17 +49,34 @@ def long_case():
 
 
 class HugeIntegerEvidenceTests(unittest.TestCase):
-    def test_short_baseline_huge_duration_fails_closed(self):
-        case = short_case()
-        case["duration_seconds"] = 10 ** 400
-        with self.assertRaises(gate.EvidenceError):
-            gate.assess(case)
+    SHORT_BASELINE_HUGE_DURATION_FAILS_CLOSED_ROWS = (
+        (
+            'test_short_baseline_huge_duration_fails_closed',
+            'duration_seconds',
+            10,
+            400,
+        ),
+        (
+            'test_short_baseline_huge_cpu_percent_fails_closed',
+            'cpu_percent_one_core',
+            10,
+            400,
+        ),
+        (
+            'test_merely_large_integer_still_respects_numeric_bounds',
+            'duration_seconds',
+            10,
+            30,
+        ),
+    )
 
-    def test_short_baseline_huge_cpu_percent_fails_closed(self):
-        case = short_case()
-        case["cpu_percent_one_core"] = 10 ** 400
-        with self.assertRaises(gate.EvidenceError):
-            gate.assess(case)
+    def test_short_baseline_huge_duration_fails_closed_rows(self):
+        for label, *row in self.SHORT_BASELINE_HUGE_DURATION_FAILS_CLOSED_ROWS:
+            with self.subTest(label):
+                case = short_case()
+                case[row[0]] = row[1] ** row[2]
+                with self.assertRaises(gate.EvidenceError):
+                    gate.assess(case)
 
     def test_long_idle_huge_duration_fails_closed(self):
         case = long_case()
@@ -81,12 +98,6 @@ class HugeIntegerEvidenceTests(unittest.TestCase):
         self.assertEqual(proc.returncode, 1)
         self.assertIn("QT_PERF_GATE_FAIL:", proc.stderr)
         self.assertNotIn("Traceback", proc.stderr)
-
-    def test_merely_large_integer_still_respects_numeric_bounds(self):
-        case = short_case()
-        case["duration_seconds"] = 10 ** 30
-        with self.assertRaises(gate.EvidenceError):
-            gate.assess(case)
 
     def test_valid_short_and_long_baselines_unchanged(self):
         self.assertEqual(gate.assess(short_case())["status"],

@@ -20,11 +20,14 @@ import tempfile
 import unittest
 
 from canopy_features.shellpack import cli
+from tests.subtest_tables_support import forbid_each, require_each, require_values
 
-QML = b"import QtQuick 2.15\nItem {}\n"
-CARD = b"import QtQuick\nRectangle {}\n"
-PACK_ID = "org.example.shell.demo"
-VERSION = "1.0.0"
+QML, CARD, PACK_ID, VERSION = (
+    b"import QtQuick 2.15\nItem {}\n",
+    b"import QtQuick\nRectangle {}\n",
+    "org.example.shell.demo",
+    "1.0.0",
+)
 
 STATE_KEYS = {
     "verb",
@@ -62,27 +65,6 @@ def digest(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def require_each(case, container, needles):
-    """Assert every needle appears in ``container`` (one subTest row each)."""
-    for needle in needles:
-        with case.subTest(needle=needle):
-            case.assertIn(needle, container)
-
-
-def forbid_each(case, container, needles):
-    """Assert no needle appears in ``container`` (one subTest row each)."""
-    for needle in needles:
-        with case.subTest(needle=needle):
-            case.assertNotIn(needle, container)
-
-
-def require_values(case, view, rows):
-    """Assert ``view[key]`` equals each table value (one subTest row each)."""
-    for key, value in rows:
-        with case.subTest(key=key):
-            case.assertEqual(view[key], value)
-
-
 class ShellPackCliTests(unittest.TestCase):
     """Shared fixture: a real pack root, a real target and real temporary files."""
 
@@ -94,8 +76,10 @@ class ShellPackCliTests(unittest.TestCase):
         self.base = Path(self._temporary.name)
         self.pack = self.base / "pack"
         self.pack.mkdir()
-        self.target = self.base / "pool" / PACK_ID / VERSION
-        self.files = {"ui/Main.qml": QML, "ui/widgets/Card.qml": CARD}
+        self.target, self.files = (
+            self.base / "pool" / PACK_ID / VERSION,
+            {"ui/Main.qml": QML, "ui/widgets/Card.qml": CARD},
+        )
         self.modes = {path: "0644" for path in self.files}
 
     # -- fixtures ---------------------------------------------------------
@@ -115,8 +99,7 @@ class ShellPackCliTests(unittest.TestCase):
         api_minimum=1,
         digests=None,
     ) -> dict:
-        files = files or self.files
-        modes = modes or self.modes
+        files, modes = files or self.files, modes or self.modes
         digests = digests or {}
         return {
             "id": PACK_ID,
@@ -703,8 +686,7 @@ class ShellPackCliTests(unittest.TestCase):
 
     def test_source_imports_no_shell_and_no_colour_library(self):
         source = Path(cli.__file__).read_text(encoding="utf-8")
-        tree = ast.parse(source)
-        imported = set()
+        tree, imported = ast.parse(source), set()
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):
                 imported.update(alias.name.split(".")[0] for alias in node.names)

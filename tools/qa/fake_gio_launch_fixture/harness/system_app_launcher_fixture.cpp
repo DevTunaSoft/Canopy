@@ -208,6 +208,93 @@ bool launchFailureNoFallback(const QString &logPath) {
                .arg(countPrefix(actual, QStringLiteral("launch "))));
     return passed;
 }
+
+// Order proof: a measured family still wins. With the GNOME entry installed
+// next to a KDE calendar, the dock starts the GNOME one and never asks the
+// registry what else could open a calendar.
+bool capabilityOrder(const QString &logPath) {
+    fake_gio_reset_log();
+    fake_gio_configure("org.gnome.Calendar.desktop,org.kde.korganizer.desktop",
+                       "", qPrintable(logPath));
+    fake_gio_configure_type(
+        "text/calendar", "*org.kde.korganizer.desktop|Office;Calendar;|korganizer");
+    capturedMessages.clear();
+
+    SystemAppLauncher launcher(true);
+    const bool canLaunch = launcher.canLaunch(QStringLiteral("Calendar"));
+    const bool launched = launcher.launch(QStringLiteral("Calendar"));
+    const QStringList actual = readLog(logPath);
+    const int queries = countPrefix(actual, QStringLiteral("default_for_type "))
+        + countPrefix(actual, QStringLiteral("all_for_type "));
+    const bool passed = canLaunch && launched
+        && actual.contains(QStringLiteral("launch org.gnome.Calendar.desktop"))
+        && !actual.contains(QStringLiteral("launch org.kde.korganizer.desktop"))
+        && queries == 0;
+    report(QStringLiteral("capability:fixed-ids-win"), passed,
+           QStringLiteral("can=%1 launch=%2 capability_queries=%3")
+               .arg(canLaunch).arg(launched).arg(queries));
+    return passed;
+}
+
+// The defect this exists for: the image's own calendar has an id the table
+// never names. The dock must start it, and the window it opens must be
+// attributable to the Calendar tile, or the tile would launch an app it could
+// never raise.
+bool capabilityFallback(const QString &logPath) {
+    fake_gio_reset_log();
+    fake_gio_configure("org.kde.korganizer.desktop", "", qPrintable(logPath));
+    fake_gio_configure_type(
+        "text/calendar", "*org.kde.korganizer.desktop|Office;Calendar;|korganizer");
+    capturedMessages.clear();
+
+    SystemAppLauncher launcher(true);
+    const bool canLaunch = launcher.canLaunch(QStringLiteral("Calendar"));
+    const bool launched = launcher.launch(QStringLiteral("Calendar"));
+    const QString attributed =
+        SystemAppLauncher::capabilityAppForToken(QStringLiteral("korganizer"));
+    const QStringList actual = readLog(logPath);
+    const int tableProbe = actual.indexOf(
+        QStringLiteral("new org.gnome.Calendar.desktop"));
+    const int capabilityProbe = actual.indexOf(
+        QStringLiteral("default_for_type text/calendar"));
+    const bool passed = canLaunch && launched
+        && actual.contains(QStringLiteral("launch org.kde.korganizer.desktop"))
+        && attributed == QStringLiteral("Calendar")
+        && tableProbe >= 0 && capabilityProbe > tableProbe;
+    report(QStringLiteral("capability:resolves-the-image-calendar"), passed,
+           QStringLiteral("can=%1 launch=%2 id=org.kde.korganizer.desktop "
+                          "attributed=%3 table_first=%4")
+               .arg(canLaunch).arg(launched).arg(attributed)
+               .arg(capabilityProbe > tableProbe ? 1 : 0));
+    return passed;
+}
+
+// The false positive the pair exists to stop: a mail client is the session's
+// default handler for text/calendar (it writes .ics files) and is not a
+// calendar. The tile must refuse rather than open the mail client.
+bool capabilityRejectsMailClient(const QString &logPath) {
+    fake_gio_reset_log();
+    fake_gio_configure("thunderbird.desktop", "", qPrintable(logPath));
+    fake_gio_configure_type(
+        "text/calendar", "*thunderbird.desktop|Network;Email;|thunderbird");
+    capturedMessages.clear();
+
+    SystemAppLauncher launcher(true);
+    const bool canLaunch = launcher.canLaunch(QStringLiteral("Calendar"));
+    const bool launched = launcher.launch(QStringLiteral("Calendar"));
+    const QStringList actual = readLog(logPath);
+    const int launches = countPrefix(actual, QStringLiteral("launch "));
+    const int asked = countPrefix(actual, QStringLiteral("default_for_type "))
+        + countPrefix(actual, QStringLiteral("all_for_type "));
+    const bool passed = !canLaunch && !launched && launches == 0 && asked > 0
+        && hasMessage(QStringLiteral("CANOPY_APP_LAUNCH_UNAVAILABLE: ")
+                      + QStringLiteral("\"Calendar\""));
+    report(QStringLiteral("refusal:capability-rejects-a-mail-client"), passed,
+           QStringLiteral("can=%1 launch=%2 launch_calls=%3 asked=%4")
+               .arg(canLaunch).arg(launched).arg(launches)
+               .arg(asked > 0 ? 1 : 0));
+    return passed;
+}
 #endif
 
 bool gioLessFallback() {
@@ -229,21 +316,12 @@ bool gioLessFallback() {
 
 }  // namespace
 
-int main(int argc, char **argv) {
-    QCoreApplication app(argc, argv);
-    qInstallMessageHandler(captureMessages);
-    if (argc < 2) {
-        fprintf(stderr, "usage: %s <fake-gio-log-path>\n", argv[0]);
-        return 2;
-    }
-    const QString logPath = QString::fromLocal8Bit(argv[1]);
-    bool allPassed = true;
-    int cases = 0;
-
-#ifdef NO_GIO_BUILD
-    allPassed = gioLessFallback();
-    cases = 1;
-#else
+#ifndef NO_GIO_BUILD
+// The eleven cases the fixture has always carried: six dock mappings, the
+// Browser fallback order and the four GIO refusals. launchFailureNoFallback()
+// runs last on purpose -- every case truncates the shared fake-GIO call log, so
+// the bytes left behind are the ones the evidence gate reads back verbatim.
+bool runCoreCases(const QString &logPath, int &cases) {
     const Target targets[] = {
         {"Browser",  "firefox.desktop"},
         {"Terminal", "gnome-terminal.desktop"},
@@ -252,6 +330,7 @@ int main(int argc, char **argv) {
         {"Mail",     "thunderbird.desktop"},
         {"Files",    "nemo.desktop"},
     };
+    bool allPassed = true;
     for (const Target &target : targets) {
         allPassed = positiveMapping(target, logPath) && allPassed;
         ++cases;
@@ -266,6 +345,90 @@ int main(int argc, char **argv) {
     ++cases;
     allPassed = launchFailureNoFallback(logPath) && allPassed;
     ++cases;
+    return allPassed;
+}
+
+// Population policy: the dock offers the tile exactly when a program exists
+// for it. The session's own calendar makes it offered; the mail client that
+// merely registers the type does not; a session that has not opted in keeps
+// the approved composition even though nothing can start.
+bool capabilityTileOffered(const QString &logPath) {
+    fake_gio_reset_log();
+    fake_gio_configure("org.kde.korganizer.desktop", "", qPrintable(logPath));
+    fake_gio_configure_type(
+        "text/calendar", "*org.kde.korganizer.desktop|Office;Calendar;|korganizer");
+    const bool offeredWithCalendar =
+        SystemAppLauncher(true).tileOffered(QStringLiteral("Calendar"));
+
+    fake_gio_reset_log();
+    fake_gio_configure("thunderbird.desktop", "", qPrintable(logPath));
+    fake_gio_configure_type(
+        "text/calendar", "*thunderbird.desktop|Network;Email;|thunderbird");
+    const bool offeredWithMailOnly =
+        SystemAppLauncher(true).tileOffered(QStringLiteral("Calendar"));
+
+    const bool offeredWhenDisabled =
+        SystemAppLauncher(false).tileOffered(QStringLiteral("Calendar"));
+
+    const bool passed = offeredWithCalendar && !offeredWithMailOnly
+        && offeredWhenDisabled;
+    report(QStringLiteral("capability:tile-offered"), passed,
+           QStringLiteral("calendar_present=%1 mail_only=%2 disabled=%3")
+               .arg(offeredWithCalendar ? 1 : 0)
+               .arg(offeredWithMailOnly ? 1 : 0)
+               .arg(offeredWhenDisabled ? 1 : 0));
+    return passed;
+}
+
+// The cases that measure the capability fallback, kept in their own argv group
+// so a gate can hold the core count at eleven while this group grows or shrinks
+// on its own evidence.
+bool runCapabilityCases(const QString &logPath, int &cases) {
+    bool allPassed = capabilityOrder(logPath);
+    ++cases;
+    allPassed = capabilityFallback(logPath) && allPassed;
+    ++cases;
+    allPassed = capabilityRejectsMailClient(logPath) && allPassed;
+    ++cases;
+    allPassed = capabilityTileOffered(logPath) && allPassed;
+    ++cases;
+    return allPassed;
+}
+#endif
+
+int main(int argc, char **argv) {
+    QCoreApplication app(argc, argv);
+    qInstallMessageHandler(captureMessages);
+    if (argc < 2) {
+        fprintf(stderr, "usage: %s <fake-gio-log-path> [core|capability]\n",
+                argv[0]);
+        return 2;
+    }
+    const QString logPath = QString::fromLocal8Bit(argv[1]);
+    bool allPassed = true;
+    int cases = 0;
+
+#ifdef NO_GIO_BUILD
+    allPassed = gioLessFallback();
+    cases = 1;
+#else
+    // The group is required, never defaulted: one invocation runs one set and
+    // reports that set's count, so no run can describe eleven cases while it
+    // also ran three more under the same summary.
+    if (argc < 3) {
+        fprintf(stderr, "%s: missing case group (core|capability)\n", argv[0]);
+        return 2;
+    }
+    const QString group = QString::fromLocal8Bit(argv[2]);
+    if (group == QStringLiteral("core")) {
+        allPassed = runCoreCases(logPath, cases);
+    } else if (group == QStringLiteral("capability")) {
+        allPassed = runCapabilityCases(logPath, cases);
+    } else {
+        fprintf(stderr, "%s: unknown case group '%s' (core|capability)\n",
+                argv[0], argv[2]);
+        return 2;
+    }
 #endif
 
     printf("SUMMARY: cases=%d result=%s\n", cases,

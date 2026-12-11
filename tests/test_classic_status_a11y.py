@@ -128,6 +128,10 @@ BASE_VISUAL_PROJECTION_SHA256 = {
     # (LauncherOverlay, PreviewWindow, SettingsPanel, QuickControlsOverlay)
     # and main.cpp's machine-fact guards changed, so their pinned digests move
     # with them.
+    # Pin refreshed by tools/qa/pin_refresh.py: LauncherOverlay.qml gained the
+    # search ranking tier helper and its comments; no colour, geometry, font,
+    # elision, visible string or tile order at rest changed, so the projection
+    # moved on comment and expression lines only
     "LauncherOverlay.qml":
         # Pin refreshed by QA-c100-qrc for the resolvable-icon change: the
         # launcher tile URL now goes through bundledIconUrl(), which can only
@@ -141,7 +145,8 @@ BASE_VISUAL_PROJECTION_SHA256 = {
         # Old pin (#1110 before this merge): 79c6aef27ec7114d086eb61b79c399265065fbee4e3c2015903f42667deb1ab4
         # Old pin (HEAD): 3f1e017698a8e4dbb3f3028d3c9912feb0d46a5ee1562b6d2122d22c39ca89eb
         # Old pin (origin/integration/canopy-plasma6-20261127): a8cd27030dfcad4b2e4b1286c6ed04e26e6ab1488356d8d57f777a85b413600b
-        "ded6f9477e94e71cdbe844db474e6db907049d0d47de7d74804fb0e10ec4552e",
+        # Old pin (before the search ranking): ded6f9477e94e71cdbe844db474e6db907049d0d47de7d74804fb0e10ec4552e
+        "e6bcf9dbc34c863baef3aac40753e1d217c46478ba907423f3bb0b512a71de57",
     # Pin refreshed by tools/qa/pin_refresh.py: #1067 rebased onto #1080 on
     # trunk d329855d: topmostOverlay() reads stack.owner and the carriers
     # write meta[overlayId] = { open: true }; no colour, geometry, font,
@@ -183,6 +188,34 @@ BASE_VISUAL_PROJECTION_SHA256 = {
     # Pin resolved from a merge conflict by tools/qa/pin_merge_resolve.py:
     # merge of trunk 4bb3cfe7 into the hidden-entry arm: digests recomputed
     # from the merged bytes
+    # Pin refreshed by tools/qa/pin_refresh.py: Rebased #1213 (Quick Controls
+    # first-open instrument) onto trunk f7812aeb: the union keeps #1180's
+    # named-action/launcher-opt-in behaviour and adds the opt-in open-panel
+    # probe plus four build marks to main.cpp, and two clock marks to
+    # QuickControlsOverlay.qml above visible: opened; the scalar MAIN_CPP
+    # constants are replaced by the trunk path-keyed tables. Digests
+    # recomputed from the merged bytes, not chosen.
+    # Pin resolved from a merge conflict by tools/qa/pin_merge_resolve.py:
+    # land #1213: digest recomputed from the merged bytes of
+    # origin/integration/canopy-plasma6-20261127
+    # Pin refreshed by tools/qa/pin_refresh.py: merge of trunk a4edc667 into
+    # the cross-panel sentence branch: digests recomputed from the merged
+    # bytes of the overlay and main.cpp
+    # Pin refreshed by tools/qa/pin_refresh.py: a quick-control row's Open
+    # Settings now resolves and launches the row's own page through the argv
+    # entry, so main.cpp and QuickControlsOverlay.qml gained the resolver slot
+    # and the routing; no pixel, geometry, colour or font moved below the
+    # panels' visual boundaries
+    # Pin refreshed by tools/qa/pin_refresh.py: two QML overlays changed to
+    # trap Tab and Shift+Tab; the pins record their bytes
+    # Pin refreshed by tools/qa/pin_refresh.py: capability-token work and
+    # opener handback moved guarded regions of QuickControlsOverlay.qml and
+    # main.cpp while their behaviour contracts were re-proven by parity and
+    # structure tests
+    # Pin refreshed by tools/qa/pin_refresh.py: capability-token work and
+    # opener handback moved guarded regions of QuickControlsOverlay.qml and
+    # main.cpp while their behaviour contracts were re-proven by parity and
+    # structure tests
     "QuickControlsOverlay.qml":
         # Pin refreshed for the power vocabulary: labelForStatus() names the
         # fifth kernel state ("Fully charged", "Plugged in, not charging") and
@@ -228,7 +261,15 @@ BASE_VISUAL_PROJECTION_SHA256 = {
         # Old pin (origin/integration/canopy-plasma6-20261127): 7f4b01e18538dd5b2d1d24d830a4a1d0669585bf10ca4221607fe88ec37bf728
         # Old pin (HEAD): 8b1497e1396f5e33f5a5883ac3f1894ed4013ccb4ecaa8049b30240da2a2229a
         # Old pin (origin/integration/canopy-plasma6-20261127): e9a85fb41c6bc75126a8e75cb79540fa27353daa034b660de19bde27598f2171
-        "baeaabdc28f6bab6d8391d1079becce42d6e164479aa5581cdd909403ca0e9af",
+        # Pin refreshed by hand for this merge: this branch splits the session
+        # row into type, seat and lock statements, on top of trunk's
+        # unreported-status vocabulary. No colour, geometry, font, elision or
+        # layout moved; the projection is of the merged bytes.
+        # Old pin (trunk 0945e5b5): baeaabdc28f6bab6d8391d1079becce42d6e164479aa5581cdd909403ca0e9af
+        # Old pin (branch): b7bcf960a01dd6e62e25af7d2834248e5fb158a9b5f3826dfa03db2c0ee0ef24
+        # Old pin (HEAD): 6780dd39cd67a0b9ce38a4d580e7d2cf5c41ac337a991947457fcb67c6cde978
+        # Old pin (origin/integration/canopy-plasma6-20261127): d3b539fa12dcff1159625ddc9a2e629c029d0c69fe444e98414c2d40481bd3b9
+        "4fd023e22c58eab2f32ac8da0f8f74e3c9e67dea2a3d373c524367359d662dbc",
     # Pin resolved from a merge conflict by tools/qa/pin_merge_resolve.py:
     # merge of trunk dbae33e4 into the refusal-truth branch: digest recomputed
     # from the merged bytes
@@ -249,6 +290,14 @@ BASE_VISUAL_PROJECTION_SHA256 = {
     # (LauncherOverlay, PreviewWindow, SettingsPanel, QuickControlsOverlay)
     # and main.cpp's machine-fact guards changed, so their pinned digests move
     # with them.
+    # Pin refreshed by tools/qa/pin_refresh.py: the settings session row
+    # states its three facts separately over merged bytes, so one visible line
+    # becomes three; no colour, geometry, font or elision moved
+    # Pin refreshed by tools/qa/pin_refresh.py: the settings Power row renders
+    # its unobserved sentence where it rendered nothing, and the in-process
+    # session probe reports the row unobserved when it read no session fact;
+    # one visible line appears and one blank line goes, no colour, geometry,
+    # font or elision moved
     "SettingsPanel.qml":
         # Same non-visual overlay-order change on the trunk; rendered half
         # identical (trunk pin 24a0a7478e452794fcf59e294005e2685a7dbf205de26b6aa1c0972c29509127).
@@ -284,7 +333,11 @@ BASE_VISUAL_PROJECTION_SHA256 = {
         # bytes (#1110's route plus #1165's badge replace one control group).
         # Old pin (HEAD): fb700e7596a4f36aaea6ac4df4387cbfdf600aee012e905a3105ce73bf7e4c7b
         # Old pin (origin/integration/canopy-plasma6-20261127): d145719df5857bccbb8291db1708b813f862745435787bdbcb6a89c62b03917c
-        "f90478125276b8341057d4f4851f933773d6e8b1c6a51a5eda10e0b640dc712e",
+        # Same reconciliation on the settings half: the status line drops the
+        # repeated "Read-only — " prefix and the sound row appends its bounded
+        # volume detail. Rendered text only; geometry, colours, fonts and the
+        # row delegate are unchanged.
+        "d5addf55b4078ac90079a1bac4d21b43e31630f6e141d92733cce06ef1cdabea",
     # Refreshed by the integrator for the model-driven centre: the panel now
     # draws the rows its model renders, so the caption, the two empty states
     # and the badge count come from the model rather than from an embedded JS
@@ -363,8 +416,31 @@ BASE_VISUAL_PROJECTION_SHA256 = {
     # Pin refreshed by tools/qa/pin_refresh.py: dead-QML sweep removed four
     # unused ids and one write-only property; no colour, geometry, font,
     # elision or visible string moved
+    # Pin refreshed by tools/qa/pin_refresh.py: the session-bus probe is folded
+    # into the trunk's panel-model centre: the empty state now names the bus
+    # reason and the service reading feeds the same panel model. Colour,
+    # geometry, font, elision and every host-event string are unchanged; the
+    # projection moved because board properties and functions were added.
+    # Old pin: d047bcef07ae331fbb8d2fad7292e57123b5a12cf7849b9de8b71465047a99a2
+    # Pin refreshed by tools/qa/pin_refresh.py: NotificationCenter.qml accepts
+    # the Qt list shape its sources return: one helper function and three call
+    # sites normalise QVariantList sequences into JS arrays. No colour,
+    # geometry, font, elision or visible string changed; the projection covers
+    # every non-Accessible line, so the code change moves the digest.
+    # Pin refreshed by tools/qa/pin_refresh.py: Restored the notification
+    # live-update Connections block and its Qt 6 note: two Connections
+    # targets, no colour, geometry, font, elision or visible string moved
+    # Pin refreshed by tools/qa/pin_refresh.py: the notification row delegate
+    # declares its required index; no colour, geometry, font, elision or
+    # visible string changed
+    # Pin refreshed by tools/qa/pin_refresh.py: the notification centre's
+    # caption is no longer drawn for the all-dismissed state, so the same
+    # sentence is drawn once; no colour, geometry, font, radius, spacing or
+    # visible string changed
+    # Pin refreshed by tools/qa/pin_refresh.py: two QML overlays changed to
+    # trap Tab and Shift+Tab; the pins record their bytes
     "NotificationCenter.qml":
-        "d047bcef07ae331fbb8d2fad7292e57123b5a12cf7849b9de8b71465047a99a2",
+        "5714b013b09ee2aa89df879204921553a515de089c13b0789d7f72e95634ec9e",
 }
 
 ANNOUNCE_BEGIN = "// A11Y-ANNOUNCE-BEGIN"

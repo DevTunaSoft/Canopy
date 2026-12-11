@@ -235,12 +235,6 @@ class InventorySnapshot:
         return next((item for item in self.definitions
                      if item.builtin_id == builtin_id), None)
 
-    def by_manifest_id(self, manifest_id: str) -> Optional[PackDefinition]:
-        if type(manifest_id) is not str:
-            return None
-        return next((item for item in self.definitions
-                     if item.manifest_id == manifest_id), None)
-
     def as_dict(self) -> dict:
         return {
             "initial_pack_ids": list(INITIAL_PACK_IDS),

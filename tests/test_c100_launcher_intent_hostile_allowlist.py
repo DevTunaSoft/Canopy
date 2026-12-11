@@ -12,25 +12,12 @@ from canopy_features.launcher.launcher_intent_summary import (
     summarize_launcher_intent,
 )
 
+from tests.hostile_values_support import ExplodingAllowlist
+
 CATALOG = (
     ("safe.desktop", "Firefox"),
     ("other.desktop", "Files"),
 )
-
-
-class ExplodingAllowlist:
-    """A lazy, config-backed allowlist that fails while being read."""
-
-    def __init__(self, exc=None):
-        self.exc = exc if exc is not None else OSError("allowlist source unavailable")
-        self.consumed = 0
-
-    def __iter__(self):
-        return self
-
-    def __next__(self):
-        self.consumed += 1
-        raise self.exc
 
 
 class HostileAllowlistFailClosedTests(unittest.TestCase):

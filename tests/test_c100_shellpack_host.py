@@ -64,6 +64,52 @@ def document(files=None, *, trust="third-party", api_minimum=1):
     }
 
 
+def _prep_nothing(test):
+    """Nothing to install: the root does not exist yet."""
+
+
+def _prep_empty_root(test):
+    test.root.mkdir()
+
+
+def _prep_installed(test):
+    test.install()
+
+
+def _prep_first_party_executable(test):
+    test.install([("ui/Panel.qml", QML, 0o755)], trust="first-party")
+
+
+def _prep_third_party_executable(test):
+    test.install([("ui/Panel.qml", QML, 0o755)], trust="third-party")
+
+
+def _prep_changed_byte(test):
+    test.install()
+    test.put("ui/Main.qml", QML + b"// changed\n")
+
+
+def _prep_extra_file(test):
+    test.install()
+    test.put("ui/Extra.qml", CARD)
+
+
+def _prep_missing_file(test):
+    test.install()
+    (test.root / "ui" / "Card.qml").unlink()
+
+
+def _prep_directory_where_file_expected(test):
+    test.install()
+    path = test.root / "ui" / "Card.qml"
+    path.unlink()
+    path.mkdir()
+
+
+def _prep_api_too_new(test):
+    test.install(api_minimum=3)
+
+
 class ShellPackHostTests(unittest.TestCase):
     def setUp(self):
         self._temporary = tempfile.TemporaryDirectory(
@@ -165,131 +211,79 @@ class ShellPackHostTests(unittest.TestCase):
 
     # -- absent and empty -------------------------------------------------
 
-    def test_absent_root_is_absent(self):
-        state = self.probe_here()
-        self.assert_state(state, status=PackStatus.ABSENT)
+    # One row per former sibling method; the label is that method's name.  Every
+    # row runs its own setUp first, so no row sees the tree the row before built.
+    STATE_ROWS = (
+        # label, fixture preparation, expected state fields
+        ('test_absent_root_is_absent', _prep_nothing,
+         dict(status=PackStatus.ABSENT)),
+        ('test_absent_root_has_empty_record', _prep_nothing,
+         dict(pack_id=None, version=None, api_minimum=None, trust=None,
+              file_count=0, total_bytes=0, refusal_code=None,
+              offending_path=None, declares_executable_qml=False)),
+        ('test_empty_root_is_unreadable_without_manifest', _prep_empty_root,
+         dict(status=PackStatus.PRESENT_BUT_UNREADABLE,
+              refusal_code=ProbeReason.MANIFEST_UNAVAILABLE.value)),
+        ('test_empty_root_has_no_identity', _prep_empty_root,
+         dict(pack_id=None, version=None, api_minimum=None, trust=None,
+              file_count=0, total_bytes=0, offending_path=None)),
+        ('test_valid_pack_is_verified', _prep_installed,
+         dict(status=PackStatus.PRESENT_VERIFIED, refusal_code=None,
+              offending_path=None)),
+        ('test_valid_pack_reports_identity', _prep_installed,
+         dict(pack_id=PACK_ID, version=VERSION, api_minimum=1,
+              trust="third-party")),
+        ('test_valid_pack_reports_counts', _prep_installed,
+         dict(file_count=2, total_bytes=len(QML) + len(CARD))),
+        ('test_first_party_executable_qml_is_reported_and_verified',
+         _prep_first_party_executable,
+         dict(status=PackStatus.PRESENT_VERIFIED, trust="first-party",
+              declares_executable_qml=True)),
+        ('test_third_party_executable_qml_is_refused',
+         _prep_third_party_executable,
+         dict(status=PackStatus.PRESENT_UNVERIFIED,
+              refusal_code=RefusalReason.EXECUTABLE_QML_UNTRUSTED.value,
+              offending_path=None, declares_executable_qml=True)),
+        ('test_changed_byte_is_unverified_digest', _prep_changed_byte,
+         dict(status=PackStatus.PRESENT_UNVERIFIED,
+              refusal_code=RefusalReason.INSTALL_VERIFY_DIGEST.value)),
+        ('test_extra_unowned_file_is_refused', _prep_extra_file,
+         dict(status=PackStatus.PRESENT_UNVERIFIED,
+              refusal_code=RefusalReason.INSTALL_VERIFY_EXTRA.value)),
+        ('test_missing_file_is_refused', _prep_missing_file,
+         dict(status=PackStatus.PRESENT_UNVERIFIED,
+              refusal_code=RefusalReason.INSTALL_VERIFY_MISSING.value)),
+        ('test_api_too_new_is_refused', _prep_api_too_new,
+         dict(status=PackStatus.PRESENT_UNVERIFIED,
+              refusal_code=RefusalReason.API_TOO_NEW.value,
+              offending_path=None)),
+        ('test_api_too_new_keeps_identity', _prep_api_too_new,
+         dict(pack_id=PACK_ID, version=VERSION, api_minimum=3, file_count=2)),
+        ('test_directory_where_file_expected_is_refused',
+         _prep_directory_where_file_expected,
+         dict(status=PackStatus.PRESENT_UNVERIFIED,
+              refusal_code=RefusalReason.INSTALL_VERIFY_KIND.value)),
+    )
 
-    def test_absent_root_has_empty_record(self):
-        state = self.probe_here()
-        self.assert_state(
-            state,
-            pack_id=None,
-            version=None,
-            api_minimum=None,
-            trust=None,
-            file_count=0,
-            total_bytes=0,
-            refusal_code=None,
-            offending_path=None,
-            declares_executable_qml=False,
-        )
-
-    def test_empty_root_is_unreadable_without_manifest(self):
-        self.root.mkdir()
-        state = self.probe_here()
-        self.assert_state(
-            state,
-            status=PackStatus.PRESENT_BUT_UNREADABLE,
-            refusal_code=ProbeReason.MANIFEST_UNAVAILABLE.value,
-        )
-
-    def test_empty_root_has_no_identity(self):
-        self.root.mkdir()
-        state = self.probe_here()
-        self.assert_state(
-            state,
-            pack_id=None,
-            version=None,
-            api_minimum=None,
-            trust=None,
-            file_count=0,
-            total_bytes=0,
-            offending_path=None,
-        )
+    def test_probe_state_rows(self):
+        for label, prepare, expected in self.STATE_ROWS:
+            with self.subTest(label):
+                self.setUp()
+                prepare(self)
+                self.assert_state(self.probe_here(), **expected)
 
     # -- valid pack -------------------------------------------------------
-
-    def test_valid_pack_is_verified(self):
-        self.install()
-        state = self.probe_here()
-        self.assert_state(
-            state,
-            status=PackStatus.PRESENT_VERIFIED,
-            refusal_code=None,
-            offending_path=None,
-        )
-
-    def test_valid_pack_reports_identity(self):
-        self.install()
-        state = self.probe_here()
-        self.assert_state(
-            state,
-            pack_id=PACK_ID,
-            version=VERSION,
-            api_minimum=1,
-            trust="third-party",
-        )
-
-    def test_valid_pack_reports_counts(self):
-        self.install()
-        state = self.probe_here()
-        self.assert_state(
-            state,
-            file_count=2,
-            total_bytes=len(QML) + len(CARD),
-        )
 
     def test_valid_pack_without_executable_qml(self):
         self.install()
         self.assertFalse(self.probe_here().declares_executable_qml)
 
-    def test_first_party_executable_qml_is_reported_and_verified(self):
-        self.install([("ui/Panel.qml", QML, 0o755)], trust="first-party")
-        state = self.probe_here()
-        self.assert_state(
-            state,
-            status=PackStatus.PRESENT_VERIFIED,
-            trust="first-party",
-            declares_executable_qml=True,
-        )
-
-    def test_third_party_executable_qml_is_refused(self):
-        self.install([("ui/Panel.qml", QML, 0o755)], trust="third-party")
-        state = self.probe_here()
-        self.assert_state(
-            state,
-            status=PackStatus.PRESENT_UNVERIFIED,
-            refusal_code=RefusalReason.EXECUTABLE_QML_UNTRUSTED.value,
-            offending_path=None,
-            declares_executable_qml=True,
-        )
-
     # -- changed, extra, missing -----------------------------------------
-
-    def test_changed_byte_is_unverified_digest(self):
-        self.install()
-        self.put("ui/Main.qml", QML + b"// changed\n")
-        state = self.probe_here()
-        self.assert_state(
-            state,
-            status=PackStatus.PRESENT_UNVERIFIED,
-            refusal_code=RefusalReason.INSTALL_VERIFY_DIGEST.value,
-        )
 
     def test_changed_byte_names_path(self):
         self.install()
         self.put("ui/Main.qml", QML + b"// changed\n")
         self.assertEqual(self.probe_here().offending_path, "ui/Main.qml")
-
-    def test_extra_unowned_file_is_refused(self):
-        self.install()
-        self.put("ui/Extra.qml", CARD)
-        state = self.probe_here()
-        self.assert_state(
-            state,
-            status=PackStatus.PRESENT_UNVERIFIED,
-            refusal_code=RefusalReason.INSTALL_VERIFY_EXTRA.value,
-        )
 
     def test_extra_unowned_file_names_first_path(self):
         self.install()
@@ -297,43 +291,12 @@ class ShellPackHostTests(unittest.TestCase):
         self.put("aa/Earlier.qml", CARD)
         self.assertEqual(self.probe_here().offending_path, "aa/Earlier.qml")
 
-    def test_missing_file_is_refused(self):
-        self.install()
-        (self.root / "ui" / "Card.qml").unlink()
-        state = self.probe_here()
-        self.assert_state(
-            state,
-            status=PackStatus.PRESENT_UNVERIFIED,
-            refusal_code=RefusalReason.INSTALL_VERIFY_MISSING.value,
-        )
-
     def test_missing_file_names_path(self):
         self.install()
         (self.root / "ui" / "Card.qml").unlink()
         self.assertEqual(self.probe_here().offending_path, "ui/Card.qml")
 
     # -- host API ---------------------------------------------------------
-
-    def test_api_too_new_is_refused(self):
-        self.install(api_minimum=3)
-        state = self.probe_here()
-        self.assert_state(
-            state,
-            status=PackStatus.PRESENT_UNVERIFIED,
-            refusal_code=RefusalReason.API_TOO_NEW.value,
-            offending_path=None,
-        )
-
-    def test_api_too_new_keeps_identity(self):
-        self.install(api_minimum=3)
-        state = self.probe_here()
-        self.assert_state(
-            state,
-            pack_id=PACK_ID,
-            version=VERSION,
-            api_minimum=3,
-            file_count=2,
-        )
 
     # -- symlinks ---------------------------------------------------------
 
@@ -385,18 +348,6 @@ class ShellPackHostTests(unittest.TestCase):
         )
 
     # -- wrong kind -------------------------------------------------------
-
-    def test_directory_where_file_expected_is_refused(self):
-        self.install()
-        path = self.root / "ui" / "Card.qml"
-        path.unlink()
-        path.mkdir()
-        state = self.probe_here()
-        self.assert_state(
-            state,
-            status=PackStatus.PRESENT_UNVERIFIED,
-            refusal_code=RefusalReason.INSTALL_VERIFY_KIND.value,
-        )
 
     def test_directory_where_file_expected_names_path(self):
         self.install()

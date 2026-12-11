@@ -1,0 +1,30 @@
+== the ON build, as it ran on the guest
+
+$ cmake -S prototype/classic -B prototype/classic/build -G Ninja \
+      -DCMAKE_BUILD_TYPE=Release -DCANOPY_RUST_LAUNCH=ON
+  (run twice; both passes are in two-pass.txt)
+$ cmake --build prototype/classic/build -j1 --target canopy-classic-spike
+
+wall          362.34s (6m02s)   exit=0   steps=64   jobs=1   cpus=1
+              guest otherwise idle: no user applications, shell not running
+
+== the Rust step
+
+[3/64] Building canopy-launch staticlib (CANOPY_RUST_LAUNCH=ON)
+   Compiling canopy-launch-capi v0.1.0 (.../rust/canopy-launch-capi)
+    Finished `release` profile [optimized] target(s) in 2.16s
+
+Rust costs 2.16s of a 362s build. Everything else is the 63 C++/Qt edges, of
+which main.cpp.o alone is 99.2s (ninja's own .ninja_log timings).
+
+== the C++ mirror is not built into this ship
+
+No DockActivationMirror.cpp edge appears anywhere in the build log. The proof is
+mechanical: the archive is linked instead, and the mirror's only appearance in
+an ON tree is inside canopy-rust-launch-activation-probe.
+
+== the artifact
+
+sha256  30ea2d01c5796fab27241ee1184564c2df6ffcf614661132cd14effa2b2118ba
+bytes   9891864
+cache   CANOPY_RUST_LAUNCH:BOOL=ON

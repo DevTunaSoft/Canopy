@@ -340,6 +340,36 @@ def _top(modules: tuple[ModuleCost, ...], attribute: str, limit: int = 5) -> str
     return ", ".join(f"{module.name} ({getattr(module, attribute)})" for module in ranked)
 
 
+def _top_timed(cost: SuiteCost, limit: int = 5) -> str:
+    """Slowest modules by committed seconds, unit on every number.
+
+    The seconds violation once reused _top(cost.modules, 'code_lines')
+    under a "slowest modules:" heading, so line counts (870, 761, ...)
+    printed where a reader of a seconds sentence took them for seconds --
+    and ranked by size, not time.  Rank by the same timings
+    measured_serial_seconds sums (file-name keys from the suite
+    companion, with a stem fallback for the balancer table), print each
+    figure as seconds, and list an unmeasured module as unmeasured
+    rather than dropping it: the total above the list already excludes it,
+    and a reader cutting cost needs to know what the ranking cannot see.
+    """
+    timings = cost.timings or {}
+    pairs: list[tuple[float | None, ModuleCost]] = []
+    for module in cost.modules:
+        seconds = timings.get(module.name)
+        if seconds is None:
+            seconds = timings.get(Path(module.name).stem)
+        pairs.append((seconds, module))
+    pairs.sort(key=lambda pair: (pair[0] is None, -(pair[0] or 0.0)))
+    parts = []
+    for seconds, module in pairs[:limit]:
+        if seconds is None:
+            parts.append(f"{module.name} (unmeasured)")
+        else:
+            parts.append(f"{module.name} ({seconds:.2f}s)")
+    return ", ".join(parts)
+
+
 def budget_violations(cost: SuiteCost, budget: Budget = DEFAULT_BUDGET) -> list[str]:
     """Return one actionable message per exceeded budget; empty means within budget."""
     violations: list[str] = []
@@ -348,14 +378,14 @@ def budget_violations(cost: SuiteCost, budget: Budget = DEFAULT_BUDGET) -> list[
         violations.append(
             f"test methods: {cost.total_test_methods} > budget {budget.max_test_methods} "
             f"(over by {cost.total_test_methods - budget.max_test_methods}); "
-            f"largest modules: {_top(cost.modules, 'test_methods')}"
+            f"largest modules (test methods): {_top(cost.modules, 'test_methods')}"
         )
 
     if cost.total_code_lines > budget.max_code_lines:
         violations.append(
             f"code lines: {cost.total_code_lines} > budget {budget.max_code_lines} "
             f"(over by {cost.total_code_lines - budget.max_code_lines}); "
-            f"largest modules: {_top(cost.modules, 'code_lines')}"
+            f"largest modules (code lines): {_top(cost.modules, 'code_lines')}"
         )
 
     large = cost.large_modules(budget.large_module_methods)
@@ -374,7 +404,7 @@ def budget_violations(cost: SuiteCost, budget: Budget = DEFAULT_BUDGET) -> list[
         violations.append(
             f"measured suite cost: {measured:.0f}s serial-equivalent > "
             f"budget {budget.max_serial_seconds:.0f}s; "
-            f"slowest modules: {_top(cost.modules, 'code_lines')}"
+            f"slowest modules (seconds): {_top_timed(cost)}"
         )
 
     return violations
@@ -520,7 +550,7 @@ class One(unittest.TestCase):
             self.assertEqual(len(violations), 1)
             message = violations[0]
             self.assertIn(f"code lines: {cost.total_code_lines} > budget 2", message)
-            self.assertIn("largest modules: test_small.py", message)
+            self.assertIn("largest modules (code lines): test_small.py (6)", message)
 
     def test_large_module_definition_is_two_hundred_methods(self):
         with _fixture_tree({"test_big.py": _test_module(LARGE_MODULE_METHODS)}) as root:
@@ -596,7 +626,32 @@ class One(unittest.TestCase):
             self.assertEqual(len(violations), 1)
             self.assertIn("measured suite cost: 3000s", violations[0])
             self.assertIn("budget 2400s", violations[0])
-            self.assertIn("test_slow.py", violations[0])
+            self.assertIn("slowest modules (seconds): test_slow.py (3000.00s)", violations[0])
+
+    def test_measured_budget_ranks_by_seconds_not_code_lines(self):
+        # The seconds arm once ranked by code_lines, so its "slowest" list
+        # printed line counts that readers took for seconds.  The ranking
+        # must follow the committed seconds, every figure must carry its
+        # unit, and an unmeasured module must stay visible at the tail.
+        modules = {
+            "test_big.py": _test_module(20),
+            "test_slow.py": _test_module(2),
+            "test_unmeasured.py": _test_module(3),
+        }
+        timings = {"test_big.py": 10.0, "test_slow.py": 3000.0}
+        with _fixture_tree(modules, timings=timings) as root:
+            cost = collect_suite_cost(root)
+            violations = budget_violations(cost, Budget(max_serial_seconds=2400.0))
+            self.assertEqual(len(violations), 1)
+            message = violations[0]
+            self.assertIn("slowest modules (seconds):", message)
+            self.assertIn("test_slow.py (3000.00s)", message)
+            self.assertIn("test_big.py (10.00s)", message)
+            self.assertIn("test_unmeasured.py (unmeasured)", message)
+            self.assertLess(message.index("test_slow.py"), message.index("test_big.py"))
+            self.assertLess(message.index("test_big.py"), message.index("test_unmeasured.py"))
+            self.assertNotIn("test_slow.py (6)", message)
+            self.assertNotIn("test_big.py (42)", message)
 
     def test_malformed_timings_file_fails_closed(self):
         with _fixture_tree({"test_small.py": _test_module(1)}) as root:

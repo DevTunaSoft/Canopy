@@ -2,10 +2,11 @@
  * rust/canopy-launch-capi/src/capi.rs. Build target: the imported staticlib
  * `canopy_rust_launch`, which only exists when CMake's CANOPY_RUST_LAUNCH is ON.
  *
- * Six functions: decide one label (naming the entries this session hides, or
+ * Seven functions: decide one label (naming the entries this session hides, or
  * passing NULL for none), build one validated plan from a single sheet, resolve
  * one dock click from a single fact sheet, list the ids the table may start for
- * it, explain the last failure, and count the reads this thread made.
+ * it, rank the titles one query matches, explain the last failure, and count
+ * the reads this thread made.
  * They answer with the table's own answer; none of them launches anything, and
  * a panic inside any of them is caught here and reported as -1 rather than
  * allowed to abort the shell. The read counter is a diagnostic for the opt-in
@@ -148,6 +149,40 @@ int canopy_launch_candidates(const char *label, char *out, size_t out_cap);
  * unless it advanced by exactly one, which is the difference between "the two
  * tables agree" and "the ON build actually asked Rust". */
 uint64_t canopy_launch_candidates_reads(void);
+
+/* The titles one query ranks, in the order Enter would launch them.
+ *
+ *   query       UTF-8 search text, NUL-terminated.
+ *   titles      the catalogue titles to rank, one per line, '\n'-separated;
+ *               a trailing '\n' after the last title is optional, and an
+ *               empty string names no titles. A blank line is an empty title.
+ *   out         receives each ranked title followed by '\n', then one NUL;
+ *               empty when nothing matches.
+ *   out_cap     bytes writable at out.
+ *
+ * Returns the number of titles written, or -1 when no answer was produced:
+ * a null pointer, a non-UTF-8 query or titles value, a ranked table that
+ * does not fit in out_cap, or a panic caught at the Rust boundary - the
+ * reason is then in canopy_launch_last_error(). -1 is never "no matches":
+ * on -1 the first byte of out is NUL, so a caller that ignores the return
+ * value sees no titles rather than half a ranking. A rejected query (over
+ * 128 chars, or containing a control character) and a query matching
+ * nothing are a successful 0 with an empty out, not -1. This is the order
+ * LauncherOverlay.qml's filteredApps computes, as rust/canopy-launch's
+ * rank() states it: blank queries browse verbatim, searches bucket exact,
+ * then prefix, then substring, each bucket in catalogue order. */
+int canopy_launch_rank(const char *query, const char *titles, char *out,
+                       size_t out_cap);
+
+/* How many times *this thread* has called canopy_launch_rank().
+ *
+ * Observability only, the companion of canopy_launch_candidates_reads() and
+ * for the same reason: the counter lives in Rust, so a caller that ranked
+ * from its own copy could not move it. The ranking probe reads it around
+ * every canopy_launch_rank() call and fails unless it advanced by exactly
+ * one, which is the difference between "the two rankings agree" and "the
+ * caller actually asked Rust". */
+uint64_t canopy_launch_rank_reads(void);
 
 /* The intent codes canopy_launch_activation_plan() reports. */
 enum {

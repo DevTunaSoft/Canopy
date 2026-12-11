@@ -1129,11 +1129,14 @@ FocusScope {
     }
 
     function focusFirst() {
+        if (!quickControls.opened)
+            return false
         var targets = focusTargets()
         if (targets.length > 0)
             targets[0].forceActiveFocus()
         else
             quickControls.forceActiveFocus()
+        return true
     }
 
     // Tab walks this panel's own stops and wraps, like the other overlays.
@@ -1191,6 +1194,25 @@ FocusScope {
         overlayStackEvent("open", overlayId, "")
     }
 
+    // A handback target must be a live, enabled, visible item outside this
+    // panel. The opener may be the dock tile or the Controls affordance that
+    // opened the panel; either way it is a real focusable element the user can
+    // see, never the window root and never the panel that is closing.
+    function validHandbackTarget(item) {
+        if (!item || item === quickControls || item.visible !== true
+                || item.enabled !== true)
+            return false
+        if (Window.window && item === Window.window.contentItem)
+            return false
+        var node = item
+        while (node) {
+            if (node === quickControls)
+                return false
+            node = node.parent
+        }
+        return true
+    }
+
     function releaseOverlayFocus() {
         var stack = overlayStack()
         if (stack) {
@@ -1211,12 +1233,16 @@ FocusScope {
                 return
             }
         }
-        // Prefer the dock tile the user came from; otherwise the first tile.
-        if (previousFocusItem && previousFocusItem.visible === true
-                && previousFocusItem.enabled === true
-                && dockContains(previousFocusItem)) {
+        // Prefer the element the user came from — the Controls affordance or a
+        // dock tile — and report which one it was. Before this the handback
+        // only accepted a dock tile, so closing a panel opened from the
+        // affordance threw focus at the dock's first tile instead of the
+        // control that opened it.
+        if (validHandbackTarget(previousFocusItem)) {
             previousFocusItem.forceActiveFocus()
-            overlayStackEvent("focus", overlayId, "dock")
+            overlayStackEvent("focus", overlayId,
+                              dockContains(previousFocusItem) ? "dock"
+                                                             : "opener")
             previousFocusItem = null
             return
         }
@@ -1458,13 +1484,11 @@ FocusScope {
                                 text: "Open Settings"
                                 enabled: quickControls.canOpenSettings(modelData)
                                 hoverEnabled: true
-                                Accessible.name: "Open "
-                                        + quickControls.titleFor(modelData)
-                                        + " settings"
-                                onClicked: quickControls.openSettings(modelData)
-                                // Tab belongs to the panel, not the desktop
-                                // behind it: the same wiring the launcher's own
-                                // buttons carry.
+                                // The panel's controls are its tab stops. Without
+                                // this the panel has none, so focus enters the
+                                // scope, Tab walks the shell behind the scrim and
+                                // Escape (handled by this scope) stops working.
+                                activeFocusOnTab: true
                                 Keys.onTabPressed: function(event) {
                                     quickControls.focusCycleNext()
                                     event.accepted = true
@@ -1473,6 +1497,10 @@ FocusScope {
                                     quickControls.focusCyclePrevious()
                                     event.accepted = true
                                 }
+                                Accessible.name: "Open "
+                                        + quickControls.titleFor(modelData)
+                                        + " settings"
+                                onClicked: quickControls.openSettings(modelData)
                                 background: Rectangle {
                                     radius: 8
                                     color: settingsButton.enabled
@@ -1499,9 +1527,7 @@ FocusScope {
                                       + " control"
                                 enabled: quickControls.canControl(modelData)
                                 hoverEnabled: true
-                                Accessible.name: text
-                                Accessible.description: quickControls.disclosureFor(modelData)
-                                onClicked: quickControls.requestControl(modelData)
+                                activeFocusOnTab: true
                                 Keys.onTabPressed: function(event) {
                                     quickControls.focusCycleNext()
                                     event.accepted = true
@@ -1510,6 +1536,9 @@ FocusScope {
                                     quickControls.focusCyclePrevious()
                                     event.accepted = true
                                 }
+                                Accessible.name: text
+                                Accessible.description: quickControls.disclosureFor(modelData)
+                                onClicked: quickControls.requestControl(modelData)
                                 background: Rectangle {
                                     radius: 8
                                     color: controlButton.enabled

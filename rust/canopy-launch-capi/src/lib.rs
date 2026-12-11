@@ -24,6 +24,9 @@ pub mod decide;
 #[path = "../../canopy-launch/src/plan.rs"]
 pub mod plan;
 
+#[path = "../../canopy-launch/src/rank.rs"]
+pub mod rank;
+
 #[path = "../../canopy-launch/src/activation.rs"]
 pub mod activation;
 
@@ -32,5 +35,6 @@ mod capi;
 pub use capi::{
     canopy_launch_activation_plan, canopy_launch_candidates, canopy_launch_candidates_reads,
     canopy_launch_decide_with_hidden, canopy_launch_last_error, canopy_launch_plan,
-    CanopyActivationOutcome, CanopyLaunchRefusal,
+    canopy_launch_rank, canopy_launch_rank_reads, CanopyActivationOutcome,
+    CanopyLaunchRefusal,
 };

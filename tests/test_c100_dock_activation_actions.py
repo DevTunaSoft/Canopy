@@ -1690,6 +1690,10 @@ class DockPopulationPolicyTests(HostSourceContract):
         self.assertIn("function tileRefusalSentence(name)", self.qml)
         # The wording is the one truth table's, not a second copy in QML.
         self.assertIn("canopyDockPopulation.withheldSentence(name)", self.qml)
+        # No second wording: the bridge is registered before Main.qml loads
+        # (main.cpp), and a withheld tile exists only when it answered, so
+        # the former QML literal was unreachable. One owner only.
+        self.assertNotIn("has no destination on this system", self.qml)
         self.assertIn('objectName: "canopyDockWithheldPopup"', self.qml)
 
     def test_the_withheld_capsule_shows_focus_with_a_visible_token(self):

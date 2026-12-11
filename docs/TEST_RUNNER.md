@@ -93,6 +93,14 @@ Assignment is longest-processing-time-first over module costs. Costs come from
 `--timings-out`); modules with no entry fall back to source size. A stale entry
 can only make the balance worse, never change what runs.
 
+Both timings outputs have one source: the run's measured per-module timings.
+`--timings-out` writes that map byte-identically in the balancer format
+(stem -> seconds). When the requested path is the canonical
+`tools/ci/suite_timings.json` or resolves beside it in `tools/ci/`, the runner
+also writes the companion `tools/ci/suite_timings.json` (filename -> seconds,
+the format `tests/test_c100_suite_duration_budget.py` reads) from the same
+measured map. Scratch/temp `--timings-out` paths emit the primary file only.
+
 A module costing more than the fair share is sliced at its **top-level class**
 boundaries (`children[index::parts]`), because one 11-minute module otherwise
 sets the wall clock for the whole run. Slicing is refused for a module with

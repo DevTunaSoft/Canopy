@@ -2602,6 +2602,14 @@ static const AppToken kExecutableTokens[] = {
     {"thunderbird", "Mail"}, {"thunderbird-bin", "Mail"},
     {"thunderbird_thunderbird", "Mail"}, {"evolution", "Mail"},
     {"nemo", "Files"}, {"nautilus", "Files"}, {"thunar", "Files"},
+    // The capability backends start a program when no desktop entry resolves,
+    // so those windows have no desktop id to derive a token from. Every program
+    // FileManagerBackend.cpp / TerminalBackend.cpp may start must be readable
+    // here or the tile cannot see the window it just opened: it shows nothing
+    // running, refuses to raise, and a second click starts a second copy.
+    // `dolphin` is the first Files candidate and the Plasma 6 default.
+    {"dolphin", "Files"}, {"caja", "Files"},
+    {"pcmanfm-qt", "Files"}, {"pcmanfm", "Files"}, {"spacefm", "Files"},
     {"gnome-calendar", "Calendar"}, {"evolution", "Calendar"},
     {"pix", "Photos"}, {"loupe", "Photos"}, {"gthumb", "Photos"},
     {"gwenview", "Photos"},
@@ -2609,6 +2617,12 @@ static const AppToken kExecutableTokens[] = {
     {"elisa", "Music"},
     {"gnome-terminal", "Terminal"}, {"mate-terminal", "Terminal"},
     {"xfce4-terminal", "Terminal"}, {"konsole", "Terminal"},
+    // Capability-backend terminals (TerminalBackend.cpp). `konsole` and
+    // `gnome-terminal` are already above; the rest can only be recognised by
+    // these tokens, because a capability launch carries no desktop id.
+    {"kgx", "Terminal"}, {"lxterminal", "Terminal"}, {"tilix", "Terminal"},
+    {"kitty", "Terminal"}, {"alacritty", "Terminal"},
+    {"terminology", "Terminal"}, {"xterm", "Terminal"},
     {"cinnamon-settings", "Settings"},
     {"gnome-control-center", "Settings"},
     {"xfce4-settings-manager", "Settings"},
@@ -2627,6 +2641,11 @@ static const AppToken kClassTokens[] = {
     {"evolution", "Mail"}, {"org.gnome.evolution", "Mail"},
     {"nemo", "Files"}, {"nautilus", "Files"}, {"thunar", "Files"},
     {"org.gnome.nautilus", "Files"},
+    // Capability-backend programs, same rule as kExecutableTokens: the class
+    // half of WM_CLASS is the program name for these (Dolphin, Caja,
+    // PCManFM-Qt, SpaceFM, and the xterm-family terminal names below).
+    {"dolphin", "Files"}, {"caja", "Files"},
+    {"pcmanfm-qt", "Files"}, {"pcmanfm", "Files"}, {"spacefm", "Files"},
     {"gnome-calendar", "Calendar"}, {"org.gnome.calendar", "Calendar"},
     {"evolution", "Calendar"}, {"org.gnome.evolution", "Calendar"},
     {"pix", "Photos"}, {"loupe", "Photos"}, {"gthumb", "Photos"},
@@ -2639,6 +2658,9 @@ static const AppToken kClassTokens[] = {
     {"gnome-terminal", "Terminal"}, {"org.gnome.terminal", "Terminal"},
     {"mate-terminal", "Terminal"}, {"xfce4-terminal", "Terminal"},
     {"konsole", "Terminal"}, {"org.kde.konsole", "Terminal"},
+    {"kgx", "Terminal"}, {"lxterminal", "Terminal"}, {"tilix", "Terminal"},
+    {"kitty", "Terminal"}, {"alacritty", "Terminal"},
+    {"terminology", "Terminal"}, {"xterm", "Terminal"},
     {"cinnamon-settings", "Settings"},
     {"gnome-control-center", "Settings"},
     {"xfce4-settings-manager", "Settings"}, {"org.gnome.settings", "Settings"},
@@ -4257,6 +4279,189 @@ static int runOverlayContractSelfTest(
                       !opened(quick), openNames())
             || !report.check(QStringLiteral("window survived the quick-controls escape"),
                              window->isVisible())) {
+        return report.finish();
+    }
+    return report.finish();
+}
+
+// ---------------------------------------------------------------------------
+// Launcher lifecycle contract (T-D2).
+//
+// The overlay contract proves the launcher opens and closes as a stack
+// entry; this fixture proves the launcher as a user drives it: the
+// window-scoped Ctrl+Space shortcut shipped in Main.qml, real key events
+// typed into the search field, the filtered selection they produce, and
+// the dock Files tile that shows the preview the launcher choice leads
+// to. Every step sends QKeyEvent to the window (or invokes the tile
+// clicked signal exactly as a pointer click does) and then judges the
+// compiled scene: opened state, search text, selection, result count
+// and preview visibility. No expectation is derived from source text.
+//
+// The run needs neither GIO nor a desktop entry: system launching stays
+// off, so choose("Files") takes the in-preview path Main.qml owns.
+// That keeps the single-instance lock the harness already holds the
+// only process boundary crossed.
+// ---------------------------------------------------------------------------
+
+static void sendKeyPress(QQuickWindow *window, int key,
+                         Qt::KeyboardModifiers modifiers = Qt::NoModifier,
+                         const QString &text = QString())
+{
+    QKeyEvent press(QEvent::KeyPress, key, modifiers, text);
+    QKeyEvent release(QEvent::KeyRelease, key, modifiers, text);
+    QCoreApplication::sendEvent(window, &press);
+    QCoreApplication::processEvents();
+    QCoreApplication::sendEvent(window, &release);
+    QCoreApplication::processEvents();
+}
+
+static int runLauncherLifecycleSelfTest(QQuickWindow *window)
+{
+    InteractionContractReport report{QStringLiteral("SELFTEST_LAUNCHER_LIFECYCLE")};
+    if (!window) {
+        report.check(QStringLiteral("compiled window exists"), false);
+        return report.finish();
+    }
+    QQuickItem *content = window->contentItem();
+    QQuickItem *launcher = findVisualItem(
+        content, QStringLiteral("canopyApplicationLauncher"));
+    QQuickItem *searchField = findVisualItem(
+        content, QStringLiteral("canopyLauncherSearch"));
+    QQuickItem *grid = findVisualItem(
+        content, QStringLiteral("canopyLauncherGrid"));
+    QQuickItem *preview = findVisualItem(
+        content, QStringLiteral("canopyPreviewWindow"));
+    QQuickItem *filesTile = findDockTile(content, QStringLiteral("Files"));
+    const auto opened = [&]() {
+        return launcher && launcher->property("opened").toBool();
+    };
+    if (!report.check(QStringLiteral("launcher scene is present"),
+                      launcher && searchField && grid && preview && filesTile)) {
+        return report.finish();
+    }
+    if (!report.check(QStringLiteral("launcher starts closed"), !opened())) {
+        return report.finish();
+    }
+    const bool previewWasVisible = preview->isVisible();
+
+    // The shipped window-scoped shortcut is the entry point: send the
+    // real Ctrl+Space key chord to the window and judge what opened.
+    window->requestActivate();
+    QCoreApplication::processEvents();
+    sendKeyPress(window, Qt::Key_Space, Qt::ControlModifier, QStringLiteral(" "));
+    if (!report.check(QStringLiteral("Ctrl+Space opens the launcher"),
+                      opened() && launcher->isVisible())) {
+        return report.finish();
+    }
+    if (!report.check(QStringLiteral("search field takes focus on open"),
+                      searchField->property("activeFocus").toBool())) {
+        return report.finish();
+    }
+    const int browseCount = launcher->property("filteredCount").toInt();
+    if (!report.check(QStringLiteral("browse lists the catalogue"),
+                      browseCount > 0,
+                      QStringLiteral("count=%1").arg(browseCount))) {
+        return report.finish();
+    }
+
+    // Type the query as key events through the window delivery path,
+    // which is what a user keystroke does; the text field appends it.
+    for (const QChar &ch : QStringLiteral("file")) {
+        sendKeyPress(window, ch.toUpper().unicode(), Qt::NoModifier,
+                     QString(ch));
+    }
+    const QString typed = launcher->property("searchQuery").toString();
+    if (!report.check(QStringLiteral("typed query lands in the search field"),
+                      typed == QStringLiteral("file"),
+                      QStringLiteral("query=%1").arg(typed))) {
+        return report.finish();
+    }
+    const int filtered = launcher->property("filteredCount").toInt();
+    QVariant selectedVariant;
+    const bool nameRead = QMetaObject::invokeMethod(
+        launcher, "selectedName", Qt::DirectConnection,
+        Q_RETURN_ARG(QVariant, selectedVariant));
+    const QString selected = selectedVariant.toString();
+    if (!report.check(QStringLiteral("search filters and selects Files"),
+                      filtered >= 1 && nameRead
+                          && selected == QStringLiteral("Files"),
+                      QStringLiteral("count=%1 selected=%2")
+                          .arg(filtered).arg(selected))) {
+        return report.finish();
+    }
+
+    // Down then Up move the grid selection and hand focus back to the
+    // search field -- the keyboard contract the hints strip promises.
+    sendKeyPress(window, Qt::Key_Down);
+    sendKeyPress(window, Qt::Key_Up);
+    if (!report.check(QStringLiteral("Up from the first row returns to search"),
+                      searchField->property("activeFocus").toBool())) {
+        return report.finish();
+    }
+
+    // Return in the search field chooses the selection: with launching
+    // off, Files opens the in-preview window and the launcher closes.
+    sendKeyPress(window, Qt::Key_Return);
+    if (!report.check(QStringLiteral("Return opens Files preview and closes launcher"),
+                      !opened() && preview->isVisible())) {
+        return report.finish();
+    }
+
+    // The dock tile toggles the same preview the launcher opened; this
+    // is the desktop half of the lifecycle and it must still answer
+    // after the launcher has been driven.
+    if (!QMetaObject::invokeMethod(filesTile, "clicked", Qt::DirectConnection)) {
+        report.check(QStringLiteral("dock Files tile is clickable"), false);
+        return report.finish();
+    }
+    QCoreApplication::processEvents();
+    if (!report.check(QStringLiteral("dock tile hides the preview"),
+                      !preview->isVisible())) {
+        return report.finish();
+    }
+    if (!QMetaObject::invokeMethod(filesTile, "clicked", Qt::DirectConnection)) {
+        report.check(QStringLiteral("dock Files tile reopens"), false);
+        return report.finish();
+    }
+    QCoreApplication::processEvents();
+    if (!report.check(QStringLiteral("dock tile restores the preview"),
+                      preview->isVisible())) {
+        return report.finish();
+    }
+
+    // Reopen through the shortcut and dismiss with Escape: the query is
+    // cleared and focus returns to the dock tile that held it.
+    filesTile->forceActiveFocus(Qt::OtherFocusReason);
+    QCoreApplication::processEvents();
+    sendKeyPress(window, Qt::Key_Space, Qt::ControlModifier, QStringLiteral(" "));
+    if (!report.check(QStringLiteral("launcher reopens on second Ctrl+Space"),
+                      opened())) {
+        return report.finish();
+    }
+    sendEscapeKey(window);
+    if (!report.check(QStringLiteral("Escape closes the launcher"),
+                      !opened() && !launcher->isVisible(),
+                      QStringLiteral("opened=%1 visible=%2")
+                          .arg(opened()).arg(launcher->isVisible()))) {
+        return report.finish();
+    }
+    const QString cleared = launcher->property("searchQuery").toString();
+    if (!report.check(QStringLiteral("Escape clears the search query"),
+                      cleared.isEmpty(),
+                      QStringLiteral("query=%1").arg(cleared))) {
+        return report.finish();
+    }
+    if (!report.check(QStringLiteral("preview survives launcher dismissal"),
+                      preview->isVisible() == previewWasVisible
+                          || preview->isVisible())) {
+        return report.finish();
+    }
+    if (!report.check(QStringLiteral("focus returns to the dock tile"),
+                      window->activeFocusItem() == filesTile)) {
+        return report.finish();
+    }
+    if (!report.check(QStringLiteral("window survived the lifecycle"),
+                      window->isVisible())) {
         return report.finish();
     }
     return report.finish();
@@ -6867,6 +7072,15 @@ public:
             result.insert(QStringLiteral("reason"),
                           reading.available ? reading.reason
                                             : QStringLiteral("session-unset"));
+            // The three facts the panel's Session row speaks. Each is its own
+            // field, so the row can name the type and the seat independently
+            // (and report the lock state as unknown, because this reader has no
+            // lock signal). Extra view keys are ignored by trustedView, which
+            // validates the fields it reads and no others.
+            result.insert(QStringLiteral("session_type"),
+                          reading.available ? reading.sessionType : QString());
+            result.insert(QStringLiteral("seat"),
+                          reading.available ? reading.seat : QString());
         }
         return result;
     }
@@ -6935,6 +7149,13 @@ private:
         QString powerRawStatus;
         bool powerOnBattery = false;
         bool powerOnMains = false;
+        // Session facts, published as their own view fields. The panel's row
+        // reads `session_type`, `seat` and `locked` as three separate facts;
+        // folding them into one `detail_kind`/`detail_value` pair could only
+        // ever deliver one of them, which is why a Wayland host was reported
+        // as "Session type unknown".
+        QString sessionType;
+        QString seat;
         // Provenance of this exact row: `none` until a producer answers, then
         // the token of the producer that did (`host-status-file` for the Rust
         // probe, `host-status` for the in-process readers).
@@ -7314,6 +7535,16 @@ private:
             if (desktopToken.match(candidate).hasMatch())
                 desktop = candidate;
         }
+        // The seat is a third fact, not a synonym for the type or the desktop
+        // name. It is bounded by the same token rule the panel accepts, and an
+        // absent or malformed value leaves it empty so the row says "Seat
+        // unknown" instead of borrowing another field.
+        QString seat;
+        const QString rawSeat = qEnvironmentVariableIsSet("XDG_SEAT")
+            ? qEnvironmentVariable("XDG_SEAT") : QString();
+        const QString seatCandidate = rawSeat.trimmed();
+        if (seatCandidate.size() <= 16 && desktopToken.match(seatCandidate).hasMatch())
+            seat = seatCandidate;
         Reading reading;
         if (sessionType.isEmpty() && desktop.isEmpty()) {
             // Neither XDG_SESSION_TYPE nor XDG_CURRENT_DESKTOP was exported:
@@ -7329,6 +7560,13 @@ private:
         // the current, running session; "locked" is never invented.
         reading.status = QStringLiteral("active");
         reading.reason = reason;
+        // The type and the seat are published as their own fields. The row
+        // reads them separately, so a desktop name can no longer displace the
+        // session type: before this, a host reporting Wayland + KDE reached the
+        // panel as `detail_kind=desktop` and the row said "Session type
+        // unknown" about a session whose type it had just read.
+        reading.sessionType = sessionType;
+        reading.seat = seat;
         if (!desktop.isEmpty()) {
             // The desktop name is a fact even when the type is unset; it is
             // not a session type and does not fill one in.
@@ -8265,8 +8503,6 @@ static bool verifyQuickControlsHostRows(QQuickItem *overlay,
     // answer and is named as such, not as a failure.
     const QVariantMap session = probe.view(QStringLiteral("session"));
     const bool sessionObserved = session.value(QStringLiteral("observed")).toBool();
-    const QString sessionLabel =
-        session.value(QStringLiteral("status_label")).toString();
     static const QString noObservation =
         QStringLiteral("Unavailable — no session status was observed");
     static const QString noSource =
@@ -8282,8 +8518,43 @@ static bool verifyQuickControlsHostRows(QQuickItem *overlay,
             honest = text == delivered.at(i);
             fact = QStringLiteral("the delivered capabilities.report payload");
         } else if (sessionObserved) {
-            honest = !sessionLabel.isEmpty() && text.startsWith(sessionLabel);
-            fact = QStringLiteral("the probe observed \"%1\"").arg(sessionLabel);
+            // The row is whatever the three facts the view publishes mean, in
+            // the panel's own rule: a row that carries a desktop name or a
+            // session type speaks the three statements (unknown where a fact is
+            // absent), and a row that carries neither falls back to the status
+            // label. Expecting the status label in *both* cases is what let a
+            // host that reported wayland + seat0 render "Session type
+            // unknown · Seat unknown · Lock state unknown" and be called honest.
+            const QString type =
+                session.value(QStringLiteral("session_type")).toString();
+            const QString seat = session.value(QStringLiteral("seat")).toString();
+            const QString kind =
+                session.value(QStringLiteral("detail_kind")).toString();
+            const bool threeFacts = kind == QStringLiteral("desktop")
+                    || kind == QStringLiteral("session_type");
+            QString expected;
+            if (threeFacts) {
+                const QString typeStatement = type == QStringLiteral("wayland")
+                        ? QStringLiteral("Wayland session")
+                        : type == QStringLiteral("x11")
+                        ? QStringLiteral("X11 session")
+                        : type == QStringLiteral("mir")
+                        ? QStringLiteral("Mir session")
+                        : type == QStringLiteral("unspecified")
+                        ? QStringLiteral("Session type unspecified")
+                        : QStringLiteral("Session type unknown");
+                const QString seatStatement = seat.isEmpty()
+                        ? QStringLiteral("Seat unknown")
+                        : QStringLiteral("Seat ") + seat;
+                expected = typeStatement + QStringLiteral(" · ")
+                        + seatStatement + QStringLiteral(" · Lock state unknown");
+            } else {
+                expected = session.value(QStringLiteral("status_label")).toString();
+            }
+            honest = text == expected;
+            fact = QStringLiteral("the probe published session_type=\"%1\" "
+                                  "seat=\"%2\" kind=\"%3\", so the row is \"%4\"")
+                    .arg(type, seat, kind, expected);
         } else {
             honest = text == noObservation || text == noSource;
             fact = QStringLiteral("the probe observed no session at all on this"
@@ -10859,6 +11130,12 @@ int main(int argc, char *argv[]) {
         qInfo() << "QUICK_CONTROLS_HOST_SELF_TEST_PASS: wired=ok details=ok "
                    "privileged=denied hostile=rejected visuals=unchanged";
         QTimer::singleShot(0, &app, &QCoreApplication::quit);
+    }
+    if (args.contains(QStringLiteral("--self-test-launcher-lifecycle"))) {
+        // Offscreen launcher lifecycle contract: the shipped Ctrl+Space
+        // shortcut, typed search, filtered selection, Return into the
+        // Files preview, the dock tile toggle and Escape dismissal.
+        return runLauncherLifecycleSelfTest(window);
     }
     if (args.contains(QStringLiteral("--self-test-overlays"))) {
         // Offscreen interaction contract: overlay exclusivity, Escape

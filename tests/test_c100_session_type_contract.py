@@ -27,19 +27,26 @@ class SessionTypeSourceContractTests(unittest.TestCase):
         cls.source = MAIN_CPP.read_text(encoding="utf-8")
         cls.session = braced_block_inner(cls.source, "Reading probeSession() const {")
 
-    def test_reads_only_the_two_xdg_environment_keys(self):
-        # Precedence source: the compiled path has exactly two inputs, both
+    def test_reads_only_the_session_fact_environment_keys(self):
+        # Precedence source: the compiled path has exactly three inputs, all
         # process environment. XDG_SESSION_TYPE is read before
-        # XDG_CURRENT_DESKTOP; neither logind's Type= nor WT_SESSION is read.
+        # XDG_CURRENT_DESKTOP, and XDG_SEAT is a third, separate session fact
+        # (the seat), never a synonym for the type or the desktop; neither
+        # logind's Type= nor WT_SESSION is read.
         keys = re.findall(
             r'qEnvironmentVariable(?:IsSet)?\("([A-Z0-9_]+)"\)', self.session)
-        self.assertEqual(set(keys), {"XDG_SESSION_TYPE", "XDG_CURRENT_DESKTOP"})
+        self.assertEqual(set(keys), {"XDG_SESSION_TYPE", "XDG_CURRENT_DESKTOP",
+                                     "XDG_SEAT"})
         type_read = self.session.index(
             'qEnvironmentVariableIsSet("XDG_SESSION_TYPE")')
         desktop_read = self.session.index(
             'qEnvironmentVariableIsSet("XDG_CURRENT_DESKTOP")')
+        seat_read = self.session.index(
+            'qEnvironmentVariableIsSet("XDG_SEAT")')
         self.assertLess(type_read, desktop_read,
                         "XDG_SESSION_TYPE must be consulted first")
+        self.assertLess(desktop_read, seat_read,
+                        "the seat is read only after type and desktop")
         for forbidden in ("logind", "WT_SESSION", "/run/systemd",
                           "loginctl", "systemctl"):
             with self.subTest(forbidden=forbidden):

@@ -574,7 +574,7 @@ ApplicationWindow {
         if (typeof canopyDockPopulation !== "undefined" && canopyDockPopulation
                 && typeof canopyDockPopulation.withheldSentence === "function")
             return canopyDockPopulation.withheldSentence(name)
-        return name + " has no destination on this system"
+        return ""
     }
 
     // A tile that cannot resolve is not drawn, and its absence is not silent.

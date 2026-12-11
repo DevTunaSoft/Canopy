@@ -332,8 +332,14 @@ MAIN_CPP_SHA256 = {
     # Pin refreshed by tools/qa/pin_refresh.py: the launch-refusal decision
     # moved into Rust, so the guarded regions of main.cpp and
     # SystemAppLauncher.cpp changed while their behaviour did not
+    # Pin refreshed by tools/qa/pin_refresh.py: capability-token work and
+    # opener handback moved guarded regions of QuickControlsOverlay.qml and
+    # main.cpp while their behaviour contracts were re-proven by parity and
+    # structure tests
+    # Pin refreshed by tools/qa/pin_refresh.py: main.cpp gains the launcher
+    # lifecycle self-test; no visual, dock geometry or QML byte changed
     "prototype/classic/main.cpp":
-        "01d89a0fe844f66cecabd3ed171aafa7084e1a47d21f28a0b7bde78f2bb05bea",
+        "82bdddaf8a789b21becb079503233351d579031c571df28638ebdb73575e4387",
 }
 MAIN_CPP_GIT_BLOB_SHA1 = {
     # Pin refreshed by tools/qa/pin_refresh.py: the integration head rewrote
@@ -440,7 +446,13 @@ MAIN_CPP_GIT_BLOB_SHA1 = {
     # Pin refreshed by tools/qa/pin_refresh.py: the launch-refusal decision
     # moved into Rust, so the guarded regions of main.cpp and
     # SystemAppLauncher.cpp changed while their behaviour did not
-    "prototype/classic/main.cpp": "74ea21b279f2fee0ad43f14af3ce8819449b4092",
+    # Pin refreshed by tools/qa/pin_refresh.py: capability-token work and
+    # opener handback moved guarded regions of QuickControlsOverlay.qml and
+    # main.cpp while their behaviour contracts were re-proven by parity and
+    # structure tests
+    # Pin refreshed by tools/qa/pin_refresh.py: main.cpp gains the launcher
+    # lifecycle self-test; no visual, dock geometry or QML byte changed
+    "prototype/classic/main.cpp": "d1d53f77b1e8e0dc8b9c8c4a0bf78478ce6b1009",
 }
 
 

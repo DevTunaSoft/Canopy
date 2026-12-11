@@ -30,32 +30,16 @@ from canopy_features.notifications.panel_model import (
     PanelRow,
     PanelView,
 )
+from tests.notification_support import FakeStore
+from tests.qml_source_support import ROOT, function_body, strip_comments
 
-ROOT = Path(__file__).resolve().parents[1]
+from tests.subtest_tables_support import require_each
+
 QML_PATH = ROOT / "prototype" / "classic" / "NotificationCenter.qml"
 QML = QML_PATH.read_text(encoding="utf-8")
 
 HOST_EVENT_SOURCE = "host-events"
 TOPIC = "app.catalog.changed"
-
-
-def function_body(source: str, header: str) -> str:
-    """Balanced-brace body of one QML/JS function, or fail closed."""
-    if source.count(header) != 1:
-        raise AssertionError("header %r found %d times"
-                             % (header, source.count(header)))
-    start = source.index(header)
-    brace = source.index("{", start)
-    depth = 0
-    for index in range(brace, len(source)):
-        char = source[index]
-        if char == "{":
-            depth += 1
-        elif char == "}":
-            depth -= 1
-            if depth == 0:
-                return source[brace + 1:index]
-    raise AssertionError("unbalanced function body for " + header)
 
 
 def balanced_from(source: str, brace: int) -> int:
@@ -134,25 +118,6 @@ def state_for(rendered: int, delivered: int, reason: str = "ok") -> str:
     return "empty"
 
 
-class FakeStore:
-    """The narrow dismissal handle the panel model accepts."""
-
-    def __init__(self, dismissed=(), *, status=STATUS_OK, writable=True):
-        self._dismissed = set(dismissed)
-        self.status = status
-        self.writable = writable
-
-    def prune(self, older_than):
-        return 0
-
-    def is_dismissed(self, identity):
-        return identity in self._dismissed
-
-    def dismiss(self, identity, *, sequence=None, timestamp=None):
-        self._dismissed.add(identity)
-        return True
-
-
 def row(identifier: str, title: str = "Catalogue changed") -> dict:
     return {"id": identifier, "title": title, "body": "Three applications",
             "source": HOST_EVENT_SOURCE, "topic": TOPIC}
@@ -174,35 +139,37 @@ class RenderSourceTests(unittest.TestCase):
 
     def test_rows_are_assigned_only_from_the_model_view(self):
         reload_body = function_body(QML, "function reload() {")
-        self.assertIn("view = panelModel.render(accepted)", reload_body)
-        self.assertIn("panelRows = view.rows", reload_body)
+        require_each(self, reload_body, ("view = panelModel.render(accepted)", "panelRows = view.rows"))
         self.assertEqual(
             len(re.findall(r"^\s*panelRows\s*=", reload_body, re.M)), 1)
 
     def test_the_model_is_called_for_every_read(self):
-        self.assertIn("property var panelModel: null", QML)
-        self.assertIn("typeof panelModel.render === \"function\"", QML)
-        self.assertIn("typeof panelModel.dismiss === \"function\"", QML)
-        self.assertIn('reason = "no-notification-panel-model"', QML)
+        require_each(self, QML, (
+            "property var panelModel: null",
+            "typeof panelModel.render === \"function\"",
+            "typeof panelModel.dismiss === \"function\"",
+            'reason = "no-notification-panel-model"',
+        ))
 
     def test_no_local_filtering_reordering_or_row_store(self):
         offences = local_filtering_offences(QML)
         self.assertEqual(offences, [], "; ".join(offences))
 
     def test_the_view_is_accepted_whole_or_rejected_whole(self):
-        self.assertIn("function validPanelView(view) {", QML)
+        require_each(self, QML, (
+            "function validPanelView(view) {",
+            'reason = "invalid-notification-panel-model"',
+        ))
         body = function_body(QML, "function validPanelView(view) {")
         self.assertIn("Array.isArray(view.rows)", body)
         for field in ("app", "summary", "body", "topic", "reason",
                       "dismiss_available"):
             self.assertIn("row." + field, function_body(
                 QML, "function validPanelRow(row) {"), field)
-        self.assertIn('reason = "invalid-notification-panel-model"', QML)
 
     def test_dismissal_is_asked_of_the_model(self):
         body = function_body(QML, "function dismissNotification(identity) {")
-        self.assertIn("panelModel.dismiss(identity)", body)
-        self.assertIn("notificationCenter.reload()", body)
+        require_each(self, body, ("panelModel.dismiss(identity)", "notificationCenter.reload()"))
         self.assertIn("notificationRow.modelData.identity", QML)
         self.assertIn("visible: notificationRow.modelData.dismiss_available",
                       QML)
@@ -249,26 +216,24 @@ class EmptyStateTests(unittest.TestCase):
 
     def test_state_predicate_is_ordered_by_model_counts(self):
         body = function_body(QML, "readonly property string notificationState: {")
-        self.assertIn("if (itemCount > 0)", body)
-        self.assertIn("if (deliveredCount > 0)", body)
+        require_each(self, body, ("if (itemCount > 0)", "if (deliveredCount > 0)", 'if (reason !== "ok")'))
         self.assertLess(body.index('return "has-items"'),
                         body.index('return "all-dismissed"'))
         self.assertLess(body.index('return "all-dismissed"'),
                         body.rindex('return "empty"'))
         # A failed read is never "all dismissed": there is no model view.
-        self.assertIn('if (reason !== "ok")', body)
 
     def test_all_dismissed_and_nothing_delivered_are_different_sentences(self):
         nothing = function_body(QML, "function emptyStateLine() {")
         self.assertIn(
-            '"No notifications — the connected notification service has delivered none"',
+            '"No notifications — nothing is waiting"',
             nothing)
         dismissed = function_body(QML, "function composeStateLine() {")
         self.assertIn(
             '"No current notifications — " + dismissedCount + " dismissed"',
             dismissed)
         self.assertNotEqual(
-            "No notifications — the connected notification service has delivered none",
+            "No notifications — nothing is waiting",
             "No current notifications — dismissed",
         )
 
@@ -280,22 +245,28 @@ class EmptyStateTests(unittest.TestCase):
         self.assertIn(
             'visible: notificationCenter.notificationState === "all-dismissed"',
             gone)
-        self.assertIn('objectName: "canopyNotificationEmptyStateLine"', empty)
-        self.assertIn('objectName: "canopyNotificationAllDismissedLine"', gone)
-        self.assertIn("text: notificationCenter.stateText", empty)
-        self.assertIn("text: notificationCenter.stateText", gone)
+        require_each(self, empty, (
+            'objectName: "canopyNotificationEmptyStateLine"',
+            "text: notificationCenter.stateText",
+        ))
+        require_each(self, gone, (
+            'objectName: "canopyNotificationAllDismissedLine"',
+            "text: notificationCenter.stateText",
+        ))
 
     def test_a_failed_read_keeps_its_own_fail_closed_sentence(self):
-        self.assertIn("Unavailable — no host notification source", QML)
-        self.assertIn("Unavailable — invalid host notification source", QML)
-        self.assertIn("Unavailable — no notification panel model", QML)
+        require_each(self, QML, (
+            "Unavailable — no host notification source",
+            "Unavailable — invalid host notification source",
+            "Unavailable — no notification panel model",
+        ))
         self.assertIn('"No notifications — Classic has no notification service connected yet"',
                       QML)
 
     def test_four_sentences_are_pairwise_different(self):
         sentences = [
             "No notifications — Classic has no notification service connected yet",
-            "No notifications — the connected notification service has delivered none",
+            "No notifications — nothing is waiting",
             "No current notifications — 2 dismissed",
             "Unavailable — no host notification source",
         ]
@@ -359,11 +330,20 @@ class ModelContractTests(unittest.TestCase):
                       "modelData.identity", "modelData.dismiss_available"):
             self.assertIn(drawn, QML)
 
-    def test_the_qml_hands_the_model_the_host_contract_keys(self):
-        reload_body = function_body(QML, "function reload() {")
-        keys = set(re.findall(r"^\s{16}([a-z_]+): record\.", reload_body,
-                              re.MULTILINE))
+    def test_the_qml_hands_the_model_the_notification_contract_keys(self):
+        reload_body = function_body(QML, "function reload() {\n")
+        keys = set(re.findall(r"^\s{16}([a-z_]+): record\.",
+                              reload_body, re.MULTILINE))
+        # The five fields every record shape carries. The sender and the
+        # arrival belong to the seven-key notification projection only, and are
+        # added in the same function when the record carries them: handing a
+        # five-key host-event record `app: undefined` would give the arrival
+        # gate a seventh key it refuses, and it refuses the whole batch.
         self.assertEqual(keys, {"id", "title", "body", "source", "topic"})
+        require_each(self, reload_body, (
+            "projected.app = record.app", "projected.arrival = record.arrival",
+            'typeof record.app !== "undefined"',
+        ))
         view = viewed(FakeStore(), row("a"))
         self.assertEqual(view.rows[0].summary, "Catalogue changed")
         self.assertEqual(view.rows[0].app, HOST_EVENT_SOURCE)
@@ -431,10 +411,13 @@ class LayoutFreezeTests(unittest.TestCase):
                 self.assertNotIn(forbidden, QML)
 
     def test_no_timer_or_io_was_added(self):
+        # Comment-free source: the live-update wiring names
+        # QDBusConnection::installEventFilter in prose to explain why the
+        # session-bus leg cannot fire on Qt 6.  The guard is about calls.
         for forbidden in ("Timer {", "setTimeout", "Math.random", "fetch(",
                           "XMLHttpRequest", "QProcess", "DBus"):
             with self.subTest(forbidden=forbidden):
-                self.assertNotIn(forbidden, QML)
+                self.assertNotIn(forbidden, strip_comments(QML))
 
 
 class NegativeControlTests(unittest.TestCase):

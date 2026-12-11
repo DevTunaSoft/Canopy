@@ -11,8 +11,6 @@ import hashlib
 import json
 import os
 from pathlib import Path
-import shutil
-import subprocess
 import sys
 import tempfile
 import unittest
@@ -33,19 +31,22 @@ from canopy_features.immutable_install.executor import (
     ImmutableInstallError,
     ImmutableInstallExecutor,
     InstallBundle,
-    REASON_CODES,
     SCHEMA,
-    STATES,
     digest_install_source,
     install_key,
     main,
 )
+from tests.subtest_tables_support import assert_rows
+
+try:  # direct execution: tests/ is sys.path[0], tests is not importable
+    from tests.test_c100_subprocess_bounds import run_required
+except ImportError:  # pragma: no cover - only the direct-script path
+    from test_c100_subprocess_bounds import run_required
 
 ECOSYSTEM = "flatpak_flathub"
 GRANTS = ("install", "permissions")
 DEPLOYMENT = "dep-001"
 PLAN_ID = "plan_0001"
-ZERO = "00" * 32
 MODULE = "canopy_features.immutable_install.executor"
 WORKTREE = Path(__file__).resolve().parents[1]
 
@@ -122,16 +123,30 @@ class World:
     def executor(self, cls=ImmutableInstallExecutor):
         return cls(self.root, self.health)
 
+    def adopt(self, other: "World") -> "World":
+        """Reuse ``other``'s durable root and health: same host, next version."""
+        self.root, self.health = other.root, other.health
+        return self
+
     def prepare(self, ex=None, *, bundle=None, data_root=None):
         ex = ex or self.executor()
         result = ex.prepare(bundle or self.bundle_record, self.plan,
                             self.provenance, data_root or self.data, DEPLOYMENT)
         return ex, result
 
-    def run_to_active(self, ex=None):
+    def staged(self, ex=None):
+        """prepare and checkpoint; the caller asserts each outcome."""
         ex, prepared = self.prepare(ex)
+        return ex, prepared, ex.checkpoint(prepared.token)
+
+    def lifecycle(self, ex=None):
+        """prepare, checkpoint and activate; the caller asserts each outcome."""
+        ex, prepared, checkpointed = self.staged(ex)
+        return ex, prepared, checkpointed, ex.activate(checkpointed.token)
+
+    def run_to_active(self, ex=None):
+        ex, prepared, checkpointed = self.staged(ex)
         assert prepared.ok, prepared
-        checkpointed = ex.checkpoint(prepared.token)
         assert checkpointed.ok, checkpointed
         active = ex.activate(checkpointed.token)
         assert active.ok, active
@@ -139,6 +154,13 @@ class World:
 
     def journal(self) -> dict:
         return _read_document(self.root / "immutable_install.json")
+
+    def rewrite_journal(self, **changes) -> dict:
+        """Apply ``changes`` to the durable journal and return the document."""
+        document = self.journal()
+        document.update(changes)
+        self.write_journal(document)
+        return document
 
     def write_journal(self, document: dict) -> None:
         _write_document(self.root / "immutable_install.json", document)
@@ -225,14 +247,19 @@ raise AssertionError('crash injection did not fire')
 """
 
 
-class ImmutableInstallExecutorTests(unittest.TestCase):
+class TemporaryTreeCase(unittest.TestCase):
+    """A throwaway directory to build synthetic install worlds inside."""
+
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
         self.base = Path(self._tmp.name)
-        self.w = World(self.base / "default")
 
-    def tearDown(self):
-        self._tmp.cleanup()
+
+class ImmutableInstallExecutorTests(TemporaryTreeCase):
+    def setUp(self):
+        super().setUp()
+        self.w = World(self.base / "default")
 
     @staticmethod
     def _token():
@@ -245,15 +272,15 @@ class ImmutableInstallExecutorTests(unittest.TestCase):
         self.assertEqual(checkpointed.state, "CHECKPOINTED")
         self.assertEqual(active.state, "ACTIVE")
         pointer = self.w.pointer()
-        self.assertEqual(pointer["install_id"], "inst-calc-001")
-        self.assertEqual(pointer["version"], "v1.2.0")
-        self.assertEqual(pointer["ecosystem"], ECOSYSTEM)
-        self.assertEqual(pointer["bundle_digest"], self.w.digest)
-        self.assertEqual(pointer["health_digest"], digest_bytes(
-            canonical_bytes(_read_document(
-                self.w.health / "active_health.json"))))
-        self.assertEqual(pointer["guest_acceptance"], "NOT_RUN")
-        self.assertGreater(pointer["generation"], 0)
+        assert_rows(self, (
+            ("pointer['install_id']", self.assertEqual, lambda: pointer['install_id'], lambda: 'inst-calc-001'),
+            ("pointer['version']", self.assertEqual, lambda: pointer['version'], lambda: 'v1.2.0'),
+            ("pointer['ecosystem']", self.assertEqual, lambda: pointer['ecosystem'], lambda: ECOSYSTEM),
+            ("pointer['bundle_digest']", self.assertEqual, lambda: pointer['bundle_digest'], lambda: self.w.digest),
+            ("pointer['health_digest']", self.assertEqual, lambda: pointer['health_digest'], lambda: digest_bytes(canonical_bytes(_read_document(self.w.health / 'active_health.json')))),
+            ("pointer['guest_acceptance']", self.assertEqual, lambda: pointer['guest_acceptance'], lambda: 'NOT_RUN'),
+            ("pointer['generation']", self.assertGreater, lambda: pointer['generation'], lambda: 0),
+        ))
         snapshot = _snapshot_module.SnapshotExecutor(
             self.w.root / "snapshot", self.w.data)
         self.assertTrue(snapshot.verify(prepared.snapshot_id).verified)
@@ -287,8 +314,7 @@ class ImmutableInstallExecutorTests(unittest.TestCase):
 
         # Bundle mutated after staging: merged slot digesting refuses activation.
         w2 = World(self.base / "bundle")
-        ex, prepared = w2.prepare()
-        checkpointed = ex.checkpoint(prepared.token)
+        ex, prepared, checkpointed = w2.staged()
         self.assertTrue(checkpointed.ok, checkpointed)
         (w2.bundle / "app.txt").write_bytes(b"payload-corrupted")
         result = ex.activate(checkpointed.token)
@@ -297,8 +323,7 @@ class ImmutableInstallExecutorTests(unittest.TestCase):
 
         # Tampered sealed snapshot manifest: no install publication.
         w3 = World(self.base / "snapshot")
-        ex, prepared = w3.prepare()
-        checkpointed = ex.checkpoint(prepared.token)
+        ex, prepared, checkpointed = w3.staged()
         manifest = (w3.root / "snapshot" / "snapshots" /
                     prepared.snapshot_id / "snapshot.json")
         raw = json.loads(manifest.read_bytes().decode("utf-8"))
@@ -314,9 +339,7 @@ class ImmutableInstallExecutorTests(unittest.TestCase):
         # Uncommitted PREPARING with a stale lock: abort, pointer untouched.
         w1 = World(self.base / "preparing")
         ex, prepared = w1.prepare()
-        document = w1.journal()
-        document["state"] = "PREPARING"
-        w1.write_journal(document)
+        document = w1.rewrite_journal(state="PREPARING")
         w1.stale_lock(document["owner_nonce"])
         before = w1.pointer()
         outcome = ex.recover(document["owner_nonce"])
@@ -328,50 +351,32 @@ class ImmutableInstallExecutorTests(unittest.TestCase):
         # Committed ACTIVATING with matching pointer and slot: commit proven.
         w2 = World(self.base / "activating")
         ex, _prepared, _checkpointed, active = w2.run_to_active()
-        document = w2.journal()
-        document["state"] = "ACTIVATING"
-        w2.write_journal(document)
+        document = w2.rewrite_journal(state="ACTIVATING")
         pointer_before = (w2.root / "active_install.json").read_bytes()
         w2.stale_lock(document["owner_nonce"])
         outcome = ex.recover(document["owner_nonce"])
-        self.assertTrue(outcome.ok, outcome)
-        self.assertEqual(outcome.state, "ACTIVE")
-        self.assertEqual((w2.root / "active_install.json").read_bytes(),
-                         pointer_before)
-        self.assertEqual(active.guest_acceptance, "NOT_RUN")
+        assert_rows(self, (
+            ('outcome.ok', self.assertTrue, lambda: outcome.ok, lambda: outcome),
+            ('outcome.state', self.assertEqual, lambda: outcome.state, lambda: 'ACTIVE'),
+            ("(w2.root / 'active_install.json').read_bytes()", self.assertEqual, lambda: (w2.root / 'active_install.json').read_bytes(), lambda: pointer_before),
+            ('active.guest_acceptance', self.assertEqual, lambda: active.guest_acceptance, lambda: 'NOT_RUN'),
+        ))
 
     # 4 -- rollback control -----------------------------------------------
     def test_04_rollback_over_prior_version_restores_pointer_and_stages_data(self):
         w = World(self.base / "prior")
-        ex, _p, _c, active = w.run_to_active()
-        prior_raw = (w.root / "active_install.json").read_bytes()
+        _seed_prior_pointer(w)
         prior = w.pointer()
-        prior_digest = digest_bytes(prior_raw)
-        retained = w.root / "retained_pointers" / (
-            "pointer_" + prior_digest[:16] + ".json")
-        retained.parent.mkdir(parents=True, exist_ok=True)
-        retained.write_bytes(prior_raw)
-        terminal = w.journal()
-        terminal["state"] = "CLEAN"
-        terminal["generation"] += 1
-        terminal["token"] = ""
-        terminal["previous_pointer_digest"] = prior_digest
-        w.write_journal(terminal)
 
         second = World(self.base / "prior" / "second", version="v2.0.0",
-                       install_id="inst-calc-002", payload=b"payload-2")
-        # Reuse the same durable root/health as the seeded prior install.
-        second.root = w.root
-        second.health = w.health
-        ex2 = second.executor()
-        prepared = ex2.prepare(second.bundle_record, second.plan,
-                               second.provenance, second.data, DEPLOYMENT)
-        self.assertTrue(prepared.ok, prepared)
-        checkpointed = ex2.checkpoint(prepared.token)
-        self.assertTrue(checkpointed.ok, checkpointed)
-        activated = ex2.activate(checkpointed.token)
-        self.assertTrue(activated.ok, activated)
-        self.assertEqual(w.pointer()["install_id"], "inst-calc-002")
+                       install_id="inst-calc-002", payload=b"payload-2").adopt(w)
+        ex2, prepared, checkpointed, activated = second.lifecycle()
+        assert_rows(self, (
+            ('prepared.ok', self.assertTrue, lambda: prepared.ok, lambda: prepared),
+            ('checkpointed.ok', self.assertTrue, lambda: checkpointed.ok, lambda: checkpointed),
+            ('activated.ok', self.assertTrue, lambda: activated.ok, lambda: activated),
+            ("w.pointer()['install_id']", self.assertEqual, lambda: w.pointer()['install_id'], lambda: 'inst-calc-002'),
+        ))
         rolled = ex2.rollback(activated.token)
         self.assertTrue(rolled.ok, rolled)
         restored = w.pointer()
@@ -405,9 +410,9 @@ class ImmutableInstallExecutorTests(unittest.TestCase):
                          ("stale-owner-nonce",))
         self.assertEqual(_tree_bytes(self.w.root), before)
         env = dict(os.environ, PYTHONPATH=str(WORKTREE))
-        help_run = subprocess.run(
-            [sys.executable, "-m", MODULE, "--help"], capture_output=True,
-            text=True, env=env, timeout=30, check=False)
+        help_run = run_required(
+            [sys.executable, "-m", MODULE, "--help"], 30, env=env,
+            label="python -m " + MODULE + " --help")
         self.assertEqual(help_run.returncode, 0)
         help_text = help_run.stdout.lower()
         for forbidden in ("stage", "activate", "rollback", "checkpoint", "prepare"):
@@ -465,23 +470,17 @@ class ImmutableInstallExecutorTests(unittest.TestCase):
 
     # 9 -- primitive identity ---------------------------------------------
     def test_09_merged_primitive_import_identity(self):
-        self.assertIs(executor_module._slots.digest_source,
-                      _slot_module.digest_source)
-        self.assertIs(executor_module._slots.SlotTransaction,
-                      _slot_module.SlotTransaction)
-        self.assertIs(executor_module._SnapshotExecutor,
-                      _snapshot_module.SnapshotExecutor)
-        self.assertIs(executor_module.ECOSYSTEM_IDS, _caps.ECOSYSTEM_IDS)
-        self.assertIs(executor_module.FORBIDDEN_CAPABILITIES,
-                      _caps.FORBIDDEN_CAPABILITIES)
-        self.assertIs(executor_module._contract.canonical_bytes,
-                      _contract.canonical_bytes)
-        self.assertEqual(install_key("inst-calc-001", "v1.2.0"),
-                         hashlib.sha256(canonical_bytes({
-                             "install_id": "inst-calc-001",
-                             "version": "v1.2.0"})).hexdigest()[:12])
-        self.assertEqual(executor_module._slots.MAX_SLOTS, 8)
-        self.assertEqual(_snapshot_module.DEFAULT_MAX_SNAPSHOTS, 4)
+        assert_rows(self, (
+            ('executor_module._slots.digest_source', self.assertIs, lambda: executor_module._slots.digest_source, lambda: _slot_module.digest_source),
+            ('executor_module._slots.SlotTransaction', self.assertIs, lambda: executor_module._slots.SlotTransaction, lambda: _slot_module.SlotTransaction),
+            ('executor_module._SnapshotExecutor', self.assertIs, lambda: executor_module._SnapshotExecutor, lambda: _snapshot_module.SnapshotExecutor),
+            ('executor_module.ECOSYSTEM_IDS', self.assertIs, lambda: executor_module.ECOSYSTEM_IDS, lambda: _caps.ECOSYSTEM_IDS),
+            ('executor_module.FORBIDDEN_CAPABILITIES', self.assertIs, lambda: executor_module.FORBIDDEN_CAPABILITIES, lambda: _caps.FORBIDDEN_CAPABILITIES),
+            ('executor_module._contract.canonical_bytes', self.assertIs, lambda: executor_module._contract.canonical_bytes, lambda: _contract.canonical_bytes),
+            ("install_key('inst-calc-001', 'v1.2.0')", self.assertEqual, lambda: install_key('inst-calc-001', 'v1.2.0'), lambda: hashlib.sha256(canonical_bytes({'install_id': 'inst-calc-001', 'version': 'v1.2.0'})).hexdigest()[:12]),
+            ('executor_module._slots.MAX_SLOTS', self.assertEqual, lambda: executor_module._slots.MAX_SLOTS, lambda: 8),
+            ('_snapshot_module.DEFAULT_MAX_SNAPSHOTS', self.assertEqual, lambda: _snapshot_module.DEFAULT_MAX_SNAPSHOTS, lambda: 4),
+        ))
 
     # 10 -- unsafe caller paths -------------------------------------------
     def test_10_unsafe_root_bundle_and_data_paths(self):
@@ -554,16 +553,13 @@ class ImmutableInstallExecutorTests(unittest.TestCase):
         self.assertEqual((w.root / "active_install.json").read_bytes(), before)
         w2 = World(self.base / "cross2")
         ex2, _p2, _c2, _a2 = w2.run_to_active()
-        journal = w2.journal()
-        journal["snapshot_digest"] = "11" * 32
-        w2.write_journal(journal)
+        w2.rewrite_journal(snapshot_digest="11" * 32)
         self.assertEqual(ex2.inspect().state, "NEEDS_REVIEW")
 
     # 13 -- bundle mutation -----------------------------------------------
     def test_13_bundle_mutation_between_prepare_and_activate(self):
         w = World(self.base / "mutate")
-        ex, prepared = w.prepare()
-        checkpointed = ex.checkpoint(prepared.token)
+        ex, prepared, checkpointed = w.staged()
         self.assertTrue(checkpointed.ok, checkpointed)
         (w.bundle / "app.txt").write_bytes(b"payload-changed")
         result = ex.activate(checkpointed.token)
@@ -579,10 +575,8 @@ class ImmutableInstallExecutorTests(unittest.TestCase):
 
         w = World(self.base / "publish")
         ex = w.executor(PublishFailExecutor)
-        prepared = ex.prepare(w.bundle_record, w.plan, w.provenance,
-                              w.data, DEPLOYMENT)
+        ex, prepared, checkpointed = w.staged(ex)
         self.assertTrue(prepared.ok, prepared)
-        checkpointed = ex.checkpoint(prepared.token)
         self.assertTrue(checkpointed.ok, checkpointed)
         pointer_before = w.pointer()
         result = ex.activate(checkpointed.token)
@@ -620,10 +614,7 @@ class ImmutableInstallExecutorTests(unittest.TestCase):
 
         w1 = World(self.base / "slotfail")
         ex1 = w1.executor(SlotFailExecutor)
-        prepared = ex1.prepare(w1.bundle_record, w1.plan, w1.provenance,
-                               w1.data, DEPLOYMENT)
-        checkpointed = ex1.checkpoint(prepared.token)
-        active = ex1.activate(checkpointed.token)
+        ex1, prepared, checkpointed, active = w1.lifecycle(ex1)
         self.assertTrue(active.ok, active)
         pointer_before = (w1.root / "active_install.json").read_bytes()
         ex1.fail_rollback = True
@@ -654,20 +645,18 @@ class ImmutableInstallExecutorTests(unittest.TestCase):
 
         w2 = World(self.base / "restorefail")
         ex2 = w2.executor(RestoreFailExecutor)
-        prepared = ex2.prepare(w2.bundle_record, w2.plan, w2.provenance,
-                               w2.data, DEPLOYMENT)
-        checkpointed = ex2.checkpoint(prepared.token)
-        active = ex2.activate(checkpointed.token)
+        ex2, prepared, checkpointed, active = w2.lifecycle(ex2)
         self.assertTrue(active.ok, active)
         ex2.fail_restore = True
         pointer_before = (w2.root / "active_install.json").read_bytes()
         data_before = _tree_bytes(w2.data)
         blocked = ex2.rollback(active.token)
-        self.assertEqual(blocked.state, "NEEDS_REVIEW")
-        self.assertEqual(blocked.reasons, ("staged-restore-failed",))
-        self.assertEqual((w2.root / "active_install.json").read_bytes(),
-                         pointer_before)
-        self.assertEqual(_tree_bytes(w2.data), data_before)
+        assert_rows(self, (
+            ('blocked.state', self.assertEqual, lambda: blocked.state, lambda: 'NEEDS_REVIEW'),
+            ('blocked.reasons', self.assertEqual, lambda: blocked.reasons, lambda: ('staged-restore-failed',)),
+            ("(w2.root / 'active_install.json').read_bytes()", self.assertEqual, lambda: (w2.root / 'active_install.json').read_bytes(), lambda: pointer_before),
+            ('_tree_bytes(w2.data)', self.assertEqual, lambda: _tree_bytes(w2.data), lambda: data_before),
+        ))
 
     # 16 -- bounds ---------------------------------------------------------
     def test_16_bundle_capability_generation_and_retention_bounds(self):
@@ -692,9 +681,7 @@ class ImmutableInstallExecutorTests(unittest.TestCase):
         ex, _p, _c, active = w3.run_to_active()
         rolled = ex.rollback(active.token)
         ex.cleanup(rolled.token)
-        journal = w3.journal()
-        journal["generation"] = executor_module.MAX_GENERATION - 1
-        w3.write_journal(journal)
+        w3.rewrite_journal(generation=executor_module.MAX_GENERATION - 1)
         result = ex.prepare(w3.bundle_record, w3.plan, w3.provenance,
                             w3.data, DEPLOYMENT)
         self.assertEqual(result.reasons, ("generation-limit-exceeded",))
@@ -729,9 +716,7 @@ class ImmutableInstallExecutorTests(unittest.TestCase):
         self.assertTrue(cleaned.ok, cleaned)
         # Restart from the terminal CLEAN state with a new version.
         next_world = World(self.base / "tokens2", version="v2.0.0",
-                           install_id="inst-calc-002", payload=b"payload-2")
-        next_world.root = w.root
-        next_world.health = w.health
+                           install_id="inst-calc-002", payload=b"payload-2").adopt(w)
         restart = next_world.prepare()
         self.assertTrue(restart[1].ok, restart[1])
         self.assertEqual(restart[1].state, "PREPARED")
@@ -742,9 +727,9 @@ class ImmutableInstallExecutorTests(unittest.TestCase):
     # 18 -- CLI ------------------------------------------------------------
     def test_18_cli_inspect_and_supervisor_recover_are_read_only(self):
         env = dict(os.environ, PYTHONPATH=str(WORKTREE))
-        inspect = subprocess.run(
+        inspect = run_required(
             [sys.executable, "-m", MODULE, "--root", str(self.w.root), "inspect"],
-            capture_output=True, text=True, env=env, timeout=30, check=False)
+            30, env=env, label="python -m " + MODULE + " inspect")
         self.assertEqual(inspect.returncode, 0, inspect.stderr)
         lines = [line for line in inspect.stdout.splitlines() if line.strip()]
         self.assertEqual(len(lines), 1)
@@ -752,34 +737,27 @@ class ImmutableInstallExecutorTests(unittest.TestCase):
         self.assertEqual(document["state"], "NONE")
         self.assertEqual(document["guest_acceptance"], "NOT_RUN")
         before = _tree_bytes(self.w.root)
-        recover = subprocess.run(
+        recover = run_required(
             [sys.executable, "-m", MODULE, "--root", str(self.w.root),
-             "recover", "--owner-nonce", "nonce-" + "5" * 32],
-            capture_output=True, text=True, env=env, timeout=30, check=False)
+            "recover", "--owner-nonce", "nonce-" + "5" * 32],
+            30, env=env, label="python -m " + MODULE + " recover")
         self.assertEqual(recover.returncode, 2, recover.stderr)
         self.assertEqual(len([line for line in recover.stdout.splitlines()
                               if line.strip()]), 1)
         self.assertEqual(_tree_bytes(self.w.root), before)
 
 
-class ImmutableInstallDurableRecoveryTests(unittest.TestCase):
+class ImmutableInstallDurableRecoveryTests(TemporaryTreeCase):
     """Real child-process interruptions; no hand-planted crash-state lock."""
-
-    def setUp(self):
-        self._tmp = tempfile.TemporaryDirectory()
-        self.base = Path(self._tmp.name)
-
-    def tearDown(self):
-        self._tmp.cleanup()
 
     def _crash(self, name: str, target: str) -> World:
         base = self.base / name
         World(base)
         env = dict(os.environ, PYTHONPATH=str(WORKTREE))
-        run = subprocess.run(
+        run = run_required(
             [sys.executable, "-c", _CHILD_CRASH_SCRIPT, str(base), target],
-            cwd=str(WORKTREE), env=env, capture_output=True, text=True,
-            timeout=120, check=False)
+            120, cwd=str(WORKTREE), env=env,
+            label="python -c immutable install crash child")
         self.assertEqual(run.returncode, 97, (run.stdout, run.stderr))
         return World(base)
 
@@ -821,16 +799,10 @@ class ImmutableInstallDurableRecoveryTests(unittest.TestCase):
         world = World(self.base / "rollback")
         _seed_prior_pointer(world)
         second = World(self.base / "rollback" / "second", version="v2.0.0",
-                       install_id="inst-calc-002", payload=b"payload-2")
-        second.root = world.root
-        second.health = world.health
-        ex = second.executor()
-        prepared = ex.prepare(second.bundle_record, second.plan,
-                              second.provenance, second.data, DEPLOYMENT)
+                       install_id="inst-calc-002", payload=b"payload-2").adopt(world)
+        ex, prepared, checkpointed, active = second.lifecycle()
         self.assertTrue(prepared.ok, prepared)
-        checkpointed = ex.checkpoint(prepared.token)
         self.assertTrue(checkpointed.ok, checkpointed)
-        active = ex.activate(checkpointed.token)
         self.assertTrue(active.ok, active)
         rolled = ex.rollback(active.token)
         self.assertTrue(rolled.ok, rolled)
@@ -863,9 +835,7 @@ class ImmutableInstallDurableRecoveryTests(unittest.TestCase):
         self.assertEqual(snap.state, "ROLLED_BACK")
         restart = World(self.base / "rollbackcrash" / "restart",
                         version="v3.0.0", install_id="inst-calc-003",
-                        payload=b"payload-3")
-        restart.root = root
-        restart.health = world.health
+                        payload=b"payload-3").adopt(world)
         _, prepared = restart.prepare()
         self.assertTrue(prepared.ok, prepared)
         self.assertEqual(prepared.state, "PREPARED")

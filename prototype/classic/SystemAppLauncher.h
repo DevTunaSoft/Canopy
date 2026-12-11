@@ -10,10 +10,106 @@
 class SystemAppLauncher final : public QObject {
     Q_OBJECT
 public:
+    // Why a dock tile cannot be launched right now. The launcher, and nothing
+    // else, decides this: a refusal card that guessed "not installed" for a
+    // program that exists would be telling the person something false.
+    //   None          a candidate exists and this session may start it
+    //   NotInstalled  no allowlisted desktop entry exists on this machine
+    //   HiddenEntry   an allowlisted entry exists, but GIO reports it should
+    //                 not be shown in this session (NoDisplay, Hidden, or an
+    //                 OnlyShowIn that excludes this desktop) - the program is
+    //                 present and the session is excluding it, which is not
+    //                 the same fact as absence and may not be said as one
+    //   Disabled      this process was not opted in to launching anything
+    //   Unsupported   the build has no desktop-entry support at all
+    //
+    // The values are the answer rust/canopy-launch's plan entry returns; this
+    // class maps them and decides none of them. refusalFor() gathers the facts
+    // it can observe (which row ids resolve, which the session hides, which
+    // registry entries declare the tile's category) and the fold that reads them
+    // is compiled in one place: the plan entry, or - with CANOPY_RUST_LAUNCH=OFF
+    // - SystemAppLauncherRefusalMirror.cpp, which is never in a Rust build.
+    enum class Refusal { None, NotInstalled, HiddenEntry, Disabled, Unsupported };
+
     explicit SystemAppLauncher(bool enabled, QObject *parent = nullptr);
 
     Q_INVOKABLE bool canLaunch(const QString &dockName) const;
     bool isEnabled() const { return m_enabled; }
+
+    // Whether the dock should offer this label at all on this machine.
+    //
+    // False only when the launcher can prove the label has no destination: no
+    // approved desktop id and no capability candidate resolves to an entry this
+    // session may start (absent, or present and excluded). A tile in that state
+    // has nothing to lead to, so the dock does not draw it.
+    //
+    // True when a candidate exists, and also when launching is switched off or
+    // this build cannot see the desktop registry at all. "Not opted in" and "I
+    // cannot tell" are not absence; a dock that shrank on either would be
+    // hiding a fact the launcher does not hold.
+    Q_INVOKABLE bool tileOffered(const QString &dockName) const;
+
+    // The single truthful answer behind canLaunch(). canLaunch() is defined
+    // as `refusalFor(name) == Refusal::None`, so the boolean the QML gate uses
+    // and the sentence a refusal card shows cannot disagree.
+    Refusal refusalFor(const QString &dockName) const;
+    static QString refusalToken(Refusal refusal);
+
+    // The one sentence a launch refusal earns, naming the tile.
+    //
+    // The plan carries it (Rust owns the text with the token), so the card and
+    // the log cannot describe one answer two ways. With CANOPY_RUST_LAUNCH=OFF
+    // this is DockRefusalText::launchRefusal() over the mirrored code, which is
+    // the same sentence and is pinned to the Rust one by
+    // rust/canopy-launch/tests/parity.rs.
+    Q_INVOKABLE QString refusalSentence(const QString &dockName) const;
+
+    // The closed desktop-id vocabulary for one dock label, in launch order.
+    // Public so the opt-in table probe can ask the shipped launcher rather
+    // than a copy of it; the click path reaches it only through
+    // refusalFor()/launch(), which add no input of their own.
+    static QStringList candidatesFor(const QString &dockName);
+
+    // The tile's capability fallback: what the session itself offers for the
+    // kind of program the tile names.
+    //
+    // A label whose fixed ids this image does not ship may still have a real
+    // destination. The label asks for it through a capability declared here in
+    // code - one role MIME type and one desktop category, both literals - and
+    // GIO answers with the entries the desktop registry already holds. No
+    // caller-supplied label, id, path, command or MIME type reaches the
+    // lookup, so this is the same closed boundary as the fixed table, stated
+    // as "what kind of program" instead of "which vendor's id".
+    //
+    // The pair is not invented: tools/qa/guest_click_round.sh checks a refusal
+    // against exactly it (intent_handler(): an entry must both register the
+    // content type and declare the category), because a mail client registers
+    // text/calendar to write .ics files while its Categories name Network and
+    // Email.
+    //
+    // If a label has a capability, refusalFor() states the registry's answer as
+    // one capability clause per entry and the plan decides which of them is a
+    // destination. Order for the plan: the fixed ids in table order, then the
+    // session's own default entry for the type when it declares the category,
+    // then the remaining registered entries in GIO's order. First destination
+    // wins, and launch never falls through to a second program.
+    static QStringList capabilityTokenIds(const QString &dockName);
+
+    // The label a capability-resolved entry's window belongs to, by executable
+    // basename or desktop-id stem; empty when no label claims the token, or
+    // when two do. The compiled token tables in main.cpp cannot name an id
+    // this image invented, so the window observer asks this after they miss;
+    // without it a launched calendar would be a window the dock could never
+    // raise.
+    static QString capabilityAppForToken(const QString &token);
+
+    // The same answer, for QML. Every surface that explains why a tile did
+    // not start reads this instead of guessing from a boolean: `canLaunch()`
+    // is false for "not installed", "launching is off" and "no entry support",
+    // and a sentence composed from that boolean cannot tell them apart.
+    Q_INVOKABLE QString refusal(const QString &dockName) const {
+        return refusalToken(refusalFor(dockName));
+    }
 
 public slots:
     // Slot form lets the frozen dock's existing `activated` signal connect
@@ -26,6 +122,5 @@ public slots:
     Q_INVOKABLE bool launchUri(const QString &dockName, const QString &uri) const;
 
 private:
-    static QStringList candidatesFor(const QString &dockName);
     bool m_enabled;
 };

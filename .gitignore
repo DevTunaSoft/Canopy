@@ -2,6 +2,11 @@
 __pycache__/
 *.py[cod]
 
-# Local Qt build output
+# Local Qt build output. build-startup/ is what the compiled Classic gates'
+# own failure message tells you to create (PATH=/c/msys64/ucrt64/bin:$PATH
+# cmake -S prototype/classic -B build-startup ...), and Qt's build tree carries
+# .qml copies, so not ignoring it made tests/test_c100_badge_context_property
+# report those copies as "this change must not touch any QML file".
 build/
+build-startup/
 test-artifacts/

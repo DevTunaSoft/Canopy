@@ -1,6 +1,8 @@
 """Regression: foundation PASS must not be produced by links that escape the repo.
 
-The CLI prints ``PASS: foundation files, tagline, and local Markdown links``.
+The CLI prints ``PASS: foundation files, tagline, local Markdown links, CI
+evidence steps and the full unittest suite`` when the whole gate passes; every
+other verdict starts with ``FAIL:`` or ``SHAPE``.
 A required document that links to a host-absolute file, to a path reached by
 ``..`` above the repository root, or through a symlink to such a file must
 therefore be reported as a broken relative link instead of producing a false
@@ -59,17 +61,19 @@ class FoundationLinkScopeTests(unittest.TestCase):
         self.architecture.write_text("[host](host-link.txt)\n", encoding="utf-8")
         self.assertTrue(self._broken(validate(self.root)))
 
-    def test_in_repo_relative_link_still_valid(self):
-        self.architecture.write_text("[roadmap](ROADMAP.md)\n", encoding="utf-8")
-        self.assertEqual(validate(self.root), [])
+    # One row per former sibling method: the label is that method's name and the
+    # line is that method's own link. Every row is a link the guard must accept.
+    ACCEPTED_LINKS = (
+        ('test_in_repo_relative_link_still_valid', "[roadmap](ROADMAP.md)"),
+        ('test_parent_link_inside_root_still_valid', "[readme](../README.md)"),
+        ('test_external_link_still_skipped', "[site](https://example.com/x)"),
+    )
 
-    def test_parent_link_inside_root_still_valid(self):
-        self.architecture.write_text("[readme](../README.md)\n", encoding="utf-8")
-        self.assertEqual(validate(self.root), [])
-
-    def test_external_link_still_skipped(self):
-        self.architecture.write_text("[site](https://example.com/x)\n", encoding="utf-8")
-        self.assertEqual(validate(self.root), [])
+    def test_accepted_links_still_valid(self):
+        for label, line in self.ACCEPTED_LINKS:
+            with self.subTest(label):
+                self.architecture.write_text(line + "\n", encoding="utf-8")
+                self.assertEqual(validate(self.root), [])
 
     def test_missing_link_still_reported(self):
         self.architecture.write_text("[x](missing.md)\n", encoding="utf-8")

@@ -53,6 +53,18 @@ def ready(m, action="logout"):
     return path, capability(m, action=action), confirmation(m, action=action)
 
 
+def gate():
+    """Return the contract and one fresh, observation-free native gate on it."""
+    m = contract()
+    return m, m.SessionControlsNativePath()
+
+
+def ready_gate(action="logout"):
+    """Return the contract and a gate holding a trusted active observation."""
+    m = contract()
+    return (m, *ready(m, action))
+
+
 class ProtocolBoundaryTests(unittest.TestCase):
     def test_no_new_topic_or_protocol_version(self):
         m = contract()
@@ -91,8 +103,7 @@ class ProtocolBoundaryTests(unittest.TestCase):
 
 class FailClosedStateTests(unittest.TestCase):
     def test_no_observation_denies_with_stable_disclosure(self):
-        m = contract()
-        path = m.SessionControlsNativePath()
+        m, path = gate()
         decision = path.decide("logout", capability(m), confirmation(m))
         self.assertFalse(decision.allowed)
         self.assertEqual(decision.reason, m.REASON_NO_HOST_OBSERVATION)
@@ -102,8 +113,7 @@ class FailClosedStateTests(unittest.TestCase):
         self.assertIn("no host status observation", decision.disclosure)
 
     def test_active_observation_with_matching_grant_allows_inert_path(self):
-        m = contract()
-        path, cap, conf = ready(m)
+        m, path, cap, conf = ready_gate()
         decision = path.decide("logout", cap, conf)
         self.assertTrue(decision.allowed)
         self.assertEqual(decision.reason, m.REASON_OK)
@@ -118,16 +128,14 @@ class FailClosedStateTests(unittest.TestCase):
         self.assertNotIn("command", payload["path"])
 
     def test_shutdown_is_a_decision_not_an_execution(self):
-        m = contract()
-        path, cap, conf = ready(m, "shutdown")
+        m, path, cap, conf = ready_gate("shutdown")
         decision = path.decide("shutdown", cap, conf)
         self.assertTrue(decision.allowed)
         self.assertEqual(decision.path.action, "shutdown")
         self.assertEqual(decision.to_dict()["executed"], False)
 
     def test_session_manager_cannot_shutdown(self):
-        m = contract()
-        path, _, _ = ready(m, "shutdown")
+        m, path, _, _ = ready_gate("shutdown")
         decision = path.decide(
             "shutdown",
             capability(m, interface="session-manager", action="shutdown"),
@@ -137,8 +145,7 @@ class FailClosedStateTests(unittest.TestCase):
         self.assertEqual(decision.reason, m.REASON_NO_HOST_INTERFACE)
 
     def test_locked_session_denies_privileged_action(self):
-        m = contract()
-        path = m.SessionControlsNativePath()
+        m, path = gate()
         path.submit(event(m, 1, "locked"))
         path.drain()
         decision = path.decide("logout", capability(m), confirmation(m))
@@ -147,8 +154,7 @@ class FailClosedStateTests(unittest.TestCase):
         self.assertIsNone(decision.path)
 
     def test_suspended_session_denies_privileged_action(self):
-        m = contract()
-        path = m.SessionControlsNativePath()
+        m, path = gate()
         path.submit(event(m, 1, "suspended"))
         path.drain()
         decision = path.decide("shutdown", capability(m, action="shutdown"),
@@ -157,8 +163,7 @@ class FailClosedStateTests(unittest.TestCase):
         self.assertEqual(decision.reason, m.REASON_SESSION_NOT_ACTIVE)
 
     def test_unknown_status_denies_privileged_action(self):
-        m = contract()
-        path = m.SessionControlsNativePath()
+        m, path = gate()
         path.submit(event(m, 1, "unknown"))
         path.drain()
         decision = path.decide("logout", capability(m), confirmation(m))
@@ -168,8 +173,7 @@ class FailClosedStateTests(unittest.TestCase):
         self.assertEqual(decision.reason, m.REASON_NO_HOST_OBSERVATION)
 
     def test_active_after_lock_requires_explicit_reobservation(self):
-        m = contract()
-        path = m.SessionControlsNativePath()
+        m, path = gate()
         path.submit(event(m, 1, "locked"))
         path.drain()
         path.submit(event(m, 2, "active"))
@@ -181,8 +185,7 @@ class FailClosedStateTests(unittest.TestCase):
         self.assertTrue(path.decide("logout", capability(m), confirmation(m)).allowed)
 
     def test_reobservation_ack_cannot_override_a_nonactive_session(self):
-        m = contract()
-        path = m.SessionControlsNativePath()
+        m, path = gate()
         path.submit(event(m, 1, "locked"))
         path.drain()
         path.reobserve_ready()
@@ -193,8 +196,7 @@ class FailClosedStateTests(unittest.TestCase):
 
 class GrantTests(unittest.TestCase):
     def test_raw_command_candidate_is_refused_even_when_ready(self):
-        m = contract()
-        path, cap, conf = ready(m)
+        m, path, cap, conf = ready_gate()
         decision = path.decide("logout", cap, conf,
                                command_candidate=["/bin/true"])
         self.assertFalse(decision.allowed)
@@ -202,23 +204,20 @@ class GrantTests(unittest.TestCase):
         self.assertIsNone(decision.path)
 
     def test_explicit_none_is_a_command_candidate_and_is_refused(self):
-        m = contract()
-        path, cap, conf = ready(m)
+        m, path, cap, conf = ready_gate()
         decision = path.decide("logout", cap, conf, command_candidate=None)
         self.assertFalse(decision.allowed)
         self.assertEqual(decision.reason, m.REASON_RAW_COMMAND_REFUSED)
 
     def test_unconfirmed_grant_is_denied(self):
-        m = contract()
-        path, _, _ = ready(m)
+        m, path, _, _ = ready_gate()
         decision = path.decide("logout", capability(m),
                                confirmation(m, confirmed=False))
         self.assertFalse(decision.allowed)
         self.assertEqual(decision.reason, m.REASON_UNCONFIRMED)
 
     def test_mismatched_interface_is_denied(self):
-        m = contract()
-        path, _, _ = ready(m)
+        m, path, _, _ = ready_gate()
         decision = path.decide(
             "logout", capability(m, interface="logind"),
             confirmation(m, interface="session-manager"))
@@ -226,68 +225,58 @@ class GrantTests(unittest.TestCase):
         self.assertEqual(decision.reason, m.REASON_INVALID_GRANT)
 
     def test_unavailable_capability_is_denied(self):
-        m = contract()
-        path, _, _ = ready(m)
+        m, path, _, _ = ready_gate()
         decision = path.decide("logout", capability(m, available=False),
                                confirmation(m))
         self.assertFalse(decision.allowed)
         self.assertEqual(decision.reason, m.REASON_BRIDGE_DISABLED)
 
     def test_unsupported_action_returns_stable_invalid_action(self):
-        m = contract()
-        path, _, _ = ready(m)
+        m, path, _, _ = ready_gate()
         decision = path.decide("reboot", capability(m), confirmation(m))
         self.assertFalse(decision.allowed)
         self.assertEqual(decision.reason, m.REASON_INVALID_ACTION)
 
     def test_wrong_capability_type_raises_domain_error(self):
-        m = contract()
-        path, _, conf = ready(m)
+        m, path, _, conf = ready_gate()
         with self.assertRaises(m.SessionControlsNativeError):
             path.decide("logout", {"interface": "logind"}, conf)
 
     def test_wrong_confirmation_type_raises_domain_error(self):
-        m = contract()
-        path, cap, _ = ready(m)
+        m, path, cap, _ = ready_gate()
         with self.assertRaises(m.SessionControlsNativeError):
             path.decide("logout", cap, True)
 
 
 class EventEnvelopeTests(unittest.TestCase):
     def test_wrong_event_type_is_a_domain_error(self):
-        m = contract()
-        path = m.SessionControlsNativePath()
+        m, path = gate()
         with self.assertRaises(m.SessionControlsNativeError):
             path.submit({"topic": m.SESSION_TOPIC})
 
     def test_wrong_topic_is_a_domain_error_and_fails_closed(self):
-        m = contract()
-        path = m.SessionControlsNativePath()
+        m, path = gate()
         with self.assertRaises(m.SessionControlsNativeError):
             path.submit(event(m, 1, topic="capabilities.report"))
         self.assertEqual(path.reason, m.REASON_HOST_UNAVAILABLE)
 
     def test_wrong_version_is_a_domain_error(self):
-        m = contract()
-        path = m.SessionControlsNativePath()
+        m, path = gate()
         with self.assertRaises(m.SessionControlsNativeError):
             path.submit(event(m, 1, version=1))
 
     def test_bool_sequence_is_rejected(self):
-        m = contract()
-        path = m.SessionControlsNativePath()
+        m, path = gate()
         with self.assertRaises(m.SessionControlsNativeError):
             path.submit(event(m, True))
 
     def test_negative_sequence_is_rejected(self):
-        m = contract()
-        path = m.SessionControlsNativePath()
+        m, path = gate()
         with self.assertRaises(m.SessionControlsNativeError):
             path.submit(event(m, -1))
 
     def test_invalid_state_at_drain_loses_the_boundary(self):
-        m = contract()
-        path = m.SessionControlsNativePath()
+        m, path = gate()
         path.submit(event(m, 1, "active\nhostile"))
         report = path.drain()
         self.assertEqual(report.processed, 0)
@@ -296,15 +285,13 @@ class EventEnvelopeTests(unittest.TestCase):
         self.assertIn("invalid-observation", path.view()["history"])
 
     def test_missing_state_field_at_drain_loses_the_boundary(self):
-        m = contract()
-        path = m.SessionControlsNativePath()
+        m, path = gate()
         path.submit(HostEvent(PROTOCOL_VERSION, m.SESSION_TOPIC, 1, ()))
         path.drain()
         self.assertEqual(path.reason, m.REASON_HOST_UNAVAILABLE)
 
     def test_stale_sequence_cannot_regress_active_state(self):
-        m = contract()
-        path = m.SessionControlsNativePath()
+        m, path = gate()
         path.submit(event(m, 2, "active"))
         path.drain()
         path.submit(event(m, 1, "locked"))
@@ -314,8 +301,7 @@ class EventEnvelopeTests(unittest.TestCase):
         self.assertTrue(path.decide("logout", capability(m), confirmation(m)).allowed)
 
     def test_duplicate_sequence_is_ignored(self):
-        m = contract()
-        path = m.SessionControlsNativePath()
+        m, path = gate()
         path.submit(event(m, 1, "active"))
         path.drain()
         path.submit(event(m, 1, "locked"))
@@ -324,8 +310,7 @@ class EventEnvelopeTests(unittest.TestCase):
         self.assertEqual(path.status, "active")
 
     def test_drain_is_bounded_by_limit(self):
-        m = contract()
-        path = m.SessionControlsNativePath()
+        m, path = gate()
         for sequence, state in ((1, "unknown"), (2, "locked"),
                                 (3, "suspended"), (4, "active")):
             path.submit(event(m, sequence, state))
@@ -334,8 +319,7 @@ class EventEnvelopeTests(unittest.TestCase):
         self.assertEqual(report.pending, 2)
 
     def test_drain_rejects_bool_and_oversized_limits(self):
-        m = contract()
-        path = m.SessionControlsNativePath()
+        m, path = gate()
         for bad in (True, 0, m.MAX_DRAIN + 1, "2"):
             with self.assertRaises(m.SessionControlsNativeError):
                 path.drain(limit=bad)
@@ -363,15 +347,13 @@ class BoundedBatchTests(unittest.TestCase):
         self.assertFalse(result.stopped)
 
     def test_submit_many_rejects_scalar_and_mapping(self):
-        m = contract()
-        path = m.SessionControlsNativePath()
+        m, path = gate()
         for bad in ("active", b"active", {"state": "active"}, 7):
             with self.assertRaises(m.SessionControlsNativeError):
                 path.submit_many(bad)
 
     def test_submit_many_stops_and_fails_closed_on_bad_event(self):
-        m = contract()
-        path = m.SessionControlsNativePath()
+        m, path = gate()
         batch = (event(m, 1, "active"),
                  event(m, 2, topic="capabilities.report"),
                  event(m, 3, "active"))
@@ -414,8 +396,7 @@ class BoundedBatchTests(unittest.TestCase):
 
 class BoundaryLifecycleTests(unittest.TestCase):
     def test_host_unavailable_clears_queued_events(self):
-        m = contract()
-        path, cap, conf = ready(m)
+        m, path, cap, conf = ready_gate()
         path.submit(event(m, 2, "active"))
         path.mark_host_unavailable()
         self.assertEqual(path.view()["pending"], 0)
@@ -423,16 +404,14 @@ class BoundaryLifecycleTests(unittest.TestCase):
         self.assertFalse(path.decide("logout", cap, conf).allowed)
 
     def test_mark_host_available_alone_does_not_restore_offers(self):
-        m = contract()
-        path, cap, conf = ready(m)
+        m, path, cap, conf = ready_gate()
         path.mark_host_unavailable()
         self.assertTrue(path.mark_host_available())
         self.assertFalse(path.decide("logout", cap, conf).allowed)
         self.assertEqual(path.reason, m.REASON_REOBSERVATION)
 
     def test_late_event_after_boundary_loss_cannot_resurrect_active(self):
-        m = contract()
-        path, cap, conf = ready(m)
+        m, path, cap, conf = ready_gate()
         path.mark_host_unavailable()
         path.mark_host_available()
         path.submit(event(m, 1, "active"))  # stale relative to kept sequence
@@ -445,8 +424,7 @@ class BoundaryLifecycleTests(unittest.TestCase):
         self.assertTrue(path.decide("logout", cap, conf).allowed)
 
     def test_fresh_observation_after_loss_still_needs_ack(self):
-        m = contract()
-        path, cap, conf = ready(m)
+        m, path, cap, conf = ready_gate()
         path.mark_host_unavailable()
         path.mark_host_available()
         path.submit(event(m, 2, "active"))
@@ -456,8 +434,7 @@ class BoundaryLifecycleTests(unittest.TestCase):
         self.assertEqual(decision.reason, m.REASON_REOBSERVATION)
 
     def test_close_is_irreversible_and_fails_closed(self):
-        m = contract()
-        path, cap, conf = ready(m)
+        m, path, cap, conf = ready_gate()
         path.close()
         path.close()
         self.assertEqual(path.reason, m.REASON_CLOSED)
@@ -470,8 +447,7 @@ class BoundaryLifecycleTests(unittest.TestCase):
             path.reobserve_ready()
 
     def test_history_and_stats_are_bounded(self):
-        m = contract()
-        path = m.SessionControlsNativePath()
+        m, path = gate()
         for _ in range(m.MAX_HISTORY + 10):
             path.mark_host_unavailable()
             path.mark_host_available()
@@ -481,8 +457,7 @@ class BoundaryLifecycleTests(unittest.TestCase):
         self.assertEqual(path.stats["boundary_losses"], m.MAX_HISTORY + 10)
 
     def test_view_is_read_only_with_fixed_keys(self):
-        m = contract()
-        path = m.SessionControlsNativePath()
+        m, path = gate()
         view = path.view()
         with self.assertRaises(TypeError):
             view["status"] = "active"
@@ -493,8 +468,7 @@ class BoundaryLifecycleTests(unittest.TestCase):
         ))
 
     def test_snapshots_contain_no_command_or_credential_fields(self):
-        m = contract()
-        path, cap, conf = ready(m)
+        m, path, cap, conf = ready_gate()
         rendered = json.dumps({
             "decision": path.decide("logout", cap, conf).to_dict(),
             "view": path.to_dict(),
@@ -505,8 +479,7 @@ class BoundaryLifecycleTests(unittest.TestCase):
             self.assertNotIn(token, rendered)
 
     def test_reason_disclosures_are_caller_independent(self):
-        m = contract()
-        path = m.SessionControlsNativePath()
+        m, path = gate()
         before = path.disclosure
         path.submit(event(m, 1, "junk-value"))
         path.drain()

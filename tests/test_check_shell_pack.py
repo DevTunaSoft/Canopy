@@ -43,23 +43,44 @@ class HostileShellPackTextFieldTests(unittest.TestCase):
         with self.assertRaisesRegex(PackValidationError, "clean string"):
             self.validate_with(field, value)
 
-    def test_c1_control_in_name_rejected(self):
-        self.assert_clean_string_rejected("name", "Official\x85Shell")
+    C1_CONTROL_IN_NAME_REJECTED_ROWS = (
+        (
+            'test_c1_control_in_name_rejected',
+            'name',
+            'Official\x85Shell',
+        ),
+        (
+            'test_bidi_override_in_name_rejected',
+            'name',
+            'Official\u202eShell',
+        ),
+        (
+            'test_zero_width_space_in_name_rejected',
+            'name',
+            'Official\u200bShell',
+        ),
+        (
+            'test_soft_hyphen_in_description_rejected',
+            'description',
+            'A\xadB',
+        ),
+        (
+            'test_nonbreaking_space_in_name_rejected',
+            'name',
+            'Official\xa0Shell',
+        ),
+        (
+            'test_lone_surrogate_in_name_rejected',
+            'name',
+            'Official\ud800Shell',
+        ),
+    )
 
-    def test_bidi_override_in_name_rejected(self):
-        self.assert_clean_string_rejected("name", "Official\u202eShell")
-
-    def test_zero_width_space_in_name_rejected(self):
-        self.assert_clean_string_rejected("name", "Official\u200bShell")
-
-    def test_soft_hyphen_in_description_rejected(self):
-        self.assert_clean_string_rejected("description", "A\u00adB")
-
-    def test_nonbreaking_space_in_name_rejected(self):
-        self.assert_clean_string_rejected("name", "Official\u00a0Shell")
-
-    def test_lone_surrogate_in_name_rejected(self):
-        self.assert_clean_string_rejected("name", "Official\ud800Shell")
+    def test_c1_control_in_name_rejected_rows(self):
+        for label, *row in self.C1_CONTROL_IN_NAME_REJECTED_ROWS:
+            with self.subTest(label):
+                self.setUp()
+                self.assert_clean_string_rejected(row[0], row[1])
 
     def test_printable_unicode_name_still_accepted(self):
         name = "Café \u2014 Présentation"

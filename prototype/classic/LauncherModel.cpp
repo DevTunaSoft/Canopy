@@ -117,8 +117,6 @@ bool LauncherCatalogModel::applyRows(const QVector<LauncherCatalogRow> &rows)
     // Commit only after every row has passed; a rejected snapshot never
     // replaces a previously accepted one.
     m_rows = rows;
-    m_rawCount = rows.size();
-    m_duplicateIdCount = 0;
     m_active = true;
     return true;
 }
@@ -130,7 +128,6 @@ bool LauncherCatalogModel::loadFromText(const QString &text)
     QVector<LauncherCatalogRow> rows;
     QSet<QString> seenIds;
     int rawCount = 0;
-    int duplicateIds = 0;
     const QStringList lines = text.split(QLatin1Char('\n'));
     for (int lineIndex = 0; lineIndex < lines.size(); ++lineIndex) {
         QString line = lines.at(lineIndex);
@@ -153,10 +150,8 @@ bool LauncherCatalogModel::loadFromText(const QString &text)
             return false;
         if (++rawCount > MaxRows)
             return false;
-        if (seenIds.contains(appId)) {
-            ++duplicateIds;
+        if (seenIds.contains(appId))
             continue;  // first occurrence wins, as in the Python contract
-        }
         seenIds.insert(appId);
         rows.append(LauncherCatalogRow{appId, title});
     }
@@ -164,8 +159,6 @@ bool LauncherCatalogModel::loadFromText(const QString &text)
         return false;
     // Commit only after the whole snapshot is proven clean.
     m_rows = rows;
-    m_rawCount = rawCount;
-    m_duplicateIdCount = duplicateIds;
     m_active = true;
     return true;
 }
@@ -364,7 +357,6 @@ bool LauncherCatalogRefresh::applyHostEvent(const QString &topic,
                                   ? sequence.toInt() : 0;
 
     const auto reject = [this, &report]() {
-        ++m_rejections;
         m_lastReport = report;
         return false;
     };
@@ -379,7 +371,6 @@ bool LauncherCatalogRefresh::applyHostEvent(const QString &topic,
         report.sequence = sequenceValue;
         report.producerCalls = 0;
         report.snapshotBytes = static_cast<int>(m_model.titles().size());
-        ++m_rejections;
         m_lastReport = report;
         return false;
     }
@@ -399,7 +390,6 @@ bool LauncherCatalogRefresh::applyHostEvent(const QString &topic,
         report.outcome = Outcome::Refused;
         report.snapshotBytes = 0;
         ++m_eventsApplied;
-        ++m_rejections;
         m_lastReport = report;
         return false;
     }

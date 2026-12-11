@@ -125,13 +125,23 @@ Ran 21 tests ... OK; rc=0
 ## Pin refresh after the #825 single-instance and URI gate (2026-12-02)
 
 `SystemAppLauncher.cpp` and `SystemAppLauncher.h` changed in #825, so the
-digests quoted above are historical for this head. The current values, computed
-with sha256 over the committed file bytes at this head, are:
+digests quoted above are historical for this head. The values below were
+recomputed with sha256 over the committed file bytes, most recently after the
+Mail dock tile added the Ubuntu snap Thunderbird id (2026-12-05):
 
-- `SystemAppLauncher.cpp` `29d4207819190d5d72bbc3416bb434df6d710cf5d630d6083204cf2700dbe374`
+- `SystemAppLauncher.cpp` `1bd68c723f2bfdff7514e94f59b696d178b0e06d1da3f822649689b3f0abf790`
 - `SystemAppLauncher.h` `4e9c7389a8d0f820930abcab887385c1fe191a83e7ff4e20ceefda16ea42ca75`
 
 Both pin files, `tools/qa/fake_gio_launch_fixture/expected-source-sha256.txt`
-and `tools/qa/fake_gio_evidence_gate.py`, carry these values. The fixture case
-contract is unchanged: 11 mapping and refusal cases plus the no-GIO fallback
-case, all passing locally.
+and `tools/qa/fake_gio_evidence_gate.py`, carried these values at that change;
+the current values live in those files and nowhere else. The fixture case
+contract at that change was 11 mapping and refusal cases plus the no-GIO
+fallback case, all passing locally. It is now 15 plus the no-GIO case, run as
+two argv groups in two logs: the eleven original mapping/refusal cases stay
+`gio-fixture.log` (`gio_fixture ... core`, `SUMMARY: cases=11`) and the
+capability fallback's `capability:fixed-ids-win`,
+`capability:resolves-the-image-calendar`,
+`refusal:capability-rejects-a-mail-client` and `capability:tile-offered` run as
+`gio_fixture ... capability` into `gio-capability.log` (`SUMMARY: cases=4`).
+The group argument is required,
+so no run reports one set's count while it measured another's.

@@ -16,6 +16,8 @@ import re
 from types import MappingProxyType
 import unicodedata
 
+from canopy_features.launcher.app_search_casefold import fold
+
 # Bounds keep work and memory bounded regardless of input size.
 MAX_CATEGORY_ID_BYTES = 64
 MAX_CATEGORY_TOKENS = 256
@@ -298,5 +300,7 @@ def order_applications(applications, catalog):
         resolution = catalog.resolve(app.categories)
         primary = resolution.primary
         rank = primary.rank if primary is not None else NO_CATEGORY_RANK
-        decorated.append(((rank, app.title.casefold(), app.id), app))
+        # One folding rule: the same 1:1 fold the matcher and Qt use, so
+        # two titles that tie here tie there too.
+        decorated.append(((rank, fold(app.title), app.id), app))
     return tuple(app for _, app in sorted(decorated, key=lambda item: item[0]))

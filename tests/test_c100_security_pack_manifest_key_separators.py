@@ -13,28 +13,13 @@ import unittest
 
 from canopy_features.security.pack_manifest_metadata import to_safe_metadata
 from tools.check_shell_pack import PackValidationError
+from tests.fixture_files_support import valid_pack_manifest
 
-
-def valid_manifest():
-    """Schema-shaped, untrusted metadata mapping with legitimate keys only."""
-    return {
-        "manifest_version": 1,
-        "id": "com.community.calm.desktop",
-        "name": "Calm Desktop",
-        "description": "An original Canopy presentation pack",
-        "shell_api": 1,
-        "kind": "presentation",
-        "ui_engine": "qt-qml",
-        "entrypoint": "ui/Main.qml",
-        "capabilities": ["dock", "app-launcher"],
-        "switch_strategy": "same-session",
-        "permissions": [],
-    }
 
 
 class AlternateSeparatorKeyTests(unittest.TestCase):
     def setUp(self):
-        self.manifest = valid_manifest()
+        self.manifest = valid_pack_manifest()
 
     def assert_key_rejected(self, key):
         manifest = dict(self.manifest)
@@ -51,27 +36,24 @@ class AlternateSeparatorKeyTests(unittest.TestCase):
 
     # --- hyphenated executable-looking keys ----------------------------------
 
-    def test_hyphen_token_boundaries_rejected(self):
-        for key in ("exec-path", "load-file", "cmd-line",
-                    "run-script", "on-load"):
-            with self.subTest(key=key):
-                self.assert_key_rejected(key)
+    # One row per former sibling method: the label is that method's name and
+    # the keys are that method's own separator family. Every row demands each
+    # key be rejected.
+    SEPARATOR_ROWS = (
+        # label, separator family, keys
+        ('test_hyphen_token_boundaries_rejected', "hyphen",
+         ("exec-path", "load-file", "cmd-line", "run-script", "on-load")),
+        ('test_dot_token_boundaries_rejected', "dot",
+         ("exec.path", "load.file", "cmd.line", "run.script", "on.load")),
+        ('test_camel_token_boundaries_rejected', "camelCase",
+         ("execPath", "loadFile", "cmdLine", "runScript", "onLoad")),
+    )
 
-    # --- dotted executable-looking keys --------------------------------------
-
-    def test_dot_token_boundaries_rejected(self):
-        for key in ("exec.path", "load.file", "cmd.line",
-                    "run.script", "on.load"):
-            with self.subTest(key=key):
-                self.assert_key_rejected(key)
-
-    # --- camelCase executable-looking keys -----------------------------------
-
-    def test_camel_token_boundaries_rejected(self):
-        for key in ("execPath", "loadFile", "cmdLine",
-                    "runScript", "onLoad"):
-            with self.subTest(key=key):
-                self.assert_key_rejected(key)
+    def test_separator_token_boundaries_rejected(self):
+        for label, family, keys in self.SEPARATOR_ROWS:
+            for key in keys:
+                with self.subTest(label, key=key):
+                    self.assert_key_rejected(key)
 
     # --- case-insensitive -----------------------------------------------------
 

@@ -7,12 +7,9 @@ collections, immutable views, deterministic bytes, explicit status derivation,
 fixed negative claims and fail-closed input validation.
 """
 
-import ast
 from dataclasses import FrozenInstanceError
 import json
-from pathlib import Path
 import unittest
-from types import MappingProxyType
 
 from canopy_features.windows import focus_intents as focus
 from canopy_features.windows import switcher_state as switcher
@@ -28,6 +25,8 @@ from tests.snapshot_support import (
     close_lifecycle_module as _m,
     quiet_focus_broker as _quiet_focus,
     switcher_snapshot)
+from tools.qa.import_surface import assert_no_forbidden_imports
+from tools.qa.snapshot_views import assert_fresh_read_only_view, assert_key_order
 
 
 def _close_decisions():
@@ -76,31 +75,21 @@ class CloseLifecycleSnapshotTests(unittest.TestCase):
                 setattr(target, field, "mutated")
 
     def test_to_dict_is_fresh_read_only_view(self):
-        record = _compose_clean()
-        view = record.to_dict()
-        self.assertIsInstance(view, MappingProxyType)
-        again = record.to_dict()
-        self.assertIsNot(view, again)
-        for key in ("close", "switcher", "focus"):
-            self.assertIsInstance(view[key], MappingProxyType)
-            self.assertIsNot(view[key], again[key])
-        with self.assertRaises(TypeError):
-            view["status"] = "tampered"
-        with self.assertRaises(TypeError):
-            view["close"]["statuses"] = ()
+        assert_fresh_read_only_view(
+            self, _compose_clean(), ("close", "switcher", "focus"),
+            ("close", "statuses", ()))
 
     def test_to_dict_key_order_is_fixed(self):
         view = _compose_clean().to_dict()
-        self.assertEqual(tuple(view), (
-            "schema", "status", "acceptance", "observation",
-            "close", "switcher", "focus"))
-        self.assertEqual(tuple(view["close"]), (
-            "registered_count", "decision_count", "window_ids", "statuses",
-            "visible_flags", "notes"))
-        self.assertEqual(tuple(view["switcher"]), (
-            "active", "current", "selected", "window_count", "order"))
-        self.assertEqual(tuple(view["focus"]), (
-            "live_windows", "grant_count", "recent_statuses"))
+        assert_key_order(self, view, (
+            (None, ("schema", "status", "acceptance", "observation",
+                    "close", "switcher", "focus")),
+            ("close", ("registered_count", "decision_count", "window_ids",
+                       "statuses", "visible_flags", "notes")),
+            ("switcher", ("active", "current", "selected", "window_count",
+                          "order")),
+            ("focus", ("live_windows", "grant_count", "recent_statuses")),
+        ))
 
     def test_deterministic_bytes_for_equal_inputs(self):
         self.assertEqual(_encode(_compose_clean()), _encode(_compose_clean()))
@@ -247,18 +236,7 @@ class CloseLifecycleSnapshotTests(unittest.TestCase):
         self.assertEqual(record.close.statuses, (close.CLOSED,))
 
     def test_purity_ast(self):
-        source = Path(_m().__file__).read_text(encoding="utf-8")
-        imports = set()
-        for node in ast.walk(ast.parse(source)):
-            if isinstance(node, ast.Import):
-                imports.update(alias.name.split(".")[0]
-                               for alias in node.names)
-            elif isinstance(node, ast.ImportFrom) and node.module:
-                imports.add(node.module.split(".")[0])
-        forbidden = {"os", "sys", "socket", "subprocess", "threading",
-                     "time", "datetime", "random", "asyncio", "PySide6",
-                     "PyQt6"}
-        self.assertFalse(imports & forbidden)
+        assert_no_forbidden_imports(self, _m())
 
 
 if __name__ == "__main__":

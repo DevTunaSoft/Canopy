@@ -362,23 +362,20 @@ class ArgumentTypeTests(unittest.TestCase):
         self.assertEqual(notify(summary=None).code, INVALID_ARGUMENT_TYPE)
         self.assertEqual(notify(summary=5).code, INVALID_ARGUMENT_TYPE)
 
-    def test_non_text_app_name_is_refused(self):
-        self.assertEqual(notify(app_name=b"bytes").code,
-                         INVALID_ARGUMENT_TYPE)
+    # One row per former method: the label it reported under and the keyword
+    # argument that carries the wrong type.
+    NON_TEXT_ARGUMENT_ROWS = (
+        ("test_non_text_app_name_is_refused", {"app_name": b"bytes"}),
+        ("test_non_text_icon_is_refused", {"icon": None}),
+        ("test_non_mapping_hints_are_refused", {"hints": []}),
+        ("test_non_sequence_actions_are_refused", {"actions": "default"}),
+        ("test_non_text_action_is_refused", {"actions": ["default", 7]}),
+    )
 
-    def test_non_text_icon_is_refused(self):
-        self.assertEqual(notify(icon=None).code, INVALID_ARGUMENT_TYPE)
-
-    def test_non_mapping_hints_are_refused(self):
-        self.assertEqual(notify(hints=[]).code, INVALID_ARGUMENT_TYPE)
-
-    def test_non_sequence_actions_are_refused(self):
-        self.assertEqual(notify(actions="default").code,
-                         INVALID_ARGUMENT_TYPE)
-
-    def test_non_text_action_is_refused(self):
-        self.assertEqual(notify(actions=["default", 7]).code,
-                         INVALID_ARGUMENT_TYPE)
+    def test_each_non_text_argument_is_refused_as_a_type_error(self):
+        for label, arguments in self.NON_TEXT_ARGUMENT_ROWS:
+            with self.subTest(label):
+                self.assertEqual(notify(**arguments).code, INVALID_ARGUMENT_TYPE)
 
     def test_non_integer_replaces_id_is_refused(self):
         for value in (None, "7", 7.0, True):

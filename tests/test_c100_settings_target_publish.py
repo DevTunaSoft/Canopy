@@ -195,6 +195,102 @@ int main(int argc, char **argv)
 ''').replace("\x1f", "\\x1f")
 
 
+# The four Qt value types the adapter names, as the smallest stand-ins that
+# compile it unchanged. Nothing here re-states the adapter's arithmetic: the
+# mapper's own `argv` expression is the code under test, which is why the
+# harness includes `adapter_source()` verbatim rather than a copy of its rule.
+_PUBLISH_STUBS = r'''
+#include <map>
+
+struct QString {
+    std::string s;
+    static QString fromUtf8(const char *text) { return QString{text}; }
+    static QString fromStdString(const std::string &text) { return QString{text}; }
+    std::string toStdString() const { return s; }
+};
+struct QVariantList {
+    std::vector<QString> entries;
+    QVariantList &operator<<(const QString &item) {
+        entries.push_back(item);
+        return *this;
+    }
+};
+struct QVariant {
+    enum Kind { Null, Text, List } kind = Null;
+    QString text;
+    QVariantList list;
+    QVariant() = default;
+    QVariant(const QString &value) : kind(Text), text(value) {}
+    QVariant(const QVariantList &value) : kind(List), list(value) {}
+};
+struct QVariantMap {
+    std::map<std::string, QVariant> members;
+    void insert(const QString &key, const QVariant &value) {
+        members[key.s] = value;
+    }
+    const QVariant &value(const char *key) const {
+        static const QVariant missing;
+        const auto found = members.find(key);
+        return found == members.end() ? missing : found->second;
+    }
+};
+#define QStringLiteral(text) QString::fromUtf8(text)
+inline QString qEnvironmentVariable(const char *)
+{
+    return QString{};
+}
+inline bool qEnvironmentVariableIsSet(const char *)
+{
+    return false;
+}
+'''
+
+
+def _publish_harness_source() -> str:
+    """The resolver plus the Qt adapter, compiled and run together.
+
+    The adapter is where `argv` is shaped for the panel, and it sits outside
+    the marked publish block, so a test that stops at the `Decision` cannot see
+    it. A refused decision must publish no argv: the panel reads one element as
+    the control-centre home, which would open a different page than the row
+    asked for.
+    """
+    source = main_source()
+    return (
+        "#include <cstdio>\n"
+        "#include <cstring>\n"
+        "#include <string>\n"
+        "#include <vector>\n"
+        + _PUBLISH_STUBS + "\n"
+        + marked_block(source, GUARD_BEGIN, GUARD_END) + "\n"
+        + marked_block(source, PUBLISH_BEGIN, PUBLISH_END) + "\n"
+        + adapter_source() + "\n"
+        r'''
+int main(int argc, char **argv)
+{
+    if (argc < 4)
+        return 64;
+    const bool present = std::string(argv[1]) == "present";
+    const std::string requested = argv[2];
+    const bool listSupplied = std::string(argv[3]) == "list";
+    std::vector<std::string> reported;
+    for (int i = 4; i < argc; ++i)
+        reported.push_back(argv[i]);
+
+    const canopy_settings_target::Decision decision =
+        canopy_settings_target::resolve(present, requested, listSupplied,
+                                        reported);
+    const QVariantMap published = canopy_settings_target::toVariantMap(decision);
+    const QVariant &argvValue = published.value("argv");
+    std::printf("%s\n%d\n", published.value("status").text.s.c_str(),
+                static_cast<int>(argvValue.list.entries.size()));
+    for (const QString &entry : argvValue.list.entries)
+        std::printf("%s\n", entry.s.c_str());
+    return 0;
+}
+''')
+
+
 @unittest.skipIf(default_compiler() is None, "no C++ compiler available on this host")
 
 
@@ -598,6 +694,103 @@ out = {calls: calls, failures: failures, message: selectionMessage,
         self.assertEqual(result["calls"], [{"slot": "launchControlCentre"}])
 
 
+def settings_target_state(argv):
+    """The shipped `settingsTargetState`, given an argv the producer emitted."""
+    source = normalized(PANEL.read_text(encoding="utf-8"))
+    script = """
+var settingsTarget = {argv: %s, status: "refused"};
+var settingsProgram = "systemsettings";
+var settingsModuleMaxChars = 60;
+%s
+out = {state: settingsTargetState()};
+""" % (json.dumps(argv), function_block(source, "settingsTargetState"))
+    return run_node(script)["state"]
+
+
+@unittest.skipIf(default_compiler() is None, "no C++ compiler available on this host")
+class PublishedArgvTests(unittest.TestCase):
+    """The argv the panel reads, taken from the shipped mapper, not a copy of it.
+
+    `toVariantMap` is the only place this `argv` is shaped, and the panel's
+    routing reads that one field: two elements mean a page, one means the
+    control-centre home, none means "this target could not be read, launch
+    nothing". A refused row that published the program alone was therefore
+    read as a home request -- the panel opened System Settings at its home page
+    and said so, for a row whose page does not exist.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        compiler = default_compiler()
+        assert compiler is not None
+        cls.tmp = tempfile.TemporaryDirectory(prefix="canopy-settings-argv-")
+        source = Path(cls.tmp.name) / "settings_argv_harness.cpp"
+        source.write_text(_publish_harness_source(), encoding="utf-8",
+                          newline="\n")
+        cls.binary = Path(cls.tmp.name) / "settings_argv_harness"
+        completed = cached_build(
+            [compiler, "-std=c++17", "-O0", str(source), "-o",
+             str(cls.binary)],
+            env=_toolchain_env(),
+            label="settings argv harness compile",
+            run=lambda argv: run_bounded(
+                argv, timeout=120, env=_toolchain_env(),
+                label="settings argv harness compile"))
+        if completed.returncode != 0:
+            raise AssertionError("harness did not compile:\n"
+                                 + completed.stderr)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
+    def published(self, present=True, requested="audio", reported=None,
+                  list_supplied=True):
+        """(status, argv) as the mapper emits them for one resolution."""
+        argv = [str(self.binary),
+                "present" if present else "absent",
+                requested,
+                "list" if list_supplied else "nolist"]
+        if reported:
+            argv.extend(reported)
+        completed = run_bounded(argv, timeout=20, env=_toolchain_env(),
+                                label="settings argv harness")
+        self.assertEqual(completed.returncode, 0,
+                         "harness failed: " + (completed.stderr or ""))
+        values = completed.stdout.split("\n")
+        return values[0], [entry for entry in values[2:] if entry]
+
+    def test_a_refused_row_publishes_no_argv(self):
+        # Empty, padded and unknown tokens are all refusals in the resolver;
+        # Python's refused target carries `argv=()`, and only an empty list
+        # reaches the panel as `invalid`.
+        for requested in ("printer", "", " audio", "sound "):
+            with self.subTest(requested=requested):
+                status, argv = self.published(
+                    requested=requested, reported=["kcm_pulseaudio"])
+                self.assertEqual(status, "refused")
+                self.assertEqual(argv, [],
+                                 "a refused row published an argv the panel "
+                                 "reads as a launch request")
+                if NODE is not None:
+                    self.assertEqual(settings_target_state(argv), "invalid")
+
+    def test_a_home_row_still_publishes_the_program_alone(self):
+        status, argv = self.published(requested="audio", reported=["kcm_other"])
+        self.assertEqual(status, "control-centre")
+        self.assertEqual(argv, ["systemsettings"])
+        if NODE is not None:
+            self.assertEqual(settings_target_state(argv), "home")
+
+    def test_a_page_row_still_publishes_program_and_module(self):
+        status, argv = self.published(requested="audio",
+                                      reported=["kcm_pulseaudio"])
+        self.assertEqual(status, "module")
+        self.assertEqual(argv, ["systemsettings", "kcm_pulseaudio"])
+        if NODE is not None:
+            self.assertEqual(settings_target_state(argv), "page")
+
+
 @unittest.skipIf(NODE is None, "node is not installed: behaviour not run")
 class DoubleOpenTests(unittest.TestCase):
     """Publishing adds no opener; two existing openers still open once."""
@@ -615,18 +808,23 @@ class DoubleOpenTests(unittest.TestCase):
 var opened = false;
 var claims = 0;
 var refreshes = 0;
+var hostRefreshes = 0;
 var selectionMessage = "";
 function refreshStore() { refreshes += 1; }
+function refreshHostStatus() { hostRefreshes += 1; }
 var settingsPanel = {
     claimOverlayFocus: function () { claims += 1; opened = true; }
 };
 %s
 openPanel();
 openPanel();
-out = {claims: claims, refreshes: refreshes, opened: opened};
+out = {claims: claims, refreshes: refreshes, hostRefreshes: hostRefreshes,
+       opened: opened};
 """ % self.open_panel
         result = run_node(script)
-        require_values(self, result, (("claims", 1), ("refreshes", 1)))
+        require_values(self, result,
+                       (("claims", 1), ("refreshes", 1),
+                        ("hostRefreshes", 1)))
         self.assertTrue(result["opened"])
 
     def test_the_bridge_still_has_exactly_one_open_call(self):

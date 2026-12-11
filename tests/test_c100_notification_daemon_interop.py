@@ -5,7 +5,6 @@ desktop notification, process, timer, poll, thread, filesystem access or VM is
 used. Positive cases use the existing trusted host source; negative cases use
 finite hostile callers and mappings.
 """
-import ast
 import dataclasses
 import unittest
 from pathlib import Path
@@ -37,6 +36,7 @@ from canopy_features.notifications.host_event_source import TrustedHostEventSour
 from canopy_features.notifications.host_snapshot_producer import HostSnapshotProducer
 
 from tests.hostile_values_support import HostileMapping
+from tools.qa.import_surface import imported_roots, source_of
 
 CAPABILITY = {CAPABILITY_KEY: NATIVE_INTEROP, AVAILABLE_KEY: True}
 MODULE_PATH = (Path(__file__).resolve().parents[1] / "canopy_features"
@@ -335,16 +335,10 @@ class TestNotificationDaemonInterop(unittest.TestCase):
             interop.close()
 
     def test_no_transport_or_execution_imports(self):
-        tree = ast.parse(MODULE_PATH.read_text(encoding="utf-8"))
-        forbidden = {"os", "sys", "socket", "subprocess", "threading", "time",
-                     "pathlib", "shutil", "tempfile", "asyncio", "dbus", "gi"}
-        imported = set()
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Import):
-                imported.update(alias.name.split(".")[0] for alias in node.names)
-            elif isinstance(node, ast.ImportFrom) and node.module:
-                imported.add(node.module.split(".")[0])
-        self.assertFalse(imported & forbidden)
+        imported = imported_roots(source_of(MODULE_PATH))
+        self.assertFalse(imported & {
+            "os", "sys", "socket", "subprocess", "threading", "time", "pathlib",
+            "shutil", "tempfile", "asyncio", "dbus", "gi"})
         self.assertTrue({"collections", "dataclasses"} <= imported)
 
     def test_no_new_topic_or_side_effect_literals(self):

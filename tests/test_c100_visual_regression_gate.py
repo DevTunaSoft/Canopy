@@ -105,13 +105,6 @@ class Fixture(unittest.TestCase):
             self.shots, self.baselines, {state: filename}, grid_cols=grid_cols
         )
 
-    def status_for(self, filename, pixels, width=64, height=64, grid_cols=8,
-                   state="state"):
-        self.write(filename, gate.encode_png(width, height, "RGB", pixels))
-        self.record(filename=filename, state=state, grid_cols=grid_cols)
-        self.write(filename, gate.encode_png(width, height, "RGB", pixels))
-        return gate.verify(self.shots, self.baselines)
-
 
 class DecoderTests(Fixture):
     # One row per former sibling method; the label is that method's name and the

@@ -251,15 +251,6 @@ MAIN_CPP_SHA256 = {
     # main.cpp's Browser and Mail bridges answer a present-but-hidden entry on
     # its own line with its own token instead of the absence one; the merged
     # bytes also carry #1228's launcher self-test markers
-    # Pin refreshed by tools/qa/pin_refresh.py: Refusal::HiddenEntry:
-    # main.cpp's IntentDockBridge, Files, Remaining and Terminal bridges
-    # answer a present-but-hidden entry on its own refused:hidden line instead
-    # of the absence or gate token
-    # Pin refreshed by tools/qa/pin_refresh.py: merge of the integration tip:
-    # main.cpp gains #1005's session-row reason field and refuses tty as a
-    # desktop session type, and the quick controls read the Rust v2
-    # host-status document; both move main.cpp and no display-response,
-    # geometry, QML or approved-art byte changed
     # Pin refreshed by tools/qa/pin_refresh.py: Rebase of #1005 onto 85e51734:
     # main.cpp gains the session-row reason field beside the trunk's source
     # field and refuses tty as a desktop session type; no display-response,
@@ -298,8 +289,55 @@ MAIN_CPP_SHA256 = {
     # Pin refreshed by tools/qa/pin_refresh.py: rebased 1180: main.cpp keeps
     # the launcher-opt-in branch explicit (!state.launcherEnabled() first) and
     # the digests follow the merged bytes
+    # Pin refreshed by tools/qa/pin_refresh.py: Rebased #1213 (Quick Controls
+    # first-open instrument) onto trunk f7812aeb: the union keeps #1180's
+    # named-action/launcher-opt-in behaviour and adds the opt-in open-panel
+    # probe plus four build marks to main.cpp, and two clock marks to
+    # QuickControlsOverlay.qml above visible: opened; the scalar MAIN_CPP
+    # constants are replaced by the trunk path-keyed tables. Digests
+    # recomputed from the merged bytes, not chosen.
+    # Pin refreshed by tools/qa/pin_refresh.py: main.cpp asks the launcher's
+    # capability map after its compiled tables miss, so a window a capability
+    # entry opens is attributed to its tile
+    # Pin refreshed by tools/qa/pin_refresh.py: dock population filter:
+    # main.cpp states each withheld tile and its count, Main.qml draws the
+    # offered composition, the fake-GIO capability group gains tile-offered
+    # Pin refreshed by tools/qa/pin_refresh.py: dock population bridge and
+    # withheld-tile log: main.cpp publishes canopyDockPopulation and states
+    # each withheld tile; Main.qml asks that bridge instead of the launcher
+    # Pin refreshed by tools/qa/pin_refresh.py: dock status fixtures accept a
+    # withheld tile only when the dock capsule states the launcher sentence;
+    # main.cpp changes, digest and blob id re-measured
+    # Pin refreshed by tools/qa/pin_refresh.py: withheld status marker is
+    # composed as one token in main.cpp; digest and blob id re-measured
+    # Pin refreshed by tools/qa/pin_refresh.py: A refused settings target must
+    # publish no argv: the panel reads one element as the control-centre home,
+    # so an unknown row opened the home page instead of refusing. Only
+    # toVariantMap's argv shaping changed; no display, QML or approved-art
+    # byte.
+    # Pin refreshed by tools/qa/pin_refresh.py: the settings Power row now
+    # names the missing battery and session facts instead of rendering a blank
+    # row, and one visible line replaces one blank line
+    # Pin refreshed: reportDockFocus() and reportRunningDockRefusal() state
+    # facts and ask canopy::dock::decide() instead of composing the token,
+    # the sentence and the companion line themselves
+    # Pin refreshed by tools/qa/pin_refresh.py: the quick-controls Open
+    # Settings button now routes through the resolved settings target instead
+    # of the desktop-entry list, so the overlay and main.cpp pins moved and
+    # nothing below the opened row changed
+    # Pin refreshed by tools/qa/pin_refresh.py: main.cpp installs one
+    # EnterActivation filter after the window is up, so Enter activates a
+    # focused Classic control as Space does (audit finding 1); no visual or
+    # layout input moved
+    # Pin refreshed by tools/qa/pin_refresh.py: the launch-refusal decision
+    # moved into Rust, so the guarded regions of main.cpp and
+    # SystemAppLauncher.cpp changed while their behaviour did not
+    # Pin refreshed by tools/qa/pin_refresh.py: capability-token work and
+    # opener handback moved guarded regions of QuickControlsOverlay.qml and
+    # main.cpp while their behaviour contracts were re-proven by parity and
+    # structure tests
     "prototype/classic/main.cpp":
-        "92ae286f1dad8da147508cbdb4e88991df61e20f9f3c1d153737d0bd1ba25c48",
+        "2c35ce698b17e202a200be7d66f0875c4045b3fe052d96005ed01615beeb7e59",
 }
 MAIN_CPP_GIT_BLOB_SHA1 = {
     # Pin refreshed by tools/qa/pin_refresh.py: the integration head rewrote
@@ -325,15 +363,6 @@ MAIN_CPP_GIT_BLOB_SHA1 = {
     # main.cpp's Browser and Mail bridges answer a present-but-hidden entry on
     # its own line with its own token instead of the absence one; the merged
     # bytes also carry #1228's launcher self-test markers
-    # Pin refreshed by tools/qa/pin_refresh.py: Refusal::HiddenEntry:
-    # main.cpp's IntentDockBridge, Files, Remaining and Terminal bridges
-    # answer a present-but-hidden entry on its own refused:hidden line instead
-    # of the absence or gate token
-    # Pin refreshed by tools/qa/pin_refresh.py: merge of the integration tip:
-    # main.cpp gains #1005's session-row reason field and refuses tty as a
-    # desktop session type, and the quick controls read the Rust v2
-    # host-status document; both move main.cpp and no display-response,
-    # geometry, QML or approved-art byte changed
     # Pin refreshed by tools/qa/pin_refresh.py: Rebase of #1005 onto 85e51734:
     # main.cpp gains the session-row reason field beside the trunk's source
     # field and refuses tty as a desktop session type; no display-response,
@@ -372,7 +401,54 @@ MAIN_CPP_GIT_BLOB_SHA1 = {
     # Pin refreshed by tools/qa/pin_refresh.py: rebased 1180: main.cpp keeps
     # the launcher-opt-in branch explicit (!state.launcherEnabled() first) and
     # the digests follow the merged bytes
-    "prototype/classic/main.cpp": "05b1921b7a63c55013a9d7f287c5696d33ae7dea",
+    # Pin refreshed by tools/qa/pin_refresh.py: Rebased #1213 (Quick Controls
+    # first-open instrument) onto trunk f7812aeb: the union keeps #1180's
+    # named-action/launcher-opt-in behaviour and adds the opt-in open-panel
+    # probe plus four build marks to main.cpp, and two clock marks to
+    # QuickControlsOverlay.qml above visible: opened; the scalar MAIN_CPP
+    # constants are replaced by the trunk path-keyed tables. Digests
+    # recomputed from the merged bytes, not chosen.
+    # Pin refreshed by tools/qa/pin_refresh.py: main.cpp asks the launcher's
+    # capability map after its compiled tables miss, so a window a capability
+    # entry opens is attributed to its tile
+    # Pin refreshed by tools/qa/pin_refresh.py: dock population filter:
+    # main.cpp states each withheld tile and its count, Main.qml draws the
+    # offered composition, the fake-GIO capability group gains tile-offered
+    # Pin refreshed by tools/qa/pin_refresh.py: dock population bridge and
+    # withheld-tile log: main.cpp publishes canopyDockPopulation and states
+    # each withheld tile; Main.qml asks that bridge instead of the launcher
+    # Pin refreshed by tools/qa/pin_refresh.py: dock status fixtures accept a
+    # withheld tile only when the dock capsule states the launcher sentence;
+    # main.cpp changes, digest and blob id re-measured
+    # Pin refreshed by tools/qa/pin_refresh.py: withheld status marker is
+    # composed as one token in main.cpp; digest and blob id re-measured
+    # Pin refreshed by tools/qa/pin_refresh.py: A refused settings target must
+    # publish no argv: the panel reads one element as the control-centre home,
+    # so an unknown row opened the home page instead of refusing. Only
+    # toVariantMap's argv shaping changed; no display, QML or approved-art
+    # byte.
+    # Pin refreshed by tools/qa/pin_refresh.py: the settings Power row now
+    # names the missing battery and session facts instead of rendering a blank
+    # row, and one visible line replaces one blank line
+    # Pin refreshed: reportDockFocus() and reportRunningDockRefusal() state
+    # facts and ask canopy::dock::decide() instead of composing the token,
+    # the sentence and the companion line themselves
+    # Pin refreshed by tools/qa/pin_refresh.py: the quick-controls Open
+    # Settings button now routes through the resolved settings target instead
+    # of the desktop-entry list, so the overlay and main.cpp pins moved and
+    # nothing below the opened row changed
+    # Pin refreshed by tools/qa/pin_refresh.py: main.cpp installs one
+    # EnterActivation filter after the window is up, so Enter activates a
+    # focused Classic control as Space does (audit finding 1); no visual or
+    # layout input moved
+    # Pin refreshed by tools/qa/pin_refresh.py: the launch-refusal decision
+    # moved into Rust, so the guarded regions of main.cpp and
+    # SystemAppLauncher.cpp changed while their behaviour did not
+    # Pin refreshed by tools/qa/pin_refresh.py: capability-token work and
+    # opener handback moved guarded regions of QuickControlsOverlay.qml and
+    # main.cpp while their behaviour contracts were re-proven by parity and
+    # structure tests
+    "prototype/classic/main.cpp": "959dc0eb976a022605a96d9ac021b6c39331bfaf",
 }
 
 

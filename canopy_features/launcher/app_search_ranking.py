@@ -20,6 +20,8 @@ depend on dict/set iteration or sort stability.
 from dataclasses import dataclass
 from typing import Iterable, Tuple
 
+from canopy_features.launcher.app_search_casefold import fold
+
 EXACT = "exact"
 PREFIX = "prefix"
 SUBSTRING = "substring"
@@ -131,7 +133,10 @@ def rank_applications(query: str, applications: Iterable[str]) -> Tuple[RankedMa
     if type(query) is not str:
         raise TypeError("query must be a string")
 
-    folded_query = query.strip().casefold()
+    # The same 1:1 fold the compiled shell performs (QString::toCaseFolded),
+    # not Python's full casefold: 'strasse' matches 'STRASSE' and 'strasse',
+    # never 'Straße'. One folding rule across Python, C++ and QML.
+    folded_query = fold(query.strip())
     if not folded_query:
         return tuple(
             RankedMatch(name=name, tier=ALL, score=_TIER_RANK[ALL], index=index)
@@ -140,7 +145,7 @@ def rank_applications(query: str, applications: Iterable[str]) -> Tuple[RankedMa
 
     ranked = []
     for index, name in _iter_titles(applications):
-        folded_name = name.casefold()
+        folded_name = fold(name)
         classified = _classify(folded_query, folded_name)
         if classified is None:
             continue

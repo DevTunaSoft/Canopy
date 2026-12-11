@@ -16,19 +16,21 @@ def fixture_log():
     for name, calls in gate.EXPECTED_MAPPING_CALLS.items():
         lines.append("CASE_PASS: %s | can=1 launch=1 calls=%s"
                      % (name, " > ".join(calls)))
-    for name in ("refusal:opt-in-disabled", "refusal:unknown-action",
-                 "refusal:unavailable", "refusal:hidden-entry",
-                 "refusal:launch-failure-no-fallback"):
+    for name in gate.CORE_CASE_NAMES[len(gate.EXPECTED_MAPPING_CALLS):]:
         lines.append("CASE_PASS: %s | %s"
                      % (name, gate.EXPECTED_REFUSAL_DETAILS[name]))
-    lines.append("SUMMARY: cases=12 result=ALL_PASS")
+    lines.append("SUMMARY: cases=%d result=ALL_PASS" % len(gate.CORE_CASE_NAMES))
     return "\n".join(lines) + "\n"
 
 
-def fallback_log():
-    name = gate.FALLBACK_CASE_NAMES[0]
-    return ("CASE_PASS: %s | %s\nSUMMARY: cases=1 result=ALL_PASS\n"
-            % (name, gate.EXPECTED_REFUSAL_DETAILS[name]))
+# The capability group is a separate log with its own summary; the case names
+# are read from the gate, so this text cannot drift from the group it describes.
+CAPABILITY_LOG = "".join(
+    "CASE_PASS: %s | %s\n" % (name, gate.EXPECTED_REFUSAL_DETAILS[name])
+    for name in gate.CAPABILITY_CASE_NAMES) + "SUMMARY: cases=%d result=ALL_PASS\n" % len(gate.CAPABILITY_CASE_NAMES)
+FALLBACK_LOG = ("CASE_PASS: %s | %s\nSUMMARY: cases=1 result=ALL_PASS\n"
+                % (gate.FALLBACK_CASE_NAMES[0],
+                   gate.EXPECTED_REFUSAL_DETAILS[gate.FALLBACK_CASE_NAMES[0]]))
 
 
 class FakeGioEvidenceGateTests(unittest.TestCase):
@@ -39,8 +41,10 @@ class FakeGioEvidenceGateTests(unittest.TestCase):
         self.write_defaults()
 
     def write_defaults(self):
-        (self.log_dir / "gio-fixture.log").write_text(fixture_log(), encoding="utf-8")
-        (self.log_dir / "gio-fallback.log").write_text(fallback_log(), encoding="utf-8")
+        for name, text in (("gio-fixture.log", fixture_log()),
+                           ("gio-capability.log", CAPABILITY_LOG),
+                           ("gio-fallback.log", FALLBACK_LOG)):
+            (self.log_dir / name).write_text(text, encoding="utf-8")
         (self.log_dir / "fake-gio-call-log.txt").write_text(
             "\n".join(gate.EXPECTED_FINAL_CALL_LOG) + "\n", encoding="utf-8")
         (self.log_dir / "source-sha256-check.txt").write_text(
@@ -57,10 +61,12 @@ class FakeGioEvidenceGateTests(unittest.TestCase):
         self.assertFalse(evidence["real_desktop_launch"])
         self.assertFalse(evidence["visual_approval"])
         self.assertEqual(evidence["screen_reader"], "NOT_RUN")
-        self.assertEqual(evidence["case_count"], 13)
+        self.assertEqual(evidence["case_count"], 17)
+        self.assertEqual(evidence["case_groups"],
+                         {"core": 12, "capability": 4, "no_gio_fallback": 1})
         self.assertEqual(len(evidence["mapping"]), 7)
-        self.assertEqual(len(evidence["refusals"]), 6)
-        self.assertEqual(len(evidence["artifact_sha256"]), 3)
+        self.assertEqual(len(evidence["refusals"]), 10)
+        self.assertEqual(len(evidence["artifact_sha256"]), 4)
 
     def test_six_dock_mappings_are_exact(self):
         mapping = gate.assess(self.log_dir)["mapping"]
@@ -77,7 +83,7 @@ class FakeGioEvidenceGateTests(unittest.TestCase):
             "".join("%s *%s\n" % (digest, name)
                     for name, digest in sorted(gate.SOURCE_SHA256.items())),
             encoding="utf-8")
-        self.assertEqual(gate.assess(self.log_dir)["case_count"], 13)
+        self.assertEqual(gate.assess(self.log_dir)["case_count"], 17)
 
     def test_wrong_mapping_call_fails_closed(self):
         text = fixture_log().replace(

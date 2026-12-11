@@ -28,11 +28,15 @@ including the three names (Mail, Calendar, Music) that no six-tile proof
 reaches. It also pins that those three refuse by name when no program is
 installed: Calendar on the dock card, Mail and Music in the launcher footer.
 
-The approved dock is byte-frozen: ``APPROVED_DOCK_FNV64`` is the FNV-1a-64
-digest of Main.qml from ``Rectangle { id: dock`` to EOF minus the trailing
-newline, and ``DockTile.qml`` is pinned by git blob SHA-1. This change adds no
-byte to either: all dispatch lives in the host, so the dock's approved
-appearance cannot move.
+The approved dock is fingerprint-pinned: ``APPROVED_DOCK_FNV64`` is the
+FNV-1a-64 digest of Main.qml from ``Rectangle { id: dock`` to EOF minus the
+trailing newline, and ``DockTile.qml`` is pinned by git blob SHA-1. The dock
+block now changes in exactly one place - the Repeater reads the filtered
+composition (``root.approvedDockTiles`` / ``root.previewDockTiles``) instead of
+two inline literals - because a tile this machine cannot resolve must not be
+offered. The declared candidate lists live above the pinned block, and the
+snapshot was re-measured for that authorized change; no colour, geometry,
+spacing, art or delegate byte moved.
 
 A refusal is announced on ONE surface for every tile: the dock's own status
 card. It used to be two - Mail, Music and Browser in the launcher footer, the
@@ -71,10 +75,10 @@ CLASSIC = ROOT / "prototype" / "classic"
 MAIN_QML_PATH = CLASSIC / "Main.qml"
 MAIN_CPP_PATH = CLASSIC / "main.cpp"
 COMPOSER_CPP_PATH = CLASSIC / "DockRefusalText.cpp"
-DOCK_TILE_PATH = CLASSIC / "DockTile.qml"
 
 sys.path.insert(0, str(ROOT))
 from canopy_features.system.launch_allowlist import parse_table  # noqa: E402
+from tests.qml_source_support import element_block  # noqa: E402
 
 # The dock-tile blob pin has one owner: ``test_classic_dock_frozen``. Declaring
 # a second constant here would add a pin the audit does not know about, and the
@@ -87,7 +91,7 @@ try:  # direct execution: tests/ is sys.path[0], tests is not importable
 except ImportError:  # pragma: no cover - only the direct-script path
     from test_c100_subprocess_bounds import run_required
 
-APPROVED_DOCK_FNV64 = 0x4AC162B6D0FD5D40
+APPROVED_DOCK_FNV64 = 0x0B71A2849892DDCF
 
 # The eight approved-mode tiles, in dock order, and the six non-approved ones.
 APPROVED_TILES = ("Browser", "Mail", "Files", "Calendar", "Photos", "Music",
@@ -101,6 +105,13 @@ ACTIVATION_LINE = re.compile(
     r'^CANOPY_DOCK_ACTIVATED "([^"]+)" (\S+)(?: (.*))?$')
 
 BINARY = os.environ.get("CANOPY_CLASSIC_BINARY", "")
+
+
+def require_binary() -> None:
+    """Skip unless the built binary exists: compiled evidence only."""
+    if not BINARY or not Path(BINARY).is_file():
+        raise unittest.SkipTest(
+            "set CANOPY_CLASSIC_BINARY to the built canopy-classic-spike")
 
 
 def fnv1a64(content: bytes) -> int:
@@ -195,10 +206,15 @@ class HostSourceContract(unittest.TestCase):
     """
 
     cpp: str
+    qml: str
+    launcher: str
 
     @classmethod
     def setUpClass(cls):
+        cls.qml = main_qml()
         cls.cpp = main_cpp()
+        cls.launcher = (CLASSIC / "SystemAppLauncher.cpp").read_text(
+            encoding="utf-8")
 
     def assert_body_contains(self, declaration: str, *needles: str) -> str:
         """Every needle must appear in the declared class's source body."""
@@ -237,9 +253,7 @@ class HostSourceContract(unittest.TestCase):
 
 def run_dock_fixture(*extra: str) -> str:
     """Run the compiled fixture and return its combined output."""
-    if not BINARY or not Path(BINARY).is_file():
-        raise unittest.SkipTest(
-            "set CANOPY_CLASSIC_BINARY to the built canopy-classic-spike")
+    require_binary()
     environment = dict(os.environ)
     environment.setdefault("QT_QPA_PLATFORM", "offscreen")
     # qInfo()/qWarning() only reach a captured stream when Qt is told to log to
@@ -267,29 +281,33 @@ def activation_lines(output: str) -> list[tuple[str, str]]:
 
 
 def dock_model_block(source: str) -> str:
-    """The Repeater model that chooses the tile list per mode."""
+    """The Repeater that renders the dock, from its model to its delegate."""
     start = source.index("model: canopyApprovedMode")
     return source[start:source.index("delegate: DockTile", start)]
 
 
-def _model_branches(source: str) -> tuple[str, str]:
-    """Split the Repeater's two list literals on the `] : [` separator."""
-    parts = re.split(r"\]\s*:\s*\[", dock_model_block(source))
-    if len(parts) != 2:
-        raise AssertionError("dock model does not hold exactly two branches")
-    return parts[0], parts[1]
+def dock_candidate_block(source: str, name: str) -> str:
+    """One declared candidate list, e.g. approvedDockCandidates.
+
+    The dock draws these candidates through offeredDockTiles(); the list itself
+    is the approved contract the compiled allowlist and the click harness are
+    checked against.
+    """
+    start = source.index("readonly property var %s: [" % name)
+    return source[start:source.index("\n    ]", start)]
 
 
 def approved_qml_tiles(source: str) -> tuple[str, ...]:
-    """The eight names the approved branch of Main.qml draws, in order."""
-    approved, _ = _model_branches(source)
-    return tuple(re.findall(r'title:\s*"([^"]+)"', approved))
+    """The eight approved candidates, in dock order."""
+    return tuple(re.findall(r'title:\s*"([^"]+)"',
+                            dock_candidate_block(source,
+                                                 "approvedDockCandidates")))
 
 
 def six_qml_tiles(source: str) -> tuple[str, ...]:
-    """The six names the non-approved branch of Main.qml draws, in order."""
-    _, six = _model_branches(source)
-    return tuple(re.findall(r'title:\s*"([^"]+)"', six))
+    """The six preview candidates, in dock order."""
+    return tuple(re.findall(r'title:\s*"([^"]+)"',
+                            dock_candidate_block(source, "previewDockCandidates")))
 
 
 def launcher_action_targets(source: str) -> dict[str, tuple[str, ...]]:
@@ -343,9 +361,7 @@ class CompiledDockActivationTests(HostSourceContract):
 
     @classmethod
     def setUpClass(cls):
-        if not BINARY or not Path(BINARY).is_file():
-            raise unittest.SkipTest(
-                "set CANOPY_CLASSIC_BINARY to the built canopy-classic-spike")
+        require_binary()
         cls.approved = approved_fixture_output()
         cls.six = run_dock_fixture("--enable-system-apps")
 
@@ -680,11 +696,6 @@ class BrowserMissingProgramTests(HostSourceContract):
 class BrowserLaunchAllowlistTests(HostSourceContract):
     """The fixed allowlist has to name the browser the target distro installs."""
 
-    @classmethod
-    def setUpClass(cls):
-        cls.launcher = (CLASSIC / "SystemAppLauncher.cpp").read_text(
-            encoding="utf-8")
-
     def test_the_browser_entries_include_the_ubuntu_snap_ids(self):
         block = self.launcher[self.launcher.index('{QStringLiteral("Browser"),'):]
         block = block[:block.index("}}")]
@@ -743,6 +754,7 @@ class LauncherAllowlistResolutionTests(HostSourceContract):
     def setUpClass(cls):
         source = (CLASSIC / "SystemAppLauncher.cpp").read_text(encoding="utf-8")
         cls.table = candidate_table(source)
+        cls.source = source
 
     def test_the_table_is_still_the_eight_approved_tiles(self):
         # Exact dock labels only. Trash is a location, not an application.
@@ -862,26 +874,12 @@ class LauncherRefusalReasonTests(HostSourceContract):
             self.source,
             self.source.index(
                 "SystemAppLauncher::Refusal SystemAppLauncher::refusalFor"))
-        # One unconditional way to answer NotInstalled: a label the table does
-        # not name. The loop's answer is conditional, because a desktop file
-        # that exists but that this session does not show is presence -
-        # HiddenEntry - and guessing absence for it is the conflation this arm
-        # exists to end. A failed launch is not a way to answer NotInstalled at
-        # all.
-        self.assertEqual(body.count("return Refusal::NotInstalled;"), 1)
-        self.assertIn(
-            "return sawEntry ? Refusal::HiddenEntry : Refusal::NotInstalled;",
-            body)
-        # Every id is classified by presenceFor(), not by whether GIO happened
-        # to hand back an object: GLib returns NULL for Hidden=true, so a NULL
-        # test cannot tell a hidden entry from a machine with no entry.
-        self.assertIn("switch (presenceFor(id))", body)
-        self.assertIn("case Presence::Hidden:", body)
-        self.assertNotIn("g_desktop_app_info_new", body)
-        # Opt-in is decided before the desktop files are touched, so a
-        # disabled launcher reads nothing and still says "disabled".
-        self.assertLess(body.index("return Refusal::Disabled;"),
-                        body.index("presenceFor(id)"))
+        # The fold is not in this file any more. The body states the facts it can
+        # observe and asks the plan, so it cannot spell the absence arm - or the
+        # hidden one - and cannot answer a second way. A body that grew a
+        # classification back would be the second owner this contract forbids.
+        self.assertIn("decideLaunch(dockName, m_enabled)", body)
+        self.assertNotIn("Refusal::NotInstalled;", body)
         # A build without GIO says so instead of claiming the program is gone.
         self.assertIn("return Refusal::Unsupported;", body[body.index("#else"):])
 
@@ -1242,9 +1240,7 @@ class DockCardQueueTests(HostSourceContract):
             'disclosure->pending() != 1',
             'QStringLiteral("Mail")',
             'QStringLiteral("Terminal")')
-        if not BINARY or not Path(BINARY).is_file():
-            raise unittest.SkipTest(
-                "set CANOPY_CLASSIC_BINARY to the built canopy-classic-spike")
+        require_binary()
         output = run_dock_fixture("--self-test-dock-disclosure-queue")
         self.assertIn("DOCK_DISCLOSURE_QUEUE_PASS", output)
         self.assertIn("DOCK_DISCLOSURE_QUEUE_PASS", output)
@@ -1410,13 +1406,6 @@ class ApprovedDockArrangementTests(HostSourceContract):
     ``ApprovedDockActivationTests`` below.
     """
 
-    @classmethod
-    def setUpClass(cls):
-        cls.qml = main_qml()
-        cls.cpp = main_cpp()
-        cls.launcher = (CLASSIC / "SystemAppLauncher.cpp").read_text(
-            encoding="utf-8")
-
     def test_approved_mode_list_is_the_eight_names(self):
         self.assertEqual(approved_qml_tiles(self.qml), APPROVED_TILES)
 
@@ -1528,37 +1517,60 @@ class ApprovedDockArrangementTests(HostSourceContract):
 
 
 class ApprovedDockActivationTests(HostSourceContract):
-    """Runtime evidence: the approved eight-tile dock, one line per tile."""
+    """Runtime evidence: every offered approved tile, one line per tile.
+
+    The dock draws only candidates this machine can resolve. A tile the
+    launcher withholds is not clicked; it is reported with the launcher's own
+    reason, and the fixture's total says so. Scoring is therefore over the
+    offered tiles, never over the declared eight by absence.
+    """
 
     @classmethod
     def setUpClass(cls):
-        if not BINARY or not Path(BINARY).is_file():
-            raise unittest.SkipTest(
-                "set CANOPY_CLASSIC_BINARY to the built canopy-classic-spike")
+        require_binary()
         cls.output = approved_fixture_output()
         cls.outcomes = dict(activation_lines(cls.output))
 
-    def test_approved_fixture_measures_exactly_eight_tiles(self):
+    def offered(self) -> dict[str, str]:
+        return dict(re.findall(
+            r"^DOCK_ACTIVATION_TILE_OK (\S+) (\S+)$", self.output, re.M))
+
+    def withheld(self) -> dict[str, str]:
+        return dict(re.findall(
+            r"^DOCK_ACTIVATION_TILE_WITHHELD (\S+) (\S+)$", self.output, re.M))
+
+    def test_approved_fixture_accounts_for_every_declared_tile(self):
         self.assertIn("DOCK_ACTIVATION_FIXTURE_PASS", self.output)
         self.assertNotIn("DOCK_ACTIVATION_FIXTURE_FAIL", self.output)
-        self.assertRegex(self.output,
-                         r"DOCK_ACTIVATION_FIXTURE_PASS: one logged outcome "
-                         r"for 8 dock tiles")
+        match = re.search(
+            r"DOCK_ACTIVATION_FIXTURE_PASS: one logged outcome for (\d+) "
+            r"dock tiles \((\d+) withheld with a reason\)", self.output)
+        self.assertIsNotNone(match, self.output)
+        assert match is not None
+        checked, withheld = int(match.group(1)), int(match.group(2))
+        # Trash is not part of the approved composition and is not counted;
+        # every declared approved tile is either clicked or explained.
+        self.assertEqual(checked + withheld, len(APPROVED_TILES))
+        self.assertEqual(checked, len(self.offered()))
+        self.assertEqual(withheld, len(self.withheld()))
         self.assert_text_contains(
             self.output,
             "rc=0",
             "CANOPY_APPROVED_ART_VERIFIED")
 
-    def test_every_approved_tile_is_ok_and_never_skipped(self):
-        ok = dict(re.findall(
-            r"^DOCK_ACTIVATION_TILE_OK (\S+) (\S+)$", self.output, re.M))
+    def test_every_declared_tile_is_clicked_or_withheld_with_a_reason(self):
+        ok = set(self.offered())
+        withheld = self.withheld()
         skipped = set(re.findall(
             r"^DOCK_ACTIVATION_TILE_SKIPPED (\S+)$", self.output, re.M))
-        self.assertEqual(set(ok), set(APPROVED_TILES))
-        self.assertEqual(skipped & set(APPROVED_TILES), set())
+        self.assertEqual(ok | set(withheld), set(APPROVED_TILES))
+        self.assertFalse(ok & set(withheld))
         self.assertEqual(skipped, {"Trash"})
+        for tile, reason in withheld.items():
+            with self.subTest(tile=tile):
+                self.assertIn(reason, {"not-installed", "hidden"})
 
-    def test_each_approved_tile_produces_exactly_one_line(self) -> None:
+    def test_each_offered_tile_produces_exactly_one_line(self) -> None:
         # One click on a tile is one activation line.  Trunk's Files preview
         # relay (#1163) runs its open/close toggle after the tile loop and
         # reports the observed state as its own activation lines
@@ -1567,10 +1579,11 @@ class ApprovedDockActivationTests(HostSourceContract):
         # a second click on the tile, so the per-tile count stops at the last
         # tile outcome the fixture prints.
         last_tile = max(match.end() for match in re.finditer(
-            r"^DOCK_ACTIVATION_TILE_(?:OK|SKIPPED) .*$", self.output, re.M))
+            r"^DOCK_ACTIVATION_TILE_(?:OK|SKIPPED|WITHHELD) .*$",
+            self.output, re.M))
         lines = activation_lines(self.output[:last_tile])
         names = [tile for tile, _ in lines]
-        self.assertEqual(sorted(names), sorted(APPROVED_TILES))
+        self.assertEqual(sorted(names), sorted(self.offered()))
         self.assertEqual(len(names), len(set(names)))
         # The relay still reports one line per state change it observed.
         for state in ("opened", "closed"):
@@ -1578,55 +1591,164 @@ class ApprovedDockActivationTests(HostSourceContract):
                           self.output)
             self.assertIn("DOCK_FILES_PREVIEW_STATE_OK %s" % state, self.output)
 
-    def test_every_approved_tile_has_a_non_empty_outcome(self):
-        for tile in APPROVED_TILES:
+    def test_every_offered_tile_has_a_non_empty_outcome(self):
+        for tile, outcome in self.offered().items():
             with self.subTest(tile=tile):
-                outcome = self.outcomes.get(tile, "")
                 self.assertTrue(outcome)
                 self.assertTrue(outcome in OUTCOME_TOKENS
                                 or outcome.startswith("refused:"))
 
-    def test_mail_refuses_with_its_name_on_screen(self):
-        outcome = self.outcomes["Mail"]
-        self.assertTrue(outcome.startswith("refused:"), outcome)
-        # The fixture fails a refusal whose footer/card text does not contain
-        # the tile name, so TILE_OK is the on-screen proof.
-        self.assertIn("DOCK_ACTIVATION_TILE_OK Mail " + outcome, self.output)
+    def test_calendar_is_offered_only_when_a_calendar_exists(self):
+        """The capability rule's whole point, stated as an if-and-only-if."""
+        withheld = self.withheld()
+        if "Calendar" in withheld:
+            self.assertIn(withheld["Calendar"], {"not-installed", "hidden"})
+            self.assertRegex(
+                self.output,
+                r"^CANOPY_DOCK_TILE_WITHHELD Calendar \S+$")
+        else:
+            self.assertIn("Calendar", self.offered())
+            outcome = self.outcomes["Calendar"]
+            self.assertTrue(outcome in OUTCOME_TOKENS
+                            or outcome.startswith("refused:"))
 
-    def test_calendar_refuses_on_the_dock_status_card(self):
-        outcome = self.outcomes["Calendar"]
-        self.assertTrue(outcome.startswith("refused:"), outcome)
-        self.assertIn("CANOPY_DOCK_DISCLOSURE_SHOWN",
-                      tile_segment(self.output, "Calendar"))
+    def test_offered_named_tiles_refuse_with_their_names_on_screen(self):
+        """TILE_OK is the on-screen proof: the fixture fails a refusal whose
+        footer/card text does not contain the tile name."""
+        for tile in ("Mail", "Music"):
+            if tile not in self.offered():
+                continue
+            outcome = self.outcomes[tile]
+            with self.subTest(tile=tile):
+                self.assertTrue(outcome.startswith("refused:"), outcome)
+                self.assertIn("DOCK_ACTIVATION_TILE_OK %s %s" % (tile, outcome), self.output)
 
-    def test_music_refuses_with_its_name_on_screen(self):
-        outcome = self.outcomes["Music"]
-        self.assertTrue(outcome.startswith("refused:"), outcome)
-        self.assertIn("DOCK_ACTIVATION_TILE_OK Music " + outcome, self.output)
-
-    def test_the_three_uninstalled_names_all_refuse(self):
-        launched = [tile for tile in ("Mail", "Calendar", "Music")
+    def test_the_uninstalled_names_all_refuse(self):
+        candidates = [tile for tile in ("Mail", "Calendar", "Music")
+                      if tile in self.offered()]
+        launched = [tile for tile in candidates
                     if self.outcomes[tile] == "launched"]
-        if launched:
-            self.skipTest("this host can launch: %r" % launched)
-        for tile in ("Mail", "Calendar", "Music"):
+        if not candidates or launched:
+            self.skipTest("offered=%r launched=%r" % (candidates, launched))
+        for tile in candidates:
             with self.subTest(tile=tile):
                 self.assertTrue(self.outcomes[tile].startswith("refused:"))
                 self.assertNotEqual(self.outcomes[tile], "launched")
 
     def test_browser_fallback_opens_the_catalogue_in_approved_mode(self):
-        if self.outcomes["Browser"] != "preview":
-            self.skipTest("this host has a launchable browser")
+        outcome = self.outcomes.get("Browser")
+        if outcome != "preview":
+            self.skipTest("this host launches or withholds Browser: %r" % outcome)
         self.assertIn("CANOPY_BROWSER_DOCK_CATALOGUE_FALLBACK", self.output)
 
     def test_settings_reaches_the_panel_in_approved_mode(self):
+        # Settings is the in-process panel, not a program: it is offered on
+        # every machine.
         self.assertEqual(self.outcomes["Settings"], "panel")
         self.assertIn("CANOPY_SETTINGS_DOCK_PANEL_OPENED", self.output)
 
     def test_terminal_refusal_is_on_the_dock_card_in_approved_mode(self):
-        outcome = self.outcomes["Terminal"]
+        outcome = self.outcomes.get("Terminal", "")
+        if not outcome:
+            self.skipTest("Terminal was withheld on this host")
         if not outcome.startswith("refused:"):
             self.skipTest("this host can launch a terminal")
         self.assertIn("CANOPY_DOCK_DISCLOSURE_SHOWN",
                       tile_segment(self.output, "Terminal"))
 
+
+class DockPopulationPolicyTests(HostSourceContract):
+    """A tile with nothing to lead to is not drawn, and its absence is named.
+
+    Reading only: the compiled proof is the fake-GIO ``capability:tile-offered``
+    case and the guest click round, which reconciles the shell's withheld lines
+    against the tiles the accessibility tree actually shows.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        cls.qml = main_qml()
+        cls.launcher = (CLASSIC / "SystemAppLauncher.cpp").read_text(
+            encoding="utf-8")
+        cls.harness = (ROOT / "tools" / "qa" / "click_acceptance.sh").read_text(
+            encoding="utf-8")
+
+    def test_the_dock_draws_only_the_offered_composition(self):
+        dock = dock_model_block(self.qml)
+        self.assertIn("? root.approvedDockTiles", dock)
+        self.assertIn(": root.previewDockTiles", dock)
+        # The filter is one predicate over the declared candidates, asked of
+        # the dock's own read-only host bridge.
+        self.assertIn("canopyDockPopulation.offered(title) === true", self.qml)
+        self.assertIn('typeof canopyDockPopulation.offered !== "function"',
+                      self.qml)
+        # Main.qml must not hold the launcher surface at all.
+        self.assertNotIn("canopySystemLauncher", self.qml)
+        cpp = main_cpp()
+        self.assertIn("class DockPopulationBridge", cpp)
+        self.assertIn('QStringLiteral("canopyDockPopulation")', cpp)
+        bridge = class_body(cpp, "class DockPopulationBridge")
+        self.assertIn("m_launcher->tileOffered(name)", bridge)
+        self.assertIn("DockRefusalText::launchRefusal(", bridge)
+        for surface in ("Files", "Settings", "Trash"):
+            self.assertIn('QStringLiteral("%s")' % surface, bridge)
+
+    def test_tile_offered_is_false_only_when_nothing_resolves(self):
+        body = class_body(
+            self.launcher,
+            "bool SystemAppLauncher::tileOffered(const QString &dockName) const")
+        # Opt-in and no-registry answers are not absence.
+        self.assertIn("if (!m_enabled)", body)
+        self.assertIn("return true;", body[body.index("if (!m_enabled)"):])
+        # Offered exactly when the plan names something to start: one answer,
+        # gathered from both channels by the one gather its click uses.
+        self.assertIn("decideLaunch(dockName, m_enabled)", body)
+        # The GIO-less build never hides a tile.
+        self.assertIn("return true;", body[body.index("#else"):])
+
+    def test_a_withheld_tile_keeps_its_reason_reachable(self):
+        self.assertIn('objectName: "canopyDockWithheldAffordance"', self.qml)
+        self.assertIn("visible: root.withheldTiles.length > 0", self.qml)
+        self.assertIn("function tileRefusalSentence(name)", self.qml)
+        # The wording is the one truth table's, not a second copy in QML.
+        self.assertIn("canopyDockPopulation.withheldSentence(name)", self.qml)
+        # No second wording: the bridge is registered before Main.qml loads
+        # (main.cpp), and a withheld tile exists only when it answered, so
+        # the former QML literal was unreachable. One owner only.
+        self.assertNotIn("has no destination on this system", self.qml)
+        self.assertIn('objectName: "canopyDockWithheldPopup"', self.qml)
+
+    def test_the_withheld_capsule_shows_focus_with_a_visible_token(self):
+        """A capsule a keyboard user can land on must show that it is focused.
+
+        Measured at b4f16a9f in a real QQmlEngine offscreen at 1920x1080: Tab
+        reaches canopyDockWithheldAffordance, but its only focus cue was the
+        surface edge token #e1faffff, widened from 1px to 2px - 1.30:1 against
+        the capsule fill #c1deed (the dock tile's focus ring measures 4.03:1
+        on the same surface). The focused branch now takes the token
+        DockTile.qml already uses for the same job; this gate reads both files
+        so the capsule cannot drift back to a focus-blind border.
+        """
+        capsule = element_block(self.qml, "canopyDockWithheldAffordance")
+        tile = (CLASSIC / "DockTile.qml").read_text(encoding="utf-8")
+        # The focus state is bound, not decorative: the colour follows
+        # activeFocus instead of being constant in both states.
+        self.assertIn("border.color: dockWithheldAffordance.activeFocus",
+                      capsule)
+        for token in ('"#496b82"', '"#aac9f2ff"'):
+            with self.subTest(token=token):
+                self.assertIn(token, capsule)
+                # The same approved/dark pair the dock tiles use, so the two
+                # control classes cannot grow two different focus colours.
+                self.assertIn(token, tile)
+
+    def test_the_shell_states_each_withheld_tile_in_its_log(self):
+        cpp = main_cpp()
+        self.assertIn("CANOPY_DOCK_TILE_WITHHELD", cpp)
+        self.assertIn("CANOPY_DOCK_TILES_OFFERED", cpp)
+        # The harness accepts a missing declared tile only when that line names
+        # it, and the verdict scores offered tiles separately from withheld.
+        self.assertIn("CANOPY_DOCK_TILE_WITHHELD", self.harness)
+        self.assertIn("withheld_tile_not_declared", self.harness)
+        self.assertIn('verdict="PASS offered=$rows pass=$pass fail=0 withheld=$withheld_count"',
+                      self.harness)

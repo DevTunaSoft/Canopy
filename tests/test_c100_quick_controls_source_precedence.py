@@ -97,16 +97,6 @@ V1_ONLY_REASONS = frozenset(V1_ONLY_REASON_STATES)
 V1_REASON_STATES = MappingProxyType({**REASON_STATES, **V1_ONLY_REASON_STATES})
 
 
-def _only_state(reason):
-    states = REASON_STATES[reason]
-    assert len(states) == 1
-    return next(iter(states))
-
-
-# A reason names exactly one state; a document carries the scalar token.
-REASON_STATE = MappingProxyType({reason: _only_state(reason)
-                                 for reason in REASON_STATES})
-
 # The factual keys a total document carries for every domain, present or not.
 # An absent fact is null; a key is never omitted.
 FACT_KEYS = MappingProxyType({

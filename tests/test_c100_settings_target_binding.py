@@ -57,7 +57,7 @@ FROZEN_TEST = ROOT / "tests" / "test_classic_dock_frozen.py"
 NODE = shutil.which("node")
 
 #: The dock block's reviewed fingerprint, owned by test_classic_dock_frozen.py.
-DOCK_FNV64 = 0x4AC162B6D0FD5D40
+DOCK_FNV64 = 0x0B71A2849892DDCF
 
 #: The panel functions that decide where an action goes, in dependency order.
 PANEL_FUNCTIONS = (

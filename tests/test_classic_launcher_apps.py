@@ -596,26 +596,29 @@ class ClassicLauncherAppsTests(unittest.TestCase):
         self.assertEqual(entries, {})
 
     # ---- the four exclusion keys -------------------------------------
-    def test_hidden_entry_is_skipped(self):
-        write_entry(self.apps, "hidden.desktop",
-                    desktop_text(title="Hidden", extra=["Hidden=true"]))
-        write_entry(self.apps, "visible.desktop", desktop_text(title="Visible"))
-        entries, _, _, _, _ = self.run_backend("discover", [self.apps])
-        self.assertEqual(list(entries), ["visible.desktop"])
+    # One row per former sibling method: the label is that method's name, and
+    # the pair is that method's own entry key and extra desktop line. Each row
+    # writes the hostile entry beside a visible one and demands only the visible
+    # one survives discovery.
+    SKIPPED_ENTRY_ROWS = (
+        # label, entry file name, title, extra lines
+        ('test_hidden_entry_is_skipped', "hidden.desktop", "Hidden",
+         ["Hidden=true"]),
+        ('test_nodisplay_entry_is_skipped', "nodisplay.desktop", "NoDisplay",
+         ["NoDisplay=true"]),
+        ('test_terminal_entry_is_skipped', "terminal.desktop", "Terminal",
+         ["Terminal=true"]),
+    )
 
-    def test_nodisplay_entry_is_skipped(self):
-        write_entry(self.apps, "nodisplay.desktop",
-                    desktop_text(title="NoDisplay", extra=["NoDisplay=true"]))
-        write_entry(self.apps, "visible.desktop", desktop_text(title="Visible"))
-        entries, _, _, _, _ = self.run_backend("discover", [self.apps])
-        self.assertEqual(list(entries), ["visible.desktop"])
-
-    def test_terminal_entry_is_skipped(self):
-        write_entry(self.apps, "terminal.desktop",
-                    desktop_text(title="Terminal", extra=["Terminal=true"]))
-        write_entry(self.apps, "visible.desktop", desktop_text(title="Visible"))
-        entries, _, _, _, _ = self.run_backend("discover", [self.apps])
-        self.assertEqual(list(entries), ["visible.desktop"])
+    def test_entries_that_must_be_skipped_are_skipped(self):
+        for label, name, title, extra in self.SKIPPED_ENTRY_ROWS:
+            with self.subTest(label):
+                write_entry(self.apps, name,
+                            desktop_text(title=title, extra=extra))
+                write_entry(self.apps, "visible.desktop",
+                            desktop_text(title="Visible"))
+                entries, _, _, _, _ = self.run_backend("discover", [self.apps])
+                self.assertEqual(list(entries), ["visible.desktop"])
 
     def test_missing_name_or_exec_is_skipped(self):
         write_entry(self.apps, "no-name.desktop",

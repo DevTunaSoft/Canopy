@@ -6,7 +6,6 @@ a live desktop notification. Run:
 
     python -m unittest tests.test_c100_notification_delivery_lifecycle -v
 """
-import ast
 import json
 import unittest
 from dataclasses import FrozenInstanceError
@@ -33,6 +32,7 @@ from canopy_features.notifications.host_snapshot_producer import (
     HostSnapshot,
     HostSnapshotProducer,
 )
+from tools.qa.import_surface import imported_roots, source_of
 
 MODULE_PATH = (Path(__file__).resolve().parents[1] /
                "canopy_features" / "notifications" / "delivery_lifecycle.py")
@@ -263,16 +263,10 @@ class LifecycleTests(unittest.TestCase):
 
 class SourceIntegrityTests(unittest.TestCase):
     def test_no_transport_or_execution_imports(self):
-        tree = ast.parse(MODULE_PATH.read_text(encoding="utf-8"))
-        forbidden = {"os", "sys", "socket", "subprocess", "threading", "time",
-                     "pathlib", "shutil", "tempfile", "asyncio", "dbus", "gi"}
-        imported = set()
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Import):
-                imported.update(alias.name.split(".")[0] for alias in node.names)
-            elif isinstance(node, ast.ImportFrom) and node.module:
-                imported.add(node.module.split(".")[0])
-        self.assertFalse(imported & forbidden)
+        imported = imported_roots(source_of(MODULE_PATH))
+        self.assertFalse(imported & {
+            "os", "sys", "socket", "subprocess", "threading", "time", "pathlib",
+            "shutil", "tempfile", "asyncio", "dbus", "gi"})
         self.assertTrue({"collections", "dataclasses"} <= imported)
 
     def test_no_new_topic_or_side_effect_literals(self):

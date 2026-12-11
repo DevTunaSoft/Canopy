@@ -1,0 +1,7 @@
+CAPABILITY_REGISTRY gio=1 rust=0 label=Calendar
+CAPABILITY_REGISTRY approved=org.gnome.Calendar.desktop,org.gnome.Evolution.desktop
+CAPABILITY_REGISTRY capabilityIds=org.kde.korganizer.desktop
+CAPABILITY_REGISTRY refusal token=available code=0 canLaunch=1 tileOffered=1 sentence="Calendar could not be launched"
+CANOPY_APP_LAUNCH_REQUESTED: "Calendar"
+CAPABILITY_REGISTRY launch requested=1
+CAPABILITY_REGISTRY windowToken korganizer -> Calendar

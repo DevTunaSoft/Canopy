@@ -76,6 +76,15 @@ void g_list_free_full(GList *list, GDestroyNotify free_func);
 char *g_strdup(const char *str);
 void g_free(void *mem);
 
+/* The capability surface: what the desktop registry itself answers for a
+ * content type. The fake registry is scripted per case and every query is
+ * logged, so a case can prove the lookup happened -- or never happened. */
+GAppInfo *g_app_info_get_default_for_type(const char *content_type,
+                                          gboolean must_support_uris);
+GList *g_app_info_get_all_for_type(const char *content_type);
+const char *g_app_info_get_id(GAppInfo *appinfo);
+const char *g_app_info_get_executable(GAppInfo *appinfo);
+
 #ifdef __cplusplus
 }
 #endif

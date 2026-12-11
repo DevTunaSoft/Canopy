@@ -1,0 +1,4 @@
+CAPABILITY_REGISTRY gio=1 rust=0 label=Calendar
+CAPABILITY_REGISTRY approved=org.gnome.Calendar.desktop,org.gnome.Evolution.desktop
+CAPABILITY_REGISTRY capabilityIds=-
+CAPABILITY_REGISTRY refusal token=not-installed code=1 canLaunch=0 tileOffered=0 sentence="Calendar is not installed on this system"

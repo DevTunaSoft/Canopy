@@ -2,7 +2,8 @@
 # Bounded, deterministic fake-GIO fixture runner for Canopy Classic.
 # Reads production sources from a git object only (default HEAD), verifies
 # their exact SHA-256, builds two Qt6::Core binaries against a fake GIO shim,
-# and gates on 12 mapping/refusal cases + 1 no-GIO refusal case.
+# and gates on a 12-case core group, a 4-case capability group and 1 no-GIO
+# refusal case, each group writing its own log.
 #
 # No GLib/GIO dev package, desktop database, real launch or X server is used.
 # No tracked repository file is written: exports and logs live under OUTPUT_DIR.
@@ -57,6 +58,29 @@ if [ ! -f "$SRC/SafeUriOpen.h" ] && grep -q 'SafeUriOpen.h' "$SRC/SystemAppLaunc
   echo "FAIL: SystemAppLauncher.cpp includes SafeUriOpen.h but $TIP does not provide it" >&2
   exit 1
 fi
+# The refusal boundary is optional per TIP for the same reason: the PR head has
+# it, the integration base predates it. Exported as a unit because
+# DockLaunchRefusal.cpp includes the mirror header, and hashed for the record
+# only -- the pin file stays the two launcher sources, because a boundary file
+# moves whenever the rule does.
+if git -C "$REPO" cat-file -e "$TIP:prototype/classic/DockLaunchRefusal.cpp" 2>/dev/null; then
+  for f in DockLaunchRefusal.cpp DockLaunchRefusal.h \
+           SystemAppLauncherRefusalMirror.cpp SystemAppLauncherRefusalMirror.h \
+           DockRefusalText.cpp DockRefusalText.h; do
+    git -C "$REPO" show "$TIP:prototype/classic/$f" > "$SRC/$f"
+  done
+  (cd "$SRC" && sha256sum DockLaunchRefusal.cpp DockLaunchRefusal.h \
+     SystemAppLauncherRefusalMirror.cpp SystemAppLauncherRefusalMirror.h \
+     DockRefusalText.cpp DockRefusalText.h) \
+    | tee "$OUTPUT_DIR/source-sha256-refusal.txt"
+else
+  echo "DockLaunchRefusal: not present at $TIP (launcher must fold its own rule)" \
+    | tee "$OUTPUT_DIR/source-sha256-refusal.txt"
+fi
+if [ ! -f "$SRC/DockLaunchRefusal.h" ] && grep -q 'DockLaunchRefusal.h' "$SRC/SystemAppLauncher.cpp"; then
+  echo "FAIL: SystemAppLauncher.cpp includes DockLaunchRefusal.h but $TIP does not provide it" >&2
+  exit 1
+fi
 (cd "$SRC" && sha256sum SystemAppLauncher.cpp SystemAppLauncher.h) \
   | tee "$OUTPUT_DIR/source-sha256-check.txt"
 PIN_OK=1
@@ -97,16 +121,24 @@ cmake -S "$FIXTURE_NATIVE" -B "$BUILD_NATIVE" -G Ninja \
 echo "STAGE 3: build fake-GIO library, mapped-launch binary, no-GIO binary"
 cmake --build "$BUILD_NATIVE" --parallel 2 2>&1 | tee "$OUTPUT_DIR/build.log"
 
-echo "STAGE 4: run target-mapping and refusal cases"
+echo "STAGE 4: run target-mapping, capability and refusal case groups"
 LOG="$OUTPUT_DIR/fake-gio.log"
 LOG_NATIVE="$(to_native "$LOG")"
-"$BUILD_NATIVE/gio_fixture${EXE_SUFFIX}" "$LOG_NATIVE" 2>&1 \
+# One binary, two argv groups. Every case truncates the shared call log, so the
+# capability group runs FIRST and the core group's last case
+# (launch-failure-no-fallback) is what fake-gio-call-log.txt still holds.
+"$BUILD_NATIVE/gio_fixture${EXE_SUFFIX}" "$LOG_NATIVE" capability 2>&1 \
+  | tee "$OUTPUT_DIR/gio-capability.log"
+"$BUILD_NATIVE/gio_fixture${EXE_SUFFIX}" "$LOG_NATIVE" core 2>&1 \
   | tee "$OUTPUT_DIR/gio-fixture.log"
 "$BUILD_NATIVE/gio_fixture_fallback${EXE_SUFFIX}" "$LOG_NATIVE" 2>&1 \
   | tee "$OUTPUT_DIR/gio-fallback.log"
 
 echo "STAGE 5: verify all case summaries"
+# Twelve core cases stay twelve because they are twelve; the capability group
+# reports its own count in its own log.
 grep -q 'SUMMARY: cases=12 result=ALL_PASS' "$OUTPUT_DIR/gio-fixture.log"
+grep -q 'SUMMARY: cases=4 result=ALL_PASS' "$OUTPUT_DIR/gio-capability.log"
 grep -q 'SUMMARY: cases=1 result=ALL_PASS' "$OUTPUT_DIR/gio-fallback.log"
 cp "$LOG" "$OUTPUT_DIR/fake-gio-call-log.txt"
 
@@ -117,4 +149,4 @@ fi
 
 echo "CLASSIFICATION: SYNTHETIC fake GIO shim; no real GLib/GIO, no desktop database"
 echo "NOT_MINT: no Linux Mint guest, real desktop session or application launch here"
-echo "GIO_LAUNCH_FIXTURE_PASS: 6 dock mappings, 1 fallback order, 5 GIO refusals, 1 no-GIO refusal"
+echo "GIO_LAUNCH_FIXTURE_PASS: 12 core cases (6 dock mappings, 1 fallback order, 5 GIO refusals), 4 capability cases, 1 no-GIO refusal"

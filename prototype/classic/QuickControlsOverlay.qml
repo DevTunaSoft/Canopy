@@ -1539,14 +1539,6 @@ FocusScope {
                                 Accessible.name: text
                                 Accessible.description: quickControls.disclosureFor(modelData)
                                 onClicked: quickControls.requestControl(modelData)
-                                Keys.onTabPressed: function(event) {
-                                    quickControls.focusCycleNext()
-                                    event.accepted = true
-                                }
-                                Keys.onBacktabPressed: function(event) {
-                                    quickControls.focusCyclePrevious()
-                                    event.accepted = true
-                                }
                                 background: Rectangle {
                                     radius: 8
                                     color: controlButton.enabled

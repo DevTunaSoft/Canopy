@@ -40,6 +40,11 @@ from tests.qml_source_support import (
     function_block,
     normalized)
 
+from tests.subtest_tables_support import (
+    require_each,
+    forbid_each,
+)
+
 OVERLAY = ROOT / "prototype" / "classic" / "NotificationCenter.qml"
 
 ROW = "canopyNotificationRow"
@@ -47,20 +52,6 @@ DISMISS = "canopyNotificationDismissButton"
 ROW_RING = "canopyNotificationRowFocusRing"
 DISMISS_RING = "canopyNotificationDismissFocusRing"
 CLOSE = "canopyNotificationCloseButton"
-
-
-def require_each(case, container, needles):
-    """Assert every needle appears in ``container`` (one subTest row each)."""
-    for needle in needles:
-        with case.subTest(needle=needle):
-            case.assertIn(needle, container)
-
-
-def forbid_each(case, container, needles):
-    """Assert no needle appears in ``container`` (one subTest row each)."""
-    for needle in needles:
-        with case.subTest(needle=needle):
-            case.assertNotIn(needle, container)
 
 
 class NotificationKeyboardSources(unittest.TestCase):
@@ -108,9 +99,9 @@ class TabOrderTests(NotificationKeyboardSources):
 
     def test_tab_and_backtab_cycle_through_the_panel(self):
         self.assertEqual(
-            self.code.count("Keys.onTabPressed: function(event) {"), 3)
+            self.code.count("Keys.onTabPressed: function(event) {"), 4)
         self.assertEqual(
-            self.code.count("Keys.onBacktabPressed: function(event) {"), 3)
+            self.code.count("Keys.onBacktabPressed: function(event) {"), 4)
         for match in re.finditer(
                 r"Keys\.onTabPressed:\s*function\s*\(event\)\s*\{(.*?)\}",
                 self.code, re.DOTALL):
@@ -123,9 +114,13 @@ class TabOrderTests(NotificationKeyboardSources):
             self.assertIn("event.accepted = true", match.group(1))
 
     def test_no_row_or_dismiss_action_swallows_tab(self):
-        for block in (self.row, self.dismiss):
-            self.assertNotIn("Keys.onTabPressed", block)
-            self.assertNotIn("Keys.onBacktabPressed", block)
+        # The row traps Tab/Shift+Tab *forwards* to the panel cycle, which is
+        # what keeps the walk inside the panel in both directions; it must not
+        # swallow the key without calling the cycle and accepting.
+        self.assertIn("notificationCenter.focusCycleNext()", self.row)
+        self.assertIn("notificationCenter.focusCyclePrevious()", self.row)
+        self.assertNotIn("Keys.onTabPressed", self.dismiss)
+        self.assertNotIn("Keys.onBacktabPressed", self.dismiss)
 
     def test_the_cycle_wraps_in_both_directions(self):
         cycle = self.body("focusCycle")

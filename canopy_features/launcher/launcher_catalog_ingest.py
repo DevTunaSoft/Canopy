@@ -16,6 +16,7 @@ import unicodedata
 from typing import Tuple
 
 from canopy_features.apps.launch_argv import DESKTOP_ID
+from canopy_features.launcher.app_search_casefold import fold
 from canopy_features.launcher.desktop_entry_parser import DesktopEntry
 
 MAX_ENTRIES = 1024
@@ -177,7 +178,9 @@ def compose_launcher_catalog(entries, *, max_entries=MAX_ENTRIES):
             duplicate_id_count += 1
             continue
         seen_ids.add(app_id)
-        folded = record.name.casefold()
+        # The same 1:1 fold the matcher uses: 'Straße' and 'strasse' are
+        # different titles here, exactly as they are to Qt's toCaseFolded().
+        folded = fold(record.name)
         if folded in seen_titles:
             duplicate_title_count += 1
         else:

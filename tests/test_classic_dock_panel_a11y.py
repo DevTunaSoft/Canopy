@@ -82,12 +82,21 @@ def dock_block(source: str) -> str:
     return source[source.index(DOCK_START):]
 
 
-def model_titles(dock: str) -> tuple[list[str], list[str]]:
-    lists = re.findall(
-        r"model:\s*canopyApprovedMode\s*\?\s*\[(.*?)\]\s*:\s*\[(.*?)\]", dock, re.S)
-    if len(lists) != 1:
-        raise AssertionError("dock model lists found %d times" % len(lists))
-    return TITLE_RE.findall(lists[0][0]), TITLE_RE.findall(lists[0][1])
+def model_titles(source: str) -> tuple[list[str], list[str]]:
+    """The declared candidate compositions, approved and preview.
+
+    Read from the properties above the dock block, because the dock draws the
+    filtered composition (``root.approvedDockTiles``) and the candidates are
+    what the accessibility parity check enumerates.
+    """
+    source = source.replace("\r\n", "\n")
+
+    def declared(name: str) -> list[str]:
+        marker = "readonly property var %s: [" % name
+        start = source.index(marker)
+        return TITLE_RE.findall(source[start:source.index("\n    ]", start)])
+
+    return declared("approvedDockCandidates"), declared("previewDockCandidates")
 
 
 def delegate_block(dock: str) -> str:
@@ -175,7 +184,7 @@ def check_role(block: str, where: str, fallback_source: str | None = None) -> st
 def check_tiles(main_text: str, tile_text: str) -> list[dict]:
     """Every tile's name, from the same value its label comes from."""
     dock = dock_block(main_text)
-    approved, fallback = model_titles(dock)
+    approved, fallback = model_titles(main_text)
     if tuple(approved) != APPROVED_TITLES:
         raise AssertionError("approved dock tiles changed: %r" % (approved,))
     if tuple(fallback) != FALLBACK_TITLES:
@@ -318,8 +327,8 @@ class DockTileAccessibilityTests(unittest.TestCase):
         check_dock_keyboard(gate.STEPS, names, dock_block(self.main))
 
     def test_negative_control_constant_name_fails(self):
-        hostile = self.tile.replace('Accessible.name: iconName + " preview"',
-                                    'Accessible.name: "Files preview"', 1)
+        hostile = self.tile.replace("Accessible.name: iconName\n",
+                                    'Accessible.name: "Files"\n', 1)
         self.assertNotEqual(hostile, self.tile)
         with self.assertRaises(AssertionError):
             check_tiles(self.main, hostile)
@@ -348,7 +357,7 @@ class DockTileAccessibilityTests(unittest.TestCase):
     def test_negative_control_gate_name_drift_fails(self):
         names = {tile["title"]: tile["name"] for tile in self.tiles}
         hostile = tuple(
-            (step_id, key, dict(detail, accessible_name="Files"))
+            (step_id, key, dict(detail, accessible_name="Files preview"))
             if step_id == "dock_tab_focus" else (step_id, key, detail)
             for step_id, key, detail in gate.STEPS)
         with self.assertRaises(AssertionError):

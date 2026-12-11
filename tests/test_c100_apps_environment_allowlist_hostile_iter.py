@@ -13,6 +13,8 @@ from canopy_features.apps.environment_allowlist import (
     build_environment,
 )
 
+from tests.hostile_values_support import ExplodingNameIterator
+
 
 class ExplodingNameIterable:
     """Finite allowlist that yields one name, then fails while being read."""
@@ -25,24 +27,6 @@ class ExplodingNameIterable:
         yield "PATH"
         self.consumed += 1
         raise self.exc
-
-
-class ExplodingNameIterator:
-    """Finite iterator that raises on the read after a wrong-type name."""
-
-    def __init__(self):
-        self.consumed = 0
-
-    def __iter__(self):
-        return self
-
-    def __next__(self):
-        self.consumed += 1
-        if self.consumed == 1:
-            return "PATH"
-        if self.consumed == 2:
-            return 42  # wrong-type name
-        raise RuntimeError("hostile iterator")
 
 
 class HostileAllowlistNameTests(unittest.TestCase):

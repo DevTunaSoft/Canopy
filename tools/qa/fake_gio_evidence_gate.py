@@ -1,9 +1,14 @@
 """Deterministic evidence gate for the synthetic fake-GIO launch fixture.
 
 Reads the logs produced by tools/qa/fake_gio_launch_fixture/run_fixture.sh and
-fails closed unless all twelve cases, the six desktop-ID mappings, the four
-GIO refusal paths, the no-GIO refusal and the unmodified production source
-hashes are exactly as contracted. The emitted JSON is explicitly labelled
+fails closed unless every case of every group -- the eleven-case core group,
+the four capability cases, the no-GIO refusal -- plus the six desktop-ID
+mappings, the four GIO refusal paths and the unmodified production source
+hashes are exactly as contracted. The core group's eleven cases are the eleven
+cases that existed before the capability work, and the gate reads them from
+their own log against their own count: the group boundary is enforced, never
+recounted. Each group has its own summary line, so no run can report eleven
+cases while it also ran four more. The emitted JSON is explicitly labelled
 SYNTHETIC / not Mint; it is not real-GIO, desktop, visual or screen-reader
 evidence.
 """
@@ -42,24 +47,33 @@ SOURCE_SHA256 = {
     # move, but the fixture must be re-run at this PR's tip before its logs are
     # cited again; the digest proves bytes, not that the run happened.
     #
+    # Refreshed for the one-owner move: the refusal decision left this file.
+    # refusalFor()/tileOffered() now gather the facts into a canopy::launch::Sheet
+    # and ask Rust (or the mirror in a build without the capsule); the GIO calls,
+    # the allowlist and the launch paths did not move. The fixture must be re-run
+    # at this tip before its logs are cited again -- these bytes are not the bytes
+    # its previous logs were produced from.
     # Refreshed for the hidden-entry arm: refusalFor() remembers that an entry
     # resolved and answers Refusal::HiddenEntry instead of folding it into
-    # NotInstalled. The GIO call sequence is unchanged (one new / should_show
-    # per id, in the same order), so the eleven case assertions and their call
-    # counts still describe the binary the fixture builds; the bytes moved, and
-    # both copies of this pin move with them.
+    # NotInstalled. Refreshed again for the capability fallback: a tile probes
+    # its approved ids first and consults the desktop registry only when none
+    # of them is usable, so the six mapping cases and their call counts are
+    # unchanged and three new cases describe the fallback. Both copies of this
+    # pin move with the bytes.
     "SystemAppLauncher.cpp": (
-        "8e3a0dd2d6a5341d0445f4dfd8cabd97c6fb7f93d605692f2109f58ceb872f9d"
+        "de12a9b957137ca17dffa9a38a6c187131c48647b325fb9ec0e7755acfc38e47"
     ),
     # The header gained one inline Q_INVOKABLE delegate (refusal(name) ->
     # refusalToken(refusalFor(name))) so QML can read the launcher's own answer
     # instead of guessing from canLaunch(), and later moved candidatesFor() to
-    # the public section for the opt-in table probe. No entry point changed
+    # the public section for the opt-in table probe. It now also declares
+    # tileOffered(), the dock's population probe: false only when no approved
+    # id and no capability candidate resolves here. No entry point changed
     # meaning and no inline body changed: SystemAppLauncher.cpp's decision
     # path still matches the hash above, so the fixture's launch path is the
     # source it proved.
     "SystemAppLauncher.h": (
-        "356eab533dd7b3673bb995b55da9c6341c375a7848a2478452baf35014c0c7ba"
+        "5fa9d8e0be5ca07132b366ac2e569608eaf420e6d7ead53501eac670317f9b29"
     ),
 }
 
@@ -96,15 +110,35 @@ EXPECTED_REFUSAL_DETAILS = {
     "refusal:opt-in-disabled": "gio_calls=0",
     "refusal:unknown-action": "gio_calls=0 message=1",
     "refusal:unavailable": "can=0 launch=0 new_calls=12",
+    "capability:fixed-ids-win": "can=1 launch=1 capability_queries=0",
+    "capability:resolves-the-image-calendar":
+        "can=1 launch=1 id=org.kde.korganizer.desktop attributed=Calendar "
+        "table_first=1",
+    "refusal:capability-rejects-a-mail-client":
+        "can=0 launch=0 launch_calls=0 asked=1",
+    "capability:tile-offered":
+        "calendar_present=1 mail_only=0 disabled=1",
     "refusal:launch-failure-no-fallback": "can=1 launch=0 launch_calls=1",
     "refusal:no-gio-fallback-build": "7 labels x (canLaunch,launch) all false",
 }
 
-FIXTURE_CASE_NAMES = list(EXPECTED_MAPPING_CALLS) + [
+CORE_CASE_NAMES = list(EXPECTED_MAPPING_CALLS) + [
     "refusal:opt-in-disabled",
     "refusal:unknown-action",
     "refusal:unavailable",
     "refusal:launch-failure-no-fallback",
+]
+# The capability cases run in their own argv group and their own log. Keeping
+# the two sets apart is what lets the core group stay the eleven cases it is:
+# this gate reads gio-fixture.log against CORE_CASE_NAMES and
+# gio-capability.log against CAPABILITY_CASE_NAMES, so a case that moves
+# between groups -- or a group that silently drops one -- is a mismatch, not a
+# number someone adjusted.
+CAPABILITY_CASE_NAMES = [
+    "capability:fixed-ids-win",
+    "capability:resolves-the-image-calendar",
+    "refusal:capability-rejects-a-mail-client",
+    "capability:tile-offered",
 ]
 FALLBACK_CASE_NAMES = ["refusal:no-gio-fallback-build"]
 
@@ -207,12 +241,18 @@ def assess(log_dir: Path, verify_sources: bool = True) -> dict:
     if not isinstance(log_dir, Path):
         raise FakeGioEvidenceError("log_dir must be a pathlib.Path")
     fixture_text = _read_text(log_dir / "gio-fixture.log", "gio-fixture.log")
+    capability_text = _read_text(log_dir / "gio-capability.log",
+                                "gio-capability.log")
     fallback_text = _read_text(log_dir / "gio-fallback.log", "gio-fallback.log")
     call_text = _read_text(log_dir / "fake-gio-call-log.txt", "call log")
 
     fixture_cases = _parse_report(
-        fixture_text, FIXTURE_CASE_NAMES,
+        fixture_text, CORE_CASE_NAMES,
         "SUMMARY: cases=11 result=ALL_PASS", "gio-fixture.log",
+    )
+    capability_cases = _parse_report(
+        capability_text, CAPABILITY_CASE_NAMES,
+        "SUMMARY: cases=4 result=ALL_PASS", "gio-capability.log",
     )
     fallback_cases = _parse_report(
         fallback_text, FALLBACK_CASE_NAMES,
@@ -224,7 +264,8 @@ def assess(log_dir: Path, verify_sources: bool = True) -> dict:
         mapping[name] = _check_mapping_calls(name, fixture_cases[name])
     refusals: Dict[str, str] = {}
     for name, expected in EXPECTED_REFUSAL_DETAILS.items():
-        source = fallback_cases if name in FALLBACK_CASE_NAMES else fixture_cases
+        source = fallback_cases if name in FALLBACK_CASE_NAMES else (
+            capability_cases if name in CAPABILITY_CASE_NAMES else fixture_cases)
         if source[name] != expected:
             raise FakeGioEvidenceError(
                 f"{name}: expected detail {expected!r}, got {source[name]!r}"
@@ -247,6 +288,7 @@ def assess(log_dir: Path, verify_sources: bool = True) -> dict:
         name: _sha256_bytes(path.read_bytes())
         for name, path in (
             ("gio-fixture.log", log_dir / "gio-fixture.log"),
+            ("gio-capability.log", log_dir / "gio-capability.log"),
             ("gio-fallback.log", log_dir / "gio-fallback.log"),
             ("fake-gio-call-log.txt", log_dir / "fake-gio-call-log.txt"),
         )
@@ -262,7 +304,13 @@ def assess(log_dir: Path, verify_sources: bool = True) -> dict:
         "visual_approval": False,
         "screen_reader": "NOT_RUN",
         "source_sha256": sources,
-        "case_count": len(fixture_cases) + len(fallback_cases),
+        "case_count": len(fixture_cases) + len(capability_cases)
+        + len(fallback_cases),
+        "case_groups": {
+            "core": len(fixture_cases),
+            "capability": len(capability_cases),
+            "no_gio_fallback": len(fallback_cases),
+        },
         "mapping": mapping,
         "refusals": refusals,
         "final_call_log": actual_calls,

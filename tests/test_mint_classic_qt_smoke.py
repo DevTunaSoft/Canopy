@@ -104,6 +104,18 @@ class MintQtSmokeTests(unittest.TestCase):
         self.ready = {"status": "READY_FOR_TESTS", "mint_identified": True}
         self.source_sha = "a" * 40
         self.out = self.root / "qt-evidence"
+        self._outputs = 0
+
+    def fresh_output_dir(self):
+        """A never-before-used output path under the fixture root.
+
+        `unittest` gave each former sibling method its own `setUp` and so its
+        own `self.out`; `run_mint_smoke` refuses an output directory that
+        already exists, so a table row that reuses `self.out` fails on the
+        second row. Each row asks for a path nothing has written to yet.
+        """
+        self._outputs += 1
+        return self.root / "qt-evidence-{}".format(self._outputs)
 
     def run_smoke(self, **kwargs):
         if os.name == "nt" or not os.access(self.binary, os.X_OK):
@@ -165,46 +177,38 @@ class MintQtSmokeTests(unittest.TestCase):
         self.assertEqual(report["qt_smoke"], "FAIL")
         self.assertEqual([r["status"] for r in report["tests"]], ["FAIL"] * 3)
 
-    def test_corrupted_png_is_not_a_pass(self):
-        with patch.dict(os.environ, {"CANOPY_FAKE_QT_MODE": "bad_png"}):
-            report = self.run_smoke()
-        self.assertEqual(report["qt_smoke"], "FAIL")
+    # One row per former sibling method; the label is that method's name.
+    CORRUPTED_PNG_ROWS_CASES = (
+        # label, v0, v1, expected, v3
+        ('test_corrupted_png_is_not_a_pass', 'CANOPY_FAKE_QT_MODE', 'bad_png', 'FAIL', 'qt_smoke'),
+        ('test_isolated_pixel_does_not_count_as_screenshot_variation', 'CANOPY_FAKE_QT_MODE', 'single_pixel', 'FAIL', 'qt_smoke'),
+        ('test_invisible_transparent_rgb_differences_do_not_count', 'CANOPY_FAKE_QT_MODE', 'transparent_variation', 'FAIL', 'qt_smoke'),
+        ('test_corrupt_idat_stream_is_not_a_pass', 'CANOPY_FAKE_QT_MODE', 'corrupt_idat', 'FAIL', 'qt_smoke'),
+        ('test_missing_png_chunks_are_not_a_pass', 'CANOPY_FAKE_QT_MODE', 'missing_chunks', 'FAIL', 'qt_smoke'),
+        ('test_missing_actual_qt_marker_is_a_failure', 'CANOPY_FAKE_QT_MODE', 'missing_marker', 'FAIL', 'qt_smoke'),
+    )
 
-    def test_blank_but_structurally_valid_png_is_not_a_pass(self):
-        with patch.dict(os.environ, {"CANOPY_FAKE_QT_MODE": "blank"}):
-            report = self.run_smoke()
-        self.assertEqual(report["qt_smoke"], "FAIL")
-        self.assertEqual([row["screenshot_sha256"] for row in report["tests"]],
-                         [None] * 3)
+    def test_corrupted_png_rows(self):
+        for label, v0, v1, expected, v3 in self.CORRUPTED_PNG_ROWS_CASES:
+            with self.subTest(label):
+                with patch.dict(os.environ, {v0: v1}):
+                    report = self.run_smoke(out=self.fresh_output_dir())
+                self.assertEqual(report[v3], expected)
 
-    def test_isolated_pixel_does_not_count_as_screenshot_variation(self):
-        with patch.dict(os.environ, {"CANOPY_FAKE_QT_MODE": "single_pixel"}):
-            report = self.run_smoke()
-        self.assertEqual(report["qt_smoke"], "FAIL")
+    # One row per former sibling method; the label is that method's name.
+    REPEATED_SELF_TEST_MARKER_ROWS_CASES = (
+        # label, v0, v1, expected, v3, v4, v5, v6, v7
+        ('test_blank_but_structurally_valid_png_is_not_a_pass', 'CANOPY_FAKE_QT_MODE', 'blank', 'FAIL', 'qt_smoke', 3, 'screenshot_sha256', None, 'tests'),
+        ('test_repeated_self_test_marker_is_not_a_pass', 'CANOPY_FAKE_QT_MODE', 'repeated_marker', 'FAIL', 'qt_smoke', 3, 'markers_observed', 4, 'tests'),
+    )
 
-    def test_invisible_transparent_rgb_differences_do_not_count(self):
-        with patch.dict(os.environ, {
-            "CANOPY_FAKE_QT_MODE": "transparent_variation",
-        }):
-            report = self.run_smoke()
-        self.assertEqual(report["qt_smoke"], "FAIL")
-
-    def test_corrupt_idat_stream_is_not_a_pass(self):
-        with patch.dict(os.environ, {"CANOPY_FAKE_QT_MODE": "corrupt_idat"}):
-            report = self.run_smoke()
-        self.assertEqual(report["qt_smoke"], "FAIL")
-
-    def test_missing_png_chunks_are_not_a_pass(self):
-        with patch.dict(os.environ, {"CANOPY_FAKE_QT_MODE": "missing_chunks"}):
-            report = self.run_smoke()
-        self.assertEqual(report["qt_smoke"], "FAIL")
-
-    def test_repeated_self_test_marker_is_not_a_pass(self):
-        with patch.dict(os.environ, {"CANOPY_FAKE_QT_MODE": "repeated_marker"}):
-            report = self.run_smoke()
-        self.assertEqual(report["qt_smoke"], "FAIL")
-        self.assertEqual([row["markers_observed"] for row in report["tests"]],
-                         [4] * 3)
+    def test_repeated_self_test_marker_rows(self):
+        for label, v0, v1, expected, v3, v4, v5, v6, v7 in self.REPEATED_SELF_TEST_MARKER_ROWS_CASES:
+            with self.subTest(label):
+                with patch.dict(os.environ, {v0: v1}):
+                    report = self.run_smoke(out=self.fresh_output_dir())
+                self.assertEqual(report[v3], expected)
+                self.assertEqual([row[v5] for row in report[v7]], [v6] * v4)
 
     @unittest.skipIf(os.name == "nt", "POSIX pipe selector required for Qt smoke")
     def test_detailed_marker_lines_are_accepted(self):
@@ -272,11 +276,6 @@ class MintQtSmokeTests(unittest.TestCase):
         path.write_bytes(path.read_bytes() + b"padding")
         with self.assertRaisesRegex(smoke.MintSmokeError, "trailing bytes"):
             smoke.png_size(path)
-
-    def test_missing_actual_qt_marker_is_a_failure(self):
-        with patch.dict(os.environ, {"CANOPY_FAKE_QT_MODE": "missing_marker"}):
-            report = self.run_smoke()
-        self.assertEqual(report["qt_smoke"], "FAIL")
 
     def test_missing_framing_marker_fails_when_requested(self):
         with patch.dict(os.environ, {"CANOPY_FAKE_QT_MODE": "missing_frame"}):

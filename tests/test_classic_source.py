@@ -2,21 +2,12 @@
 import unittest
 from pathlib import Path
 
+from tests.subtest_tables_support import (
+    require_each,
+    forbid_each,
+)
+
 ROOT = Path(__file__).resolve().parents[1] / "prototype" / "classic"
-
-
-def require_each(case, container, needles):
-    """Assert every needle appears in ``container`` (one subTest row each)."""
-    for needle in needles:
-        with case.subTest(needle=needle):
-            case.assertIn(needle, container)
-
-
-def forbid_each(case, container, needles):
-    """Assert no needle appears in ``container`` (one subTest row each)."""
-    for needle in needles:
-        with case.subTest(needle=needle):
-            case.assertNotIn(needle, container)
 
 
 class ClassicSourceTests(unittest.TestCase):
@@ -55,7 +46,7 @@ class ClassicSourceTests(unittest.TestCase):
             "contentItem: Item", "Image {", "readonly property bool iconReady",
             'objectName: "canopyDockIcon"', "source: tile.iconUrl",
             'iconName.toLowerCase()', 'assets/icons/',
-            'ToolTip.text: iconName === "Files" ? "Toggle Files preview" : iconName + " — preview only"',
+            'ToolTip.text: iconName === "Files" ? "Toggle Files preview" : iconName === "Settings" ? "Open Settings panel" : "Open " + iconName',
         ))
         forbid_each(self, dock, ("Canvas {", "NumberAnimation", "Timer {"))
 

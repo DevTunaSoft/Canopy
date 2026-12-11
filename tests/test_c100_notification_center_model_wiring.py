@@ -31,7 +31,9 @@ from canopy_features.notifications.panel_model import (
     PanelView,
 )
 from tests.notification_support import FakeStore
-from tests.qml_source_support import ROOT, function_body
+from tests.qml_source_support import ROOT, function_body, strip_comments
+
+from tests.subtest_tables_support import require_each
 
 QML_PATH = ROOT / "prototype" / "classic" / "NotificationCenter.qml"
 QML = QML_PATH.read_text(encoding="utf-8")
@@ -124,13 +126,6 @@ def row(identifier: str, title: str = "Catalogue changed") -> dict:
 def viewed(store: FakeStore, *rows) -> PanelView:
     model = NotificationPanelModel(store)
     return model.render(list(rows))
-
-
-def require_each(case, container, needles):
-    """Assert every needle appears in ``container`` (one subTest row each)."""
-    for needle in needles:
-        with case.subTest(needle=needle):
-            case.assertIn(needle, container)
 
 
 class RenderSourceTests(unittest.TestCase):
@@ -416,10 +411,13 @@ class LayoutFreezeTests(unittest.TestCase):
                 self.assertNotIn(forbidden, QML)
 
     def test_no_timer_or_io_was_added(self):
+        # Comment-free source: the live-update wiring names
+        # QDBusConnection::installEventFilter in prose to explain why the
+        # session-bus leg cannot fire on Qt 6.  The guard is about calls.
         for forbidden in ("Timer {", "setTimeout", "Math.random", "fetch(",
                           "XMLHttpRequest", "QProcess", "DBus"):
             with self.subTest(forbidden=forbidden):
-                self.assertNotIn(forbidden, QML)
+                self.assertNotIn(forbidden, strip_comments(QML))
 
 
 class NegativeControlTests(unittest.TestCase):

@@ -43,8 +43,8 @@ steps = [
     ("grid_enter_files", "overlay=closed;files_window=open"),
     ("files_tab_search", "focus=canopyPreviewSearch;accessible_name=Filter files in current folder"),
     ("files_escape", "files_window=closed"),
-    ("dock_tab_focus", "focus=canopyDockTile;accessible_name=Files preview;border_width=2"),
-    ("dock_arrow_next", "focus=canopyDockTile;accessible_name=Browser preview;border_width=2"),
+    ("dock_tab_focus", "focus=canopyDockTile;accessible_name=Files;border_width=2"),
+    ("dock_arrow_next", "focus=canopyDockTile;accessible_name=Browser;border_width=2"),
     ("dock_return_activate", "activation=requested;focus_claim=false"),
 ]
 if mode == "missing":

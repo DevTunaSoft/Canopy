@@ -46,6 +46,7 @@ import re
 import shutil
 import tempfile
 import unittest
+import unittest.mock as mock
 
 from canopy_features.notifications.dbus_source import (
     URGENCY_CRITICAL,
@@ -73,13 +74,18 @@ CENTRE_QML = CLASSIC / "NotificationCenter.qml"
 MAIN_QML = CLASSIC / "Main.qml"
 MAIN_CPP = CLASSIC / "main.cpp"
 
+#: One probe for the whole module: it compiles a program against the dbus-1
+#: flags, and the answer is a property of the host.  ``skip_reason()`` is None
+#: both when the harness is ready and when a compiler named by ``CC`` cannot
+#: link it -- the second case must fail and name the compiler, not skip.
+_HARNESS_SKIP = notify_source.skip_reason()
+
 HOST_SOURCE = "host-events"
 HOST_TOPIC = "app.catalog.changed"
 
 # Fields the centre's model actually carries, and which of them are drawn.
 MODEL_FIELDS = ("identity", "app", "summary", "body", "topic", "arrival",
                 "dismiss_available", "reason")
-DRAWN_FIELDS = ("app", "summary", "body", "arrival")
 
 
 def _temp_store():
@@ -100,6 +106,7 @@ _PROBE = r"""
 #include <QJSValue>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QMouseEvent>
 #include <QQmlComponent>
 #include <QQmlContext>
 #include <QQmlEngine>
@@ -160,6 +167,20 @@ static QVariant evalOn(QObject *scope, const QString &expression)
         return QVariant();
     }
     return value;
+}
+
+// A real pointer press and release, delivered through QQuickWindow's own
+// mouse path - the same entry point a person's click takes.
+static void clickAt(QQuickWindow &window, const QPoint &point)
+{
+    QMouseEvent press(QEvent::MouseButtonPress, QPointF(point),
+                      window.mapToGlobal(point), Qt::LeftButton,
+                      Qt::LeftButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(&window, &press);
+    QMouseEvent release(QEvent::MouseButtonRelease, QPointF(point),
+                        window.mapToGlobal(point), Qt::LeftButton,
+                        Qt::NoButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(&window, &release);
 }
 
 static void pump(int rounds)
@@ -291,6 +312,20 @@ int main(int argc, char **argv)
         out("DISMISS_CALLED " + QString(dismissed ? "1" : "0"));
         report(centre, item, "DISMISSED_");
     }
+
+    if (mode == "dismiss-control") {
+        // The button the person actually clicks, not the function behind it:
+        // its handler is where the row's index is read.
+        QQuickItem *button = findNamed(item, "canopyNotificationDismissButton");
+        out("DISMISS_CONTROL_FOUND " + QString(button ? "1" : "0"));
+        if (button) {
+            const QPointF clickPoint = button->mapToScene(
+                QPointF(button->width() / 2.0, button->height() / 2.0));
+            clickAt(window, clickPoint.toPoint());
+            pump(8);
+            report(centre, item, "DISMISSED_");
+        }
+    }
     return 0;
 }
 """
@@ -301,8 +336,7 @@ def _compile_probe(folder: Path):
     if toolchain is None:
         raise unittest.SkipTest("Qt 6 C++ toolchain not available")
     gpp, includes, libs = toolchain
-    source = folder / "notification_e2e_probe.cpp"
-    binary = folder / "notification_e2e_probe.exe"
+    source, binary = folder / "notification_e2e_probe.cpp", folder / "notification_e2e_probe.exe"
     source.write_text(_PROBE, encoding="utf-8")
     include_args = ["-I" + includes]
     for module in ("QtCore", "QtGui", "QtQml", "QtQuick", "QtQmlIntegration"):
@@ -339,8 +373,7 @@ def _element_block(source, object_name):
     if source.count(marker) != 1:
         raise AssertionError("%s found %d times"
                              % (object_name, source.count(marker)))
-    position = source.index(marker)
-    depth = 0
+    position, depth = source.index(marker), 0
     for index in range(position, -1, -1):
         if source[index] == "}":
             depth += 1
@@ -410,9 +443,7 @@ def tearDownModule():
 # ---------------------------------------------------------------------------
 # 1. The fake service on a real, private bus.
 # ---------------------------------------------------------------------------
-@unittest.skipUnless(notify_source.available(),
-                     "private D-Bus harness unavailable (need dbus-daemon, "
-                     "gdbus, gcc and libdbus-1)")
+@unittest.skipIf(_HARNESS_SKIP is not None, _HARNESS_SKIP or "")
 class BusHarnessTests(unittest.TestCase):
     def setUp(self):
         self.server = notify_source.FakeNotificationServer().start()
@@ -467,25 +498,66 @@ class BusHarnessTests(unittest.TestCase):
 
 
 # ---------------------------------------------------------------------------
+# 1b. Teardown: a private bus never outlives the attempt that started it.
+# ---------------------------------------------------------------------------
+@unittest.skipIf(_HARNESS_SKIP is not None, _HARNESS_SKIP or "")
+class BusTeardownTests(unittest.TestCase):
+    def test_a_failed_start_leaves_no_private_daemon_running(self):
+        """Every step after the daemon is spawned can fail; teardown must run.
+
+        This is the regression the full-suite measurement found: a ``start()``
+        that raised after spawning the bus left one daemon alive per attempt,
+        and nothing on the host ever reaped them.
+        """
+        server = notify_source.FakeNotificationServer()
+        launched = {}
+
+        def fail_after_daemon(self_):
+            launched["daemon"] = self_._daemon
+            raise notify_source.HarnessError("injected compile failure")
+
+        with mock.patch.object(notify_source.FakeNotificationServer,
+                               "_compile_service", fail_after_daemon):
+            with self.assertRaisesRegex(notify_source.HarnessError,
+                                        "injected compile failure"):
+                server.start()
+
+        daemon = launched.get("daemon")
+        self.assertIsNotNone(daemon, "the daemon was never spawned")
+        self.assertIsNotNone(
+            daemon.poll(),
+            "the private bus (pid %d) outlived a failed start" % daemon.pid)
+        self.assertIsNone(server._daemon)
+
+    def test_stop_reaps_both_the_daemon_and_the_service(self):
+        server = notify_source.FakeNotificationServer().start()
+        try:
+            daemon, service = server._daemon, server._service
+            self.assertIsNone(daemon.poll())
+            self.assertIsNone(service.poll())
+        finally:
+            server.stop()
+        self.assertIsNotNone(daemon.poll(), "the private bus outlived stop()")
+        self.assertIsNotNone(service.poll(), "the fake service outlived stop()")
+
+
+# ---------------------------------------------------------------------------
 # 2. Translation into the centre's row contract.
 # ---------------------------------------------------------------------------
 class TranslationRowTests(unittest.TestCase):
     def setUp(self):
-        self.server = None
-        if notify_source.available():
-            try:
-                self.server = notify_source.FakeNotificationServer().start()
-            except notify_source.HarnessError:
-                self.server = None
+        # A harness that cannot be built at all is a skip with the probe's
+        # reason.  A harness that *can* be built but does not come up is a
+        # failure: HarnessError is left to propagate and name the defect.
+        if _HARNESS_SKIP is not None:
+            self.skipTest(_HARNESS_SKIP)
+        self.server = notify_source.FakeNotificationServer().start()
 
     def tearDown(self):
-        if self.server is not None:
-            self.server.stop()
+        self.server.stop()
 
     def _row(self, app="Slack", summary="Deploy finished",
              body="build 42 is live", urgency=URGENCY_CRITICAL, category="im"):
-        if self.server is None:
-            self.skipTest("private D-Bus harness unavailable")
         identifier = self.server.notify(app, summary, body, urgency=urgency,
                                         category=category)
         call = self.server.last_call()
@@ -552,8 +624,10 @@ class TranslationRowTests(unittest.TestCase):
         self.assertEqual(view.rows[0].arrival, row.arrival)
 
     def test_two_identical_notifications_are_two_rows(self):
-        first = self._row(summary="Same text", body="Same body")
-        second = self._row(summary="Same text", body="Same body")
+        first, second = (
+            self._row(summary="Same text", body="Same body"),
+            self._row(summary="Same text", body="Same body"),
+        )
         self.assertNotEqual(first.id, second.id)
         self.assertNotEqual(first.identity, second.identity)
         folder, store = _temp_store()
@@ -566,8 +640,6 @@ class TranslationRowTests(unittest.TestCase):
 
     def test_replacement_with_the_same_id_updates_one_row(self):
         first = self._row(summary="Working", body="step 1")
-        if self.server is None:
-            self.skipTest("private D-Bus harness unavailable")
         identifier = self.server.notify(
             "Slack", "Working", "step 2", urgency=URGENCY_NORMAL,
             category="im", replaces_id=int(first.id))
@@ -605,23 +677,17 @@ class TranslationRowTests(unittest.TestCase):
 # ---------------------------------------------------------------------------
 class DismissalTests(unittest.TestCase):
     def setUp(self):
-        self.server = None
-        if notify_source.available():
-            try:
-                self.server = notify_source.FakeNotificationServer().start()
-            except notify_source.HarnessError:
-                self.server = None
+        if _HARNESS_SKIP is not None:
+            self.skipTest(_HARNESS_SKIP)
+        self.server = notify_source.FakeNotificationServer().start()
         self.folder, self.store = _temp_store()
 
     def tearDown(self):
         self.folder.cleanup()
-        if self.server is not None:
-            self.server.stop()
+        self.server.stop()
 
     def _row(self, summary="Deploy finished", body="build 42 is live",
              replaces_id=0):
-        if self.server is None:
-            self.skipTest("private D-Bus harness unavailable")
         identifier = self.server.notify("Slack", summary, body,
                                         urgency=URGENCY_NORMAL,
                                         category="im", replaces_id=replaces_id)
@@ -630,8 +696,7 @@ class DismissalTests(unittest.TestCase):
                                 arrival=call.arrival_epoch)
 
     def test_close_notification_dismissal_removes_the_row_and_count(self):
-        row = self._row()
-        model = _model(self.store)
+        row, model = self._row(), _model(self.store)
         before = model.render([row])
         self.assertEqual(len(before.rows), 1)
         self.assertEqual(model.render([row]).rows.__len__(), 1)
@@ -644,8 +709,10 @@ class DismissalTests(unittest.TestCase):
         self.assertEqual(len(before.rows) - len(after.rows), 1)
 
     def test_dismissal_is_by_identity_not_by_content(self):
-        row = self._row(summary="Deploy finished", body="build 42 is live")
-        other = self._row(summary="Unrelated", body="something else")
+        row, other = (
+            self._row(summary="Deploy finished", body="build 42 is live"),
+            self._row(summary="Unrelated", body="something else"),
+        )
         self.assertNotEqual(row.identity, other.identity)
         model = _model(self.store)
         self.assertEqual(len(model.render([row]).rows), 1)
@@ -657,8 +724,7 @@ class DismissalTests(unittest.TestCase):
         self.assertEqual(len(model.render([row]).rows), 0)
 
     def test_a_fired_close_signal_alone_leaves_the_row(self):
-        row = self._row()
-        model = _model(self.store)
+        row, model = self._row(), _model(self.store)
         self.assertEqual(len(model.render([row]).rows), 1)
         self.server.close(int(row.id))
         call = self.server.last_call()
@@ -667,8 +733,7 @@ class DismissalTests(unittest.TestCase):
         self.assertEqual(len(model.render([row]).rows), 1)
 
     def test_dismissal_persists_across_a_new_model_instance(self):
-        row = self._row()
-        model = _model(self.store)
+        row, model = self._row(), _model(self.store)
         self.assertEqual(len(model.render([row]).rows), 1)
         self.assertTrue(model.dismiss(row.identity))
         # Fresh store object over the same document, fresh model.
@@ -676,8 +741,7 @@ class DismissalTests(unittest.TestCase):
         self.assertEqual(len(_model(reloaded).render([row]).rows), 0)
 
     def test_two_identical_rows_dismiss_independently(self):
-        first = self._row()
-        second = self._row()
+        first, second = self._row(), self._row()
         self.assertNotEqual(first.identity, second.identity)
         model = _model(self.store)
         self.assertEqual(len(model.render([first, second]).rows), 2)
@@ -699,8 +763,7 @@ class ClosedCentreTests(unittest.TestCase):
         the trusted snapshot producer refuses the translated row outright.
         That is recorded as a measured gap, not a simulated pass.
         """
-        qml = CENTRE_QML.read_text(encoding="utf-8")
-        main_cpp = MAIN_CPP.read_text(encoding="utf-8")
+        qml, main_cpp = CENTRE_QML.read_text(encoding="utf-8"), MAIN_CPP.read_text(encoding="utf-8")
         # Compiled host source fails closed: no accumulation surface.
         self.assertIn("Q_INVOKABLE bool connected() const { return false; }",
                       main_cpp)
@@ -802,6 +865,24 @@ class QmlRowTests(unittest.TestCase):
         self.assertEqual(values["AFTER_ITEM_COUNT"], "1", output[-2000:])
         self.assertEqual(values["DISMISSED_ITEM_COUNT"], "0")
         self.assertEqual(values["DISMISSED_LIST_COUNT"], "0")
+
+    def test_qml_dismiss_through_the_rows_own_control_removes_the_row(self):
+        """The control a person clicks, not the function behind it.
+
+        The row delegate declares ``required property var modelData``. A
+        delegate that declares ANY required property stops receiving the
+        implicit ``index`` context property, so the dismiss handler read an
+        undefined index, threw ``ReferenceError: index is not defined`` and
+        the button did nothing: focusable, announced, and inert. A pointer is
+        what a person uses, so a pointer is what this drives.
+        """
+        values, output = _run_qml(self._host_payload(), "dismiss-control")
+        self.assertEqual(values["DISMISS_CONTROL_FOUND"], "1", output[-2000:])
+        self.assertEqual(values["AFTER_ITEM_COUNT"], "1")
+        self.assertNotIn("ReferenceError", output)
+        self.assertEqual(values["DISMISSED_ITEM_COUNT"], "0", output[-2000:])
+        self.assertEqual(values["DISMISSED_ROW_COUNT"], "0")
+        self.assertEqual(values["DISMISSED_STATE"], "all-dismissed")
 
     def test_centre_delegate_draws_the_arrival_time(self):
         qml = CENTRE_QML.read_text(encoding="utf-8")

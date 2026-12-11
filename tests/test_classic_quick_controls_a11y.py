@@ -5,7 +5,8 @@ here as data. The gate is coupled to the file in the tree, never to a draft.
 
 Contract under test
 -------------------
-* the row delegate announces its title once (``<title> quick control``) and
+* the row delegate announces itself once through ``rowAccessibleName()``:
+  title, badge and status sentence, joined by one separator, and
   does not swallow, repeat or paraphrase the labels inside it;
 * the state badge announces ``<badge> — <title>`` and carries the bounded
   detail of the same state through ``Accessible.description``;
@@ -64,6 +65,7 @@ from tests.qml_source_support import (
     block_containing,
     instances,
     mutate_once,
+    string_property,
     strip_comments)
 
 OVERLAY = ROOT / "prototype" / "classic" / "QuickControlsOverlay.qml"
@@ -72,7 +74,10 @@ DOMAINS = ("network", "audio", "power", "session")
 DENIAL = "Unavailable — no host control interface"
 READ_ONLY_MARKER = "Read-only"
 
-ROW_NAME = 'quickControls.titleFor(modelData) + " quick control"'
+# The row is one announced node: the composer joins the title, the badge
+# word and the status sentence with the separator SettingsPanel.qml also uses.
+ROW_NAME = "quickControls.rowAccessibleName(modelData)"
+ROW_NAME_PARTS = ("titleFor", "stateLabel", "statusFor")
 BADGE_NAME = 'text + " — " + quickControls.titleFor(modelData)'
 BADGE_DESCRIPTION = "quickControls.stateDetailFor(modelData)"
 STATUS_TEXT = "quickControls.statusFor(modelData)"
@@ -105,11 +110,6 @@ def sub_block(body: str, key: str, kind: str = "Rectangle") -> str:
     open_brace = body.index("{", match.start())
     child, _ = block_body(body, open_brace)
     return child
-
-
-def string_property(body: str, name: str) -> str:
-    match = re.search(r'(?m)^[ \t]*%s:\s*"([^"]*)"' % re.escape(name), body)
-    return match.group(1) if match else ""
 
 
 def property_expression(body: str, name: str) -> str:
@@ -282,13 +282,22 @@ def check_a11y(source_text: str) -> dict:
 
     # --- row ------------------------------------------------------------
     if compact(parsed["row_name"]) != compact(ROW_NAME):
-        raise AssertionError("row name is not the title plus its kind: %r"
+        raise AssertionError("row name is not the composed row announcement: %r"
                              % (parsed["row_name"],))
     if parsed["row_description"]:
         raise AssertionError("row carries a second sentence through description")
-    for leaked in ("statusFor", "stateLabel", "disclosureFor", "stateDetailFor"):
-        if leaked in parsed["row_name"]:
-            raise AssertionError("row aggregates its children (%s)" % leaked)
+    # The composition is the whole row: one node names the title, the badge
+    # word and the status sentence, in that order, and the text children are
+    # ignored (checked below) so none of it is announced twice. The control
+    # disclosure is still never part of it.
+    composer = function_body(source, "rowAccessibleName")
+    for part in ROW_NAME_PARTS:
+        if part not in composer:
+            raise AssertionError("row announcement omits %s" % part)
+    if 'parts.join(" — ")' not in composer:
+        raise AssertionError("row announcement does not use the shared separator")
+    if "disclosureFor" in composer or "stateDetailFor" in composer:
+        raise AssertionError("row announcement borrows the control's words")
 
     labels = parsed["labels_by_object"]
     badge = labels.get("canopyQuickState", "")
@@ -585,88 +594,62 @@ class QuickControlsA11yTests(unittest.TestCase):
                         source.index("id: controlButton"))
 
     # --- negative controls ------------------------------------------------
-    def test_missing_badge_name_is_rejected(self):
-        hostile = mutate_once(
-            self.text,
-            '                                Accessible.name: text + " — "\n'
+    # One row per former sibling method: the label is that method's name and
+    # each row applies that method's own mutation to the shipped overlay. Every
+    # row still demands the checker refuse the result.
+    REJECTED_MUTATIONS = (
+        # label, old text, replacement
+        ('test_missing_badge_name_is_rejected',
+         '                                Accessible.name: text + " — "\n'
             '                                        '
             '+ quickControls.titleFor(modelData)',
-            "")
-        with self.assertRaises(AssertionError):
-            check_a11y(hostile)
-
-    def test_paraphrased_control_name_is_rejected(self):
-        hostile = mutate_once(
-            self.text,
-            "                                Accessible.name: text\n"
+         ""),
+        ('test_paraphrased_control_name_is_rejected',
+         "                                Accessible.name: text\n"
             "                                Accessible.description: "
             "quickControls.disclosureFor(modelData)",
-            "                                Accessible.name: \"Network control\"\n"
+         "                                Accessible.name: \"Network control\"\n"
             "                                Accessible.description: "
-            "quickControls.disclosureFor(modelData)")
-        with self.assertRaises(AssertionError):
-            check_a11y(hostile)
-
-    def test_status_text_in_the_row_name_is_rejected(self):
-        hostile = mutate_once(
-            self.text,
-            "                    Accessible.name: "
-            "quickControls.titleFor(modelData)\n"
-            '                            + " quick control"',
-            "                    Accessible.name: "
-            "quickControls.titleFor(modelData)\n"
-            '                            + " quick control"\n'
-            "                            + quickControls.statusFor(modelData)")
-        with self.assertRaises(AssertionError):
-            check_a11y(hostile)
-
-    def test_duplicated_status_announcement_is_rejected(self):
-        hostile = mutate_once(
-            self.text,
-            "                                text: "
+            "quickControls.disclosureFor(modelData)"),
+        # The composed row name already carries the status sentence once.
+        # Restating it outside the composer is a second announcement of the
+        # same reading, so the row must keep the composer alone.
+        ('test_a_second_status_statement_in_the_row_name_is_rejected',
+         "                    Accessible.name:\n"
+            "                        quickControls.rowAccessibleName(modelData)",
+         "                    Accessible.name:\n"
+            "                        quickControls.rowAccessibleName(modelData)\n"
+            '                            + " " + quickControls.statusFor(modelData)'),
+        ('test_duplicated_status_announcement_is_rejected',
+         "                                text: "
             "quickControls.statusFor(modelData)\n",
-            "                                text: "
+         "                                text: "
             "quickControls.statusFor(modelData)\n"
-            "                                Accessible.name: text\n")
-        with self.assertRaises(AssertionError):
-            check_a11y(hostile)
-
-    def test_disclosure_as_a_status_sentence_is_rejected(self):
-        hostile = mutate_once(
-            self.text,
-            'return "Pending — waiting for the host to report a status"',
-            'return "Unavailable — no host control interface"')
-        with self.assertRaises(AssertionError):
-            check_a11y(hostile)
-
-    def test_new_fifth_row_is_rejected(self):
-        hostile = mutate_once(
-            self.text,
-            'readonly property var domains: ["network", "audio", "power", '
+            "                                Accessible.name: text\n"),
+        ('test_disclosure_as_a_status_sentence_is_rejected',
+         'return "Pending — waiting for the host to report a status"',
+         'return "Unavailable — no host control interface"'),
+        ('test_new_fifth_row_is_rejected',
+         'readonly property var domains: ["network", "audio", "power", '
             '"session"]',
-            'readonly property var domains: ["network", "audio", "power", '
-            '"session", "bluetooth"]')
-        with self.assertRaises(AssertionError):
-            check_a11y(hostile)
-
-    def test_unannotated_extra_button_is_rejected(self):
-        hostile = mutate_once(
-            self.text,
-            "                            Button {\n"
+         'readonly property var domains: ["network", "audio", "power", '
+            '"session", "bluetooth"]'),
+        ('test_unannotated_extra_button_is_rejected',
+         "                            Button {\n"
             "                                id: controlButton",
-            '                            Button { text: "Refresh" }\n'
+         '                            Button { text: "Refresh" }\n'
             "                            Button {\n"
-            "                                id: controlButton")
-        with self.assertRaises(AssertionError):
-            check_a11y(hostile)
+            "                                id: controlButton"),
+        ('test_announced_scrim_is_rejected',
+         'objectName: "canopyQuickControlsScrim"',
+         'objectName: "canopyQuickControlsScrim"\n            Accessible.name: "Dismiss"'),
+    )
 
-    def test_announced_scrim_is_rejected(self):
-        hostile = mutate_once(
-            self.text,
-            'objectName: "canopyQuickControlsScrim"',
-            'objectName: "canopyQuickControlsScrim"\n            Accessible.name: "Dismiss"')
-        with self.assertRaises(AssertionError):
-            check_a11y(hostile)
+    def test_hostile_overlay_mutations_are_rejected(self):
+        for label, old, new in self.REJECTED_MUTATIONS:
+            with self.subTest(label):
+                with self.assertRaises(AssertionError):
+                    check_a11y(mutate_once(self.text, old, new))
 
 
 class ReadOnlyRowAnnouncementTests(unittest.TestCase):

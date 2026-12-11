@@ -49,10 +49,11 @@ except ImportError:  # pragma: no cover - only the direct-script path
 # pinned in tests/test_c100_subprocess_bounds.py (MEASUREMENTS).
 CHILD_TIMEOUT_SECONDS = 30
 
-REPO = Path(__file__).resolve().parents[1]
-
-HEX40 = re.compile(r"^[0-9a-f]{40}$")
-HEX64 = re.compile(r"^[0-9a-f]{64}$")
+REPO, HEX40, HEX64 = (
+    Path(__file__).resolve().parents[1],
+    re.compile(r"^[0-9a-f]{40}$"),
+    re.compile(r"^[0-9a-f]{64}$"),
+)
 # The discovery rule: a constant is a pin candidate when its name says so, or
 # when its literal value is a table of digests keyed by string.
 PIN_NAME = re.compile(r"SHA256|SHA1|(?:^|_)SHA$")
@@ -71,8 +72,7 @@ TOOL_TABLES = (
     "tools/check_wallpaper.py",
     "tools/protected_asset_guard.py",
 )
-MANIFEST = "prototype/classic/assets/approved/manifest.json"
-MANIFEST_TABLE = "manifest.json"
+MANIFEST, MANIFEST_TABLE = "prototype/classic/assets/approved/manifest.json", "manifest.json"
 
 
 @dataclass(frozen=True)
@@ -175,6 +175,40 @@ _GAP = (
     # cannot disagree about the merged bytes.
     Gap("tests/test_c100_settings_launch_wiring.py", "RENDERED_VISUAL_SHA256", "",
         "rendered-half-sha256:prototype/classic/SettingsPanel.qml"),
+    # tests/test_classic_build_gate_split.py: the split's fidelity table freezes
+    # one digest per preserved case -- the SHA-256 of that case's canonical
+    # source as defined in tools/build/tests/test_classic_build_gate.py.  The
+    # audit recomputes each one through the census that froze it
+    # (``_inventory``), so these are projected rather than rostered unverified:
+    # a digest table the audit cannot see is the MAIN_CPP_SHA256 failure again.
+    *(
+        Gap("tests/test_classic_build_gate_split.py", "BEFORE_SOURCE_SHA256",
+            name, pin_audit.SPLIT_FIDELITY
+            + ":tests/test_classic_build_gate_split.py#" + name)
+        for name in (
+            "GreenTests.test_full_gate_selftest_covers_all_negative_controls",
+            "GreenTests.test_png_generator_and_strict_parser",
+            "GreenTests.test_synthetic_bundle_is_green",
+            "NegativeControlTests.test_binary_manifest_hash_mismatch",
+            "NegativeControlTests.test_capability_marker_missing",
+            "NegativeControlTests.test_manifest_path_traversal",
+            "NegativeControlTests.test_missing_selftest_marker",
+            "NegativeControlTests.test_reproducibility_hash_mismatch",
+            "NegativeControlTests.test_uniform_screenshot",
+            "NegativeControlTests.test_untouched_log_hash_mismatch",
+            "NegativeControlTests.test_wrong_screenshot_resolution",
+            "NegativeControlTests.test_wrong_source_sha",
+            "NegativeControlTests.test_wrong_toolchain_record",
+            "PinContractTests.test_build_rejects_stale_pin_before_any_build",
+            "PinContractTests.test_correct_pin_passes",
+            "PinContractTests.test_gate_cli_requires_explicit_source_pin",
+            "PinContractTests.test_malformed_pin_fails_closed",
+            "PinContractTests.test_no_hardcoded_integration_sha_in_build_script",
+            "PinContractTests.test_no_hardcoded_integration_sha_in_gate",
+            "PinContractTests.test_stale_pin_fails_closed",
+            "RealEvidenceTests.test_real_evidence_if_supplied",
+        )
+    ),
 )
 
 GAP: dict[tuple[str, str, str], Gap] = {gap.key: gap for gap in _GAP}
@@ -217,8 +251,7 @@ def _python_sources(root: Path):
     cost time.
     """
 
-    candidates = []
-    tests = root / TESTS_DIR
+    candidates, tests = [], root / TESTS_DIR
     if tests.is_dir():
         candidates.extend(sorted(tests.rglob("*.py")))
     candidates.extend(root / relative for relative in TOOL_TABLES
@@ -290,8 +323,7 @@ def discover(root: Path = REPO
         except SyntaxError as error:
             raise AssertionError("cannot parse %s: %s" % (module, error))
         for name, value_node in _assignments(tree):
-            named = bool(PIN_NAME.search(name))
-            is_table_literal = isinstance(value_node, ast.Dict)
+            named, is_table_literal = bool(PIN_NAME.search(name)), isinstance(value_node, ast.Dict)
             if not named and not is_table_literal:
                 continue
             try:
@@ -444,10 +476,8 @@ class InventoryTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.pins, cls.non_pins = tree()
-        cls.mine = flatten(cls.pins)
-        cls.report = report()
-        cls.theirs = audit_pins(cls.report)
-        cls.roster = set(GAP)
+        cls.mine, cls.report = flatten(cls.pins), report()
+        cls.theirs, cls.roster = audit_pins(cls.report), set(GAP)
 
     def test_audit_completed_without_errors(self):
         self.assertEqual(self.report.errors, [])

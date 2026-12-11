@@ -27,6 +27,8 @@ from canopy_features.apps.desktop_actions import (
     DesktopAction,
     DesktopActionScan,
 )
+from tools.qa.preview_contracts import (assert_fixed_negative_claims,
+                                       assert_terse_denial)
 
 ENTRY = """[Desktop Entry]
 Type=Application
@@ -58,19 +60,16 @@ def compose(text=ENTRY, **overrides):
     return compose_desktop_action_launch_preview(text, **options)
 
 
+_DENIAL_ZERO_FIELDS = ("declared_count", "action_count", "argv_length")
+
 class ApprovedTests(unittest.TestCase):
     def test_constants_are_fixed_negative_claims(self):
-        self.assertEqual(STATUS_READY, "READY")
-        self.assertEqual(STATUS_DENIED, "DENIED")
-        self.assertEqual(REASON_OK, "ok")
-        self.assertIsInstance(FIXED_CLAIMS, tuple)
-        self.assertTrue(FIXED_CLAIMS)
-        self.assertTrue(all(type(c) is str for c in FIXED_CLAIMS))
-        for claim in ("no_process_launched", "no_value_echo",
-                      "no_shell_metacharacters", "no_field_codes",
-                      "no_unapproved_action", "no_desktop_claim"):
-            with self.subTest(claim=claim):
-                self.assertIn(claim, FIXED_CLAIMS)
+        assert_fixed_negative_claims(
+            self, preview_mod,
+            (("STATUS_READY", "READY"), ("STATUS_DENIED", "DENIED"),
+             ("REASON_OK", "ok")),
+            ("no_process_launched", "no_value_echo", "no_shell_metacharacters",
+             "no_field_codes", "no_unapproved_action", "no_desktop_claim"))
 
     def test_approved_counts_only(self):
         result = compose()
@@ -110,48 +109,51 @@ class ApprovedTests(unittest.TestCase):
 
 
 class DenialTests(unittest.TestCase):
-    def assert_terse_denial(self, result, reason):
-        self.assertEqual(result.status, STATUS_DENIED)
-        self.assertEqual(result.reason, reason)
-        self.assertFalse(result.ready)
-        self.assertEqual(result.declared_count, 0)
-        self.assertEqual(result.action_count, 0)
-        self.assertEqual(result.argv_length, 0)
-        self.assertEqual(result.claims, ())
-
     def test_invalid_actions_are_denied_without_problem_echo(self):
         text = ENTRY.replace("Actions=NewWindow;SecretAction;",
                              "Actions=NewWindow;Missing;")
         result = compose(text)
-        self.assert_terse_denial(result, REASON_INVALID_ACTIONS)
+        assert_terse_denial(
+            self, result,
+            STATUS_DENIED, REASON_INVALID_ACTIONS, _DENIAL_ZERO_FIELDS)
         self.assertNotIn("Missing", repr(result.to_dict()))
 
     def test_unapproved_action_is_denied_without_echo(self):
         result = compose(allowed_action_ids=("NewWindow",))
-        self.assert_terse_denial(result, REASON_UNAPPROVED_ACTION)
+        assert_terse_denial(
+            self, result,
+            STATUS_DENIED, REASON_UNAPPROVED_ACTION, _DENIAL_ZERO_FIELDS)
         self.assertNotIn("SecretAction", repr(result.to_dict()))
 
     def test_field_code_exec_is_denied(self):
         text = ENTRY.replace("--secret SECRETEXECVALUE", "--secret %U")
-        self.assert_terse_denial(compose(text), REASON_UNSAFE_EXEC)
+        assert_terse_denial(
+            self, compose(text),
+            STATUS_DENIED, REASON_UNSAFE_EXEC, _DENIAL_ZERO_FIELDS)
 
     def test_shell_metacharacter_exec_is_denied(self):
         text = ENTRY.replace("--secret SECRETEXECVALUE", "--secret;echo")
-        self.assert_terse_denial(compose(text), REASON_UNSAFE_EXEC)
+        assert_terse_denial(
+            self, compose(text),
+            STATUS_DENIED, REASON_UNSAFE_EXEC, _DENIAL_ZERO_FIELDS)
 
     def test_unapproved_executable_is_denied(self):
-        self.assert_terse_denial(
-            compose(allowed_executables=("/usr/bin/other",)),
-            REASON_INVALID_ARGV)
+        assert_terse_denial(
+            self, compose(allowed_executables=("/usr/bin/other",)),
+            STATUS_DENIED, REASON_INVALID_ARGV, _DENIAL_ZERO_FIELDS)
 
     def test_wrong_text_type_is_denied(self):
-        self.assert_terse_denial(compose(7), REASON_INVALID_INPUT)
+        assert_terse_denial(
+            self, compose(7),
+            STATUS_DENIED, REASON_INVALID_INPUT, _DENIAL_ZERO_FIELDS)
 
     def test_source_disagreement_is_fault_injected(self):
         with patch.object(preview_mod, "build_launch_argv",
                           return_value=("SECRET-ARGV-TOKEN",)):
             result = compose()
-        self.assert_terse_denial(result, REASON_SOURCE_DISAGREEMENT)
+        assert_terse_denial(
+            self, result,
+            STATUS_DENIED, REASON_SOURCE_DISAGREEMENT, _DENIAL_ZERO_FIELDS)
         self.assertNotIn("SECRET-ARGV-TOKEN", repr(result.to_dict()))
 
 

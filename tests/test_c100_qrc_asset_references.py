@@ -290,17 +290,23 @@ def _catalogue_titles(text: str, drop_approved: bool) -> list[str]:
     """Every ``{ title: "..." }`` literal, optionally without approved arms."""
     approved_only: list[tuple[int, int]] = []
     if drop_approved:
-        for match in re.finditer(r"(?:canopy)?[Aa]pprovedMode\s*\n?\s*\?\s*\[",
-                                 text):
-            depth = 0
-            for index in range(text.index("[", match.start()), len(text)):
-                if text[index] == "[":
-                    depth += 1
-                elif text[index] == "]":
-                    depth -= 1
-                    if depth == 0:
-                        approved_only.append((match.start(), index))
-                        break
+        # The approved titles are either the true arm of the dock's mode
+        # ternary or, since the population filter landed, the declared
+        # approvedDockCandidates list. Both are approved-mode-only: the
+        # qrc SVG branch is the non-approved dock.
+        for pattern in (
+                r"(?:canopy)?[Aa]pprovedMode\s*\n?\s*\?\s*\[",
+                r"readonly\s+property\s+var\s+approvedDockCandidates\s*:\s*\["):
+            for match in re.finditer(pattern, text):
+                depth = 0
+                for index in range(text.index("[", match.start()), len(text)):
+                    if text[index] == "[":
+                        depth += 1
+                    elif text[index] == "]":
+                        depth -= 1
+                        if depth == 0:
+                            approved_only.append((match.start(), index))
+                            break
     titles = []
     for match in re.finditer(r'\{\s*title:\s*"([^"\r\n]+)"\s*\}', text):
         if any(start <= match.start() <= end for start, end in approved_only):
@@ -565,10 +571,25 @@ class GateTests(unittest.TestCase):
             "unresolved qrc asset reference: prototype/classic/Panel.qml:1: "
             "qrc:/Canopy/Classic/assets/icons/absent.svg (no bundled entry)")
 
-    def test_resolved_literal_is_clean(self):
-        self.assertEqual(scan(self.tree(
-            'Image { source: "qrc:/Canopy/Classic/assets/icons/files.svg" }\n')),
-            [])
+    RESOLVED_LITERAL_IS_CLEAN_ROWS = (
+        (
+            'test_resolved_literal_is_clean',
+            'Image { source: "qrc:/Canopy/Classic/assets/icons/files.svg" }\n',
+        ),
+        (
+            'test_indirect_reference_with_every_name_bundled_is_clean',
+            'model: [ { title: "Files" } ]\nsource: "qrc:/Canopy/Classic/assets/icons/"\n        + modelData.title.toLowerCase() + ".svg"\n',
+        ),
+        (
+            'test_whitelist_guard_makes_the_reference_finite_and_clean',
+            'property var bundled: [ "files" ]\nfunction urlFor(title) {\n    var key = String(title).toLowerCase()\n    if (bundled.indexOf(key) < 0) return ""\n    return "qrc:/Canopy/Classic/assets/icons/" + key + ".svg"\n}\n',
+        ),
+    )
+
+    def test_resolved_literal_is_clean_rows(self):
+        for label, *row in self.RESOLVED_LITERAL_IS_CLEAN_ROWS:
+            with self.subTest(label):
+                self.assertEqual(scan(self.tree(row[0])), [])
 
     def test_reference_outside_a_declared_prefix_is_reported(self):
         problems = scan(self.tree(
@@ -582,56 +603,48 @@ class GateTests(unittest.TestCase):
         self.assertEqual(problems[0].url, "qrc:/Canopy/Classic/assets/ui/*")
         self.assertEqual(problems[0].reason, "directory has no bundled entry")
 
-    def test_indirect_reference_with_unbundled_name_is_reported(self):
-        problems = scan(self.tree(
-            'model: [ { title: "Files" }, { title: "System Settings" } ]\n'
-            'source: "qrc:/Canopy/Classic/assets/icons/"\n'
-            '        + modelData.title.toLowerCase() + ".svg"\n'))
-        self.assertEqual([p.url for p in problems],
-                         ["qrc:/Canopy/Classic/assets/icons/system settings.svg"])
+    INDIRECT_REFERENCE_WITH_UNBUNDLED_NAME_IS_REPORTED_ROWS = (
+        (
+            'test_indirect_reference_with_unbundled_name_is_reported',
+            'model: [ { title: "Files" }, { title: "System Settings" } ]\nsource: "qrc:/Canopy/Classic/assets/icons/"\n        + modelData.title.toLowerCase() + ".svg"\n',
+            'qrc:/Canopy/Classic/assets/icons/system settings.svg',
+        ),
+        (
+            'test_whitelist_member_that_is_not_bundled_is_reported',
+            'property var bundled: [ "files", "system settings" ]\nfunction urlFor(title) {\n    var key = String(title).toLowerCase()\n    if (bundled.indexOf(key) < 0) return ""\n    return "qrc:/Canopy/Classic/assets/icons/" + key + ".svg"\n}\n',
+            'qrc:/Canopy/Classic/assets/icons/system settings.svg',
+        ),
+    )
 
-    def test_indirect_reference_with_every_name_bundled_is_clean(self):
-        self.assertEqual(scan(self.tree(
-            'model: [ { title: "Files" } ]\n'
-            'source: "qrc:/Canopy/Classic/assets/icons/"\n'
-            '        + modelData.title.toLowerCase() + ".svg"\n')), [])
+    def test_indirect_reference_with_unbundled_name_is_reported_rows(self):
+        for label, *row in self.INDIRECT_REFERENCE_WITH_UNBUNDLED_NAME_IS_REPORTED_ROWS:
+            with self.subTest(label):
+                problems = scan(self.tree(row[0]))
+                self.assertEqual([p.url for p in problems], [row[1]])
 
-    def test_host_catalogue_reference_is_unbounded_and_fails(self):
-        problems = scan(self.tree(
-            "readonly property var apps: canopyLauncherCatalog.applications()\n"
-            'source: "qrc:/Canopy/Classic/assets/icons/"\n'
-            '        + modelData.title.toLowerCase() + ".svg"\n'))
-        self.assertEqual(len(problems), 1)
-        self.assertIn("unbounded", problems[0].reason)
+    HOST_CATALOGUE_REFERENCE_IS_UNBOUNDED_AND_FAILS_ROWS = (
+        (
+            'test_host_catalogue_reference_is_unbounded_and_fails',
+            'readonly property var apps: canopyLauncherCatalog.applications()\nsource: "qrc:/Canopy/Classic/assets/icons/"\n        + modelData.title.toLowerCase() + ".svg"\n',
+            1,
+            'unbounded',
+            0,
+        ),
+        (
+            'test_runtime_name_without_whitelist_is_unbounded',
+            'function urlFor(title) {\n    var key = String(title).toLowerCase()\n    return "qrc:/Canopy/Classic/assets/icons/" + key + ".svg"\n}\n',
+            1,
+            'no declared name whitelist',
+            0,
+        ),
+    )
 
-    def test_runtime_name_without_whitelist_is_unbounded(self):
-        problems = scan(self.tree(
-            "function urlFor(title) {\n"
-            '    var key = String(title).toLowerCase()\n'
-            '    return "qrc:/Canopy/Classic/assets/icons/" + key + ".svg"\n'
-            "}\n"))
-        self.assertEqual(len(problems), 1)
-        self.assertIn("no declared name whitelist", problems[0].reason)
-
-    def test_whitelist_guard_makes_the_reference_finite_and_clean(self):
-        self.assertEqual(scan(self.tree(
-            'property var bundled: [ "files" ]\n'
-            "function urlFor(title) {\n"
-            "    var key = String(title).toLowerCase()\n"
-            "    if (bundled.indexOf(key) < 0) return \"\"\n"
-            '    return "qrc:/Canopy/Classic/assets/icons/" + key + ".svg"\n'
-            "}\n")), [])
-
-    def test_whitelist_member_that_is_not_bundled_is_reported(self):
-        problems = scan(self.tree(
-            'property var bundled: [ "files", "system settings" ]\n'
-            "function urlFor(title) {\n"
-            "    var key = String(title).toLowerCase()\n"
-            "    if (bundled.indexOf(key) < 0) return \"\"\n"
-            '    return "qrc:/Canopy/Classic/assets/icons/" + key + ".svg"\n'
-            "}\n"))
-        self.assertEqual([p.url for p in problems],
-                         ["qrc:/Canopy/Classic/assets/icons/system settings.svg"])
+    def test_host_catalogue_reference_is_unbounded_and_fails_rows(self):
+        for label, *row in self.HOST_CATALOGUE_REFERENCE_IS_UNBOUNDED_AND_FAILS_ROWS:
+            with self.subTest(label):
+                problems = scan(self.tree(row[0]))
+                self.assertEqual(len(problems), row[1])
+                self.assertIn(row[2], problems[row[3]].reason)
 
     def test_cli_exits_one_and_prints_each_problem(self):
         root = self.tree('Image { source: "qrc:/Canopy/Classic/assets/icons/'

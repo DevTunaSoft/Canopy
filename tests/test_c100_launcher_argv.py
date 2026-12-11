@@ -57,10 +57,14 @@ from pathlib import Path
 
 try:
     from tests.test_c100_subprocess_bounds import run_bounded
+    from tests.compiled_probe_cache import cached_build
 except ImportError:  # discovery with tests/ itself on the path
     from test_c100_subprocess_bounds import run_bounded
+    from compiled_probe_cache import cached_build
 
 from canopy_features.system import settings_targets
+
+from tests.source_scan_support import _strip_comment
 
 try:
     from tests.qt_toolchain_support import default_compiler
@@ -96,27 +100,6 @@ NOT_A_MODULE_ID = 7
 
 def _source():
     return MAIN.read_text(encoding="utf-8")
-
-
-def _strip_comment(line):
-    """Drop a ``//`` comment that is not inside a string literal."""
-    in_string = False
-    index = 0
-    while index < len(line):
-        char = line[index]
-        if in_string:
-            if char == "\\":
-                index += 2
-                continue
-            if char == '"':
-                in_string = False
-        else:
-            if char == '"':
-                in_string = True
-            elif char == "/" and line[index + 1:index + 2] == "/":
-                return line[:index]
-        index += 1
-    return line
 
 
 def _code():
@@ -179,11 +162,12 @@ def _compile_harness(directory, compiler):
     source = Path(directory) / "settings_argv_guard_harness.cpp"
     source.write_text(harness, encoding="utf-8", newline="\n")
     binary = Path(directory) / "settings_argv_guard_harness"
-    completed = run_bounded(
+    completed = cached_build(
         [compiler, "-std=c++17", "-Wall", "-Wextra", "-O0",
          str(source), "-o", str(binary)],
-        timeout=120, label="settings argv guard compile",
-    )
+        label="settings argv guard compile",
+        run=lambda argv: run_bounded(
+            argv, timeout=120, label="settings argv guard compile"))
     if completed.returncode != 0:
         raise AssertionError(
             "CANOPY_SETTINGS_ARGV_COMPILE_BLOCKED: the extracted guard block "
@@ -255,8 +239,10 @@ class AllowlistIsOneProgramBySourceTests(unittest.TestCase):
         cpp = SYSTEM_LAUNCHER.read_text(encoding="utf-8")
         self.assertIn("bool SystemAppLauncher::launch(const QString &dockName) const",
                       cpp)
-        self.assertIn("g_app_info_launch(\n            G_APP_INFO(info), nullptr, "
-                      "nullptr, &error);", cpp)
+        # One launch call, argument-less; indented by its enclosing lambda.
+        self.assertRegex(cpp,
+                         r"g_app_info_launch\(\s*G_APP_INFO\(info\), nullptr,\s*"
+                         r"nullptr, &error\);")
         marker = cpp.index('QStringLiteral("Settings"), {')
         block = cpp[marker:cpp.index("}}", marker)]
         found = tuple(re.findall(r'QStringLiteral\("([^"]+\.desktop)"\)', block))

@@ -1,0 +1,4 @@
+CANOPY_APP_LAUNCH_REQUESTED: "Music"
+CANOPY_INTENT_DOCK_LAUNCH_REQUESTED "Music"
+CANOPY_WINDOW_OBSERVER_APPLIED observed 9 attributed 5 owners 5 refs 5
+CANOPY_DOCK_ACTIVATED "Music" launched launch_window=late window=65011730 raise=accepted latency_ms=6284

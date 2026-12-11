@@ -97,12 +97,14 @@ RENDERED_VISUAL_SHA256 = {
     # removes the duplicate Accessible.name/description on the per-domain
     # title, host-status and button content labels; no colour, geometry, font,
     # elision or visible string moved
+    # Pin refreshed by tools/qa/pin_refresh.py: two QML overlays changed to
+    # trap Tab and Shift+Tab; the pins record their bytes
     "QuickControlsOverlay.qml":
         # Same reconciliation, quick-controls half, merged with #752's
         # removal of the duplicate per-domain names: the row's status line
         # names the missing observation and the composed accessible name is
         # joined with the em dash. Rendered text only.
-        "ad7ce6d29b6c1a48ea845d72ec1cba9879e353e6caa2a17dfd3c267fd34ee763",
+        "938e7233f90abcc353dd46195364926c966ef33ef20f0f4fcac4bca6456a4529",
 }
 
 FORBIDDEN = (

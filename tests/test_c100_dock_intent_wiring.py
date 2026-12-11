@@ -342,8 +342,11 @@ MAIN_CPP_SHA256 = {
     # (launcher lifecycle in main.cpp) with branch size-gate refusal split;
     # main.cpp pins recomputed for merged bytes, no accept/refuse change
     # beyond split messages.
+    # Pin refreshed by tools/qa/pin_refresh.py: Carry PR1003 onto trunk:
+    # NotificationBadgePublisher landed in main.cpp, digests refreshed to
+    # merged bytes
     "prototype/classic/main.cpp":
-        "5036e33c53de3279cdc6861ec43427881be6d5d54273c7bdf6397976502cce50",
+        "b81a779f407009014e8fe7f747ffbf8d569edba7fdb8bfdae630147f64831879",
 }
 MAIN_CPP_GIT_BLOB_SHA1 = {
     # Pin refreshed by tools/qa/pin_refresh.py: the integration head rewrote
@@ -460,7 +463,10 @@ MAIN_CPP_GIT_BLOB_SHA1 = {
     # (launcher lifecycle in main.cpp) with branch size-gate refusal split;
     # main.cpp pins recomputed for merged bytes, no accept/refuse change
     # beyond split messages.
-    "prototype/classic/main.cpp": "536f794ad167de75612608549eee5f32173e148a",
+    # Pin refreshed by tools/qa/pin_refresh.py: Carry PR1003 onto trunk:
+    # NotificationBadgePublisher landed in main.cpp, digests refreshed to
+    # merged bytes
+    "prototype/classic/main.cpp": "7d31a3905a096a4d7a226e582d6dcdc60a0ace15",
 }
 
 

@@ -261,6 +261,55 @@ class SiblingAndScanTests(unittest.TestCase):
         entry = site(body)
         self.assertEqual(entry["line"], expected)
 
+    # Post-delegation shape: single owner in the delegate, wrapper
+    # delegates.  The wrapper body no longer names ``truncated``.
+    # Before the delegation the definition was ``readBounded`` itself;
+    # on trunk the limit rule is ``readDeviceBounded`` and ``readBounded``
+    # is the path wrapper.  Both shapes are pinned because the audit must
+    # follow whichever owner the source declares.
+    DELEGATED_READ_BOUNDED = """\
+static QString readDeviceBounded(QIODevice &device, qint64 limit,
+                                 QString *reason) {
+    const QByteArray data = device.read(limit + 1);
+    const bool truncated = data.size() > limit;
+    const QByteArray kept =
+        truncated ? data.left(static_cast<qsizetype>(limit)) : data;
+    reason->clear();
+    if (truncated)
+        *reason = QStringLiteral("truncated");
+    return QString::fromLatin1(kept);
+}
+static QString readBounded(const QString &path, qint64 limit,
+                           QString *reason) {
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly)) {
+        *reason = QStringLiteral("file-unreadable");
+        return QString();
+    }
+    const QString value = readDeviceBounded(file, limit, reason);
+    file.close();
+    return value;
+}
+static bool readFailed(const QString &reason) {
+    return !reason.isEmpty() && reason != QStringLiteral("truncated");
+}
+static QStringList listBounded(const QString &path, QString *reason) {
+    const QStringList names = dir.entryList(QDir::AllEntries, QDir::Name);
+    if (names.size() > 64) {
+        *reason = QStringLiteral("file-too-large");
+        return QStringList();
+    }
+    return names;
+}
+"""
+
+    def test_delegated_contract_is_truncation_prefix(self) -> None:
+        # Trunk shape: the wrapper delegates, so its own body never
+        # mentions "truncated".  The detector must follow the delegate.
+        self.assertEqual(
+            rb.contract_of(self.DELEGATED_READ_BOUNDED)["name"],
+            "truncation-prefix")
+
     def test_contract_detection(self) -> None:
         self.assertEqual(
             rb.contract_of(READ_BOUNDED)["name"], "truncation-prefix")
@@ -306,6 +355,69 @@ class SiblingAndScanTests(unittest.TestCase):
         self.assertEqual(report["counts"]["truncation-ignored"], 1)
         self.assertEqual(report["counts"]["unreachable"], 1)
         self.assertEqual(report["counts"]["reason-ignored-entirely"], 1)
+
+    def test_guarded_retry_is_reason_checked(self) -> None:
+        # Trunk shape for the two whole-file probes: first read at the
+        # caller's limit, one re-read at a stated ceiling inside
+        # ``if (reason == "truncated") { ... }``, then
+        # ``if (!reason.isEmpty()) return unavailable();`` before the parse.
+        # The retry's own statement has no following check of its own --
+        # the enclosing guard is its reason handling, and the emptiness
+        # test after the block decides whether the retry value is parsed.
+        # Without the look-back both calls read as unchecked.
+        body = (
+            "    QString reason;\n"
+            "    QString route = readBounded(\n"
+            "        QStringLiteral(\"/proc/net/route\"), 8192, &reason);\n"
+            "    if (reason == QStringLiteral(\"truncated\")) {\n"
+            "        reason.clear();\n"
+            "        route = readBounded(\n"
+            "            QStringLiteral(\"/proc/net/route\"), 1024 * 1024, "
+            "&reason);\n"
+            "    }\n"
+            "    if (!reason.isEmpty())\n"
+            "        return unavailable();\n"
+            "    for (const QString &line : route.split('\\n')) {\n"
+            "        if (line.simplified().split(' ').size() != 11)\n"
+            "            continue;\n"
+            "    }\n"
+            "    return Reading();"
+        )
+        report = rb.analyze_source(probe(body))
+        entries = [entry for entry in report["sites"]
+                   if entry["helper"] == "readBounded"]
+        self.assertEqual(len(entries), 2)
+        for entry in entries:
+            with self.subTest(line=entry["line"]):
+                self.assertEqual(
+                    entry["classification"], "reason-checked")
+
+    def test_unguarded_retry_is_reason_ignored(self) -> None:
+        # Boundary of the look-back: a second read with no enclosing
+        # truncated guard and no following emptiness/readFailed check is
+        # still reason-ignored-entirely.  The guard credit must not leak
+        # across an unguarded block.
+        body = (
+            "    QString reason;\n"
+            "    QString route = readBounded(\n"
+            "        QStringLiteral(\"/proc/net/route\"), 8192, &reason);\n"
+            "    if (!reason.isEmpty())\n"
+            "        return unavailable();\n"
+            "    route = readBounded(\n"
+            "        QStringLiteral(\"/proc/net/route\"), 1024 * 1024, "
+            "&reason);\n"
+            "    for (const QString &line : route.split('\\n')) {\n"
+            "        continue;\n"
+            "    }\n"
+            "    return Reading();"
+        )
+        report = rb.analyze_source(probe(body))
+        entries = [entry for entry in report["sites"]
+                   if entry["helper"] == "readBounded"]
+        self.assertEqual(len(entries), 2)
+        self.assertEqual(entries[0]["classification"], "reason-checked")
+        self.assertEqual(
+            entries[1]["classification"], "reason-ignored-entirely")
 
     def test_summary_shape(self) -> None:
         report = rb.analyze_source(probe(

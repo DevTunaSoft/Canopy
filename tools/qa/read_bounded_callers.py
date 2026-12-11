@@ -19,6 +19,23 @@ of ``readBounded`` and its sibling ``listBounded`` it reports:
 * whether the reason is consulted, and how;
 * whether a truncated return would be processed as complete.
 
+The limit rule lives in ``readDeviceBounded``, the single owner of the bound:
+``readBounded(path, ...)`` keeps the four open-time states and delegates to
+it.  The contract detector therefore looks at the delegate when it is
+present (``truncation-prefix``), at the ``readBounded`` body alone when no
+delegate exists, and nowhere else -- a retry's explicit ``truncated`` test
+further down the file is a caller, not the contract.
+
+Whole-file callers that re-read once at a larger ceiling when the first read
+truncates (``/proc/net/route``, ``/proc/asound/cards``) classify as
+``reason-checked``: the ``truncated`` test is found in the same enclosing
+block before any parse of the returned value.  The retry call itself carries
+no fresh check in its own statement -- the enclosing ``if (reason ==
+"truncated")`` that guards it *is* its reason handling, and the
+``if (!reason.isEmpty())`` after the retry decides whether the second value
+is parsed.  A retry is ``reason-ignored-entirely`` only when neither the
+guard nor a following emptiness/`readFailed` check consults its reason.
+
 Classification
 --------------
 
@@ -247,26 +264,56 @@ def braced_body(source: str, signature: str) -> tuple[int, int, int]:
     return opening, closing, start
 
 
-def contract_of(source: str) -> dict[str, str]:
-    """Describe the readBounded contract the source actually declares."""
+def _signature_body(source: str, signature: str) -> str | None:
+    """Text of the braced body that follows ``signature``, or None."""
     try:
-        _, _, start = braced_body(source, "static QString readBounded(")
+        _, _, start = braced_body(source, signature)
     except ValueError:
-        return {"name": "absent", "detail": "readBounded definition not found"}
+        return None
     opening = source.index("{", start)
-    body = source[opening:match_brace(source, opening)]
-    has_prefix = '"truncated"' in body and "data.left" in body
+    return source[opening:match_brace(source, opening)]
+
+
+def _body_has_prefix(body: str) -> bool:
+    return '"truncated"' in body and "data.left" in body
+
+
+def contract_of(source: str) -> dict[str, str]:
+    """Describe the readBounded contract the source actually declares.
+
+    The limit rule moved to ``readDeviceBounded`` on trunk: the
+    ``readBounded`` path wrapper keeps the four open-time states and
+    delegates, so its own body no longer mentions ``truncated``.  Looking
+    only there would report ``refuse-over-limit`` for a file that does
+    truncate.  When the delegate exists it owns the verdict (it is the
+    single reader of a device); the wrapper body is consulted only when
+    there is no delegate.  A ``truncated`` test in a caller further down
+    the file is never mistaken for the contract.
+    """
+    delegate = _signature_body(source, "static QString readDeviceBounded(")
+    if delegate is not None:
+        has_prefix = _body_has_prefix(delegate)
+        owner = "readDeviceBounded"
+    else:
+        wrapper = _signature_body(source, "static QString readBounded(")
+        if wrapper is None:
+            return {"name": "absent",
+                    "detail": "readBounded definition not found"}
+        has_prefix = _body_has_prefix(wrapper)
+        owner = "readBounded"
     has_predicate = "static bool readFailed(" in source
     if has_prefix and has_predicate:
         return {
             "name": "truncation-prefix",
             "detail": "over-limit read returns the limit-byte prefix with "
-                      "reason 'truncated'; readFailed() is false for it",
+                      "reason 'truncated'; readFailed() is false for it "
+                      "(%s owns the limit rule)" % owner,
         }
     if not has_prefix:
         return {
             "name": "refuse-over-limit",
-            "detail": "an over-limit read returns empty; no truncated prefix",
+            "detail": "an over-limit read returns empty; no truncated "
+                      "prefix (%s is the limit owner)" % owner,
         }
     return {
         "name": "truncation-without-predicate",
@@ -407,12 +454,12 @@ def reason_check(source: str, variable: str, start: int,
     tail = source[start:end]
     patterns = (
         ("read_failed", r"readFailed\s*\(\s*" + re.escape(variable) + r"\s*\)"),
-        ("emptiness", r"!\s*" + re.escape(variable) + r"\s*\.\s*isEmpty\s*\(\s*\)"),
+        ("emptiness", r"!\s*" + re.escape(variable) + r"\.\s*isEmpty\s*\(\s*\)"),
         ("explicit", re.escape(variable) + r"\s*==\s*"
                      r"QStringLiteral\s*\(\s*\"truncated\"\s*\)"),
         ("explicit", re.escape(variable) + r"\s*\.\s*contains\s*\(\s*"
                      r"QStringLiteral\s*\(\s*\"truncated\"\s*\)\s*\)"),
-        ("emptiness", re.escape(variable) + r"\s*\.\s*isEmpty\s*\(\s*\)"),
+        ("emptiness", re.escape(variable) + r"\.\s*isEmpty\s*\(\s*\)"),
     )
     for kind, pattern in patterns:
         match = re.search(pattern, tail)
@@ -421,6 +468,90 @@ def reason_check(source: str, variable: str, start: int,
             lines = tail.split("\n")
             quote = lines[quote_line - 1].strip()
             return kind, quote
+    return "none", ""
+
+
+def _enclosing_guard(source: str, variable: str,
+                     call_start: int) -> tuple[str, str]:
+    """Reason test in the statement guarding ``call_start``, if any.
+
+    A retry runs inside ``if (reason == "truncated") { reason.clear();
+    x = readBounded(..., kBigLimit, &reason); }``.  The guard is before the
+    call, so the forward-only ``reason_check`` cannot see it; without this
+    look-back the retry reads as unchecked.  The search window stops at the
+    previous semicolon-bounded statement so a guard from an earlier,
+    unrelated block is never borrowed: only a test whose ``if (...) {``
+    encloses the call counts, found by scanning backwards for the nearest
+    ``if (`` whose condition mentions ``variable`` and whose opening brace
+    has no matching close before the call.
+    """
+    if not variable:
+        return "none", ""
+    window_start = max(0, call_start - 2000)
+    prefix = source[window_start:call_start]
+    # Nearest enclosing ``if``: walk backwards tracking brace depth from
+    # the call.  A ``}`` crossed backwards raises depth and a ``{``
+    # lowers it, so the ``if`` that owns a braced block enclosing the
+    # call sits at depth < 0 (just past that block's ``{``), while a
+    # sibling ``if`` whose block already closed sits at depth >= 0.
+    # The guard's ``if`` is an ``if (`` seen at depth < 0 whose
+    # condition mentions the variable.
+    depth = 0
+    index = len(prefix) - 1
+    while index >= 0:
+        ch = prefix[index]
+        if ch == "}":
+            depth += 1
+            index -= 1
+            continue
+        if ch == "{":
+            depth -= 1
+            index -= 1
+            continue
+        if depth < 0 and prefix.startswith("if", index) and (
+                index == 0 or not (prefix[index - 1].isalnum()
+                                   or prefix[index - 1] == "_")):
+            # Candidate guard start; read its condition.
+            cond_open = prefix.find("(", index)
+            if cond_open != -1:
+                try:
+                    cond_close = match_paren(prefix, cond_open)
+                except ValueError:
+                    cond_close = -1
+                if cond_close != -1:
+                    condition = prefix[cond_open + 1:cond_close]
+                    tail_after = prefix[cond_close + 1:]
+                    # The brace that opens the guarded block must lie
+                    # between the condition and the call, with no
+                    # intervening ``}`` that would close it.
+                    brace = tail_after.find("{")
+                    if brace != -1 and "}" not in tail_after[:brace]:
+                        esc = re.escape(variable)
+                        if re.search(r"\b" + esc +
+                                     r"\s*==\s*QStringLiteral\s*"
+                                     r"\(\s*\"truncated\"\s*\)",
+                                     condition):
+                            line_start = prefix.rfind("\n", 0, index) + 1
+                            line_end = prefix.find("\n", index)
+                            quote = prefix[line_start:line_end].strip()
+                            return "explicit", quote
+                        if re.search(r"readFailed\s*\(\s*" + esc +
+                                     r"\s*\)", condition):
+                            line_start = prefix.rfind("\n", 0, index) + 1
+                            line_end = prefix.find("\n", index)
+                            quote = prefix[line_start:line_end].strip()
+                            return "read_failed", quote
+                        if re.search(r"!\s*" + esc +
+                                     r"\s*\.\s*isEmpty\s*\(\s*\)",
+                                     condition):
+                            line_start = prefix.rfind("\n", 0, index) + 1
+                            line_end = prefix.find("\n", index)
+                            quote = prefix[line_start:line_end].strip()
+                            return "emptiness", quote
+            # Not this variable's guard; keep scanning outward.
+            index -= 2
+            continue
+        index -= 1
     return "none", ""
 
 
@@ -558,6 +689,15 @@ def analyze_source(source: str, filename: str = "main.cpp") -> dict:
         _, block_end = enclosing_block(masked, match.start())
         reason_kind, reason_quote = reason_check(
             masked, reason, closing + 1, block_end)
+        if reason_kind == "none" and reason:
+            # A guarded retry consults its reason *before* the call
+            # (``if (reason == "truncated") { ... readBounded(...) }``), so
+            # the forward scan alone reports it unchecked.  Credit the
+            # enclosing guard only when no forward check exists.
+            guard_kind, guard_quote = _enclosing_guard(
+                masked, reason, match.start())
+            if guard_kind != "none":
+                reason_kind, reason_quote = guard_kind, guard_quote
         tail = masked[closing + 1:block_end]
         shape, parse_quote = parse_shape(masked, variable, tail, chained)
         maximum, maximum_why = proven_max(path)

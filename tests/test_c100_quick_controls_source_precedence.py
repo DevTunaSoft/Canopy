@@ -91,7 +91,15 @@ REASONS = frozenset(REASON_STATES)
 # v1 reasons with no v2 counterpart. They need a state when a v1 reading is
 # adapted, and they are pinned as a difference: a document that carries one
 # is refused by the shared vocabulary until both producers speak it.
-V1_ONLY_REASON_STATES = MappingProxyType({"value-too-long": frozenset({UNRECOGNISED})})
+# The session-domain gaps ride in `notes` on a present reading, so a v2
+# document carrying one as a top-level reason is refused, while the v1
+# provider may report them (and `value-too-long`) as named gaps.
+V1_ONLY_REASON_STATES = MappingProxyType({
+    "value-too-long": frozenset({UNRECOGNISED}),
+    "scope-unset": frozenset({UNREADABLE}),
+    "control-characters": frozenset({UNRECOGNISED}),
+    "non-ascii": frozenset({UNRECOGNISED}),
+})
 V1_ONLY_REASONS = frozenset(V1_ONLY_REASON_STATES)
 # The union, used only to derive a state for whatever v1 reports.
 V1_REASON_STATES = MappingProxyType({**REASON_STATES, **V1_ONLY_REASON_STATES})
@@ -103,7 +111,7 @@ FACT_KEYS = MappingProxyType({
     "network": ("connected", "interface", "signal"),
     "audio": ("card_index", "card_name", "default_sink"),
     "power": ("percent", "status", "device", "detail"),
-    "session": ("session_type", "seat", "desktop", "locked"),
+    "session": ("session_type", "seat", "desktop", "remote", "locked", "detail"),
 })
 STRUCTURAL_KEYS = frozenset({"domain", "state", "reason", "notes"})
 
@@ -113,9 +121,11 @@ SENTINEL_KEYS = frozenset({("network", "interface"),
                            ("session", "session_type"),
                            ("session", "seat")})
 
-# v2 adds two reasons; the battery vocabulary differs by the held-charge
+# v2 adds one reason; the battery vocabulary differs by the held-charge
 # spelling (v1 `not_charging`, v2 `not-charging`), pinned rather than inferred.
-V2_ONLY_REASONS = frozenset({"seat-unset", "unrecognised-status"})
+# `seat-unset` is shared now: the v1 provider gained the session-domain
+# gaps, so only `unrecognised-status` remains v2-only as a top-level reason.
+V2_ONLY_REASONS = frozenset({"unrecognised-status"})
 V2_ONLY_POWER_STATUSES = frozenset({"not-charging"})
 V1_ONLY_POWER_STATUSES = frozenset({"not_charging"})
 V2_POWER_STATUSES = ("charging", "discharging", "full", "not-charging",
@@ -229,11 +239,13 @@ def _entry(domain, raw):
         _fail("state-reason-mismatch", "%s:%s/%s" % (domain, state, reason))
     if type(notes) not in (tuple, list):
         _fail("wrong-type", domain + ".notes")
-    if len(notes) > 4:
+    if len(notes) > 12:
         _fail("notes-not-bounded", domain)
     seen = set()
     for index, note in enumerate(notes):
-        if type(note) is not str or note not in REASONS:
+        # Notes ride on a present reading, so a v1-only session gap is a
+        # legal note even though it is refused as a top-level reason.
+        if type(note) is not str or note not in (REASONS | V1_ONLY_REASONS):
             _fail("unknown-reason", "%s.notes[%d]" % (domain, index))
         if note in seen:
             _fail("duplicate-note", "%s.notes[%d]" % (domain, index))
@@ -403,7 +415,7 @@ def v2_domains():
             "domain": "session",
             "state": PRESENT, "reason": "ok", "notes": ["session-unset"],
             "session_type": None, "seat": "seat0", "desktop": "X-Cinnamon",
-            "locked": None,
+            "remote": None, "locked": None, "detail": "seat0, unknown, unknown",
         },
     }
 

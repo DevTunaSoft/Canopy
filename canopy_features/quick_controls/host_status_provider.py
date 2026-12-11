@@ -348,7 +348,7 @@ FACT_KEYS = MappingProxyType({
     "network": ("connected", "interface", "signal"),
     "audio": ("card_index", "card_name", "default_sink"),
     "power": ("percent", "status", "device", "detail"),
-    "session": ("session_type", "seat", "desktop", "locked"),
+    "session": ("session_type", "seat", "desktop", "remote", "locked", "detail"),
 })
 
 _INTERFACE = re.compile(r"[A-Za-z0-9_.:-]{1,15}\Z")

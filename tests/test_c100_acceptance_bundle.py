@@ -67,6 +67,19 @@ class BundleFixture(unittest.TestCase):
         self.tmp = tempfile.mkdtemp(prefix="canopy-bundle-")
         self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
         self._counter = 0
+        # Gate-less root for assemble(): <root>/tools/qa/visual_gate.py
+        # absent, so analyse_visual_pair takes the digest path instead of
+        # spawning the gate. For the identical PNG pair standard() supplies
+        # every checked field is unchanged (verdict/reasons/summary
+        # substrings, artifact digests, coverage); only the unchecked
+        # visual_pair fallback/said differ. The capture script is copied
+        # byte-identically because the same root anchors its digest check:
+        # an empty root would fail capture_manifest for every case.
+        self.gateless_root = self.path("gateless-root")
+        (self.gateless_root / "tools" / "qa").mkdir(parents=True)
+        shutil.copyfile(SCRIPT_PATH,
+                        self.gateless_root / "tools" / "qa"
+                        / "capture_classic_acceptance.sh")
 
     def _next(self):
         self._counter += 1
@@ -156,6 +169,13 @@ class BundleFixture(unittest.TestCase):
         arguments.update(overrides)
         arguments = {key: value for key, value in arguments.items()
                      if value is not None or key in overrides}
+        # Route the fixture path gate-less: no visual_gate.py under this
+        # root, so no subprocess spawn. A recorded verdict still wins
+        # inside the bundle, and the differing-pair cases pass their own
+        # roots explicitly, so injected root only applies when the caller
+        # supplied none and no recorded verdict was given.
+        if "root" not in arguments and "visual_verdict" not in arguments:
+            arguments["root"] = str(self.gateless_root)
         return bundle.assemble(**arguments)
 
 

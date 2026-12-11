@@ -687,22 +687,27 @@ measure_menu_required() { # state button
 sha256_file() {
     local f=$1 out
     if command -v sha256sum >/dev/null 2>&1; then
-        out=$(sha256sum "$f" | awk '{print $1}') || return 1
+        out=$(sha256sum "$f") || return 1
     elif command -v shasum >/dev/null 2>&1; then
-        out=$(shasum -a 256 "$f" | awk '{print $1}') || return 1
+        out=$(shasum -a 256 "$f") || return 1
     else
         return 1
     fi
     # GNU coreutils escapes a path containing a backslash by prefixing the
-    # whole output line with one; strip it or a native C:\ path never hashes.
+    # whole output line with one; first field only (pure bash, no awk spawn).
     out=${out#\\}
+    out=${out%%[[:space:]]*}
     [ "${#out}" -eq 64 ] || return 1
     case "$out" in *[!0-9a-f]*) return 1 ;; esac
     printf '%s' "$out"
 }
 
 file_bytes() {
-    wc -c < "$1" | tr -d '[:space:]'
+    local n
+    n=$(wc -c < "$1") || return 1
+    while [[ $n == [[:space:]]* ]]; do n=${n#[[:space:]]}; done
+    while [[ $n == *[[:space:]] ]]; do n=${n%[[:space:]]}; done
+    printf '%s' "$n"
 }
 
 # Reads width and height from a PNG's IHDR in one read. Fails closed on
@@ -710,7 +715,8 @@ file_bytes() {
 png_dimensions() {
     local f=$1 hdr whex hhex w h
     [ -f "$f" ] && [ -r "$f" ] || return 1
-    hdr=$(od -An -tx1 -N24 "$f" 2>/dev/null | tr -d ' \n') || return 1
+    hdr=$(od -An -tx1 -N24 "$f" 2>/dev/null) || return 1
+    hdr=${hdr//[[:space:]]/}
     [ "${#hdr}" -ge 48 ] || return 1
     [ "${hdr:0:16}" = "89504e470d0a1a0a" ] || return 1
     [ "${hdr:24:8}" = "49484452" ] || return 1

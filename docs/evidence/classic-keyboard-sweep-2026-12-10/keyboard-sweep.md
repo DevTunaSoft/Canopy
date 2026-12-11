@@ -192,7 +192,13 @@ Backwards walk is the exact reverse of the forward walk: **yes**.
 
 ## Things this run did not measure
 
-- **Menu popup items.** The six top-bar buttons are stops and each opens its
+- **Menu popup items.** Measured again 2026-12-11 (popup-sweep lane): all six
+  open under their triggers by keyboard (`POPOPEN|File|File|1|0` … Help), but
+  the lane's item reader (`QQuickMenu::itemAt` on a lazily-instantiated popup)
+  returned zero items on every menu, so no arrow/activate/focus-return claim
+  about popup items came out of it. The shipped harness below is unchanged and
+  still records the popup as `no-popup-focus-window` under offscreen; the
+  item walk remains NOT MEASURED, not passed. The six top-bar buttons are stops and each opens its
   menu; the items inside live in a separate popup window that never becomes
   `QGuiApplication::focusWindow()` offscreen, so keys cannot be delivered to
   it. The harness records `MENUPOPUP|0|no-popup-focus-window` rather than a

@@ -346,8 +346,13 @@ MAIN_CPP_SHA256 = {
     # resolution onto trunk 4774fc8e: main.cpp now carries trunk bytes plus
     # the branch refused:hidden bridges, so its three pins move to the merged
     # bytes; no display, geometry, QML or approved-art byte changed.
+    # Pin refreshed by tools/qa/pin_refresh.py: Merge #1252 hidden-entry
+    # resolution onto trunk 4774fc8e: main.cpp now carries trunk lifecycle and
+    # size-gate refusal bytes plus the branch refused:hidden bridges, so its
+    # three pins move to the merged bytes; no display, geometry, QML or
+    # approved-art byte changed.
     "prototype/classic/main.cpp":
-        "5036e33c53de3279cdc6861ec43427881be6d5d54273c7bdf6397976502cce50",
+        "500ae7ac97d5e23956c0b71a9ff61a97c68a88f5d7df76de84e9bcc7a614fdb4",
 }
 MAIN_CPP_GIT_BLOB_SHA1 = {
     # Pin refreshed by tools/qa/pin_refresh.py: the integration head rewrote
@@ -468,7 +473,12 @@ MAIN_CPP_GIT_BLOB_SHA1 = {
     # resolution onto trunk 4774fc8e: main.cpp now carries trunk bytes plus
     # the branch refused:hidden bridges, so its three pins move to the merged
     # bytes; no display, geometry, QML or approved-art byte changed.
-    "prototype/classic/main.cpp": "536f794ad167de75612608549eee5f32173e148a",
+    # Pin refreshed by tools/qa/pin_refresh.py: Merge #1252 hidden-entry
+    # resolution onto trunk 4774fc8e: main.cpp now carries trunk lifecycle and
+    # size-gate refusal bytes plus the branch refused:hidden bridges, so its
+    # three pins move to the merged bytes; no display, geometry, QML or
+    # approved-art byte changed.
+    "prototype/classic/main.cpp": "27b1356a6fc76118e73265fceeae6e6cc66bbf86",
 }
 
 

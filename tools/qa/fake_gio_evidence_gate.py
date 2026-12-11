@@ -76,7 +76,7 @@ SOURCE_SHA256 = {
     # unchanged and three new cases describe the fallback. Both copies of this
     # pin move with the bytes.
     "SystemAppLauncher.cpp": (
-        "de12a9b957137ca17dffa9a38a6c187131c48647b325fb9ec0e7755acfc38e47"
+        "5dff2d69786fc1cb9972061ac4921d8b756f5dc56bf33c7c6d8a6e610b84e53c"
     ),
     # The header gained one inline Q_INVOKABLE delegate (refusal(name) ->
     # refusalToken(refusalFor(name))) so QML can read the launcher's own answer
@@ -92,7 +92,7 @@ SOURCE_SHA256 = {
     # the three facts (Absent/Hidden/Visible) the fixture's hidden case reads,
     # so the pin describes the header the new decision path was compiled from.
     "SystemAppLauncher.h": (
-        "5fa9d8e0be5ca07132b366ac2e569608eaf420e6d7ead53501eac670317f9b29"
+        "acb6ceb054807887b76594125ebb95e12b283b9f2813a93f46c4dce246de455f"
     ),
 }
 

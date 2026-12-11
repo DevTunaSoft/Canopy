@@ -336,8 +336,12 @@ MAIN_CPP_SHA256 = {
     # opener handback moved guarded regions of QuickControlsOverlay.qml and
     # main.cpp while their behaviour contracts were re-proven by parity and
     # structure tests
+    # Pin refreshed by tools/qa/pin_refresh.py: Merge #1252 hidden-entry
+    # resolution onto trunk 594298ca: main.cpp now carries trunk bytes plus
+    # the branch refused:hidden bridges, so its three pins move to the merged
+    # bytes; no display, geometry, QML or approved-art byte changed.
     "prototype/classic/main.cpp":
-        "2c35ce698b17e202a200be7d66f0875c4045b3fe052d96005ed01615beeb7e59",
+        "33211af80cec33ac773a24e8eca85680d5091310f6539fd5eafb9c0703a39b0f",
 }
 MAIN_CPP_GIT_BLOB_SHA1 = {
     # Pin refreshed by tools/qa/pin_refresh.py: the integration head rewrote
@@ -448,7 +452,11 @@ MAIN_CPP_GIT_BLOB_SHA1 = {
     # opener handback moved guarded regions of QuickControlsOverlay.qml and
     # main.cpp while their behaviour contracts were re-proven by parity and
     # structure tests
-    "prototype/classic/main.cpp": "959dc0eb976a022605a96d9ac021b6c39331bfaf",
+    # Pin refreshed by tools/qa/pin_refresh.py: Merge #1252 hidden-entry
+    # resolution onto trunk 594298ca: main.cpp now carries trunk bytes plus
+    # the branch refused:hidden bridges, so its three pins move to the merged
+    # bytes; no display, geometry, QML or approved-art byte changed.
+    "prototype/classic/main.cpp": "efe6ae61162eef4d3fb8e25855c716073cf7c4e2",
 }
 
 

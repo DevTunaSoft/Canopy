@@ -287,6 +287,10 @@ MERGED_SHA256 = {
     # opener handback moved guarded regions of QuickControlsOverlay.qml and
     # main.cpp while their behaviour contracts were re-proven by parity and
     # structure tests
+    # Pin refreshed by tools/qa/pin_refresh.py: Merge #1252 hidden-entry
+    # resolution onto trunk 594298ca: main.cpp now carries trunk bytes plus
+    # the branch refused:hidden bridges, so its three pins move to the merged
+    # bytes; no display, geometry, QML or approved-art byte changed.
     "prototype/classic/main.cpp":
         # Pin refreshed for the host row self-test fix: both fixtures now derive
         # their verdict from the fact a row reports (a shared fact-derived
@@ -458,7 +462,7 @@ MERGED_SHA256 = {
         # The launch-refusal decision left SystemAppLauncher.cpp for
         # rust/canopy-launch; main.cpp now asks the launcher for the sentence
         # instead of composing it, which is the whole of this digest's change.
-        "2c35ce698b17e202a200be7d66f0875c4045b3fe052d96005ed01615beeb7e59",
+        "33211af80cec33ac773a24e8eca85680d5091310f6539fd5eafb9c0703a39b0f",
     "tests/test_native_display_contract.py":
         "440118874a8c53a8817d2f161101b97d5e717b1eb1a1e9b6c0f4cd3e15e24432",
     "scratch/native_host_wiring/canonical_vectors.json":

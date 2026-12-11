@@ -1,0 +1,13 @@
+# text/calendar registry, korganizer installed
+default: korganizer-view.desktop
+id | Categories
+korganizer-view.desktop | 
+org.kde.korganizer.desktop | Qt;KDE;Office;Calendar;
+thunderbird_thunderbird.desktop | Application;Network;Email;
+libreoffice-writer.desktop | Office;WordProcessor;
+okularApplication_txt.desktop | Qt;KDE;Graphics;Viewer;
+org.kde.kate.desktop | Qt;KDE;Utility;TextEditor;Development;
+vim.desktop | Utility;TextEditor;
+korganizer-view.desktop | 
+org.kde.korganizer.desktop | Qt;KDE;Office;Calendar;
+thunderbird_thunderbird.desktop | Application;Network;Email;

@@ -365,8 +365,8 @@ inline int selfTest()
 #include <QUrl>
 #include <QAction>
 #include <QSettings>
-#include <QStandardPaths>
 #include <QAccessible>
+#include <QStandardPaths>
 #include <QThread>
 #include <QEvent>
 #include <QKeyEvent>

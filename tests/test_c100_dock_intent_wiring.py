@@ -336,12 +336,18 @@ MAIN_CPP_SHA256 = {
     # opener handback moved guarded regions of QuickControlsOverlay.qml and
     # main.cpp while their behaviour contracts were re-proven by parity and
     # structure tests
+    # Pin refreshed by tools/qa/pin_refresh.py: main.cpp gains the launcher
+    # lifecycle self-test; no visual, dock geometry or QML byte changed
+    # Pin refreshed by tools/qa/pin_refresh.py: Merged trunk be34694d
+    # (launcher lifecycle in main.cpp) with branch size-gate refusal split;
+    # main.cpp pins recomputed for merged bytes, no accept/refuse change
+    # beyond split messages.
     # Pin refreshed by tools/qa/pin_refresh.py: Merge #1252 hidden-entry
-    # resolution onto trunk 594298ca: main.cpp now carries trunk bytes plus
+    # resolution onto trunk 4774fc8e: main.cpp now carries trunk bytes plus
     # the branch refused:hidden bridges, so its three pins move to the merged
     # bytes; no display, geometry, QML or approved-art byte changed.
     "prototype/classic/main.cpp":
-        "33211af80cec33ac773a24e8eca85680d5091310f6539fd5eafb9c0703a39b0f",
+        "5036e33c53de3279cdc6861ec43427881be6d5d54273c7bdf6397976502cce50",
 }
 MAIN_CPP_GIT_BLOB_SHA1 = {
     # Pin refreshed by tools/qa/pin_refresh.py: the integration head rewrote
@@ -452,11 +458,17 @@ MAIN_CPP_GIT_BLOB_SHA1 = {
     # opener handback moved guarded regions of QuickControlsOverlay.qml and
     # main.cpp while their behaviour contracts were re-proven by parity and
     # structure tests
+    # Pin refreshed by tools/qa/pin_refresh.py: main.cpp gains the launcher
+    # lifecycle self-test; no visual, dock geometry or QML byte changed
+    # Pin refreshed by tools/qa/pin_refresh.py: Merged trunk be34694d
+    # (launcher lifecycle in main.cpp) with branch size-gate refusal split;
+    # main.cpp pins recomputed for merged bytes, no accept/refuse change
+    # beyond split messages.
     # Pin refreshed by tools/qa/pin_refresh.py: Merge #1252 hidden-entry
-    # resolution onto trunk 594298ca: main.cpp now carries trunk bytes plus
+    # resolution onto trunk 4774fc8e: main.cpp now carries trunk bytes plus
     # the branch refused:hidden bridges, so its three pins move to the merged
     # bytes; no display, geometry, QML or approved-art byte changed.
-    "prototype/classic/main.cpp": "efe6ae61162eef4d3fb8e25855c716073cf7c4e2",
+    "prototype/classic/main.cpp": "536f794ad167de75612608549eee5f32173e148a",
 }
 
 

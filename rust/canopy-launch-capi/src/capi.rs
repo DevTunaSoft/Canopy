@@ -1209,6 +1209,19 @@ mod tests {
                 supported,
                 installed.as_ptr().cast(),
                 hidden.as_ptr().cast(),
+                out,
+                id.as_mut_ptr().cast(),
+                id.len(),
+            )
+        }
+    }
+
+    fn refusal() -> CanopyLaunchRefusal {
+        CanopyLaunchRefusal {
+            refusal: 0,
+            token: std::ptr::null(),
+        }
+    }
 
     /// The decision through the entry point that can name hidden entries:
     /// `(return code, refusal code, token, id)`.
@@ -1242,19 +1255,6 @@ mod tests {
             .to_string_lossy()
             .into_owned();
         (rc, out.refusal, token_text(out.token), id)
-    }
-                out,
-                id.as_mut_ptr().cast(),
-                id.len(),
-            )
-        }
-    }
-
-    fn refusal() -> CanopyLaunchRefusal {
-        CanopyLaunchRefusal {
-            refusal: 0,
-            token: std::ptr::null(),
-        }
     }
 
     fn token_text(token: *const c_char) -> String {

@@ -456,6 +456,8 @@ run_interaction_selftest "Overlay interaction contract" \
     --self-test-overlays SELFTEST_OVERLAYS
 run_interaction_selftest "Menu classification contract" \
     --self-test-menus SELFTEST_MENUS
+run_interaction_selftest "Launcher lifecycle contract" \
+    --self-test-launcher-lifecycle SELFTEST_LAUNCHER_LIFECYCLE
 
 # A QTest binary that runs zero cases still exits 0. On hosts where ctest
 # relays the child's stdout (Linux CI, the gate that matters) require one

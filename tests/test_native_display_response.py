@@ -287,8 +287,14 @@ MERGED_SHA256 = {
     # opener handback moved guarded regions of QuickControlsOverlay.qml and
     # main.cpp while their behaviour contracts were re-proven by parity and
     # structure tests
+    # Pin refreshed by tools/qa/pin_refresh.py: main.cpp gains the launcher
+    # lifecycle self-test; no visual, dock geometry or QML byte changed
+    # Pin refreshed by tools/qa/pin_refresh.py: Merged trunk be34694d
+    # (launcher lifecycle in main.cpp) with branch size-gate refusal split;
+    # main.cpp pins recomputed for merged bytes, no accept/refuse change
+    # beyond split messages.
     # Pin refreshed by tools/qa/pin_refresh.py: Merge #1252 hidden-entry
-    # resolution onto trunk 594298ca: main.cpp now carries trunk bytes plus
+    # resolution onto trunk 4774fc8e: main.cpp now carries trunk bytes plus
     # the branch refused:hidden bridges, so its three pins move to the merged
     # bytes; no display, geometry, QML or approved-art byte changed.
     "prototype/classic/main.cpp":
@@ -462,7 +468,7 @@ MERGED_SHA256 = {
         # The launch-refusal decision left SystemAppLauncher.cpp for
         # rust/canopy-launch; main.cpp now asks the launcher for the sentence
         # instead of composing it, which is the whole of this digest's change.
-        "33211af80cec33ac773a24e8eca85680d5091310f6539fd5eafb9c0703a39b0f",
+        "5036e33c53de3279cdc6861ec43427881be6d5d54273c7bdf6397976502cce50",
     "tests/test_native_display_contract.py":
         "440118874a8c53a8817d2f161101b97d5e717b1eb1a1e9b6c0f4cd3e15e24432",
     "scratch/native_host_wiring/canonical_vectors.json":

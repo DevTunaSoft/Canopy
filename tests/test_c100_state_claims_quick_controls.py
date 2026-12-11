@@ -187,34 +187,25 @@ class AffordanceSourceContractTests(unittest.TestCase):
         cls.main_cpp = MAIN_CPP.read_text(encoding="utf-8")
         cls.bridge = bridge_class_source()
 
-    def test_bridge_class_is_extracted_from_the_host_source(self):
-        self.assertIn("Q_INVOKABLE bool open()", self.bridge)
-        self.assertIn('QMetaObject::invokeMethod(m_overlay, "openControls"',
-                      self.bridge)
-        self.assertIn("void attach(QQuickItem *overlay)", self.bridge)
-
-    def test_bridge_is_registered_and_attached_after_the_overlay_exists(self):
-        self.assertIn('QStringLiteral("canopyQuickControls")', self.main_cpp)
-        attach = self.main_cpp.index("quickControlsBridge.attach(quickControlsOverlay);")
-        create = self.main_cpp.index(
-            "quickControlsOverlay = qobject_cast<QQuickItem *>("
-        )
-        self.assertGreater(attach, create)
-
-    def test_affordance_click_calls_the_bridge_entry_point(self):
-        affordance = self.main_qml[
-            self.main_qml.index("id: quickControlsAffordance"):
-        ]
-        affordance = affordance[:affordance.index("\n    }\n")]
-        self.assertIn("onClicked: if (visible) root.openQuickControls()", affordance)
-        self.assertIn('objectName: "canopyQuickControlsAffordance"', affordance)
-
-        function = self.main_qml[
-            self.main_qml.index("    function openQuickControls()"):
-        ]
-        function = function[:function.index("\n    }\n")]
-        self.assertIn("canopyQuickControls.open()", function)
-        self.assertNotIn("root.contentItem", function)
+    def test_the_click_path_reaches_the_bridge_in_committed_source(self):
+        with self.subTest(check="extracted"):
+            self.assertIn("Q_INVOKABLE bool open()", self.bridge)
+            self.assertIn('QMetaObject::invokeMethod(m_overlay, "openControls"', self.bridge)
+            self.assertIn("void attach(QQuickItem *overlay)", self.bridge)
+        with self.subTest(check="registered"):
+            self.assertIn('QStringLiteral("canopyQuickControls")', self.main_cpp)
+            attach = self.main_cpp.index("quickControlsBridge.attach(quickControlsOverlay);")
+            create = self.main_cpp.index("quickControlsOverlay = qobject_cast<QQuickItem *>(")
+            self.assertGreater(attach, create)
+        with self.subTest(check="click"):
+            affordance = self.main_qml[self.main_qml.index("id: quickControlsAffordance"):]
+            affordance = affordance[:affordance.index("\n    }\n")]
+            self.assertIn("onClicked: if (visible) root.openQuickControls()", affordance)
+            self.assertIn('objectName: "canopyQuickControlsAffordance"', affordance)
+            function = self.main_qml[self.main_qml.index("    function openQuickControls()"):]
+            function = function[:function.index("\n    }\n")]
+            self.assertIn("canopyQuickControls.open()", function)
+            self.assertNotIn("root.contentItem", function)
 
 
 @unittest.skipUnless(_toolchain(), "Qt 6 C++ toolchain not available")
@@ -263,21 +254,14 @@ class QuickControlsBridgeCompiledTests(unittest.TestCase):
         self.assertEqual(scalars["BRIDGE_VISIBLE"], "1", output)
         events = scalars["BRIDGE_EVENTS"].split("\x1f")
         self.assertIn("open|quick_controls|", events, output)
-
-    def test_overlay_stays_closed_when_the_bridge_is_not_invoked(self):
-        output = self.run_probe("no-open")
-        scalars = parse_scalars(output)
-        self.assertEqual(scalars["BEFORE_OPENED"], "0", output)
-        self.assertEqual(scalars["BRIDGE_OPEN"], "0", output)
-        self.assertEqual(scalars["BRIDGE_OPENED"], "0", output)
-        self.assertEqual(scalars["BRIDGE_VISIBLE"], "0", output)
-
-    def test_bridge_refuses_when_the_overlay_is_not_attached(self):
-        output = self.run_probe("detached")
-        scalars = parse_scalars(output)
-        self.assertEqual(scalars["BRIDGE_OPEN"], "0", output)
-        self.assertEqual(scalars["BRIDGE_OPENED"], "0", output)
-        self.assertEqual(scalars["BRIDGE_VISIBLE"], "0", output)
+        for mode, scalars_expected in (
+            ("no-open", {"BEFORE_OPENED": "0", "BRIDGE_OPEN": "0", "BRIDGE_OPENED": "0", "BRIDGE_VISIBLE": "0"}),
+            ("detached", {"BRIDGE_OPEN": "0", "BRIDGE_OPENED": "0", "BRIDGE_VISIBLE": "0"}),
+        ):
+            with self.subTest(mode=mode):
+                neg = parse_scalars(self.run_probe(mode))
+                for key, expected in scalars_expected.items():
+                    self.assertEqual(neg[key], expected, mode)
 
 
 if __name__ == "__main__":

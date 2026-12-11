@@ -83,6 +83,15 @@ thread_local! {
     /// probe's calls all happen on its main thread.
     static CANDIDATE_READS: Cell<u64> = const { Cell::new(0) };
 
+    /// How many times this thread has entered [`canopy_launch_rank`].
+    ///
+    /// Observability, not state: the same diagnostic as [`CANDIDATE_READS`],
+    /// for the ranking entry. A probe reads it around each
+    /// `canopy_launch_rank()` call and fails unless the number moved by
+    /// exactly one, so "the caller asked Rust to rank" is measured rather
+    /// than inferred from a ranking that happens to match.
+    static RANK_READS: Cell<u64> = const { Cell::new(0) };
+
     /// How many times this thread has entered
     /// [`canopy_launch_activation_plan`].
     ///
@@ -115,6 +124,17 @@ pub extern "C" fn canopy_launch_activation_reads() -> u64 {
 #[no_mangle]
 pub extern "C" fn canopy_launch_candidates_reads() -> u64 {
     CANDIDATE_READS.with(Cell::get)
+}
+
+/// How many times *this thread* has asked for a ranking.
+///
+/// A diagnostic for the probe, not part of the launch path: nothing reads it
+/// and it never changes an answer. It is exported so the caller can prove
+/// the boundary was crossed instead of inferring it from a ranking that
+/// happens to match; see [`canopy_launch_rank`].
+#[no_mangle]
+pub extern "C" fn canopy_launch_rank_reads() -> u64 {
+    RANK_READS.with(Cell::get)
 }
 
 /// The failure result: no decision was produced.
@@ -955,6 +975,123 @@ fn candidates_body(label: *const c_char, out: *mut c_char, out_cap: usize) -> c_
     ids.len() as c_int
 }
 
+/// The titles one query ranks, in the order Enter would launch them.
+///
+/// * `query` — UTF-8 search text, NUL-terminated.
+/// * `titles` — the catalogue titles to rank, one per line (`\n`-separated;
+///   a trailing `\n` after the last title is optional, an empty string
+///   names no titles, and a blank line is an empty title).
+/// * `out` — receives each ranked title followed by `\n`, then one NUL.
+///   Empty when nothing matches.
+/// * `out_cap` — bytes writable at `out`.
+///
+/// Returns the number of titles written, and `-1` when no answer was
+/// produced: a null pointer, a non-UTF-8 `query` or `titles`, a ranked
+/// table that does not fit in `out_cap`, or a panic caught at this boundary
+/// (with [`canopy_launch_last_error`] carrying the reason). `-1` is never
+/// "no matches": a caller must fail closed rather than read a truncated
+/// ranking as an empty one. On `-1` the first byte of `out` is NUL, so a
+/// caller that ignores the return value still sees no titles instead of
+/// half a ranking. A rejected query (over
+/// [`crate::rank::MAX_QUERY_CHARS`] chars, or containing a control
+/// character) and a query matching nothing are a successful `0` with an
+/// empty `out`, not `-1`.
+///
+/// # Safety
+///
+/// `query` and `titles` must be NUL-terminated and `out` writable for
+/// `out_cap` bytes.
+#[no_mangle]
+pub unsafe extern "C" fn canopy_launch_rank(
+    query: *const c_char,
+    titles: *const c_char,
+    out: *mut c_char,
+    out_cap: usize,
+) -> c_int {
+    clear_last_error();
+    // The same guard the table has: a panic in the ranking walk must refuse
+    // the click, not abort the shell. `AssertUnwindSafe` is honest here for
+    // the same reason: the only state a caught panic could leave is `out`,
+    // and the failure write clears its first byte.
+    match catch_unwind(AssertUnwindSafe(|| rank_body(query, titles, out, out_cap))) {
+        Ok(count) => count,
+        Err(payload) => fail_closed(&*payload, std::ptr::null_mut(), out, out_cap),
+    }
+}
+
+/// The ranking walk itself, with no guard around it.
+///
+/// Safe to call only from [`canopy_launch_rank`], which owns the pointer
+/// contract and the unwind boundary.
+fn rank_body(
+    query: *const c_char,
+    titles: *const c_char,
+    out: *mut c_char,
+    out_cap: usize,
+) -> c_int {
+    // Counted before anything is validated: the probe's claim is "the caller
+    // called Rust once per query", and a call that refuses on a bad argument
+    // still crossed the boundary.
+    RANK_READS.with(|reads| reads.set(reads.get() + 1));
+
+    #[cfg(test)]
+    injected::maybe(injected::BEFORE_RANK);
+
+    if out.is_null() || out_cap == 0 {
+        return -1;
+    }
+    // SAFETY: `out` is non-null and writable for `out_cap` bytes, and `out_cap`
+    // is non-zero, so its first byte is a valid write.
+    let bytes = out.cast::<u8>();
+    // Fail closed from the first byte, before any argument is even inspected:
+    // every `-1` this function can return leaves the caller reading no titles
+    // rather than stale or half-written bytes.
+    // SAFETY: as above.
+    unsafe { *bytes = 0 };
+
+    if query.is_null() || titles.is_null() {
+        return -1;
+    }
+    // SAFETY: `query` and `titles` are non-null and NUL-terminated by contract.
+    let Ok(query) = unsafe { CStr::from_ptr(query) }.to_str() else {
+        return -1;
+    };
+    // SAFETY: as above.
+    let Ok(titles) = unsafe { CStr::from_ptr(titles) }.to_str() else {
+        return -1;
+    };
+
+    let titles: Vec<&str> = if titles.is_empty() {
+        Vec::new()
+    } else {
+        titles.lines().collect()
+    };
+    let ranked = crate::rank::rank(query, &titles);
+    let mut used = 0usize;
+    for title in &ranked {
+        let title = title.as_bytes();
+        // The trailing `\n` and the final NUL both have to fit as well.
+        if used + title.len() + 2 > out_cap {
+            // SAFETY: `bytes` is the first byte of a buffer at least `out_cap`
+            // (>= 1) bytes long.
+            unsafe { *bytes = 0 };
+            return -1;
+        }
+        // SAFETY: `used + title.len() + 2 <= out_cap`, so the title bytes, the
+        // newline and the final NUL all land inside the caller's buffer.
+        unsafe {
+            std::ptr::copy_nonoverlapping(title.as_ptr(), bytes.add(used), title.len());
+            used += title.len();
+            *bytes.add(used) = b'\n';
+        }
+        used += 1;
+    }
+    // SAFETY: the loop only advances `used` while leaving room for the final
+    // NUL, so `used < out_cap`.
+    unsafe { *bytes.add(used) = 0 };
+    ranked.len() as c_int
+}
+
 /// Test-only panic injection, so a test can make the *exported* function panic
 /// without a second copy of its body.
 ///
@@ -971,6 +1108,8 @@ mod injected {
     pub const AFTER_SUCCESS: u8 = 2;
     /// Panic before the table body reads any argument.
     pub const BEFORE_CANDIDATES: u8 = 3;
+    /// Panic before the ranking body reads any argument.
+    pub const BEFORE_RANK: u8 = 4;
 
     /// The text the injected panic carries; the tests assert it survives.
     pub const MESSAGE: &str = "injected panic: table row 3 is out of range";

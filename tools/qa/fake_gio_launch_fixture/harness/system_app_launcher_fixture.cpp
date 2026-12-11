@@ -144,10 +144,11 @@ bool fallbackOrder(const QString &logPath) {
     SystemAppLauncher launcher(true);
     const bool canLaunch = launcher.canLaunch(QStringLiteral("Browser"));
     const bool launched = launcher.launch(QStringLiteral("Browser"));
-    // canLaunch(): firefox has no file, so it is Absent and GIO is not asked;
-    // org.mozilla.firefox resolves and is asked. launch(): one `new` per id
-    // tried, in table order, then the entry that starts.
+    // Each phase probes in table order: firefox.desktop has no file, so GIO
+    // answers NULL and the file probe states nothing (absent); the mozilla id
+    // resolves and is asked should_show. launch() repeats the same sheet.
     const QStringList expected = {
+        QStringLiteral("new firefox.desktop"),
         QStringLiteral("new org.mozilla.firefox.desktop"),
         QStringLiteral("should_show org.mozilla.firefox.desktop"),
         QStringLiteral("new firefox.desktop"),

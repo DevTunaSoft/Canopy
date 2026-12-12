@@ -22,7 +22,6 @@ from __future__ import annotations
 
 import re
 import unittest
-from pathlib import Path
 
 from canopy_features.notifications.panel_model import (
     STATUS_OK,

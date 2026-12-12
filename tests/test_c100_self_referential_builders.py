@@ -71,29 +71,27 @@ class FixtureBuildsExpectationTests(unittest.TestCase):
         )
         self.assertIn("expected_plan", item.reason)
 
-    def test_list_expectation_built_by_the_module_helper(self):
-        item = one(
-            "def identity_of(row_id):\n"
-            "    return panel_identity(row_id)\n"
-            "def test_rows(self):\n"
-            "    view = render(record)\n"
-            "    self.assertEqual([row.identity for row in view.rows],\n"
-            "                     [identity_of('a'), identity_of('b')])\n"
-        )
-        self.assertEqual(item.classification, "self-referential")
-        self.assertEqual(item.shape, "fixture-expectation")
+    LIST_EXPECTATION_BUILT_BY_THE_MODULE_HELPER_ROWS = (
+        (
+            'test_list_expectation_built_by_the_module_helper',
+            "def identity_of(row_id):\n    return panel_identity(row_id)\ndef test_rows(self):\n    view = render(record)\n    self.assertEqual([row.identity for row in view.rows],\n                     [identity_of('a'), identity_of('b')])\n",
+            'self-referential',
+            'fixture-expectation',
+        ),
+        (
+            'test_comprehension_expectation_is_self_referential',
+            "def identity_of(row_id):\n    return panel_identity(row_id)\ndef test_bounded(self):\n    view = render(record)\n    self.assertEqual([row.identity for row in view.rows],\n                     [identity_of('id-%03d' % index) for index in range(3)])\n",
+            'self-referential',
+            'fixture-expectation',
+        ),
+    )
 
-    def test_comprehension_expectation_is_self_referential(self):
-        item = one(
-            "def identity_of(row_id):\n"
-            "    return panel_identity(row_id)\n"
-            "def test_bounded(self):\n"
-            "    view = render(record)\n"
-            "    self.assertEqual([row.identity for row in view.rows],\n"
-            "                     [identity_of('id-%03d' % index) for index in range(3)])\n"
-        )
-        self.assertEqual(item.classification, "self-referential")
-        self.assertEqual(item.shape, "fixture-expectation")
+    def test_list_expectation_built_by_the_module_helper_rows(self):
+        for label, *row in self.LIST_EXPECTATION_BUILT_BY_THE_MODULE_HELPER_ROWS:
+            with self.subTest(label):
+                item = one(row[0])
+                self.assertEqual(item.classification, row[1])
+                self.assertEqual(item.shape, row[2])
 
     def test_fixture_attribute_built_in_setup(self):
         item = one(
@@ -106,24 +104,23 @@ class FixtureBuildsExpectationTests(unittest.TestCase):
         self.assertEqual((item.shape, item.classification), ("setup-fixture", "self-referential"))
         self.assertIn("self.expected", item.repair)
 
-    def test_helper_used_only_to_build_the_input_is_ignored(self):
-        self.assertEqual(findings(
-            "def input_rows():\n"
-            "    return [make_row('a')]\n"
-            "def test_x(self):\n"
-            "    self.assertEqual(render(input_rows()), 'literal')\n"
-        ), [])
-
-    def test_genuine_fixture_calling_an_unrelated_module_is_ignored(self):
+    HELPER_USED_ONLY_TO_BUILD_THE_INPUT_IS_IGNORED_ROWS = (
+        (
+            'test_helper_used_only_to_build_the_input_is_ignored',
+            "def input_rows():\n    return [make_row('a')]\ndef test_x(self):\n    self.assertEqual(render(input_rows()), 'literal')\n",
+        ),
         # An oracle that asks a *different* module for its value is independent
         # of the code under test; only the module under test builds defects.
-        self.assertEqual(findings(
-            "from fixtures.builders import make_document\n"
-            "def expected_document():\n"
-            "    return make_document()\n"
-            "def test_x(self):\n"
-            "    self.assertEqual(render(record), expected_document())\n"
-        ), [])
+        (
+            'test_genuine_fixture_calling_an_unrelated_module_is_ignored',
+            'from fixtures.builders import make_document\ndef expected_document():\n    return make_document()\ndef test_x(self):\n    self.assertEqual(render(record), expected_document())\n',
+        ),
+    )
+
+    def test_helper_used_only_to_build_the_input_is_ignored_rows(self):
+        for label, *row in self.HELPER_USED_ONLY_TO_BUILD_THE_INPUT_IS_IGNORED_ROWS:
+            with self.subTest(label):
+                self.assertEqual(findings(row[0]), [])
 
     def test_repair_names_the_call_that_must_become_a_literal(self):
         item = one(
@@ -159,14 +156,21 @@ class CopiedHelperTests(unittest.TestCase):
         self.assertIn("literal", item.repair)
         self.assertIn("panel_identity", item.repair)
 
-    def test_helper_with_a_different_body_is_not_flagged(self):
-        self.assertEqual(findings(
-            "def identity_of(row_id):\n"
-            "    return 'note:' + row_id.upper()\n"
-            "def test_x(self):\n"
-            "    self.assertEqual(render(record).identity, identity_of('a'))\n",
-            PRODUCTION,
-        ), [])
+    HELPER_WITH_A_DIFFERENT_BODY_IS_NOT_FLAGGED_ROWS = (
+        (
+            'test_helper_with_a_different_body_is_not_flagged',
+            "def identity_of(row_id):\n    return 'note:' + row_id.upper()\ndef test_x(self):\n    self.assertEqual(render(record).identity, identity_of('a'))\n",
+        ),
+        (
+            'test_copied_helper_used_to_build_the_input_is_not_an_oracle',
+            "def identity_of(row_id):\n    return 'note:' + row_id\ndef test_x(self):\n    self.assertEqual(render(identity_of('a')), 'literal')\n",
+        ),
+    )
+
+    def test_helper_with_a_different_body_is_not_flagged_rows(self):
+        for label, *row in self.HELPER_WITH_A_DIFFERENT_BODY_IS_NOT_FLAGGED_ROWS:
+            with self.subTest(label):
+                self.assertEqual(findings(row[0], PRODUCTION), [])
 
     def test_without_production_source_the_shape_stays_conservative(self):
         # Body comparison needs the production text; absent it the scanner
@@ -178,49 +182,55 @@ class CopiedHelperTests(unittest.TestCase):
             "    self.assertEqual(render(record).identity, identity_of('a'))\n"
         ), [])
 
-    def test_copied_helper_used_to_build_the_input_is_not_an_oracle(self):
-        self.assertEqual(findings(
-            "def identity_of(row_id):\n"
-            "    return 'note:' + row_id\n"
-            "def test_x(self):\n"
-            "    self.assertEqual(render(identity_of('a')), 'literal')\n",
-            PRODUCTION,
-        ), [])
-
 
 class TwoInstanceTests(unittest.TestCase):
-    def test_same_input_two_instances_is_self_referential(self):
-        item = one(
-            "def test_identity_is_stable(self):\n"
-            "    first = NotificationPanelModel(store_a).render(record)\n"
-            "    second = NotificationPanelModel(store_a).render(record)\n"
-            "    self.assertEqual(first.rows[0].identity, second.rows[0].identity)\n"
-        )
-        self.assertEqual(
-            (item.shape, item.classification),
-            ("instance-pair", "self-referential"),
-        )
-        self.assertIn("same input", item.reason)
+    SAME_INPUT_TWO_INSTANCES_IS_SELF_REFERENTIAL_ROWS = (
+        (
+            'test_same_input_two_instances_is_self_referential',
+            'def test_identity_is_stable(self):\n    first = NotificationPanelModel(store_a).render(record)\n    second = NotificationPanelModel(store_a).render(record)\n    self.assertEqual(first.rows[0].identity, second.rows[0].identity)\n',
+            'instance-pair',
+            'self-referential',
+            'same input',
+        ),
+        (
+            'test_different_inputs_are_legitimate',
+            'def test_two_documents(self):\n    first = render(record_a)\n    second = render(record_b)\n    self.assertEqual(first.rows, second.rows)\n',
+            'instance-pair',
+            'legitimate',
+            'different inputs',
+        ),
+    )
 
-    def test_same_input_in_reverse_operand_order_is_self_referential(self):
-        item = one(
-            "def test_identity_is_stable(self):\n"
-            "    first = NotificationPanelModel(store_a).render(record)\n"
-            "    second = NotificationPanelModel(store_a).render(record)\n"
-            "    self.assertEqual(second.rows[0].identity, first.rows[0].identity)\n"
-        )
-        self.assertEqual(item.classification, "self-referential")
-        self.assertEqual(item.shape, "instance-pair")
+    def test_same_input_two_instances_is_self_referential_rows(self):
+        for label, *row in self.SAME_INPUT_TWO_INSTANCES_IS_SELF_REFERENTIAL_ROWS:
+            with self.subTest(label):
+                item = one(row[0])
+                self.assertEqual((item.shape, item.classification), (row[1], row[2]))
+                self.assertIn(row[3], item.reason)
 
-    def test_different_inputs_are_legitimate(self):
-        item = one(
-            "def test_two_documents(self):\n"
-            "    first = render(record_a)\n"
-            "    second = render(record_b)\n"
-            "    self.assertEqual(first.rows, second.rows)\n"
-        )
-        self.assertEqual((item.shape, item.classification), ("instance-pair", "legitimate"))
-        self.assertIn("different inputs", item.reason)
+    SAME_INPUT_IN_REVERSE_OPERAND_ORDER_IS_SELF_REFERENTIAL_ROWS = (
+        (
+            'test_same_input_in_reverse_operand_order_is_self_referential',
+            'def test_identity_is_stable(self):\n    first = NotificationPanelModel(store_a).render(record)\n    second = NotificationPanelModel(store_a).render(record)\n    self.assertEqual(second.rows[0].identity, first.rows[0].identity)\n',
+            'self-referential',
+            'instance-pair',
+        ),
+        # A comparison-only assertion between the two constructions is not a
+        # mutation; the same-input pair is still unfalsifiable.
+        (
+            'test_assertion_between_the_two_builds_does_not_hide_the_pair',
+            'def test_x(self):\n    first = render(record)\n    self.assertIsInstance(first, bytes)\n    second = render(record)\n    self.assertEqual(first, second)\n',
+            'self-referential',
+            'instance-pair',
+        ),
+    )
+
+    def test_same_input_in_reverse_operand_order_is_self_referential_rows(self):
+        for label, *row in self.SAME_INPUT_IN_REVERSE_OPERAND_ORDER_IS_SELF_REFERENTIAL_ROWS:
+            with self.subTest(label):
+                item = one(row[0])
+                self.assertEqual(item.classification, row[1])
+                self.assertEqual(item.shape, row[2])
 
     def test_different_inputs_control_is_not_a_self_referential_finding(self):
         found = findings(
@@ -232,57 +242,32 @@ class TwoInstanceTests(unittest.TestCase):
         self.assertEqual(classified(found, "self-referential"), [])
         self.assertEqual(len(classified(found, "legitimate")), 1)
 
-    def test_two_test_local_builders_are_not_module_instances(self):
-        self.assertEqual(findings(
-            "def build_a():\n"
-            "    return make_view('a')\n"
-            "def build_b():\n"
-            "    return make_view('b')\n"
-            "def test_x(self):\n"
-            "    first = build_a()\n"
-            "    second = build_b()\n"
-            "    self.assertEqual(first.rows, second.rows)\n"
-        ), [])
-
-    def test_before_after_reads_are_excluded(self):
-        self.assertEqual(findings(
-            "def test_read_only(self):\n"
-            "    before = render(record)\n"
-            "    after = render(record)\n"
-            "    self.assertEqual(after.rows, before.rows)\n"
-        ), [])
-
-    def test_mutation_between_the_two_reads_is_excluded(self):
-        self.assertEqual(findings(
-            "def test_x(self):\n"
-            "    first = render(record)\n"
-            "    store.write()\n"
-            "    second = render(record)\n"
-            "    self.assertEqual(first.rows, second.rows)\n"
-        ), [])
-
-    def test_assertion_between_the_two_builds_does_not_hide_the_pair(self):
-        # A comparison-only assertion between the two constructions is not a
-        # mutation; the same-input pair is still unfalsifiable.
-        item = one(
-            "def test_x(self):\n"
-            "    first = render(record)\n"
-            "    self.assertIsInstance(first, bytes)\n"
-            "    second = render(record)\n"
-            "    self.assertEqual(first, second)\n"
-        )
-        self.assertEqual(item.classification, "self-referential")
-        self.assertEqual(item.shape, "instance-pair")
-
-    def test_same_instance_on_both_sides_is_not_an_instance_pair(self):
+    TWO_TEST_LOCAL_BUILDERS_ARE_NOT_MODULE_INSTANCES_ROWS = (
+        (
+            'test_two_test_local_builders_are_not_module_instances',
+            "def build_a():\n    return make_view('a')\ndef build_b():\n    return make_view('b')\ndef test_x(self):\n    first = build_a()\n    second = build_b()\n    self.assertEqual(first.rows, second.rows)\n",
+        ),
+        (
+            'test_before_after_reads_are_excluded',
+            'def test_read_only(self):\n    before = render(record)\n    after = render(record)\n    self.assertEqual(after.rows, before.rows)\n',
+        ),
+        (
+            'test_mutation_between_the_two_reads_is_excluded',
+            'def test_x(self):\n    first = render(record)\n    store.write()\n    second = render(record)\n    self.assertEqual(first.rows, second.rows)\n',
+        ),
         # Reading one local twice is the direct same-expression shape (and with
         # no call in the operands it is out of scope); it must never be
         # reported as a two-instance comparison.
-        self.assertEqual(findings(
-            "def test_x(self):\n"
-            "    first = render(record)\n"
-            "    self.assertEqual(first.rows, first.rows)\n"
-        ), [])
+        (
+            'test_same_instance_on_both_sides_is_not_an_instance_pair',
+            'def test_x(self):\n    first = render(record)\n    self.assertEqual(first.rows, first.rows)\n',
+        ),
+    )
+
+    def test_two_test_local_builders_are_not_module_instances_rows(self):
+        for label, *row in self.TWO_TEST_LOCAL_BUILDERS_ARE_NOT_MODULE_INSTANCES_ROWS:
+            with self.subTest(label):
+                self.assertEqual(findings(row[0]), [])
 
 
 class RepairAndReportTests(unittest.TestCase):

@@ -1,20 +1,20 @@
 # Canopy architecture
 
-Canopy is a Linux desktop shell built on KDE Plasma 6 and KWin. This describes the tree at `6424af24` (2026-12-08) on `integration/canopy-plasma6-20261127`. Where this text and the tree disagree, the tree and its gates win. Direction is in [PLASMA6_PIVOT.md](PLASMA6_PIVOT.md); gate rules and the pin table are in [QUALITY.md](QUALITY.md).
+Canopy is a Linux desktop shell built on KDE Plasma 6 and KWin. This describes the tree merged from trunk at `4ae4a005` (2026-12-11) on `integration/canopy-plasma6-20261127`. Where this text and the tree disagree, the tree and its gates win. Direction is in [PLASMA6_PIVOT.md](PLASMA6_PIVOT.md); gate rules and the pin table are in [QUALITY.md](QUALITY.md).
 
 ## What the tree contains
 
-Every count below is the output of the command next to it, run at `6424af24`. Re-run the command before trusting the number; inside the table, drop the backslash before each `|` — it is Markdown escaping, not shell syntax.
+Every count below is the output of the command next to it, run on the merged tree. Re-run the command before trusting the number; inside the table, drop the backslash before each `|` — it is Markdown escaping, not shell syntax.
 
 | Package | Contents at this commit | Command and output |
 |---|---|---|
-| `canopy_features/` | 222 policy modules in 27 domain directories; one domain, `atomic_updates`, also carries two test modules that the count excludes | `find canopy_features -name '*.py' ! -name '__init__.py' ! -path '*/tests/*' \| wc -l` → `222`; `find canopy_features -mindepth 1 -maxdepth 1 -type d \| wc -l` → `27` |
+| `canopy_features/` | 225 policy modules in 28 domain directories; one domain, `atomic_updates`, also carries two test modules that the count excludes | `find canopy_features -name '*.py' ! -name '__init__.py' ! -path '*/tests/*' \| wc -l` → `225`; `find canopy_features -mindepth 1 -maxdepth 1 -type d \| wc -l` → `28` |
 | `canopy_core/` | 13 Python files: 12 host modules plus `__init__.py` | `ls canopy_core/*.py \| wc -l` → `13` |
-| `prototype/classic/` | 14 QML files and 29 C++ sources and headers — the compiled Classic host | `ls prototype/classic/*.qml \| wc -l` → `14`; `ls prototype/classic/*.cpp prototype/classic/*.h \| wc -l` → `29` |
+| `prototype/classic/` | 14 QML files and 40 C++ sources and headers — the compiled Classic host | `ls prototype/classic/*.qml \| wc -l` → `14`; `ls prototype/classic/*.cpp prototype/classic/*.h \| wc -l` → `40` |
 | `rust/` | 4 workspace members — `canopy-core`, `canopy-contracts`, `canopy-evidence`, `canopy-shellpack` — plus three crates outside the workspace: `canopy-launch`, its C face `canopy-launch-capi`, and `canopy-status` | `grep '^members' rust/Cargo.toml` → `members = ["canopy-contracts", "canopy-core", "canopy-evidence", "canopy-shellpack"]` |
-| `tests/` | 618 test modules among 663 files, plus the `fixtures/` directory | `ls tests/test_*.py \| wc -l` → `617` |
-| `tools/` | 121 tool scripts: 28 at the top level, 93 in subdirectories | `find tools -type f \( -name '*.py' -o -name '*.sh' \) ! -name '__init__.py' ! -name 'test_*.py' ! -path '*/templates/*' \| wc -l` → `121` |
-| `tools/qa/` | 50 gate and measurement modules, two of them the wrong-type regression modules named `*_type_tests.py` | `ls tools/qa/*.py \| grep -v '/test_' \| wc -l` → `50` |
+| `tests/` | 647 test modules among 665 files, plus the `fixtures/` directory | `ls tests/test_*.py \| wc -l` → `647` |
+| `tools/` | 134 tool scripts: 28 at the top level, 106 in subdirectories | `find tools -type f \( -name '*.py' -o -name '*.sh' \) ! -name '__init__.py' ! -name 'test_*.py' ! -path '*/templates/*' \| wc -l` → `134` |
+| `tools/qa/` | 61 gate and measurement modules, two of them the wrong-type regression modules named `*_type_tests.py` | `ls tools/qa/*.py \| grep -v '/test_' \| wc -l` → `61` |
 
 The suite count comes from CI, not from arithmetic here. `foundation.yml` runs the suite through `tools/run_tests.py`'s shards, which print an executed-id total rather than `Ran N tests`, so the module count above is a local measurement, not a suite count. Two earlier steps of the same job run the FOSS-evidence tests and the fault-injection tests separately. Recount modules with `ls tests/test_*.py | wc -l`, and the executed ids with `python tools/run_tests.py`.
 
@@ -81,7 +81,7 @@ The two visual pins measure different halves. The projection strips accessibilit
 
 ## The tool set
 
-All 121 runnable scripts under `tools/`. The Caller column reads: **foundation** when `tools/check_foundation.py` runs the file as one of its own steps, **job** when a workflow step runs it (the job is named), **tool** when only another script under `tools/` runs it, **test** when only a module under `tests/` does, and **none** when nothing runs it. A tool marked **none** proves nothing to anyone who is not running it by hand. The Doctor column is `python tools/doctor.py --json`'s own verdict for the files it counts as gates: `PASS` when `check_foundation.py` or a workflow reaches the gate, `WARN` when only a test, or a tool that nothing else runs, does, `FAIL` when no caller exists at all, and `—` for a script that is not a gate. Re-run that command before trusting a cell: a row that disagrees with it is the defect this table exists to prevent. A retired gate keeps its row, marked `retired (#PR)`, so the disposition survives the deletion of the file.
+All 134 runnable scripts under `tools/` (the retired kinoite row below keeps its disposition without a file on disk, so the table carries one more row than the disk count). The Caller column reads: **foundation** when `tools/check_foundation.py` runs the file as one of its own steps, **job** when a workflow step runs it (the job is named), **tool** when only another script under `tools/` runs it, **test** when only a module under `tests/` does, and **none** when nothing runs it. A tool marked **none** proves nothing to anyone who is not running it by hand. The Doctor column is `python tools/doctor.py --json`'s own verdict for the files it counts as gates: `PASS` when `check_foundation.py` or a workflow reaches the gate, `WARN` when only a test, or a tool that nothing else runs, does, `FAIL` when no caller exists at all, and `—` for a script that is not a gate. Re-run that command before trusting a cell: a row that disagrees with it is the defect this table exists to prevent. A retired gate keeps its row, marked `retired (#PR)`, so the disposition survives the deletion of the file.
 
 | Tool | What it proves | Caller | Doctor |
 |---|---|---|---|
@@ -119,6 +119,7 @@ All 121 runnable scripts under `tools/`. The Caller column reads: **foundation**
 | `tools/lacos_atomic_updates/fixture_gate.py` | Synthetic atomic-update fixtures pass the read-only contract | foundation | PASS |
 | `tools/lacos_backup_recovery/run_contract_checks.py` | Bounded synthetic backup/recovery checks emit deterministic evidence | foundation | PASS |
 | `tools/lacos_backup_recovery/synthetic_fixtures.py` | Deterministic synthetic backup/recovery fixtures | **none** | — |
+| `tools/lacos_multi_ecosystem/check_multi_ecosystem.py` | Bounded verifier and read-only capability map for the LacOS multi-ecosystem contract | **none** | FAIL |
 | `tools/lacos_software_center/check_center.py` | Software Center wiring verified and presented read-only | foundation | PASS |
 | `tools/lacos_software_center/check_pointers.py` | Published pointer pairs are consumed read-only | test | WARN |
 | `tools/lacos_sources/check_sources.py` | LacOS P0 sources verified statically and presented read-only | foundation | PASS |
@@ -150,7 +151,9 @@ All 121 runnable scripts under `tools/`. The Caller column reads: **foundation**
 | `tools/qa/claim_matrix.py` | Every registered doc claim still appears at the line it names, bound to an existing test | test | — |
 | `tools/qa/claim_refresh.py` | Rewrites a PR body's tested-commit claim to its current head | test | — |
 | `tools/qa/classic_build_gate.py` | Classic UCRT64 build evidence bundle is reproducible and complete | tool: tools/build/classic_release_build.py | WARN |
+| `tools/qa/classic_ime_facility_probe.py` | Classic input-method states measured through a scripted QPA IME | test | WARN |
 | `tools/qa/classic_keyboard_accessibility_gate.py` | Keyboard-only/accessibility gate on compiled Classic Qt offscreen | test | WARN |
+| `tools/qa/classic_state_gap_probe.py` | Three Classic shell states the matrix calls missing, measured | test | WARN |
 | `tools/qa/classic_startup_measure.py` | Classic startup from process spawn to first presented frame, two clocks | test | — |
 | `tools/qa/disk_pressure_fault.py` | Disk-pressure faults reproduce, with a synthetic replay mode | test | — |
 | `tools/qa/doctor_preflight.py` | Merge-train preflight: the host doctor plus the read-bound, pin and suite gates | **none** | — |
@@ -184,6 +187,7 @@ All 121 runnable scripts under `tools/`. The Caller column reads: **foundation**
 | `tools/qa/pin_refresh.py` | A stale pin refreshed as an explicit step, through `pin_audit` rather than a second implementation | test | — |
 | `tools/qa/pr_claim_check.py` | A PR body's claims compared with GitHub's view of the same head | foundation | PASS |
 | `tools/qa/pr_dependency_gate.py` | Merge order matches a stacked PR snapshot | test | WARN |
+| `tools/qa/reap_notify_buses.py` | Orphaned private `dbus-daemon`s from an interrupted notification-harness run | **none** | — |
 | `tools/qa/rust_status_install.sh` | `canopy-status` installed at a documented prefix with an ownership manifest | test | — |
 | `tools/qa/size_gate_sweep.py` | Size gates ranked by what they actually protect; contract-tested, no caller over the tree | test | WARN |
 | `tools/qa/stale_base_gate.py` | A PR head is not stale and siblings are covered | test | WARN |
@@ -208,7 +212,7 @@ All 121 runnable scripts under `tools/`. The Caller column reads: **foundation**
 | `tools/stability/run_native_soak.sh` | A bounded host-side native soak run | **none** | — |
 | `tools/validate_five_production_icons.py` | Immutable approved sources and the Qt-generated five-icon pack agree | job: classic-qt | PASS |
 
-The 22 rows marked **none** are the honest gap: they are maintained, documented and reviewed, but no job and no test executes them, so nothing in CI would notice if they rotted.
+The 24 rows marked **none** are the honest gap: they are maintained, documented and reviewed, but no job and no test executes them, so nothing in CI would notice if they rotted.
 
 ## What is absent
 

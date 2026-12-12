@@ -43,6 +43,10 @@ from synthetic_fixtures import (  # noqa: E402
 )
 
 ROOT = Path(__file__).resolve().parents[2]
+# Provenance label only: the base the contract was authored against.  No check
+# compares the working tree with it -- see the note where those checks used to
+# be called in ``run()``.
+BASE_SHA = "ec910d7a7275296ecbc8b5e5c459d356205165d1"
 PRODUCTION = ROOT / "canopy_features" / "app_isolation"
 TOOLS = ROOT / "tools" / "lacos_app_isolation"
 
@@ -213,6 +217,12 @@ def run() -> dict:
     checks: Dict[str, bool] = {}
     checks.update(_static_checks(sources))
     checks.update(_fixture_checks())
+    # Two checks were removed here, not relocated: ``owned_paths_only`` and
+    # ``no_test_tree_modification`` both ran ``git diff <BASE_SHA>`` against the
+    # base of the branch that introduced them.  After that branch merges every
+    # sibling merge lands in the same diff, so the pair was permanently red on
+    # trunk and could not report anything about this change.  The contract
+    # checks above are the gate; the diff-scope checks belonged to review.
     checks["tests_inside_owned_tools"] = (
         (TOOLS / "test_app_isolation_contract.py").is_file())
 
@@ -228,6 +238,7 @@ def run() -> dict:
                 artifacts[path.relative_to(ROOT).as_posix()] = sha256_file(path)
     return {
         "label": "SYNTHETIC",
+        "base_sha": BASE_SHA,
         "real_guest": {
             "status": "BLOCKED",
             "gate": NOT_RUN,

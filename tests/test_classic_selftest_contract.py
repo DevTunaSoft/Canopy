@@ -15,12 +15,15 @@ from __future__ import annotations
 from pathlib import Path
 import re
 import unittest
+from tests.subtest_tables_support import assert_rows, require_each
 
 ROOT = Path(__file__).resolve().parents[1]
-MAIN_CPP = ROOT / "prototype" / "classic" / "main.cpp"
-CLI_H = ROOT / "prototype" / "classic" / "cli_argument_validation.h"
-CI_SCRIPT = ROOT / "tools" / "ci" / "run_qt_tests.sh"
-HOWTO = ROOT / "docs" / "evidence" / "ACCEPTANCE_HOWTO.md"
+MAIN_CPP, CLI_H, CI_SCRIPT, HOWTO = (
+    ROOT / "prototype" / "classic" / "main.cpp",
+    ROOT / "prototype" / "classic" / "cli_argument_validation.h",
+    ROOT / "tools" / "ci" / "run_qt_tests.sh",
+    ROOT / "docs" / "evidence" / "ACCEPTANCE_HOWTO.md",
+)
 
 
 def read(path: Path) -> str:
@@ -33,8 +36,7 @@ def function_body(source: str, name: str) -> str:
                       source)
     if not match:
         raise AssertionError("missing function " + name)
-    brace = source.index("{", match.start())
-    depth = 0
+    brace, depth = source.index("{", match.start()), 0
     for index in range(brace, len(source)):
         if source[index] == "{":
             depth += 1
@@ -48,12 +50,16 @@ def function_body(source: str, name: str) -> str:
 class InteractionSelfTestSource(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.main = read(MAIN_CPP)
-        cls.cli = read(CLI_H)
-        cls.script = read(CI_SCRIPT)
-        cls.howto = read(HOWTO)
-        cls.overlay = function_body(cls.main, "runOverlayContractSelfTest")
-        cls.menu = function_body(cls.main, "runMenuContractSelfTest")
+        cls.main, cls.cli, cls.script, cls.howto = (
+            read(MAIN_CPP),
+            read(CLI_H),
+            read(CI_SCRIPT),
+            read(HOWTO),
+        )
+        cls.overlay, cls.menu = (
+            function_body(cls.main, "runOverlayContractSelfTest"),
+            function_body(cls.main, "runMenuContractSelfTest"),
+        )
         cls.report = (function_body(cls.main, "check")
                       + function_body(cls.main, "finish"))
         cls.escape = function_body(cls.main, "sendEscapeKey")
@@ -95,84 +101,100 @@ class InteractionSelfTestSource(unittest.TestCase):
         # against the entries actually listed rather than against a magic number
         # that every union of two flag-adding branches would have to bump.  The
         # floor records that both overlay/menu flags and the power-matrix flag
-        # are still present: 46 before either branch, 48 after the union.
+        # are still present: 46 before either branch, 48 after the union, 49
+        # once the launcher lifecycle flag joined.
         entries = re.findall(r'"[^"]+"', block)
         self.assertEqual(len(entries), int(match.group(1)))
         self.assertGreaterEqual(int(match.group(1)), 48)
 
     # ---- report shape and failure path -----------------------------------
     def test_shared_report_prints_pass_fail_and_done(self):
-        self.assertIn('_PASS:"', self.report)
-        self.assertIn('_FAIL:"', self.report)
-        self.assertIn('_DONE:"', self.report)
-        self.assertIn("return failures == 0 ? 0 : 1", self.report)
+        require_each(self, self.report, ('_PASS:"', '_FAIL:"', '_DONE:"', "return failures == 0 ? 0 : 1"))
 
     def test_overlay_self_test_stops_on_first_violation(self):
-        self.assertIn("return report.finish();", self.overlay)
-        self.assertGreaterEqual(self.overlay.count("return report.finish();"), 5)
         # The report's non-zero branch is the exit status; no bypass.
-        self.assertNotIn("return 0;", self.overlay.replace("return 0 :", ""))
+        assert_rows(self, (
+            ("return report.finish();", self.assertIn, lambda: "return report.finish();", lambda: self.overlay),
+            ("self.overlay.count(\"return report.finish();\")", self.assertGreaterEqual, lambda: self.overlay.count("return report.finish();"), lambda: 5),
+            ("return 0;", self.assertNotIn, lambda: "return 0;", lambda: self.overlay.replace("return 0 :", "")),
+        ))
 
     def test_menu_self_test_returns_nonzero_on_violation(self):
-        self.assertIn("return report.finish();", self.menu)
-        self.assertIn('QStringLiteral("SELFTEST_MENUS")', self.menu)
-        self.assertIn("disabledActs", self.menu)
-        self.assertIn("missingReasons", self.menu)
+        assert_rows(self, (
+            ("return report.finish();", self.assertIn, lambda: "return report.finish();", lambda: self.menu),
+            ("QStringLiteral(\"SELFTEST_MENUS\")", self.assertIn, lambda: 'QStringLiteral("SELFTEST_MENUS")', lambda: self.menu),
+            ("disabledActs", self.assertIn, lambda: "disabledActs", lambda: self.menu),
+            ("missingReasons", self.assertIn, lambda: "missingReasons", lambda: self.menu),
+        ))
 
     # ---- overlay assertions ---------------------------------------------
     def test_overlay_checks_exactly_one_open_after_each_open(self):
-        self.assertIn("openCount() == 1", self.overlay)
-        self.assertIn("exactlyOne(quick)", self.overlay)
-        self.assertIn("exactlyOne(launcher)", self.overlay)
-        self.assertIn("exactlyOne(settings)", self.overlay)
-        self.assertIn("exactlyOne(notifications)", self.overlay)
-        self.assertIn("opening notifications closed the launcher", self.overlay)
-        self.assertIn("opening settings closed notifications", self.overlay)
-        self.assertIn("escape closed quick controls", self.overlay)
+        assert_rows(self, (
+            ("openCount() == 1", self.assertIn, lambda: "openCount() == 1", lambda: self.overlay),
+            ("exactlyOne(quick)", self.assertIn, lambda: "exactlyOne(quick)", lambda: self.overlay),
+            ("exactlyOne(launcher)", self.assertIn, lambda: "exactlyOne(launcher)", lambda: self.overlay),
+            ("exactlyOne(settings)", self.assertIn, lambda: "exactlyOne(settings)", lambda: self.overlay),
+            ("exactlyOne(notifications)", self.assertIn, lambda: "exactlyOne(notifications)", lambda: self.overlay),
+            ("opening notifications closed the launcher", self.assertIn, lambda: "opening notifications closed the launcher", lambda: self.overlay),
+            ("opening settings closed notifications", self.assertIn, lambda: "opening settings closed notifications", lambda: self.overlay),
+            ("escape closed quick controls", self.assertIn, lambda: "escape closed quick controls", lambda: self.overlay),
+        ))
 
     def test_overlay_checks_escape_precedence_and_window_survival(self):
-        self.assertIn("Qt::Key_Escape", self.escape)
-        self.assertIn("sendEscapeKey(window)", self.overlay)
-        self.assertIn("escape closed only the topmost menu", self.overlay)
-        self.assertIn("window survived the menu escape", self.overlay)
-        self.assertIn("window survived the overlay escape", self.overlay)
-        self.assertIn("window->isVisible()", self.overlay)
+        assert_rows(self, (
+            ("Qt::Key_Escape", self.assertIn, lambda: "Qt::Key_Escape", lambda: self.escape),
+            ("sendEscapeKey(window)", self.assertIn, lambda: "sendEscapeKey(window)", lambda: self.overlay),
+            ("escape closed only the topmost menu", self.assertIn, lambda: "escape closed only the topmost menu", lambda: self.overlay),
+            ("window survived the menu escape", self.assertIn, lambda: "window survived the menu escape", lambda: self.overlay),
+            ("window survived the overlay escape", self.assertIn, lambda: "window survived the overlay escape", lambda: self.overlay),
+            ("window->isVisible()", self.assertIn, lambda: "window->isVisible()", lambda: self.overlay),
+        ))
 
     def test_overlay_checks_focus_restoration(self):
-        self.assertIn("previousFocusItem", self.overlay)
-        self.assertIn("focus rests on the Files dock tile", self.overlay)
-        self.assertIn("focus returned to the dock tile", self.overlay)
+        assert_rows(self, (
+            ("previousFocusItem", self.assertIn, lambda: "previousFocusItem", lambda: self.overlay),
+            ("focus rests on the Files dock tile", self.assertIn, lambda: "focus rests on the Files dock tile", lambda: self.overlay),
+            ("focus returned to the dock tile", self.assertIn, lambda: "focus returned to the dock tile", lambda: self.overlay),
+        ))
 
     # ---- menu assertions -------------------------------------------------
     def test_menu_checks_acts_discloses_and_reasons(self):
-        self.assertIn('property("outcome")', self.menu)
-        self.assertIn('QStringLiteral("acts")', self.menu)
-        self.assertIn('QStringLiteral("discloses")', self.menu)
-        self.assertIn('property("disclosure")', self.menu)
-        self.assertIn("every ACTS item is enabled", self.menu)
-        self.assertIn("every DISCLOSES item has a non-empty reason", self.menu)
-        self.assertIn("no DISCLOSES item is enabled", self.menu)
+        assert_rows(self, (
+            ("property(\"outcome\")", self.assertIn, lambda: 'property("outcome")', lambda: self.menu),
+            ("QStringLiteral(\"acts\")", self.assertIn, lambda: 'QStringLiteral("acts")', lambda: self.menu),
+            ("QStringLiteral(\"discloses\")", self.assertIn, lambda: 'QStringLiteral("discloses")', lambda: self.menu),
+            ("property(\"disclosure\")", self.assertIn, lambda: 'property("disclosure")', lambda: self.menu),
+            ("every ACTS item is enabled", self.assertIn, lambda: "every ACTS item is enabled", lambda: self.menu),
+            ("every DISCLOSES item has a non-empty reason", self.assertIn, lambda: "every DISCLOSES item has a non-empty reason", lambda: self.menu),
+            ("no DISCLOSES item is enabled", self.assertIn, lambda: "no DISCLOSES item is enabled", lambda: self.menu),
+        ))
 
     # ---- CI and how-to ---------------------------------------------------
     def test_ci_builds_the_compiled_shell_and_runs_both_flags(self):
-        self.assertIn("canopy-classic-spike --parallel", self.script)
-        self.assertIn("--self-test-overlays SELFTEST_OVERLAYS", self.script)
-        self.assertIn("--self-test-menus SELFTEST_MENUS", self.script)
-        self.assertIn("QT_QPA_PLATFORM=offscreen", self.script)
-        self.assertIn("timeout 10", self.script)
-        self.assertIn("${marker}_DONE: checks=", self.script)
-        self.assertIn("${marker}_FAIL:", self.script)
+        assert_rows(self, (
+            ("canopy-classic-spike --parallel", self.assertIn, lambda: "canopy-classic-spike --parallel", lambda: self.script),
+            ("--self-test-overlays SELFTEST_OVERLAYS", self.assertIn, lambda: "--self-test-overlays SELFTEST_OVERLAYS", lambda: self.script),
+            ("--self-test-menus SELFTEST_MENUS", self.assertIn, lambda: "--self-test-menus SELFTEST_MENUS", lambda: self.script),
+            ("QT_QPA_PLATFORM=offscreen", self.assertIn, lambda: "QT_QPA_PLATFORM=offscreen", lambda: self.script),
+            ("timeout 10", self.assertIn, lambda: "timeout 10", lambda: self.script),
+            ("${marker}_DONE: checks=", self.assertIn, lambda: "${marker}_DONE: checks=", lambda: self.script),
+            ("${marker}_FAIL:", self.assertIn, lambda: "${marker}_FAIL:", lambda: self.script),
+        ))
 
     def test_ci_rejects_empty_or_incomplete_reports(self):
-        self.assertIn("zero assertions", self.script)
-        self.assertIn("did not print a complete", self.script)
-        self.assertIn("exceeded its 10 second bound", self.script)
+        assert_rows(self, (
+            ("zero assertions", self.assertIn, lambda: "zero assertions", lambda: self.script),
+            ("did not print a complete", self.assertIn, lambda: "did not print a complete", lambda: self.script),
+            ("exceeded its 10 second bound", self.assertIn, lambda: "exceeded its 10 second bound", lambda: self.script),
+        ))
 
     def test_acceptance_howto_lists_both_invocations(self):
-        self.assertIn("--self-test-overlays", self.howto)
-        self.assertIn("--self-test-menus", self.howto)
-        self.assertIn("SELFTEST_OVERLAYS_DONE", self.howto)
-        self.assertIn("SELFTEST_MENUS_DONE", self.howto)
+        assert_rows(self, (
+            ("--self-test-overlays", self.assertIn, lambda: "--self-test-overlays", lambda: self.howto),
+            ("--self-test-menus", self.assertIn, lambda: "--self-test-menus", lambda: self.howto),
+            ("SELFTEST_OVERLAYS_DONE", self.assertIn, lambda: "SELFTEST_OVERLAYS_DONE", lambda: self.howto),
+            ("SELFTEST_MENUS_DONE", self.assertIn, lambda: "SELFTEST_MENUS_DONE", lambda: self.howto),
+        ))
 
 
 if __name__ == "__main__":

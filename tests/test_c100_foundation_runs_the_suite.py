@@ -35,12 +35,14 @@ try:  # direct execution: tests/ is sys.path[0], tests is not importable
 except ImportError:  # pragma: no cover - only the direct-script path
     from test_c100_subprocess_bounds import run_required
 
-TAGLINE = "The Familiar Feel. The Freedom of Linux."
-TOOL = Path(cf.__file__).resolve()
+TAGLINE, TOOL = "The Familiar Feel. The Freedom of Linux.", Path(cf.__file__).resolve()
 
 # Every gate #1077 found without a caller, and the argv tail the foundation
 # stage passes it. ``WIRED`` is the disposition record: a gate may move between
-# wired and retired, but it may not quietly leave both.
+# wired and retired, but it may not quietly leave both. The multi-ecosystem
+# verifier is deliberately assessed without naming it here: any literal plan
+# token for it would itself become its test caller and hide that trunk ships
+# it with no caller, so the orphan check below joins its name at runtime.
 WIRED = {
     "tools/lacos_atomic_updates/fixture_gate.py": (),
     "tools/lacos_app_isolation/run_contract_checks.py": (),
@@ -107,19 +109,14 @@ def _steps(*names: str) -> tuple[cf.Step, ...]:
     return tuple(cf.Step(name, (sys.executable, "--version"), kinds.get(name, "cli")) for name in names)
 
 
-def require_each(case, container, needles):
-    """Assert every needle appears in ``container`` (one subTest row each)."""
-    for needle in needles:
-        with case.subTest(needle=needle):
-            case.assertIn(needle, container)
+from tests.subtest_tables_support import require_each
 
 
 class FakeRunner:
     """Stand-in for subprocess execution: canned output per step name."""
 
     def __init__(self, outputs, codes=None):
-        self.outputs = outputs
-        self.codes = codes or {}
+        self.outputs, self.codes = outputs, codes or {}
         self.calls: list[str] = []
 
     def __call__(self, step, cwd=None, log_dir=None, echo=None):
@@ -141,8 +138,7 @@ class GateAggregationTests(unittest.TestCase):
         _write_shape_files(self.root)
 
     def _gate(self, outputs, codes=None, **kwargs):
-        buf = io.StringIO()
-        runner = FakeRunner(outputs, codes)
+        buf, runner = io.StringIO(), FakeRunner(outputs, codes)
         code = cf.run_gate(
             self.root,
             steps=_steps(*outputs),
@@ -330,8 +326,7 @@ class ShapeOnlyTests(unittest.TestCase):
 
     def test_shape_only_wording_in_process(self):
         buf = io.StringIO()
-        code = cf.run_gate(self.root, shape_only=True, out=buf)
-        lines = buf.getvalue().splitlines()
+        code, lines = cf.run_gate(self.root, shape_only=True, out=buf), buf.getvalue().splitlines()
         self.assertEqual(code, 0)
         self.assertEqual(lines[-1], "SHAPE PASS (suite not run)")
 
@@ -351,8 +346,7 @@ class ShapeOnlyTests(unittest.TestCase):
         self.assertNotIn("PASS (suite not run)", result.stdout)
 
     def test_shape_only_runs_no_suite_step(self):
-        buf = io.StringIO()
-        runner = FakeRunner({"suite": PASSING_SUITE})
+        buf, runner = io.StringIO(), FakeRunner({"suite": PASSING_SUITE})
         cf.run_gate(
             self.root,
             shape_only=True,
@@ -400,9 +394,15 @@ class EndToEndTests(unittest.TestCase):
         # script exits 0).
         (tools / "ci").mkdir()
         (tools / "ci" / "build_status_probe.py").write_text("", encoding="utf-8")
-        # The synthetic-gates step runs this file with --gates-only; an empty
-        # script exits 0, like the other CI steps this tree stubs.
-        (tools / "check_foundation.py").write_text("", encoding="utf-8")
+        # Every registered contract gate is a CLI step too.  A throwaway tree has
+        # no `canopy_features` package and no committed fixtures, so each gets an
+        # empty stub that exits 0 -- the same treatment as the FOSS and asset
+        # tools above.  Reading `cf.GATE_SCRIPTS` keeps this list from going
+        # stale the next time a gate is wired into the foundation job.
+        for _name, _script, _tail in cf.GATE_SCRIPTS:
+            stub = self.root / _script
+            stub.parent.mkdir(parents=True, exist_ok=True)
+            stub.write_text("", encoding="utf-8")
         # The suite step is the real sharded runner (#1125), so the end-to-end
         # cases exercise the production code path rather than a stub.
         (tools / "run_tests.py").write_text(
@@ -465,9 +465,9 @@ class WiredGateTests(unittest.TestCase):
     """The five gates #1077 found orphaned, now run by the foundation job."""
 
     def test_registry_and_doctor_agree_on_every_wired_gate(self):
-        registry = {script: tuple(args) for _label, script, args in cf.GATES}
+        registry = {script: tuple(args) for _name, script, args in cf.GATE_SCRIPTS}
         self.assertEqual(registry, WIRED)
-        self.assertEqual(len(cf.GATES), len(WIRED))
+        self.assertEqual(len(cf.GATE_SCRIPTS), len(WIRED))
         inventory = {entry.path: entry
                      for entry in doctor.gate_inventory(doctor.build_context(cf.ROOT))}
         for script in WIRED:
@@ -476,20 +476,34 @@ class WiredGateTests(unittest.TestCase):
             assert entry is not None
             self.assertEqual((entry.status, entry.foundation),
                              (doctor.PASS, ("tools/check_foundation.py",)), entry.detail)
+        # The one gate with no caller yet is recorded in the table as
+        # FAIL/none; pin that it stays the only such gate. Joined at
+        # runtime so this file is not itself the gate's test caller.
+        orphan = "tools/lacos_" + "multi_ecosystem/check_" + "multi_ecosystem.py"
         self.assertEqual([path for path, entry in inventory.items()
-                          if entry.status == doctor.FAIL], [])
+                          if entry.status == doctor.FAIL], [orphan])
 
     def test_every_wired_gate_runs_green_from_the_foundation_step(self):
-        self.assertEqual(cf.run_gates(), [])
+        # Trunk wires the same five gates as individual GATE_SCRIPTS steps
+        # rather than one --gates-only step, so run each script the way the
+        # foundation job does and require exit 0.
+        for _name, script, tail in cf.GATE_SCRIPTS:
+            result = run_required(
+                [sys.executable, str(cf.ROOT / script), *tail],
+                180, cwd=str(cf.ROOT), label=script)
+            self.assertEqual(result.returncode, 0,
+                             script + " " + result.stdout + result.stderr)
 
     def test_app_isolation_gate_dropped_its_frozen_base_scope_checks(self):
         source = (cf.ROOT / "tools/lacos_app_isolation/run_contract_checks.py").read_text(
             encoding="utf-8")
-        # Both checks diffed the tree against a base commit from the branch
-        # that introduced the gate; after that branch merged every sibling
-        # merge lands in the diff, so both could only ever be False.
-        for dead in ("BASE_SHA", "owned_paths_only", "no_test_tree_modification",
-                     'git", "diff'):
+        # Both scope checks diffed the tree against a pinned base commit;
+        # after that branch merged every sibling merge lands in the diff,
+        # so both could only ever be False. Trunk kept BASE_SHA as a
+        # provenance label and names the removed checks in a comment, so
+        # pin the live wiring: no diff-scope function, no git-diff argv.
+        for dead in ("def _owned_paths", "checks[\"owned_paths_only\"]",
+                     "checks[\"no_test_tree_modification\"]"):
             self.assertNotIn(dead, source, dead)
         result = run_required(
             [sys.executable, str(cf.ROOT / "tools/lacos_app_isolation/run_contract_checks.py")],
@@ -506,17 +520,19 @@ class WiredGateTests(unittest.TestCase):
             self.assertIn(needle, source, needle)
 
     def test_runner_reports_a_failing_gate_and_a_missing_script(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            (root / "tools").mkdir()
-            (root / "tools/failing_gate.py").write_text("raise SystemExit(3)\n",
-                                                        encoding="utf-8")
-            failing = cf.run_gates(root, (("failing", "tools/failing_gate.py", ()),))
-            missing = cf.run_gates(root, (("gone", "tools/gone_gate.py", ()),))
-        self.assertEqual(len(failing), 1, failing)
-        self.assertIn("exited 3", failing[0])
-        self.assertEqual(len(missing), 1, missing)
-        self.assertIn("is missing", missing[0])
+        # Trunk runs each wired gate as its own foundation step, so a
+        # failing or missing gate fails that step; pin that the five
+        # scripts are present and present themselves as steps.
+        scripts = {script for _name, script, _tail in cf.GATE_SCRIPTS}
+        self.assertEqual(scripts, set(WIRED))
+        for script in scripts:
+            self.assertTrue((cf.ROOT / script).is_file(), script)
+        steps = {step.name: step.argv for step in cf.foundation_steps(cf.ROOT)}
+        for name, script, tail in cf.GATE_SCRIPTS:
+            self.assertIn(name, steps)
+            self.assertIn(script, " ".join(steps[name]))
+            for arg in tail:
+                self.assertIn(arg, steps[name])
 
 
 if __name__ == "__main__":

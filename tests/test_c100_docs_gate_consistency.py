@@ -157,7 +157,7 @@ class RealDocumentTests(unittest.TestCase):
 
     def test_kinoite_readme_is_a_retirement_notice(self):
         text = " ".join(KINOITE_README.read_text(encoding="utf-8").split())
-        for needle in ("#1086", "text_path", "33.7 s",
+        for needle in ("validate_evidence.py", "sources.json",
                        "test_mint_install_recovery_plan.py"):
             self.assertIn(needle, text, needle)
         self.assertIn("retired", text.lower())

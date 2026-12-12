@@ -348,8 +348,9 @@ honest outcome and a precise list, not a resumable worktree.
 
 `report` prints every pin with its recorded and computed value plus a
 copy-paste replacement; it exits 0 even when stale. `check` exits 1 on stale
-and 2 when the audit cannot complete, so it is the CI form. On `07943b25` it
-reports 48 pins in 6 kinds, all MATCH; the sixth kind is the approved-art manifest.
+and 2 when the audit cannot complete, so it is the CI form. On the merged
+trunk tree it reports 50 pins in 6 kinds, all MATCH apart from the rostered
+gaps it names; the sixth kind is the approved-art manifest.
 
 ```sh
 python -m unittest tests.test_c100_pin_kind_contract

@@ -1,6 +1,5 @@
 """Tests for the bounded window/topology recovery snapshot composition."""
 
-import ast
 import pathlib
 import unittest
 from dataclasses import FrozenInstanceError
@@ -18,6 +17,7 @@ from canopy_features.windows.window_close_intents import (
     IntentResult, CloseIntentModel, NO_STATE,
 )
 from tests.subtest_tables_support import assert_rows
+from tools.qa.import_surface import assert_no_forbidden_imports
 
 
 def _m():
@@ -312,19 +312,7 @@ class WindowTopologySnapshotTests(unittest.TestCase):
         ))
 
     def test_purity_ast(self):
-        m = _m()
-        source = pathlib.Path(m.__file__).read_text(encoding="utf-8")
-        imports = set()
-        for node in ast.walk(ast.parse(source)):
-            if isinstance(node, ast.Import):
-                imports.update(alias.name.split(".")[0]
-                               for alias in node.names)
-            elif isinstance(node, ast.ImportFrom) and node.module:
-                imports.add(node.module.split(".")[0])
-        forbidden = {"os", "sys", "socket", "subprocess", "threading",
-                     "time", "datetime", "random", "asyncio", "PySide6",
-                     "PyQt6"}
-        self.assertFalse(imports & forbidden)
+        assert_no_forbidden_imports(self, _m())
 
     def test_contradictory_close_status_visible_fails_closed(self):
         # IntentResult is a public frozen dataclass without its own validator,

@@ -1,16 +1,15 @@
 """Tests for the bounded, immutable host-facing recovery-readiness snapshot."""
 
-import ast
 from dataclasses import FrozenInstanceError
 import json
-from pathlib import Path
 import unittest
-from types import MappingProxyType
 
 from canopy_features.reliability import event_delivery_loss as delivery
 from canopy_features.reliability import lock_session_events as lock
 from canopy_features.reliability import startup_checkpoints as checkpoints
 from tests.snapshot_support import encode as _encode, plain as _plain
+from tools.qa.import_surface import assert_no_forbidden_imports
+from tools.qa.snapshot_views import assert_fresh_read_only_view, assert_key_order
 
 
 def _m():
@@ -70,32 +69,23 @@ class RecoveryReadinessSnapshotTests(unittest.TestCase):
                 setattr(target, field, "mutated")
 
     def test_to_dict_is_fresh_read_only_view(self):
-        record = _compose_clean()
-        view = record.to_dict()
-        again = record.to_dict()
-        self.assertIsInstance(view, MappingProxyType)
-        self.assertIsNot(view, again)
-        for key in ("startup", "session", "delivery"):
-            self.assertIsNot(view[key], again[key])
-        with self.assertRaises(TypeError):
-            view["status"] = "tampered"
-        with self.assertRaises(TypeError):
-            view["delivery"]["sent"] = 99
+        assert_fresh_read_only_view(
+            self, _compose_clean(), ("startup", "session", "delivery"),
+            ("delivery", "sent", 99))
 
     def test_to_dict_key_order_is_fixed(self):
         view = _compose_clean().to_dict()
-        self.assertEqual(tuple(view), (
-            "schema", "status", "acceptance", "observation",
-            "startup", "session", "delivery"))
-        self.assertEqual(tuple(view["startup"]), (
-            "action", "safe_to_start", "needs_rollback", "completed_count",
-            "unwind_count", "reason"))
-        self.assertEqual(tuple(view["session"]), (
-            "label", "suspended", "locked", "accepted", "recent_statuses"))
-        self.assertEqual(tuple(view["delivery"]), (
-            "sent", "received", "delivered", "duplicates", "reordered",
-            "gaps", "missed", "dropped", "rejected", "notice_count",
-            "last_policy"))
+        assert_key_order(self, view, (
+            (None, ("schema", "status", "acceptance", "observation",
+                    "startup", "session", "delivery")),
+            ("startup", ("action", "safe_to_start", "needs_rollback",
+                         "completed_count", "unwind_count", "reason")),
+            ("session", ("label", "suspended", "locked", "accepted",
+                         "recent_statuses")),
+            ("delivery", ("sent", "received", "delivered", "duplicates",
+                          "reordered", "gaps", "missed", "dropped", "rejected",
+                          "notice_count", "last_policy")),
+        ))
 
     def test_deterministic_bytes_for_equal_inputs(self):
         self.assertEqual(_encode(_compose_clean()), _encode(_compose_clean()))
@@ -195,18 +185,7 @@ class RecoveryReadinessSnapshotTests(unittest.TestCase):
                           object()))
 
     def test_purity_ast(self):
-        source = Path(_m().__file__).read_text(encoding="utf-8")
-        imports = set()
-        for node in ast.walk(ast.parse(source)):
-            if isinstance(node, ast.Import):
-                imports.update(alias.name.split(".")[0]
-                               for alias in node.names)
-            elif isinstance(node, ast.ImportFrom) and node.module:
-                imports.add(node.module.split(".")[0])
-        forbidden = {"os", "sys", "socket", "subprocess", "threading",
-                     "time", "datetime", "random", "asyncio", "PySide6",
-                     "PyQt6"}
-        self.assertFalse(imports & forbidden)
+        assert_no_forbidden_imports(self, _m())
 
 
 if __name__ == "__main__":

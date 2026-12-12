@@ -1,39 +1,39 @@
-# Kinoite validation tools — retired
+# Kinoite validation tools
 
-`tools/kinoite/validate_evidence.py` was retired in **#1086**. It is not on
-disk, and its row in `docs/ARCHITECTURE.md` reads `retired (#1086)`.
+`fetch_sources.py` supports `docs/archive/DO_NOT_USE_HISTORICAL_ONLY/LACOS_KINOITE_VALIDATION.md`:
 
-## Why
+```sh
+python3 tools/kinoite/fetch_sources.py --out scratch/kinoite_validation
+```
 
-The gate checked verbatim upstream quotes for
-`docs/archive/DO_NOT_USE_HISTORICAL_ONLY/LACOS_KINOITE_VALIDATION.md`, a
-document that is archived and must not guide current engineering. Its manifest
-was also unrelocatable: all 20 `text_path` entries in
-`scratch/kinoite_validation/sources.json` were absolute paths into a scratch
-worktree that no longer exists, so the gate failed with `FileNotFoundError`
-before it checked anything.
+`fetch_sources.py` retrieves only official upstream URLs (Fedora, Flatpak,
+freedesktop.org, KDE, libostree, rpm-ostree and the upstream SDDM repository),
+stores each response with LF-normalized line endings and builds a whitespace-normalized text projection
+plus `sources.json` with HTTP status, final URL and digests.
 
-Repairing those paths by hand did not make it pass. With the manifest repaired
-it ran for **33.7 s** (including two planner subprocesses) and still failed its
-E09 checks on two structural grounds, not product ones: the dependency scan
-counts 29 hits because the LacOS P0 modules it shipped beside now live under
-`canopy_features/`, and its planner expectation disagrees with the committed
-planner artifacts. A gate that can only run after hand-editing its own evidence
-inputs, and then still fails for reasons unrelated to the product, is not a
-gate.
+## Retired: `validate_evidence.py`
 
-## What replaced its one user-visible claim
+The evidence validator was retired on 2026-12-07 (decision record:
+`docs/evidence/orphan-gate-dispositions-20261207.md`). It was a gate that no
+job, tool or test executed, and it could not report a verdict on the tree it
+shipped in:
 
-The gate made exactly one claim about Canopy itself: the install plan is a dry
-run that performs no change and needs no privilege. That claim is asserted, and
-runs, in `tests/test_mint_install_recovery_plan.py:61,68` —
-`plan["performs_changes"] is False`, `plan["privileged"] is False`. The
-`foundation` job runs that test, so nothing was lost with the gate.
+* the committed `scratch/kinoite_validation/sources.json` names its inputs by
+  absolute path inside a deleted worktree
+  (`...\wt-kinoite-foundation-20261127\...`), so the run dies with
+  `FileNotFoundError` before the first quote check;
+* re-deriving those inputs needs network access to a dozen upstream sites plus a
+  host planner run, which no CI job may do;
+* it stamps `generated_utc` into its evidence, so two runs are never
+  byte-identical;
+* its subject is an archived `DO_NOT_USE_HISTORICAL_ONLY` document, not the
+  shipped desktop.
 
-## What remains
+`scratch/kinoite_validation/**` is therefore frozen: it is the historical record
+behind the archived document, not a live gate's output. The previously
+documented `--exact-head` / `--reviewed-head` flags went with the validator.
 
-`tools/kinoite/fetch_sources.py` remains as a fetch helper. It is not a gate
-(`tools/doctor.py --json` does not list it), it retrieves only official
-upstream URLs, and no CI claim rests on it. The recorded evidence under
-`scratch/kinoite_validation/` is historical; treat it the way the archived
-document is treated.
+The validator's one user-visible claim — the install plan is a dry run that
+performs no change and needs no privilege — is asserted by
+`tests/test_mint_install_recovery_plan.py`, which the `foundation` job runs.
+

@@ -1,0 +1,48 @@
+CANOPY_APPROVED_ART_VERIFIED: eight exact PNG icons and legacy blue wave
+DOCK_CLEAN_EDGES_ACTIVE: exact approved source cleanup selected for normal startup; frozen PNGs and QML geometry unchanged
+CANOPY_ROUNDED_DOCK_VERIFIED: eight original icons, padded, alpha-clipped
+WINDOW_ACTIVATION_ADAPTER_LOADED
+CANOPY_SETTINGS_TARGET_PUBLISHED: "control-centre" "no-row-requested"
+CANOPY_QUICK_CONTROLS_HOST_INJECTED: in-process view() only
+CANOPY_QUICK_CONTROLS_STATUS_INJECTED: bounded read-only probe
+CANOPY_NOTIFICATIONS_STREAM: unavailable reason=notify-filter-unavailable
+CANOPY_CLASSIC_WINDOW_READY
+CANOPY_WINDOW_OBSERVER_STAGE: connection
+CANOPY_WINDOW_OBSERVER_STAGE: symbols "libxcb.so"
+CANOPY_WINDOW_OBSERVER_STAGE: atoms 448 337 67
+CANOPY_WINDOW_OBSERVER_STAGE: root 572
+CANOPY_WINDOW_OBSERVER_APPLIED observed 3 attributed 0 owners 0 refs 0
+CANOPY_WINDOW_OBSERVER_READY: _NET_CLIENT_LIST 2000 ms
+CANOPY_QUICK_CONTROLS_REGISTERED: hidden until requested, one narrow pointer bridge, no visual asset changes
+CANOPY_SETTINGS_PANEL_REGISTERED: hidden until requested, one contract-backed preference, no approved visual changes
+CLASSIC_OVERLAY_ORDER launcher rank 2 z 103
+CLASSIC_OVERLAY_DEFERRED quick_controls rank 3 z 102
+CLASSIC_OVERLAY_DEFERRED settings rank 4 z 101
+CLASSIC_OVERLAY_ORDER notifications rank 5 z 100
+CLASSIC_OVERLAY_ORDER_OK: one ordering drives z and focus rank
+CANOPY_FILES_DOCK_PREVIEW_CONNECTED: toggle owned by the dock delegate
+CANOPY_SYSTEM_APP_DOCK_CONNECTED: opt-in, fixed allowlist only
+CANOPY_BROWSER_DOCK_NATIVE_LAUNCH_CONNECTED
+CANOPY_MAIL_DOCK_NATIVE_LAUNCH_CONNECTED
+CANOPY_REMAINING_DOCK_NATIVE_LAUNCH_CONNECTED "Photos"
+CANOPY_TERMINAL_DOCK_NATIVE_LAUNCH_CONNECTED
+CANOPY_INTENT_DOCK_CONNECTED "Music"
+CANOPY_SETTINGS_DOCK_PANEL_CONNECTED
+CANOPY_DOCK_TILE_WITHHELD Calendar not-installed
+CANOPY_DOCK_TILES_OFFERED offered=7 declared=8
+qrc:/Canopy/Classic/SettingsPanel.qml:1372: TypeError: Property 'settableValues' of object SettingsPanel_QMLTYPE_137(0x5e7292ace820, "canopySettingsPanel") is not a function
+qrc:/Canopy/Classic/SettingsPanel.qml:1372: TypeError: Property 'settableValues' of object SettingsPanel_QMLTYPE_137(0x5e7292ace820, "canopySettingsPanel") is not a function
+qrc:/Canopy/Classic/SettingsPanel.qml:1372: TypeError: Property 'settableValues' of object SettingsPanel_QMLTYPE_137(0x5e7292ace820, "canopySettingsPanel") is not a function
+qrc:/Canopy/Classic/SettingsPanel.qml:1372: TypeError: Property 'settableValues' of object SettingsPanel_QMLTYPE_137(0x5e7292ace820, "canopySettingsPanel") is not a function
+qrc:/Canopy/Classic/SettingsPanel.qml:1372: TypeError: Property 'settableValues' of object SettingsPanel_QMLTYPE_137(0x5e7292ace820, "canopySettingsPanel") is not a function
+qrc:/Canopy/Classic/SettingsPanel.qml:1372: TypeError: Property 'settableValues' of object SettingsPanel_QMLTYPE_137(0x5e7292ace820, "canopySettingsPanel") is not a function
+qrc:/Canopy/Classic/SettingsPanel.qml:1372: TypeError: Property 'settableValues' of object SettingsPanel_QMLTYPE_137(0x5e7292ace820, "canopySettingsPanel") is not a function
+qrc:/Canopy/Classic/SettingsPanel.qml:1372: TypeError: Property 'settableValues' of object SettingsPanel_QMLTYPE_137(0x5e7292ace820, "canopySettingsPanel") is not a function
+CLASSIC_OVERLAY_ORDER launcher rank 2 z 103
+CLASSIC_OVERLAY_DEFERRED quick_controls rank 3 z 102
+CLASSIC_OVERLAY_ORDER settings rank 4 z 101
+CLASSIC_OVERLAY_ORDER notifications rank 5 z 100
+CLASSIC_OVERLAY_ORDER launcher rank 2 z 103
+CLASSIC_OVERLAY_ORDER quick_controls rank 3 z 102
+CLASSIC_OVERLAY_ORDER settings rank 4 z 101
+CLASSIC_OVERLAY_ORDER notifications rank 5 z 100

@@ -7,7 +7,6 @@ immutable views, deterministic bytes, explicit status derivation and
 fail-closed input validation.
 """
 
-import ast
 from dataclasses import FrozenInstanceError
 import json
 from pathlib import Path
@@ -20,6 +19,7 @@ from canopy_features.reliability import theme_transition_rollback as theme
 from canopy_features.windows import focus_intents as focus
 from tests.snapshot_support import encode as _encode, plain as _plain
 from tests.subtest_tables_support import assert_rows
+from tools.qa.import_surface import assert_no_forbidden_imports, source_of
 
 
 def _clean_parts():
@@ -287,18 +287,11 @@ class SessionLifecycleSnapshotTests(unittest.TestCase):
             self.assertNotIn(forbidden, encoded)
 
     def test_module_is_pure(self):
-        source = (Path(__file__).resolve().parents[1] / "canopy_features"
-                  / "reliability" / "session_lifecycle_snapshot.py").read_text()
-        tree = ast.parse(source)
-        imported = set()
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Import):
-                imported.update(alias.name.split(".")[0] for alias in node.names)
-            elif isinstance(node, ast.ImportFrom) and node.module:
-                imported.add(node.module.split(".")[0])
-        forbidden = {"time", "datetime", "random", "subprocess", "socket",
-                     "threading", "os", "sys", "pathlib", "shutil", "tempfile"}
-        self.assertFalse(imported & forbidden)
+        source = source_of(Path(__file__).resolve().parents[1] / (
+            "canopy_features/reliability/session_lifecycle_snapshot.py"))
+        assert_no_forbidden_imports(self, source, {
+            "time", "datetime", "random", "subprocess", "socket", "threading",
+            "os", "sys", "pathlib", "shutil", "tempfile"})
         self.assertNotIn("open(", source)
 
 

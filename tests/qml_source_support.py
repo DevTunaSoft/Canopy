@@ -200,6 +200,61 @@ def code_only(source: str) -> str:
     return "\n".join(re.sub(r"//.*$", "", line) for line in source.split("\n"))
 
 
+def scanned_code_only(source: str) -> str:
+    """Drop ``//`` and ``/* */`` comments outside strings, keeping line structure.
+
+    ``code_only`` above is line-wise and cannot see a block comment or a string
+    that spans a line break, so it is not the same helper.  This one is: two
+    overlay modules each carried a hand-written scanner for it, one dropping
+    only ``//`` and one dropping both forms, and the second is a superset of
+    the first.  Newlines are kept either way, so a caller that reports a line
+    number still reports the same line.
+    """
+    text = normalized(source)
+    out: list[str] = []
+    index, in_string, in_line, in_block = 0, False, False, False
+    while index < len(text):
+        char, following = text[index], text[index + 1] if index + 1 < len(text) else ""
+        if in_line:
+            if char == "\n":
+                in_line = False
+                out.append(char)
+            index += 1
+            continue
+        if in_block:
+            if char == "*" and following == "/":
+                in_block = False
+                index += 2
+                continue
+            if char == "\n":
+                out.append(char)
+            index += 1
+            continue
+        if in_string:
+            out.append(char)
+            if char == "\\" and index + 1 < len(text):
+                out.append(text[index + 1])
+                index += 2
+                continue
+            if char == '"':
+                in_string = False
+            index += 1
+            continue
+        if char == "/" and following == "/":
+            in_line = True
+            index += 2
+            continue
+        if char == "/" and following == "*":
+            in_block = True
+            index += 2
+            continue
+        if char == '"':
+            in_string = True
+        out.append(char)
+        index += 1
+    return "".join(out)
+
+
 def code_without_comment_lines(source: str) -> str:
     """Drop whole-line comments only; trailing comments and line numbers stay.
 

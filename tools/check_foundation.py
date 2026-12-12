@@ -19,7 +19,12 @@ job runs, and it prints ``PASS`` only when every step of that job passed:
    ``test_c100_volume_parity``) exercises a real binary.  Without this step
    those twenty tests reported ``OK (skipped=20)`` on a runner that can build
    the crate: the build has to happen where the contract is checked;
-7. the full suite, run through ``tools/run_tests.py``'s shards: the same
+7. the synthetic-contract gates in ``GATE_SCRIPTS``: atomic-update fixtures,
+   app isolation, backup/recovery, Software Center and the five LacOS P0
+   sources.  Each was
+   executed by nothing before this step existed -- a gate whose only reader is
+   its own README has no verdict;
+8. the full suite, run through ``tools/run_tests.py``'s shards: the same
    discovery, the same modules and the same test ids as
    ``python -m unittest discover -s tests -v``, in parallel, in a fifth of the
    wall clock.
@@ -143,28 +148,6 @@ REQUIRED = (
 TAGLINE = "The Familiar Feel. The Freedom of Linux."
 LOCAL_LINK = re.compile(r"(?<!!)\[[^\]]+\]\(([^)]+)\)")
 
-# One entry per wired gate: (label, script relative to the repo root, argv tail).
-# Every script here is offline, writes only its own committed evidence artifact
-# and exits non-zero on a real contract violation. #1077 found these five with
-# no caller of any kind; wiring one into this tuple is the whole change that
-# buys it the foundation job's edge, because the workflow already runs this
-# file. Keep the list small and the gates fast: this stage runs on every push.
-GATES = (
-    ("atomic-update fixtures",
-     "tools/lacos_atomic_updates/fixture_gate.py", ()),
-    ("app-isolation contract",
-     "tools/lacos_app_isolation/run_contract_checks.py", ()),
-    ("backup-recovery contract",
-     "tools/lacos_backup_recovery/run_contract_checks.py", ()),
-    ("software-center cards",
-     "tools/lacos_software_center/check_center.py", ("verify",)),
-    ("software sources",
-     "tools/lacos_sources/check_sources.py", ("verify",)),
-)
-GATE_TIMEOUT_SECONDS = 180.0
-GATES_STEP = "synthetic-gates"
-GATES_ONLY_FLAG = "--gates-only"
-
 SHAPE_PASS_ONLY = "SHAPE PASS (suite not run)"
 SHAPE_FAIL_ONLY = "SHAPE FAIL (suite not run)"
 SUITE_DIR = "tests"
@@ -227,35 +210,6 @@ def validate(root=ROOT):
         errors.append("README missing current Canopy tagline")
     return errors
 
-
-def run_gates(root=ROOT, gates=GATES, timeout=GATE_TIMEOUT_SECONDS):
-    """Run each wired gate; return one error string per gate that failed.
-
-    A gate that is missing is an error, not a skip: the workflow runs this
-    file, so a gate named here but absent from the tree would otherwise pass
-    by having nothing to run.
-    """
-    errors = []
-    for label, script, arguments in gates:
-        path = root / script
-        if not path.is_file():
-            errors.append(f"{label}: {script} is missing")
-            continue
-        argv = [sys.executable, str(path), *arguments]
-        try:
-            completed = subprocess.run(
-                argv, cwd=str(root), timeout=timeout,
-                stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False)
-        except (OSError, subprocess.SubprocessError) as exc:
-            errors.append(f"{label}: could not run {script} ({exc})")
-            continue
-        if completed.returncode != 0:
-            output = (completed.stdout + completed.stderr).decode(
-                "utf-8", "replace").strip().splitlines()
-            tail = " | ".join(line.strip() for line in output[-4:] if line.strip())
-            errors.append(f"{label}: {script} exited {completed.returncode}"
-                          + (f" - {tail}" if tail else ""))
-    return errors
 
 
 def validate_state_matrix(root=ROOT):
@@ -953,6 +907,25 @@ class StepResult:
     log_path: Path | None = None
 
 
+# The synthetic-contract gates: (step name, script path, argv tail).  Every one
+# of these was executed by nothing before this table existed -- no workflow, no
+# other tool, no test that runs the file -- so each kept its assertions and lost
+# its verdict.  Two details are load-bearing:
+#
+# * the script path is a literal string.  ``tools/doctor.py`` builds its caller
+#   map from string constants that look like paths, so ``str(tools / x / y.py)``
+#   is invisible to it and the gate would stay an orphan;
+# * ``cwd`` is the repository root (``run_step``), so the relative path resolves
+#   on Windows and on the Ubuntu job without a per-platform join.
+GATE_SCRIPTS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
+    ("gate-atomic-updates", "tools/lacos_atomic_updates/fixture_gate.py", ()),
+    ("gate-app-isolation", "tools/lacos_app_isolation/run_contract_checks.py", ()),
+    ("gate-backup-recovery", "tools/lacos_backup_recovery/run_contract_checks.py", ()),
+    ("gate-software-center", "tools/lacos_software_center/check_center.py", ("verify",)),
+    ("gate-software-sources", "tools/lacos_sources/check_sources.py", ("verify",)),
+)
+
+
 def git_head(root: Path) -> str:
     """The commit this tree is, or ``unavailable`` (the step then fails closed).
 
@@ -978,13 +951,6 @@ def foundation_steps(root: Path, python: str | None = None, timings: Path | None
     py = python or sys.executable
     tools = root / "tools"
     return (
-        # The five gates #1077 found with no caller, run from the same file the
-        # workflow already invokes. First, because they are fast and a broken
-        # synthetic gate should fail the job before the suite is spent.
-        Step(
-            GATES_STEP,
-            (py, str(tools / "check_foundation.py"), GATES_ONLY_FLAG),
-        ),
         # The SBOM must describe *this* tree, not a constant in another file:
         # the checker compares generated_for.base_commit with the commit the
         # step is running on (or with a dated, reasoned accepted base).
@@ -1021,6 +987,11 @@ def foundation_steps(root: Path, python: str | None = None, timings: Path | None
         Step(
             "status-probe-build",
             (py, str(tools / "ci" / "build_status_probe.py"), "--root", "."),
+        ),
+        # The synthetic-contract gates, run as scripts from the repo root.
+        *(
+            Step(name, (py, script, *tail))
+            for name, script, tail in GATE_SCRIPTS
         ),
         # The suite, sharded: same discovery, same loader, same ids, one
         # verdict. ``--json`` is appended by run_step so the report lands
@@ -1991,21 +1962,8 @@ def main(argv: list[str] | None = None) -> int:
         default=0.0,
         help="seconds to wait for a held gate lock before refusing (default 0: refuse now)",
     )
-    parser.add_argument(
-        "--gates-only",
-        action="store_true",
-        help="run only the wired synthetic gates; the form the foundation step uses",
-    )
     args = parser.parse_args(argv)
     root = args.root.resolve()
-    if args.gates_only:
-        errors = run_gates(root)
-        for error in errors:
-            print(f"FAIL: {error}", file=sys.stderr)
-        if errors:
-            return 1
-        print(f"PASS: {len(GATES)} synthetic gates")
-        return 0
     echo = None
     if args.verbose:
 

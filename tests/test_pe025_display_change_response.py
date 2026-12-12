@@ -83,14 +83,12 @@ class ResolutionChangeTests(unittest.TestCase):
 
 class EventDrivenTests(unittest.TestCase):
     def test_subscriptions_are_push_only_deduplicated_and_revocable(self):
-        response = DisplayChangeResponse()
-        seen = []
+        response, seen = DisplayChangeResponse(), []
         token = response.subscribe(seen.append)
         event = DisplayEvent(EVENT_RESOLUTION_CHANGED, connector="DP-1",
                              width=1920, height=1080)
 
-        plan = response.handle(event)
-        duplicate = response.handle(event)
+        plan, duplicate = response.handle(event), response.handle(event)
 
         self.assertEqual(seen, [plan])
         self.assertEqual(duplicate.kind, "no_op")
@@ -112,8 +110,7 @@ class EventDrivenTests(unittest.TestCase):
         def broken(_plan):
             raise RuntimeError("synthetic subscriber failure")
 
-        response = DisplayChangeResponse()
-        seen = []
+        response, seen = DisplayChangeResponse(), []
         response.subscribe(broken)
         response.subscribe(seen.append)
 
@@ -143,8 +140,10 @@ class RecoveryAdapterTests(unittest.TestCase):
     def test_existing_recovery_result_drives_a_safe_relayout(self):
         model = ScreenTopologyModel()
         model.apply(Topology([Monitor("HDMI-1", 1920, 1080, True)]))
-        result = model.apply(Topology([Monitor("HDMI-1", 2560, 1440, True)]))
-        response = DisplayChangeResponse()
+        result, response = (
+            model.apply(Topology([Monitor("HDMI-1", 2560, 1440, True)])),
+            DisplayChangeResponse(),
+        )
 
         plan = response.handle_recovery_result(result)
 
@@ -153,8 +152,7 @@ class RecoveryAdapterTests(unittest.TestCase):
         self.assertEqual(plan.size, (1200, 750))
 
     def test_empty_recovery_result_suspends_without_a_resize(self):
-        result = ScreenTopologyModel().apply(Topology(()))
-        response = DisplayChangeResponse()
+        result, response = ScreenTopologyModel().apply(Topology(())), DisplayChangeResponse()
 
         plan = response.handle_recovery_result(result)
 

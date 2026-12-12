@@ -1,0 +1,5 @@
+CMakeCache.txt:
+CANOPY_RUST_LAUNCH:BOOL=OFF
+
+OFF compile line for SystemAppLauncher.cpp:
+-DCANOPY_HAVE_GIO=1

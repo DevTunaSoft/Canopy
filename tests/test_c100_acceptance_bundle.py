@@ -18,12 +18,15 @@ import tempfile
 import unittest
 
 from tools.qa import acceptance_bundle as bundle
+from tests.subtest_tables_support import assert_rows, require_each
 
-MARKER = bundle.MARKER
-BUILD = "a1b2c3d4" * 5
-OTHER_BUILD = "b2c3d4e5" * 5
-BINARY = "c" * 64
-OTHER_BINARY = "d" * 64
+MARKER, BUILD, OTHER_BUILD, BINARY, OTHER_BINARY = (
+    bundle.MARKER,
+    "a1b2c3d4" * 5,
+    "b2c3d4e5" * 5,
+    "c" * 64,
+    "d" * 64,
+)
 
 # Two real 1x1 PNGs. The bundle hashes bytes rather than decoding them, but a
 # real PNG keeps these fixtures honest if the visual gate lands at a later head.
@@ -64,6 +67,19 @@ class BundleFixture(unittest.TestCase):
         self.tmp = tempfile.mkdtemp(prefix="canopy-bundle-")
         self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
         self._counter = 0
+        # Gate-less root for assemble(): <root>/tools/qa/visual_gate.py
+        # absent, so analyse_visual_pair takes the digest path instead of
+        # spawning the gate. For the identical PNG pair standard() supplies
+        # every checked field is unchanged (verdict/reasons/summary
+        # substrings, artifact digests, coverage); only the unchecked
+        # visual_pair fallback/said differ. The capture script is copied
+        # byte-identically because the same root anchors its digest check:
+        # an empty root would fail capture_manifest for every case.
+        self.gateless_root = self.path("gateless-root")
+        (self.gateless_root / "tools" / "qa").mkdir(parents=True)
+        shutil.copyfile(SCRIPT_PATH,
+                        self.gateless_root / "tools" / "qa"
+                        / "capture_classic_acceptance.sh")
 
     def _next(self):
         self._counter += 1
@@ -80,8 +96,7 @@ class BundleFixture(unittest.TestCase):
         directory.mkdir(exist_ok=True)
         entries = []
         for index in range(states):
-            name = f"{index:02d}-state-{index}"
-            data = PNG_A if index % 2 == 0 else PNG_B
+            name, data = f"{index:02d}-state-{index}", PNG_A if index % 2 == 0 else PNG_B
             (directory / f"{name}.png").write_bytes(data)
             digest = sha(PNG_B if corrupt_digest else data)
             entry = {"name": name, "screenshot": f"{name}.png"}
@@ -154,16 +169,25 @@ class BundleFixture(unittest.TestCase):
         arguments.update(overrides)
         arguments = {key: value for key, value in arguments.items()
                      if value is not None or key in overrides}
+        # Route the fixture path gate-less: no visual_gate.py under this
+        # root, so no subprocess spawn. A recorded verdict still wins
+        # inside the bundle, and the differing-pair cases pass their own
+        # roots explicitly, so injected root only applies when the caller
+        # supplied none and no recorded verdict was given.
+        if "root" not in arguments and "visual_verdict" not in arguments:
+            arguments["root"] = str(self.gateless_root)
         return bundle.assemble(**arguments)
 
 
 class CleanBundleTests(BundleFixture):
     def test_all_clean_bundle_verdict_is_clean(self):
         record = self.assemble()
-        self.assertEqual(record["verdict"], "clean")
-        self.assertEqual(record["missing"], [])
-        self.assertEqual(record["failed"], [])
-        self.assertEqual(record["coverage"]["parts_clean"], 4)
+        assert_rows(self, (
+            ("verdict", self.assertEqual, lambda: record["verdict"], lambda: "clean"),
+            ("missing", self.assertEqual, lambda: record["missing"], lambda: []),
+            ("failed", self.assertEqual, lambda: record["failed"], lambda: []),
+            ("parts_clean", self.assertEqual, lambda: record["coverage"]["parts_clean"], lambda: 4),
+        ))
 
     def test_all_clean_every_part_is_present_and_clean(self):
         record = self.assemble()
@@ -205,17 +229,21 @@ class CleanBundleTests(BundleFixture):
                 "--before", arguments["before"], "--after", arguments["after"],
                 "--build-sha", BUILD]
         code, stdout, stderr = run_cli(argv)
-        self.assertEqual(code, 0)
-        self.assertEqual(json.loads(stdout)["verdict"], "clean")
-        self.assertIn("ACCEPTANCE BUNDLE: CLEAN", stderr)
+        assert_rows(self, (
+            ("code", self.assertEqual, lambda: code, lambda: 0),
+            ("verdict", self.assertEqual, lambda: json.loads(stdout)["verdict"], lambda: "clean"),
+            ("ACCEPTANCE BUNDLE: CLEAN", self.assertIn, lambda: "ACCEPTANCE BUNDLE: CLEAN", lambda: stderr),
+        ))
 
 
 class MissingTests(BundleFixture):
     def test_one_missing_startup_is_incomplete_with_its_name(self):
         record = self.assemble(startup_log=None)
-        self.assertEqual(record["verdict"], "incomplete")
-        self.assertIn("startup_log", record["missing"])
-        self.assertEqual(record["parts"]["startup_log"]["status"], "missing")
+        assert_rows(self, (
+            ("verdict", self.assertEqual, lambda: record["verdict"], lambda: "incomplete"),
+            ("startup_log", self.assertIn, lambda: "startup_log", lambda: record["missing"]),
+            ("status", self.assertEqual, lambda: record["parts"]["startup_log"]["status"], lambda: "missing"),
+        ))
 
     def test_missing_part_has_no_synthesised_verdict(self):
         part = self.assemble(startup_log=None)["parts"]["startup_log"]
@@ -235,9 +263,11 @@ class MissingTests(BundleFixture):
     def test_missing_file_path_is_an_explicit_missing_entry(self):
         record = self.assemble(startup_log=str(self.path("absent.log")))
         part = record["parts"]["startup_log"]
-        self.assertEqual(part["status"], "missing")
-        self.assertEqual(part["reason"], "file_not_found")
-        self.assertIn("startup_log", record["missing"])
+        assert_rows(self, (
+            ("status", self.assertEqual, lambda: part["status"], lambda: "missing"),
+            ("reason", self.assertEqual, lambda: part["reason"], lambda: "file_not_found"),
+            ("startup_log", self.assertIn, lambda: "startup_log", lambda: record["missing"]),
+        ))
 
     def test_manifest_directory_without_manifest_json_is_missing(self):
         directory = self.path("empty-run")
@@ -250,22 +280,28 @@ class MissingTests(BundleFixture):
         before, _ = self.make_pngs()
         record = self.assemble(
             before=str(before), after=str(self.path("never-written.png")))
-        self.assertIn("visual_pair", record["missing"])
-        self.assertIn("after_png", record["missing"])
-        self.assertEqual(record["verdict"], "incomplete")
+        assert_rows(self, (
+            ("visual_pair", self.assertIn, lambda: "visual_pair", lambda: record["missing"]),
+            ("after_png", self.assertIn, lambda: "after_png", lambda: record["missing"]),
+            ("verdict", self.assertEqual, lambda: record["verdict"], lambda: "incomplete"),
+        ))
 
     def test_half_a_visual_pair_is_a_usage_error(self):
         before, _ = self.make_pngs()
         code, stdout, stderr = run_cli(["--before", str(before)])
-        self.assertEqual(code, 2)
-        self.assertEqual(stdout, "")
-        self.assertIn("must be supplied together", stderr)
+        assert_rows(self, (
+            ("code", self.assertEqual, lambda: code, lambda: 2),
+            ("stdout", self.assertEqual, lambda: stdout, lambda: ""),
+            ("must be supplied together", self.assertIn, lambda: "must be supplied together", lambda: stderr),
+        ))
 
     def test_incomplete_summary_says_incomplete_and_names_the_gap(self):
         summary = self.assemble(startup_log=None)["summary"]
-        self.assertIn("ACCEPTANCE BUNDLE: INCOMPLETE", summary)
-        self.assertIn("startup_log: MISSING (not_supplied)", summary)
-        self.assertIn("missing: startup_log", summary)
+        assert_rows(self, (
+            ("ACCEPTANCE BUNDLE: INCOMPLETE", self.assertIn, lambda: "ACCEPTANCE BUNDLE: INCOMPLETE", lambda: summary),
+            ("startup_log: MISSING (not_supplied)", self.assertIn, lambda: "startup_log: MISSING (not_supplied)", lambda: summary),
+            ("missing: startup_log", self.assertIn, lambda: "missing: startup_log", lambda: summary),
+        ))
 
 
 class ManifestTests(BundleFixture):
@@ -273,47 +309,43 @@ class ManifestTests(BundleFixture):
         directory = self.make_manifest(verdict="failed", complete=False,
                                        exit_code=2)
         record = self.assemble(manifest_dir=str(directory))
-        self.assertEqual(record["parts"]["capture_manifest"]["verdict"], "failed")
-        self.assertEqual(record["verdict"], "failed")
-        self.assertIn("capture_manifest", record["failed"])
+        assert_rows(self, (
+            ("verdict", self.assertEqual, lambda: record["parts"]["capture_manifest"]["verdict"], lambda: "failed"),
+            ("verdict #2", self.assertEqual, lambda: record["verdict"], lambda: "failed"),
+            ("capture_manifest", self.assertIn, lambda: "capture_manifest", lambda: record["failed"]),
+        ))
+    # One row per former method: the manifest it built and the reason the part
+    # must carry.  The label is the method name the row used to have.
+    MANIFEST_REFUSAL_ROWS = (
+        ("test_manifest_complete_false_is_failed",
+         {"complete": False, "exit_code": 2}, "capture_incomplete"),
+        ("test_manifest_screenshot_digest_mismatch_is_failed",
+         {"corrupt_digest": True}, "screenshot_digest_mismatch"),
+        ("test_manifest_state_without_digest_is_failed",
+         {"omit_digest": True}, "manifest_state_digest_absent"),
+        ("test_manifest_states_list_absent_is_failed",
+         {"states_absent": True}, "manifest_states_absent"),
+        ("test_manifest_says_clean_but_nonzero_exit_is_failed",
+         {"verdict": "clean", "exit_code": 2}, "capture_exit_code_nonzero"),
+    )
 
-    def test_manifest_complete_false_is_failed(self):
-        directory = self.make_manifest(complete=False, exit_code=2)
-        part = self.assemble(manifest_dir=str(directory))["parts"]["capture_manifest"]
-        self.assertEqual(part["verdict"], "failed")
-        self.assertIn("capture_incomplete", part["reasons"])
+    def test_each_manifest_defect_is_failed_with_its_reason(self):
+        for label, options, reason in self.MANIFEST_REFUSAL_ROWS:
+            with self.subTest(label):
+                directory = self.make_manifest(**options)
+                part = self.assemble(manifest_dir=str(directory))["parts"]["capture_manifest"]
+                self.assertEqual(part["verdict"], "failed")
+                self.assertIn(reason, part["reasons"])
 
     def test_manifest_unparseable_is_failed_not_missing(self):
         directory = self.make_manifest()
         (directory / "manifest.json").write_text("{not json", encoding="utf-8")
         part = self.assemble(manifest_dir=str(directory))["parts"]["capture_manifest"]
-        self.assertEqual(part["status"], "present")
-        self.assertEqual(part["verdict"], "failed")
-        self.assertIn("manifest_unparseable", part["reasons"])
-
-    def test_manifest_screenshot_digest_mismatch_is_failed(self):
-        directory = self.make_manifest(corrupt_digest=True)
-        part = self.assemble(manifest_dir=str(directory))["parts"]["capture_manifest"]
-        self.assertEqual(part["verdict"], "failed")
-        self.assertIn("screenshot_digest_mismatch", part["reasons"])
-
-    def test_manifest_state_without_digest_is_failed(self):
-        directory = self.make_manifest(omit_digest=True)
-        part = self.assemble(manifest_dir=str(directory))["parts"]["capture_manifest"]
-        self.assertEqual(part["verdict"], "failed")
-        self.assertIn("manifest_state_digest_absent", part["reasons"])
-
-    def test_manifest_states_list_absent_is_failed(self):
-        directory = self.make_manifest(states_absent=True)
-        part = self.assemble(manifest_dir=str(directory))["parts"]["capture_manifest"]
-        self.assertEqual(part["verdict"], "failed")
-        self.assertIn("manifest_states_absent", part["reasons"])
-
-    def test_manifest_says_clean_but_nonzero_exit_is_failed(self):
-        directory = self.make_manifest(verdict="clean", exit_code=2)
-        part = self.assemble(manifest_dir=str(directory))["parts"]["capture_manifest"]
-        self.assertEqual(part["verdict"], "failed")
-        self.assertIn("capture_exit_code_nonzero", part["reasons"])
+        assert_rows(self, (
+            ("status", self.assertEqual, lambda: part["status"], lambda: "present"),
+            ("verdict", self.assertEqual, lambda: part["verdict"], lambda: "failed"),
+            ("manifest_unparseable", self.assertIn, lambda: "manifest_unparseable", lambda: part["reasons"]),
+        ))
 
     def test_manifest_records_per_state_digests_and_its_own_digest(self):
         part = self.assemble()["parts"]["capture_manifest"]
@@ -324,34 +356,42 @@ class ManifestTests(BundleFixture):
 
     def test_manifest_capture_script_digest_is_compared(self):
         part = self.assemble()["parts"]["capture_manifest"]
-        self.assertEqual(part["capture_script"]["status"], "match")
-        self.assertEqual(part["capture_script"]["recorded_sha256"], script_sha())
-        self.assertEqual(part["capture_script"]["actual_sha256"], script_sha())
+        assert_rows(self, (
+            ("status", self.assertEqual, lambda: part["capture_script"]["status"], lambda: "match"),
+            ("recorded_sha256", self.assertEqual, lambda: part["capture_script"]["recorded_sha256"], lambda: script_sha()),
+            ("actual_sha256", self.assertEqual, lambda: part["capture_script"]["actual_sha256"], lambda: script_sha()),
+        ))
 
     def test_forged_capture_script_digest_fails_the_manifest_part(self):
         directory = self.make_manifest(script_digest="deadbeef")
         part = self.assemble(manifest_dir=str(directory))["parts"]["capture_manifest"]
-        self.assertEqual(part["verdict"], "failed")
-        self.assertIn("capture_script_digest_mismatch", part["reasons"])
-        self.assertEqual(part["capture_script"]["recorded_sha256"], "deadbeef")
-        self.assertEqual(part["capture_script"]["actual_sha256"], script_sha())
-        self.assertEqual(part["capture_script"]["status"], "mismatch")
+        assert_rows(self, (
+            ("verdict", self.assertEqual, lambda: part["verdict"], lambda: "failed"),
+            ("capture_script_digest_mismatch", self.assertIn, lambda: "capture_script_digest_mismatch", lambda: part["reasons"]),
+            ("recorded_sha256", self.assertEqual, lambda: part["capture_script"]["recorded_sha256"], lambda: "deadbeef"),
+            ("actual_sha256", self.assertEqual, lambda: part["capture_script"]["actual_sha256"], lambda: script_sha()),
+            ("status", self.assertEqual, lambda: part["capture_script"]["status"], lambda: "mismatch"),
+        ))
 
     def test_capture_script_digest_from_another_harness_is_stale(self):
         directory = self.make_manifest(script_digest="0" * 64)
         record = self.assemble(manifest_dir=str(directory))
         part = record["parts"]["capture_manifest"]
-        self.assertEqual(part["verdict"], "failed")
-        self.assertEqual(record["verdict"], "failed")
-        self.assertIn("capture_script_digest_stale", part["reasons"])
-        self.assertEqual(part["capture_script"]["status"], "stale")
+        assert_rows(self, (
+            ("verdict", self.assertEqual, lambda: part["verdict"], lambda: "failed"),
+            ("verdict #2", self.assertEqual, lambda: record["verdict"], lambda: "failed"),
+            ("capture_script_digest_stale", self.assertIn, lambda: "capture_script_digest_stale", lambda: part["reasons"]),
+            ("status", self.assertEqual, lambda: part["capture_script"]["status"], lambda: "stale"),
+        ))
 
     def test_manifest_without_capture_script_digest_fails_closed(self):
         directory = self.make_manifest(script_digest=None)
         part = self.assemble(manifest_dir=str(directory))["parts"]["capture_manifest"]
-        self.assertEqual(part["verdict"], "failed")
-        self.assertIn("capture_script_digest_absent", part["reasons"])
-        self.assertEqual(part["capture_script"]["status"], "absent_from_manifest")
+        assert_rows(self, (
+            ("verdict", self.assertEqual, lambda: part["verdict"], lambda: "failed"),
+            ("capture_script_digest_absent", self.assertIn, lambda: "capture_script_digest_absent", lambda: part["reasons"]),
+            ("status", self.assertEqual, lambda: part["capture_script"]["status"], lambda: "absent_from_manifest"),
+        ))
 
 
 class StartupTests(BundleFixture):
@@ -396,9 +436,11 @@ class StartupTests(BundleFixture):
             'qt.qml.context: Parameter "text" is not declared.',
         ])
         part = self.assemble(startup_log=str(log))["parts"]["startup_log"]
-        self.assertEqual(part["verdict"], "failed")
-        self.assertIn("startup_warnings", part["reasons"])
-        self.assertEqual(part["said"]["verdict"], "warnings")
+        assert_rows(self, (
+            ("verdict", self.assertEqual, lambda: part["verdict"], lambda: "failed"),
+            ("startup_warnings", self.assertIn, lambda: "startup_warnings", lambda: part["reasons"]),
+            ("verdict #2", self.assertEqual, lambda: part["said"]["verdict"], lambda: "warnings"),
+        ))
 
     def test_clean_startup_log_is_clean(self):
         part = self.assemble()["parts"]["startup_log"]
@@ -463,9 +505,11 @@ class VisualTests(BundleFixture):
         record = self.assemble(before=str(before), after=str(after),
                                visual_verdict=str(verdict))
         part = record["parts"]["visual_pair"]
-        self.assertEqual(part["verdict"], "failed")
-        self.assertIn("visual_regressed", part["reasons"])
-        self.assertEqual(record["verdict"], "failed")
+        assert_rows(self, (
+            ("verdict", self.assertEqual, lambda: part["verdict"], lambda: "failed"),
+            ("visual_regressed", self.assertIn, lambda: "visual_regressed", lambda: part["reasons"]),
+            ("verdict #2", self.assertEqual, lambda: record["verdict"], lambda: "failed"),
+        ))
 
     def test_recorded_pass_verdict_is_clean(self):
         before, after = self.make_pngs()
@@ -490,10 +534,12 @@ class VisualTests(BundleFixture):
         record = bundle.assemble(
             before=str(before), after=str(after), root=str(root))
         part = record["parts"]["visual_pair"]
-        self.assertEqual(part["verdict"], "unverified")
-        self.assertIn("visual_gate_absent_and_bytes_differ", part["reasons"])
-        self.assertEqual(record["verdict"], "incomplete")
-        self.assertEqual(record["unverified"], ["visual_pair"])
+        assert_rows(self, (
+            ("verdict", self.assertEqual, lambda: part["verdict"], lambda: "unverified"),
+            ("visual_gate_absent_and_bytes_differ", self.assertIn, lambda: "visual_gate_absent_and_bytes_differ", lambda: part["reasons"]),
+            ("verdict #2", self.assertEqual, lambda: record["verdict"], lambda: "incomplete"),
+            ("unverified", self.assertEqual, lambda: record["unverified"], lambda: ["visual_pair"]),
+        ))
 
     def test_unverified_visual_summary_says_it_is_not_a_pass(self):
         before, after = self.make_pngs()
@@ -521,16 +567,20 @@ class VisualTests(BundleFixture):
 class BuildShaTests(BundleFixture):
     def test_build_sha_matching_both_artefacts_is_clean(self):
         part = self.assemble()["parts"]["build_sha"]
-        self.assertEqual(part["verdict"], "clean")
-        self.assertEqual(len(part["said"]["claims"]), 2)
-        self.assertEqual(part["said"]["disagreements"], [])
+        assert_rows(self, (
+            ("verdict", self.assertEqual, lambda: part["verdict"], lambda: "clean"),
+            ("len(part[\"said\"][\"claims\"])", self.assertEqual, lambda: len(part["said"]["claims"]), lambda: 2),
+            ("disagreements", self.assertEqual, lambda: part["said"]["disagreements"], lambda: []),
+        ))
 
     def test_build_sha_disagreeing_with_manifest_is_failed(self):
         record = self.assemble(build_sha=OTHER_BUILD)
         part = record["parts"]["build_sha"]
-        self.assertEqual(part["verdict"], "failed")
-        self.assertIn("build_sha_disagrees", part["reasons"])
-        self.assertEqual(record["verdict"], "failed")
+        assert_rows(self, (
+            ("verdict", self.assertEqual, lambda: part["verdict"], lambda: "failed"),
+            ("build_sha_disagrees", self.assertIn, lambda: "build_sha_disagrees", lambda: part["reasons"]),
+            ("verdict #2", self.assertEqual, lambda: record["verdict"], lambda: "failed"),
+        ))
 
     def test_build_sha_disagrees_between_two_artefacts(self):
         log = self.make_startup(commit=OTHER_BUILD)
@@ -541,8 +591,10 @@ class BuildShaTests(BundleFixture):
         self.assertEqual(sources, {"startup_log"})
 
     def test_build_sha_supplied_but_unrecorded_is_unverified(self):
-        directory = self.make_manifest(git_sha=None, binary_sha256=None)
-        log = self.make_startup(commit=None, binary=None)
+        directory, log = (
+            self.make_manifest(git_sha=None, binary_sha256=None),
+            self.make_startup(commit=None, binary=None),
+        )
         record = self.assemble(manifest_dir=str(directory), startup_log=str(log))
         part = record["parts"]["build_sha"]
         self.assertEqual(part["verdict"], "unverified")
@@ -576,17 +628,17 @@ class OverallRuleTests(BundleFixture):
     def test_failed_outranks_missing_and_missing_is_still_listed(self):
         directory = self.make_manifest(complete=False, exit_code=2)
         record = bundle.assemble(manifest_dir=str(directory))
-        self.assertEqual(record["verdict"], "failed")
-        self.assertIn("capture_manifest", record["failed"])
-        self.assertIn("startup_log", record["missing"])
-        self.assertIn("missing: startup_log", record["summary"])
+        assert_rows(self, (
+            ("verdict", self.assertEqual, lambda: record["verdict"], lambda: "failed"),
+            ("capture_manifest", self.assertIn, lambda: "capture_manifest", lambda: record["failed"]),
+            ("startup_log", self.assertIn, lambda: "startup_log", lambda: record["missing"]),
+            ("missing: startup_log", self.assertIn, lambda: "missing: startup_log", lambda: record["summary"]),
+        ))
 
     def test_failed_summary_names_the_failure_and_the_limit(self):
         directory = self.make_manifest(complete=False, exit_code=2)
         summary = bundle.assemble(manifest_dir=str(directory))["summary"]
-        self.assertIn("ACCEPTANCE BUNDLE: FAILED", summary)
-        self.assertIn("capture_manifest: FAILED", summary)
-        self.assertIn("cannot prove:", summary)
+        require_each(self, summary, ("ACCEPTANCE BUNDLE: FAILED", "capture_manifest: FAILED", "cannot prove:"))
 
     def test_clean_requires_every_part_present(self):
         record = self.assemble(startup_log=None)
@@ -595,14 +647,15 @@ class OverallRuleTests(BundleFixture):
 
     def test_serialized_record_is_deterministic(self):
         arguments = self.standard()
-        first = bundle.serialize(bundle.assemble(**arguments))
-        second = bundle.serialize(bundle.assemble(**arguments))
+        first, second = (
+            bundle.serialize(bundle.assemble(**arguments)),
+            bundle.serialize(bundle.assemble(**arguments)),
+        )
         self.assertEqual(first, second)
         self.assertTrue(first.endswith(b"\n"))
 
     def test_json_flag_writes_the_same_bytes_as_stdout(self):
-        arguments = self.standard()
-        target = self.path("bundle.json")
+        arguments, target = self.standard(), self.path("bundle.json")
         argv = ["--manifest-dir", arguments["manifest_dir"],
                 "--startup-log", arguments["startup_log"],
                 "--before", arguments["before"], "--after", arguments["after"],

@@ -1,8 +1,8 @@
 """Run bounded synthetic contract checks and emit deterministic evidence.
 
-Usage (from the worktree root)::
+Usage (from the worktree root or anywhere)::
 
-    python tools/lacos_backup_recovery/run_contract_checks.py
+    PYTHONPATH=<worktree-root> python tools/lacos_backup_recovery/run_contract_checks.py
 
 No guest, deployment, package manager or live owner-data path is touched.
 Every check is either ``SYNTHETIC`` (fixture bytes) or ``NOT_RUN`` (real guest).
@@ -17,7 +17,6 @@ from pathlib import Path
 
 # Allow direct invocation without an installed package.
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from canopy_features.backup_recovery import (  # noqa: E402
     ALLOW_STAGED,
@@ -55,13 +54,30 @@ from canopy_features.backup_recovery.restore import (  # noqa: E402
     GUEST_NOT_RUN,
     evaluate_restore,
 )
-from synthetic_fixtures import (  # noqa: E402
-    CAPTURED_AT,
-    _FIXTURE_FILES,
-    build_fixture,
-    tamper_one,
-    write_document,
-)
+
+# The fixture helpers are a sibling module, so this file is normally run as
+# ``python -m tools.lacos_backup_recovery.run_contract_checks``.  The CI edge
+# runs it by path (``python tools/lacos_backup_recovery/run_contract_checks.py``)
+# because the doctor counts a script path in ``check_foundation.py`` as the
+# caller and has no token for a dotted ``-m`` module; import the sibling by its
+# file name when there is no package context.
+try:  # pragma: no cover - which arm runs depends on the invocation
+    from .synthetic_fixtures import (
+        CAPTURED_AT,
+        _FIXTURE_FILES,
+        build_fixture,
+        tamper_one,
+        write_document,
+    )
+except ImportError:  # direct script invocation: no package parent
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from synthetic_fixtures import (  # type: ignore[no-redef]
+        CAPTURED_AT,
+        _FIXTURE_FILES,
+        build_fixture,
+        tamper_one,
+        write_document,
+    )
 
 BASE = Path(__file__).resolve().parents[2] / "scratch" / "lacos_backup_recovery"
 _TARGET_ROOT = "restore/candidate_a"

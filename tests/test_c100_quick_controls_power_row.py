@@ -19,7 +19,7 @@ import re
 import unittest
 from pathlib import Path
 
-from tests.qml_source_support import ROOT, function_block, normalized
+from tests.qml_source_support import ROOT, code_only, function_block, normalized
 
 OVERLAY = ROOT / "prototype" / "classic" / "QuickControlsOverlay.qml"
 
@@ -35,11 +35,6 @@ POWER_STATES = (
     "absent",
     "unreadable",
 )
-
-
-def code_only(source: str) -> str:
-    """Drop // comments so a comment mentioning a percentage cannot mask one."""
-    return "\n".join(re.sub(r"//.*$", "", line) for line in source.split("\n"))
 
 
 class QuickControlsPowerRowContract(unittest.TestCase):
@@ -84,10 +79,37 @@ class QuickControlsPowerRowContract(unittest.TestCase):
             self.row.index('powerIconFor(state) + " " + row'),
             "the row is returned before the observed gate")
 
-    def test_absent_shows_the_no_battery_line(self):
-        self.assertIn('if (state === "absent")', self.row)
-        self.assertIn('"No battery present"', self.row)
-        self.assertIn('powerIconFor("absent")', self.row)
+    # One row per former sibling method: the label is that method's name and
+    # each need is that method's own (document, needle) pair, so a row that read
+    # two documents still says which one carried which needle. Every need keeps
+    # its own subTest.
+    ROW_SOURCE_ROWS = (
+        ('test_absent_shows_the_no_battery_line', (
+            ("row", 'if (state === "absent")'),
+            ("row", '"No battery present"'),
+            ("row", 'powerIconFor("absent")'))),
+        ('test_empty_power_row_falls_back_to_the_previous_sentence', (
+            ("row", 'if (row === "")'),
+            ("row", 'return ""'),
+            ("observed", "return label"))),
+        ('test_sentence_for_prefers_the_total_power_row', (
+            ("sentence", 'if (domain === "power")'),
+            ("sentence", "powerSentence(view)"),
+            ("sentence", "return power"))),
+        ('test_power_row_text_is_bounded_and_printable', (
+            ("bounded", "value.length <= 96"),
+            ("bounded", "[\\x20-\\x7e"),
+            ("bounded", "\u00b7"))),
+        ('test_legacy_battery_branch_is_retained_as_fallback', (
+            ("observed", 'kind === "battery"'),
+            ("observed", "Battery present \u00b7 "))),
+    )
+
+    def test_row_source_contracts(self):
+        for label, needs in self.ROW_SOURCE_ROWS:
+            for attribute, needle in needs:
+                with self.subTest(label, needle=needle):
+                    self.assertIn(needle, getattr(self, attribute))
 
     def test_absent_never_renders_a_percentage(self):
         absent = self.row[self.row.index('if (state === "absent")'):
@@ -106,24 +128,9 @@ class QuickControlsPowerRowContract(unittest.TestCase):
         self.assertIn('Unknown battery status \\"', self.row)
         self.assertNotRegex(code_only(self.row), r"unrecognised.*Unknown — no host status")
 
-    def test_empty_power_row_falls_back_to_the_previous_sentence(self):
-        self.assertIn('if (row === "")', self.row)
-        self.assertIn('return ""', self.row)
-        self.assertIn("return label", self.observed)
 
-    def test_sentence_for_prefers_the_total_power_row(self):
-        self.assertIn('if (domain === "power")', self.sentence)
-        self.assertIn("powerSentence(view)", self.sentence)
-        self.assertIn("return power", self.sentence)
 
-    def test_power_row_text_is_bounded_and_printable(self):
-        self.assertIn("value.length <= 96", self.bounded)
-        self.assertIn("[\\x20-\\x7e", self.bounded)
-        self.assertIn("·", self.bounded)
 
-    def test_legacy_battery_branch_is_retained_as_fallback(self):
-        self.assertIn('kind === "battery"', self.observed)
-        self.assertIn('Battery present · ', self.observed)
 
 
 if __name__ == "__main__":

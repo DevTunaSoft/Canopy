@@ -38,20 +38,7 @@ from tests.acceptance_script_contract_support import (
     platform_name,
     signal_exit_code,
 )
-
-
-def require_each(case, container, needles):
-    """Assert every needle appears in ``container`` (one subTest row each)."""
-    for needle in needles:
-        with case.subTest(needle=needle):
-            case.assertIn(needle, container)
-
-
-def forbid_each(case, container, needles):
-    """Assert no needle appears in ``container`` (one subTest row each)."""
-    for needle in needles:
-        with case.subTest(needle=needle):
-            case.assertNotIn(needle, container)
+from tests.subtest_tables_support import forbid_each, require_each
 
 
 class ScriptContractTests(ExitContractAssertions, unittest.TestCase):
@@ -405,7 +392,6 @@ class FailClosedTests(ExitContractAssertions, unittest.TestCase):
         require_each(self, result.stdout, ("--ssh-host", "--verify"))
 
 
-
 def _missing_test(flag):
     def test(self):
         if BASH is None:
@@ -418,8 +404,6 @@ for _flag in [row[0] for row in REQUIRED]:
     setattr(FailClosedTests,
             "test_missing_" + _flag.lstrip("-").replace("-", "_"),
             _missing_test(_flag))
-
-
 
 
 if __name__ == "__main__":

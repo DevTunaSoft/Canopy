@@ -18,6 +18,7 @@ real ``/sys`` read is involved.
 from __future__ import annotations
 
 import os
+import re
 from pathlib import Path
 import shutil
 import stat
@@ -27,6 +28,7 @@ import unittest
 from unittest import mock
 
 from tests.test_c100_subprocess_bounds import run_bounded
+from tests.subtest_tables_support import assert_rows, require_values
 
 ROOT = Path(__file__).resolve().parents[1]
 MAIN_CPP = ROOT / "prototype" / "classic" / "main.cpp"
@@ -224,14 +226,16 @@ class PowerStatusMatrixTests(unittest.TestCase):
 
     def assert_row(self, row, state, token, label, on_battery, on_mains,
                    percent, text, present=True):
-        self.assertEqual(row["state"], state)
-        self.assertEqual(row["token"], token)
-        self.assertEqual(row["label"], label)
-        self.assertEqual(row["present"], present)
-        self.assertEqual(row["on_battery"], on_battery)
-        self.assertEqual(row["on_mains"], on_mains)
-        self.assertEqual(row["percent"], percent)
-        self.assertEqual(row["row"], text)
+        require_values(self, row, (
+            ('state', state),
+            ('token', token),
+            ('label', label),
+            ('present', present),
+            ('on_battery', on_battery),
+            ('on_mains', on_mains),
+            ('percent', percent),
+            ('row', text),
+        ))
 
     def test_charging_maps_to_the_published_charging_row(self):
         row = _CompiledMapping.row(raw="Charging\n", percent=58)
@@ -312,21 +316,27 @@ class PowerStatusMatrixTests(unittest.TestCase):
     def test_trailing_newline_is_trimmed(self):
         with_newline = _CompiledMapping.row(raw="Full\n", percent=100)
         without = _CompiledMapping.row(raw="Full", percent=100)
-        self.assertEqual(with_newline["row"], "Full · 100%")
-        self.assertEqual(with_newline["row"], without["row"])
-        self.assertEqual(with_newline["state"], "full")
+        assert_rows(self, (
+            ("row", self.assertEqual, lambda: with_newline["row"], lambda: "Full · 100%"),
+            ("row #2", self.assertEqual, lambda: with_newline["row"], lambda: without["row"]),
+            ("state", self.assertEqual, lambda: with_newline["state"], lambda: "full"),
+        ))
 
     def test_surrounding_whitespace_is_trimmed(self):
         row = _CompiledMapping.row(raw="  Full  \n", percent=100)
-        self.assertEqual(row["state"], "full")
-        self.assertEqual(row["raw"], "Full")
-        self.assertEqual(row["row"], "Full · 100%")
+        require_values(self, row, (
+            ('state', "full"),
+            ('raw', "Full"),
+            ('row', "Full · 100%"),
+        ))
 
     def test_internal_whitespace_is_collapsed(self):
         row = _CompiledMapping.row(raw="Not  charging\n", percent=60)
-        self.assertEqual(row["state"], "not-charging")
-        self.assertEqual(row["raw"], "Not charging")
-        self.assertEqual(row["row"], "Not charging · 60%")
+        require_values(self, row, (
+            ('state', "not-charging"),
+            ('raw', "Not charging"),
+            ('row', "Not charging · 60%"),
+        ))
 
     def test_status_match_is_case_insensitive(self):
         row = _CompiledMapping.row(raw="fUlL\n", percent=100)
@@ -369,9 +379,11 @@ class PowerStatusMatrixTests(unittest.TestCase):
     def test_missing_percentage_omits_the_suffix(self):
         row = _CompiledMapping.row(raw="Full\n", percent=None)
         self.assertFalse(row["percent_known"])
-        self.assertEqual(row["percent"], -1)
-        self.assertEqual(row["row"], "Full")
-        self.assertEqual(row["state"], "full")
+        assert_rows(self, (
+            ("percent", self.assertEqual, lambda: row["percent"], lambda: -1),
+            ("row", self.assertEqual, lambda: row["row"], lambda: "Full"),
+            ("state", self.assertEqual, lambda: row["state"], lambda: "full"),
+        ))
 
     def test_out_of_range_percentage_is_not_trusted(self):
         for percent in (-1, 101, 150):
@@ -459,21 +471,130 @@ class ReadBoundRegressionTests(unittest.TestCase):
         self.assertNotIn("info.size()", body)
         self.assertNotIn("QFileInfo::size", body)
         self.assertIn("readDeviceBounded(file, limit, reason)", body)
+        # The wrapper owns the four open-time states and nothing else. A stat
+        # for a byte count, or a read of its own, would be a second copy of the
+        # limit rule that the delegation exists to prevent.
+        self.assertNotIn(".size()", body)
+        self.assertNotIn(".read(", body)
+        self.assertIn("file.close()", body)
+        # Absence is decided before file-ness: swap them and a missing path
+        # stops naming itself missing, which a caller cannot tell apart from
+        # a device node it may not read.
+        self.assertLess(body.index('QStringLiteral("file-absent")'),
+                        body.index('QStringLiteral("not-regular-file")'))
+        self.assertLess(body.index("if (!info.exists())"),
+                        body.index("if (!info.isFile())"))
+        # The four failure states stay four and stay named: a caller
+        # must tell absent from unreadable from malformed.
+        for token in ("file-absent", "not-regular-file",
+                      "file-unreadable"):
+            with self.subTest(token=token):
+                self.assertEqual(
+                    body.count('QStringLiteral("%s")' % token), 1)
+        # One implementation in prototype/classic/, not one per file that reads
+        # a path: a second copy is the drift this contract forbids.
+        carriers = [path.name for path in sorted(MAIN_CPP.parent.rglob("*"))
+                    if path.suffix in {".cpp", ".h"}
+                    and "static QString readBounded("
+                    in path.read_text(encoding="utf-8", errors="replace")]
+        self.assertEqual(carriers, ["main.cpp"])
+        self.assertEqual(self.source.count("static QString readBounded("), 1)
 
     def test_read_bound_bounds_the_bytes_actually_read(self):
         body = _function_body(self.source, "static QString readDeviceBounded(",
                               "\n    static QString readBounded(")
         self.assertIn("device.read(limit + 1)", body)
         self.assertIn("data.size() > limit", body)
-        self.assertIn('QStringLiteral("file-too-large")', body)
+        # Compared with the bytes the read returned, never with a
+        # device-reported size before the read: that gate is the defect.
+        self.assertGreater(body.index("data.size() > limit"),
+                           body.index("device.read(limit + 1)"))
+        self.assertNotIn("device.size()", body)
+        # One owner for the bound: nobody else in the file reads a device.
+        self.assertEqual(self.source.count("device.read(limit + 1)"), 1)
+        # An over-limit read is truncation with a usable prefix, not a
+        # file-too-large refusal: the caller decides what the bytes can carry.
+        self.assertIn('QStringLiteral("truncated")', body)
+        self.assertNotIn('QStringLiteral("file-too-large")', body)
+        self.assertIn("data.left(", body)
+        self.assertIn("fromLatin1(kept)", body)
+        # Non-printable bytes are a named state, not a parsed value.
+        self.assertIn('QStringLiteral("malformed-content")', body)
+        # A stale reason would make a clean read look truncated: the delegate
+        # clears it before it names the state.
+        self.assertIn("reason->clear()", body)
+        self.assertLess(body.index("reason->clear()"),
+                        body.index('QStringLiteral("truncated")'))
+        # Truncation is a state that carries bytes. The prefix still comes
+        # back; an empty return here is the refusal this change removed.
+        self.assertNotIn("return QString();",
+                         body[body.index("if (truncated)"):])
+
+    def test_truncation_is_a_state_not_a_failure(self):
+        predicate = _function_body(self.source, "static bool readFailed(",
+                                   "\n    static QStringList listBounded(")
+        self.assertIn('reason != QStringLiteral("truncated")', predicate)
+        self.assertIn("!reason.isEmpty()", predicate)
+        # A single token may use its prefix, so its reader decides with the
+        # predicate. A whole-file table may not: see the retry test below.
+        for variable in ("typeReason", "capacityReason", "statusReason"):
+            with self.subTest(variable=variable):
+                self.assertIn("readFailed(%s)" % variable, self.source)
+                self.assertNotIn("!%s.isEmpty()" % variable, self.source)
+
+    def test_truncated_whole_file_reads_retry_once_at_a_stated_ceiling(self):
+        # /proc/net/route and /proc/asound/cards are regenerated whole on open,
+        # so one re-read at a larger bound is a fresh snapshot. A still-cut
+        # retry is unobserved: never a status, never a row skipped as a value.
+        for signature, path, limit, ceiling, constant in (
+                ("Reading probeNetwork() const", "/proc/net/route", "8192",
+                 "constexpr qint64 kRouteRetryLimit = 1024 * 1024;",
+                 "kRouteRetryLimit"),
+                ("Reading probeAudio() const", "/proc/asound/cards", "4096",
+                 "constexpr qint64 kCardsRetryLimit = 64 * 1024;",
+                 "kCardsRetryLimit")):
+            with self.subTest(probe=signature):
+                body = _function_body(self.source, signature, "\n    Reading probe")
+                self.assertEqual(body.count('QStringLiteral("%s")' % path), 2)
+                self.assertIn("), %s, &reason)" % limit, body)
+                self.assertIn(ceiling, body)
+                # Declared and used: a retry at the bound that just
+                # truncated leaves a large table unobserved forever.
+                self.assertEqual(body.count(constant), 2)
+                # Truncation is a reason, never a rendered status token.
+                self.assertNotIn('status = QStringLiteral("truncated")',
+                                 body)
+                self.assertEqual(
+                    body.count('reason == QStringLiteral("truncated")'), 1)
+                self.assertEqual(body.count("reason.clear()"), 1)
+                self.assertNotIn("readFailed(reason)", body)
+                guard = body.index("if (!reason.isEmpty())")
+                self.assertLess(guard, body.index("static const QRegularExpression"))
+                self.assertIn("return unavailable();", body[guard:][:80])
+
+    def test_every_read_call_site_decides_with_its_reason(self):
+        # A single token may use its prefix, so its reader decides with
+        # readFailed(); a whole-file table gates on the reason itself above.
+        # A new read that ignores its reason is the truncation defect again.
+        calls = re.findall(r"readBounded\(\s*[^;]*?&(\w+)\)", self.source,
+                           re.DOTALL)
+        self.assertTrue(calls)
+        for variable in calls:
+            with self.subTest(variable=variable):
+                self.assertTrue(
+                    "readFailed(%s)" % variable in self.source
+                    or "!%s.isEmpty()" % variable in self.source,
+                    "%s never decides on the reason it was given" % variable)
 
     def test_status_and_capacity_caps_match_five_byte_sysfs_content(self):
         # Guest shape: "Full\n" is 5 bytes; "100\n" is 4 bytes. Both fit the
         # 32/16-byte caps once st_size (4096) is no longer trusted.
-        self.assertEqual(len(b"Full\n"), 5)
-        self.assertEqual(len(b"100\n"), 4)
-        self.assertIn('QStringLiteral("/status"), 32', self.backend)
-        self.assertIn('QStringLiteral("/capacity"), 16', self.backend)
+        assert_rows(self, (
+            ("len(b\"Full\n\")", self.assertEqual, lambda: len(b"Full\n"), lambda: 5),
+            ("len(b\"100\n\")", self.assertEqual, lambda: len(b"100\n"), lambda: 4),
+            ("QStringLiteral(\"/status\"), 32", self.assertIn, lambda: 'QStringLiteral("/status"), 32', lambda: self.backend),
+            ("QStringLiteral(\"/capacity\"), 16", self.assertIn, lambda: 'QStringLiteral("/capacity"), 16', lambda: self.backend),
+        ))
 
     def test_self_test_simulates_a_page_sized_sysfs_attribute(self):
         body = _function_body(self.source, "static bool selfTestReadBound()",
@@ -487,8 +608,12 @@ class ReadBoundRegressionTests(unittest.TestCase):
         self.assertIn("longDevice.open(QIODevice::ReadOnly)", body)
         self.assertLess(body.index("shortDevice.open(QIODevice::ReadOnly)"),
                         body.index("readDeviceBounded(shortDevice"))
-        self.assertIn("readDeviceBounded(shortDevice, 32, &reason)", body)
-        self.assertIn("file-too-large", body)
+        # The long page-sized device yields its 32-byte prefix and says so.
+        assert_rows(self, (
+            ("readDeviceBounded(shortDevice, 32, &reason)", self.assertIn, lambda: "readDeviceBounded(shortDevice, 32, &reason)", lambda: body),
+            ("reason != QStringLiteral(\"truncated\")", self.assertIn, lambda: 'reason != QStringLiteral("truncated")', lambda: body),
+            ("truncated.size() != 32", self.assertIn, lambda: "truncated.size() != 32", lambda: body),
+        ))
 
     def test_power_matrix_self_test_runs_before_qguiandapp(self):
         main_start = self.source.index("int main(int argc, char *argv[]) {")
@@ -503,10 +628,15 @@ class ReadBoundRegressionTests(unittest.TestCase):
     def test_probe_power_uses_the_total_mapper(self):
         probe = _function_body(self.source, "Reading probePower() const",
                                "\n    Reading probeSession() const")
-        self.assertIn("canopy_power::mapBatteryStatus(", probe)
-        self.assertIn("statusReason.isEmpty()", probe)
-        self.assertNotIn('rawStatus == QStringLiteral("charging")', probe)
-        self.assertNotIn('rawStatus == QStringLiteral("discharging")', probe)
+        # A truncated status read still yields usable bytes, so the mapper is
+        # told readable when readFailed() is false, not when reason is empty.
+        assert_rows(self, (
+            ("canopy_power::mapBatteryStatus(", self.assertIn, lambda: "canopy_power::mapBatteryStatus(", lambda: probe),
+            ("!readFailed(statusReason)", self.assertIn, lambda: "!readFailed(statusReason)", lambda: probe),
+            ("statusReason.isEmpty()", self.assertNotIn, lambda: "statusReason.isEmpty()", lambda: probe),
+            ("rawStatus == QStringLiteral(\"charging\")", self.assertNotIn, lambda: 'rawStatus == QStringLiteral("charging")', lambda: probe),
+            ("rawStatus == QStringLiteral(\"discharging\")", self.assertNotIn, lambda: 'rawStatus == QStringLiteral("discharging")', lambda: probe),
+        ))
 
     def test_probe_power_keeps_presence_when_capacity_is_unreadable(self):
         probe = _function_body(self.source, "Reading probePower() const",
@@ -514,9 +644,11 @@ class ReadBoundRegressionTests(unittest.TestCase):
         # A capacity failure must not return early as "no battery".
         capacity = probe[probe.index("capacityReason"):]
         capacity = capacity[:capacity.index("statusReason")]
-        self.assertNotIn("return unavailable();", capacity)
-        self.assertIn("percentKnown", capacity)
-        self.assertIn("mapBatteryStatus(", probe)
+        assert_rows(self, (
+            ("return unavailable();", self.assertNotIn, lambda: "return unavailable();", lambda: capacity),
+            ("percentKnown", self.assertIn, lambda: "percentKnown", lambda: capacity),
+            ("mapBatteryStatus(", self.assertIn, lambda: "mapBatteryStatus(", lambda: probe),
+        ))
 
     def test_view_exposes_the_total_power_metadata(self):
         view_start = self.backend.index(
@@ -544,9 +676,11 @@ class ReadBoundRegressionTests(unittest.TestCase):
                 self.assertEqual(host_status_provider._read(str(path), 32),
                                  "Full\n")
         source = Path(host_status_provider.__file__).read_text(encoding="utf-8")
-        self.assertNotIn("st_size >", source)
-        self.assertNotIn("pre.st_size", source)
-        self.assertIn("os.read(descriptor, limit + 1 - total)", source)
+        assert_rows(self, (
+            ("st_size >", self.assertNotIn, lambda: "st_size >", lambda: source),
+            ("pre.st_size", self.assertNotIn, lambda: "pre.st_size", lambda: source),
+            ("os.read(descriptor, limit + 1 - total)", self.assertIn, lambda: "os.read(descriptor, limit + 1 - total)", lambda: source),
+        ))
 
 
 if __name__ == "__main__":

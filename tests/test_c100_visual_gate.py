@@ -13,6 +13,7 @@ from pathlib import Path
 import unittest
 
 from tools.qa import visual_gate as gate
+from tests.subtest_tables_support import assert_rows
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "visual_gate"
 
@@ -50,35 +51,40 @@ class IdenticalTests(unittest.TestCase):
 
     def test_identical_pair_worst_cells_are_zero_deltas(self):
         worst = CASES["identical"]["worst_cells"]
-        self.assertEqual(len(worst), 5)
-        self.assertEqual([cell["delta"] for cell in worst], [0.0] * 5)
-        self.assertEqual(
-            (worst[0]["x"], worst[0]["y"], worst[0]["width"], worst[0]["height"]),
-            (0, 0, 5, 5),
-        )
+        assert_rows(self, (
+            ('len(worst)', self.assertEqual, lambda: len(worst), lambda: 5),
+            ('[cell["delta"] for cell in worst]', self.assertEqual, lambda: [cell["delta"] for cell in worst], lambda: [0.0] * 5),
+            ('(worst[0]["x"], worst[0]["y"], worst[0]["width"], worst[0]["height"])', self.assertEqual, lambda: (worst[0]["x"], worst[0]["y"], worst[0]["width"], worst[0]["height"]), lambda: (0, 0, 5, 5)),
+        ))
 
 
 class AntialiasedPixelTests(unittest.TestCase):
     def test_one_antialiased_pixel_passes(self):
         result = CASES["aa_pixel"]
-        self.assertEqual(result["verdict"], gate.PASS)
-        self.assertEqual(result["merged_thresholds_verdict"], gate.PASS)
-        self.assertEqual(result["failed_thresholds"], [])
+        assert_rows(self, (
+            ('result["verdict"]', self.assertEqual, lambda: result["verdict"], lambda: gate.PASS),
+            ('result["merged_thresholds_verdict"]', self.assertEqual, lambda: result["merged_thresholds_verdict"], lambda: gate.PASS),
+            ('result["failed_thresholds"]', self.assertEqual, lambda: result["failed_thresholds"], lambda: []),
+        ))
 
     def test_one_antialiased_pixel_is_one_strong_pixel(self):
         result = CASES["aa_pixel"]
         metrics = result["metrics"]
-        self.assertEqual(metrics["changed_pixels"], 1)
-        self.assertEqual(metrics["max_pixel_delta"], 96)
-        self.assertEqual(result["supplementary_rule"]["changed_pixels"], 1)
+        assert_rows(self, (
+            ('metrics["changed_pixels"]', self.assertEqual, lambda: metrics["changed_pixels"], lambda: 1),
+            ('metrics["max_pixel_delta"]', self.assertEqual, lambda: metrics["max_pixel_delta"], lambda: 96),
+            ('result["supplementary_rule"]["changed_pixels"]', self.assertEqual, lambda: result["supplementary_rule"]["changed_pixels"], lambda: 1),
+        ))
         self.assertFalse(result["supplementary_rule"]["failed"])
 
     def test_one_antialiased_pixel_does_not_move_a_cell(self):
         metrics = CASES["aa_pixel"]["metrics"]
-        self.assertEqual(metrics["changed_cells"], 0)
-        self.assertEqual(metrics["mean_delta"], 0.001736)
-        self.assertEqual(metrics["changed_ratio"], 0.0)
-        self.assertEqual(metrics["max_cell_delta"], 4)
+        assert_rows(self, (
+            ('metrics["changed_cells"]', self.assertEqual, lambda: metrics["changed_cells"], lambda: 0),
+            ('metrics["mean_delta"]', self.assertEqual, lambda: metrics["mean_delta"], lambda: 0.001736),
+            ('metrics["changed_ratio"]', self.assertEqual, lambda: metrics["changed_ratio"], lambda: 0.0),
+            ('metrics["max_cell_delta"]', self.assertEqual, lambda: metrics["max_cell_delta"], lambda: 4),
+        ))
 
     def test_antialiased_pixel_is_located(self):
         worst = CASES["aa_pixel"]["worst_cells"][0]
@@ -94,32 +100,40 @@ class ThinLineTests(unittest.TestCase):
 
     def test_thin_line_is_regressed(self):
         result = CASES["thin_line"]
-        self.assertEqual(result["verdict"], gate.REGRESSED)
-        self.assertEqual(result["failed_thresholds"], ["min_changed_pixels"])
-        self.assertEqual(result["primary_failure"], "min_changed_pixels")
+        assert_rows(self, (
+            ('result["verdict"]', self.assertEqual, lambda: result["verdict"], lambda: gate.REGRESSED),
+            ('result["failed_thresholds"]', self.assertEqual, lambda: result["failed_thresholds"], lambda: ["min_changed_pixels"]),
+            ('result["primary_failure"]', self.assertEqual, lambda: result["primary_failure"], lambda: "min_changed_pixels"),
+        ))
 
     def test_merged_thresholds_alone_pass_the_thin_line(self):
         result = CASES["thin_line"]
-        self.assertEqual(result["merged_thresholds_verdict"], gate.PASS)
-        self.assertNotIn("mean_delta", result["failed_thresholds"])
-        self.assertNotIn("changed_ratio", result["failed_thresholds"])
-        self.assertNotIn("hard_cell_delta", result["failed_thresholds"])
-        self.assertEqual(result["failed_thresholds"], ["min_changed_pixels"])
+        assert_rows(self, (
+            ('result["merged_thresholds_verdict"]', self.assertEqual, lambda: result["merged_thresholds_verdict"], lambda: gate.PASS),
+            ('"mean_delta"', self.assertNotIn, lambda: "mean_delta", lambda: result["failed_thresholds"]),
+            ('"changed_ratio"', self.assertNotIn, lambda: "changed_ratio", lambda: result["failed_thresholds"]),
+            ('"hard_cell_delta"', self.assertNotIn, lambda: "hard_cell_delta", lambda: result["failed_thresholds"]),
+            ('result["failed_thresholds"]', self.assertEqual, lambda: result["failed_thresholds"], lambda: ["min_changed_pixels"]),
+        ))
 
     def test_thin_line_is_under_the_changed_ratio_threshold(self):
         metrics = CASES["thin_line"]["metrics"]
-        self.assertEqual(metrics["changed_cells"], 8)
-        self.assertEqual(metrics["total_cells"], 2304)
-        self.assertEqual(metrics["changed_ratio"], 0.003472)
-        self.assertLess(metrics["changed_ratio"], gate.MAX_CHANGED_RATIO)
-        self.assertAlmostEqual(metrics["changed_cells"] / metrics["total_cells"], 8 / 2304)
+        assert_rows(self, (
+            ('metrics["changed_cells"]', self.assertEqual, lambda: metrics["changed_cells"], lambda: 8),
+            ('metrics["total_cells"]', self.assertEqual, lambda: metrics["total_cells"], lambda: 2304),
+            ('metrics["changed_ratio"]', self.assertEqual, lambda: metrics["changed_ratio"], lambda: 0.003472),
+            ('metrics["changed_ratio"] #2', self.assertLess, lambda: metrics["changed_ratio"], lambda: gate.MAX_CHANGED_RATIO),
+            ('metrics["changed_cells"] / metrics["total_cells"]', self.assertAlmostEqual, lambda: metrics["changed_cells"] / metrics["total_cells"], lambda: 8 / 2304),
+        ))
 
     def test_thin_line_is_under_the_hard_cell_threshold(self):
         metrics = CASES["thin_line"]["metrics"]
-        self.assertEqual(metrics["max_cell_delta"], 16)
-        self.assertLess(metrics["max_cell_delta"], gate.HARD_CELL_DELTA)
-        self.assertLess(metrics["mean_delta"], gate.MAX_MEAN_DELTA)
-        self.assertEqual(metrics["mean_delta"], 0.055556)
+        assert_rows(self, (
+            ('metrics["max_cell_delta"]', self.assertEqual, lambda: metrics["max_cell_delta"], lambda: 16),
+            ('metrics["max_cell_delta"] #2', self.assertLess, lambda: metrics["max_cell_delta"], lambda: gate.HARD_CELL_DELTA),
+            ('metrics["mean_delta"]', self.assertLess, lambda: metrics["mean_delta"], lambda: gate.MAX_MEAN_DELTA),
+            ('metrics["mean_delta"] #2', self.assertEqual, lambda: metrics["mean_delta"], lambda: 0.055556),
+        ))
 
     def test_thin_line_has_480_strong_pixels(self):
         metrics = CASES["thin_line"]["metrics"]
@@ -132,24 +146,22 @@ class ThinLineTests(unittest.TestCase):
         worst = CASES["thin_line"]["worst_cells"]
         self.assertEqual(len(worst), 5)
         first = worst[0]
-        self.assertEqual(
-            (first["cell_x"], first["cell_y"], first["x"], first["y"],
-             first["width"], first["height"], first["delta"]),
-            (30, 10, 900, 300, 30, 30, 16.0),
-        )
-        self.assertEqual([cell["cell_y"] for cell in worst], [10, 11, 12, 13, 14])
-        self.assertEqual({cell["cell_x"] for cell in worst}, {30})
+        assert_rows(self, (
+            ('(first["cell_x"], first["cell_y"], first["x"], first["y"],\r\n             first["width"], first["height"], first["delta"])', self.assertEqual, lambda: (first["cell_x"], first["cell_y"], first["x"], first["y"],
+             first["width"], first["height"], first["delta"]), lambda: (30, 10, 900, 300, 30, 30, 16.0)),
+            ('[cell["cell_y"] for cell in worst]', self.assertEqual, lambda: [cell["cell_y"] for cell in worst], lambda: [10, 11, 12, 13, 14]),
+            ('{cell["cell_x"] for cell in worst}', self.assertEqual, lambda: {cell["cell_x"] for cell in worst}, lambda: {30}),
+        ))
 
 
 class BlockTests(unittest.TestCase):
     def test_block_regresses_every_merged_threshold(self):
         result = CASES["block"]
-        self.assertEqual(result["verdict"], gate.REGRESSED)
-        self.assertEqual(
-            result["failed_thresholds"],
-            ["mean_delta", "changed_ratio", "hard_cell_delta", "min_changed_pixels"],
-        )
-        self.assertEqual(result["primary_failure"], "mean_delta")
+        assert_rows(self, (
+            ('result["verdict"]', self.assertEqual, lambda: result["verdict"], lambda: gate.REGRESSED),
+            ('result["failed_thresholds"]', self.assertEqual, lambda: result["failed_thresholds"], lambda: ["mean_delta", "changed_ratio", "hard_cell_delta", "min_changed_pixels"]),
+            ('result["primary_failure"]', self.assertEqual, lambda: result["primary_failure"], lambda: "mean_delta"),
+        ))
 
     def test_block_numbers(self):
         metrics = CASES["block"]["metrics"]
@@ -186,11 +198,13 @@ class AlphaTests(unittest.TestCase):
 class RefusalTests(unittest.TestCase):
     def assert_refused(self, case: str, reason: str, detail_fragment: str):
         result = CASES[case]
-        self.assertEqual(result["verdict"], gate.REFUSED)
-        self.assertEqual(result["reason"], reason)
-        self.assertIn(detail_fragment, result["detail"])
-        self.assertNotIn("metrics", result)
-        self.assertNotIn("failed_thresholds", result)
+        assert_rows(self, (
+            ('result["verdict"]', self.assertEqual, lambda: result["verdict"], lambda: gate.REFUSED),
+            ('result["reason"]', self.assertEqual, lambda: result["reason"], lambda: reason),
+            ('detail_fragment', self.assertIn, lambda: detail_fragment, lambda: result["detail"]),
+            ('"metrics"', self.assertNotIn, lambda: "metrics", lambda: result),
+            ('"failed_thresholds"', self.assertNotIn, lambda: "failed_thresholds", lambda: result),
+        ))
     # One row per former sibling method; the label is that method's name.
     REFUSAL_ROWS = (
         # label, case, reason, detail fragment, extra needle, extra field
@@ -308,9 +322,11 @@ class ThresholdValidationTests(unittest.TestCase):
             gate.Thresholds(max_changed_ratio=1.5).validate()
 
     def test_grid_rows_follow_aspect_ratio(self):
-        self.assertEqual(gate.grid_rows_for(64, 1920, 1080), 36)
-        self.assertEqual(gate.grid_rows_for(64, 320, 180), 36)
-        self.assertEqual(gate.grid_rows_for(64, 64, 64), 64)
+        assert_rows(self, (
+            ('gate.grid_rows_for(64, 1920, 1080)', self.assertEqual, lambda: gate.grid_rows_for(64, 1920, 1080), lambda: 36),
+            ('gate.grid_rows_for(64, 320, 180)', self.assertEqual, lambda: gate.grid_rows_for(64, 320, 180), lambda: 36),
+            ('gate.grid_rows_for(64, 64, 64)', self.assertEqual, lambda: gate.grid_rows_for(64, 64, 64), lambda: 64),
+        ))
 
 
 if __name__ == "__main__":

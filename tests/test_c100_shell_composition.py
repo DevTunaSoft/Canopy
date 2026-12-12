@@ -24,7 +24,6 @@ self-check fails if a seam neither ran nor is recorded as skipped.
 from __future__ import annotations
 
 import importlib.util
-import json
 from pathlib import Path
 import tempfile
 import unittest

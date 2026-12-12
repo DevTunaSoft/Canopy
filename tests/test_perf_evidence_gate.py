@@ -1,5 +1,4 @@
 """No invented Qt idle performance; synthetic numbers test the validator only."""
-import copy
 import json
 from pathlib import Path
 import tempfile

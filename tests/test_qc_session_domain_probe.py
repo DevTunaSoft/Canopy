@@ -85,218 +85,199 @@ class SessionDomainProbeTests(unittest.TestCase):
         return provider.describe_session(self.reading(environ, lock_signal))
 
     # -- display server ---------------------------------------------------
-    def test_x11_local_seat0_sentence(self):
-        reading = self.reading(
-            {"XDG_SESSION_TYPE": "x11", "XDG_SEAT": "seat0", "DISPLAY": ":0"},
-            lock_signal=self.lock("unlocked\n"))
-        self.assertTrue(reading.available)
-        self.assertEqual(reading.value.session_type, "x11")
-        self.assertEqual(reading.value.seat, "seat0")
-        self.assertIs(reading.value.remote, False)
-        self.assertIs(reading.value.locked, False)
-        self.assertEqual(reading.notes, ())
-        self.assertEqual(
-            provider.describe_session(reading),
-            "X11 on seat0, local, unlocked")
+    DISPLAY_CASES = (
+        ('test_x11_local_seat0_sentence', {"XDG_SESSION_TYPE": "x11", "XDG_SEAT": "seat0", "DISPLAY": ":0"}, "unlocked\n"),
+        ('test_wayland_local_seat0_sentence', {"XDG_SESSION_TYPE": "wayland", "XDG_SEAT": "seat0", "WAYLAND_DISPLAY": "wayland-0"}, "locked\n"),
+        ('test_tty_without_display_is_scope_unknown', {"XDG_SESSION_TYPE": "tty", "XDG_SEAT": "seat1"}, None),
+        ('test_unspecified_type_sentence', {"XDG_SESSION_TYPE": "unspecified", "XDG_SEAT": "seat0", "DISPLAY": ":0"}, None),
+        ('test_unknown_type_and_seat_sentence', {"DISPLAY": ":0"}, None),
+    )
 
-    def test_wayland_local_seat0_sentence(self):
-        reading = self.reading(
-            {"XDG_SESSION_TYPE": "wayland", "XDG_SEAT": "seat0",
-             "WAYLAND_DISPLAY": "wayland-0"},
-            lock_signal=self.lock("locked\n"))
-        self.assertEqual(reading.value.session_type, "wayland")
-        self.assertIs(reading.value.remote, False)
-        self.assertEqual(
-            provider.describe_session(reading),
-            "Wayland on seat0, local, locked")
-
-    def test_tty_without_display_is_scope_unknown(self):
-        reading = self.reading(
-            {"XDG_SESSION_TYPE": "tty", "XDG_SEAT": "seat1"})
-        self.assertEqual(reading.value.session_type, "tty")
-        self.assertIsNone(reading.value.remote)
-        self.assertIn("scope-unset", reading.notes)
-        self.assertEqual(
-            provider.describe_session(reading),
-            "Text console on seat1, remote state unknown, lock state unknown")
-
-    def test_unspecified_type_sentence(self):
-        reading = self.reading(
-            {"XDG_SESSION_TYPE": "unspecified", "XDG_SEAT": "seat0",
-             "DISPLAY": ":0"})
-        self.assertEqual(
-            provider.describe_session(reading),
-            "%s on seat0, local, lock state unknown" % UNKNOWN_TYPE)
-
-    def test_unknown_type_and_seat_sentence(self):
-        reading = self.reading({"DISPLAY": ":0"})
-        self.assertEqual(
-            provider.describe_session(reading),
-            "%s on an unknown seat, local, lock state unknown" % UNKNOWN_TYPE)
+    def test_display_server_sentences_fold(self):
+        for case_name, case_env, lock_content in self.DISPLAY_CASES:
+            with self.subTest(case=case_name):
+                self.setUp(); reading = self.reading(case_env, lock_signal=self.lock(lock_content) if lock_content is not None else None)
+                if case_name == 'test_x11_local_seat0_sentence':
+                    self.assertTrue(reading.available)
+                    self.assertEqual(reading.value.session_type, "x11")
+                    self.assertEqual(reading.value.seat, "seat0")
+                    self.assertIs(reading.value.remote, False)
+                    self.assertIs(reading.value.locked, False)
+                    self.assertEqual(reading.notes, ())
+                    self.assertEqual(
+                        provider.describe_session(reading),
+                        "X11 on seat0, local, unlocked")
+                elif case_name == 'test_wayland_local_seat0_sentence':
+                    self.assertEqual(reading.value.session_type, "wayland")
+                    self.assertIs(reading.value.remote, False)
+                    self.assertEqual(
+                        provider.describe_session(reading),
+                        "Wayland on seat0, local, locked")
+                elif case_name == 'test_tty_without_display_is_scope_unknown':
+                    self.assertEqual(reading.value.session_type, "tty")
+                    self.assertIsNone(reading.value.remote)
+                    self.assertIn("scope-unset", reading.notes)
+                    self.assertEqual(
+                        provider.describe_session(reading),
+                        "Text console on seat1, remote state unknown, lock state unknown")
+                elif case_name == 'test_unspecified_type_sentence':
+                    self.assertEqual(
+                        provider.describe_session(reading),
+                        "%s on seat0, local, lock state unknown" % UNKNOWN_TYPE)
+                elif case_name == 'test_unknown_type_and_seat_sentence':
+                    self.assertEqual(
+                        provider.describe_session(reading),
+                        "%s on an unknown seat, local, lock state unknown" % UNKNOWN_TYPE)
+                else: self.fail('unknown case %r' % (case_name,))
 
     # -- remote versus local ----------------------------------------------
-    def test_remote_over_ssh_sentence(self):
-        reading = self.reading(
-            {"XDG_SESSION_TYPE": "x11", "XDG_SEAT": "seat0",
-             "DISPLAY": "localhost:10.0",
-             "SSH_CONNECTION": "203.0.113.9 51022 192.0.2.5 22"},
-            lock_signal=self.lock("locked\n"))
-        self.assertIs(reading.value.remote, True)
-        self.assertEqual(
-            provider.describe_session(reading),
-            "X11 on seat0, remote over SSH, locked")
+    REMOTE_CASES = (
+        ('test_remote_over_ssh_sentence', {"XDG_SESSION_TYPE": "x11", "XDG_SEAT": "seat0", "DISPLAY": "localhost:10.0", "SSH_CONNECTION": "203.0.113.9 51022 192.0.2.5 22"}, "locked\n"),
+        ('test_remote_over_ssh_with_wayland_display', {"XDG_SESSION_TYPE": "wayland", "XDG_SEAT": "seat0", "WAYLAND_DISPLAY": "wayland-1", "SSH_CLIENT": "203.0.113.9 5 22"}, None),
+        ('test_ssh_without_any_display_is_remote_not_unknown', {"XDG_SESSION_TYPE": "tty", "XDG_SEAT": "seat0", "SSH_TTY": "/dev/pts/3"}, None),
+        ('test_display_without_ssh_is_local', {"XDG_SESSION_TYPE": "x11", "XDG_SEAT": "seat0", "DISPLAY": ":1"}, None),
+        ('test_wayland_display_without_ssh_is_local', {"XDG_SESSION_TYPE": "wayland", "XDG_SEAT": "seat0", "WAYLAND_DISPLAY": "wayland-0"}, None),
+        ('test_no_display_variables_has_a_named_scope_gap', {"XDG_SESSION_TYPE": "tty"}, None),
+        ('test_ssh_wins_over_a_forwarded_display', {"XDG_SESSION_TYPE": "x11", "DISPLAY": "localhost:10.0", "SSH_CONNECTION": "192.0.2.1 40000 192.0.2.2 22"}, None),
+    )
 
-    def test_remote_over_ssh_with_wayland_display(self):
-        reading = self.reading(
-            {"XDG_SESSION_TYPE": "wayland", "XDG_SEAT": "seat0",
-             "WAYLAND_DISPLAY": "wayland-1", "SSH_CLIENT": "203.0.113.9 5 22"})
-        self.assertIs(reading.value.remote, True)
-
-    def test_ssh_without_any_display_is_remote_not_unknown(self):
-        reading = self.reading(
-            {"XDG_SESSION_TYPE": "tty", "XDG_SEAT": "seat0",
-             "SSH_TTY": "/dev/pts/3"})
-        self.assertIs(reading.value.remote, True)
-        self.assertNotIn("scope-unset", reading.notes)
-
-    def test_display_without_ssh_is_local(self):
-        reading = self.reading(
-            {"XDG_SESSION_TYPE": "x11", "XDG_SEAT": "seat0", "DISPLAY": ":1"})
-        self.assertIs(reading.value.remote, False)
-
-    def test_wayland_display_without_ssh_is_local(self):
-        reading = self.reading(
-            {"XDG_SESSION_TYPE": "wayland", "XDG_SEAT": "seat0",
-             "WAYLAND_DISPLAY": "wayland-0"})
-        self.assertIs(reading.value.remote, False)
-
-    def test_no_display_variables_has_a_named_scope_gap(self):
-        reading = self.reading({"XDG_SESSION_TYPE": "tty"})
-        self.assertIsNone(reading.value.remote)
-        self.assertIn("scope-unset", reading.notes)
-
-    def test_ssh_wins_over_a_forwarded_display(self):
-        reading = self.reading(
-            {"XDG_SESSION_TYPE": "x11", "DISPLAY": "localhost:10.0",
-             "SSH_CONNECTION": "192.0.2.1 40000 192.0.2.2 22"})
-        self.assertIs(reading.value.remote, True)
+    def test_remote_scope_matrix_fold(self):
+        for case_name, case_env, lock_content in self.REMOTE_CASES:
+            with self.subTest(case=case_name):
+                self.setUp(); reading = self.reading(case_env, lock_signal=self.lock(lock_content) if lock_content is not None else None)
+                if case_name == 'test_remote_over_ssh_sentence':
+                    self.assertIs(reading.value.remote, True)
+                    self.assertEqual(
+                        provider.describe_session(reading),
+                        "X11 on seat0, remote over SSH, locked")
+                elif case_name == 'test_remote_over_ssh_with_wayland_display':
+                    self.assertIs(reading.value.remote, True)
+                elif case_name == 'test_ssh_without_any_display_is_remote_not_unknown':
+                    self.assertIs(reading.value.remote, True)
+                    self.assertNotIn("scope-unset", reading.notes)
+                elif case_name == 'test_display_without_ssh_is_local':
+                    self.assertIs(reading.value.remote, False)
+                elif case_name == 'test_wayland_display_without_ssh_is_local':
+                    self.assertIs(reading.value.remote, False)
+                elif case_name == 'test_no_display_variables_has_a_named_scope_gap':
+                    self.assertIsNone(reading.value.remote)
+                    self.assertIn("scope-unset", reading.notes)
+                elif case_name == 'test_ssh_wins_over_a_forwarded_display':
+                    self.assertIs(reading.value.remote, True)
+                else: self.fail('unknown case %r' % (case_name,))
 
     # -- unavailable, never blank ----------------------------------------
-    def test_no_session_variable_is_a_named_reason_and_sentence(self):
-        reading = self.reading({})
-        self.assertFalse(reading.available)
-        self.assertEqual(reading.reason, "session-unset")
-        self.assertIsNone(reading.value)
-        self.assertEqual(
-            provider.describe_session(reading),
-            "Session unavailable — no session variable")
+    UNAVAILABLE_CASES = (
+        ('test_no_session_variable_is_a_named_reason_and_sentence', {}, None),
+        ('test_oversized_session_type_is_value_too_long', {"XDG_SESSION_TYPE": "x" * 65}, None),
+        ('test_control_characters_in_type_are_named_on_an_available_row', {"XDG_SESSION_TYPE": "wayland\n", "XDG_CURRENT_DESKTOP": "KDE"}, None),
+        ('test_control_characters_alone_are_a_named_unavailable_reason', {"XDG_SESSION_TYPE": "wayland\x00"}, None),
+        ('test_non_ascii_type_is_named_and_never_echoed', {"XDG_SESSION_TYPE": "w\u00e4yland", "XDG_CURRENT_DESKTOP": "KDE"}, None),
+        ('test_non_ascii_alone_is_a_named_unavailable_reason', {"XDG_SEAT": "seat\u00e9"}, None),
+        ('test_malformed_type_token_is_named_not_coerced', {"XDG_SESSION_TYPE": "plasma", "XDG_CURRENT_DESKTOP": "KDE"}, None),
+        ('test_empty_variable_counts_as_absent', {"XDG_SESSION_TYPE": "", "XDG_SEAT": "", "DISPLAY": ":0"}, None),
+    )
 
-    def test_oversized_session_type_is_value_too_long(self):
-        reading = self.reading({"XDG_SESSION_TYPE": "x" * 65})
-        self.assertFalse(reading.available)
-        self.assertEqual(reading.reason, "value-too-long")
-        self.assertEqual(
-            provider.describe_session(reading),
-            "Session unavailable — a session value is longer than 64 bytes")
-
-    def test_control_characters_in_type_are_named_on_an_available_row(self):
-        reading = self.reading(
-            {"XDG_SESSION_TYPE": "wayland\n", "XDG_CURRENT_DESKTOP": "KDE"})
-        self.assertTrue(reading.available)
-        # Trunk never reports an empty type: an unrecognised value is the
-        # explicit ``unspecified`` token so a consumer cannot fall back to tty.
-        self.assertEqual(reading.value.session_type, "unspecified")
-        self.assertIn("control-characters", reading.notes)
-        self.assertEqual(
-            provider.describe_session(reading),
-            "%s on an unknown seat, remote state unknown, lock state unknown"
-            % UNKNOWN_TYPE)
-
-    def test_control_characters_alone_are_a_named_unavailable_reason(self):
-        reading = self.reading({"XDG_SESSION_TYPE": "wayland\x00"})
-        self.assertFalse(reading.available)
-        self.assertEqual(reading.reason, "control-characters")
-        self.assertEqual(
-            provider.describe_session(reading),
-            "Session unavailable — a session value contains control characters")
-
-    def test_non_ascii_type_is_named_and_never_echoed(self):
-        reading = self.reading(
-            {"XDG_SESSION_TYPE": "w\u00e4yland", "XDG_CURRENT_DESKTOP": "KDE"})
-        self.assertTrue(reading.available)
-        # Trunk never reports an empty type: an unrecognised value is the
-        # explicit ``unspecified`` token so a consumer cannot fall back to tty.
-        self.assertEqual(reading.value.session_type, "unspecified")
-        self.assertIn("non-ascii", reading.notes)
-        self.assertNotIn("w\u00e4yland",
-                         provider.describe_session(reading))
-
-    def test_non_ascii_alone_is_a_named_unavailable_reason(self):
-        reading = self.reading({"XDG_SEAT": "seat\u00e9"})
-        self.assertFalse(reading.available)
-        self.assertEqual(reading.reason, "non-ascii")
-        self.assertEqual(
-            provider.describe_session(reading),
-            "Session unavailable — a session value is not ASCII")
-
-    def test_malformed_type_token_is_named_not_coerced(self):
-        reading = self.reading(
-            {"XDG_SESSION_TYPE": "plasma", "XDG_CURRENT_DESKTOP": "KDE"})
-        self.assertTrue(reading.available)
-        # Trunk never reports an empty type: an unrecognised value is the
-        # explicit ``unspecified`` token so a consumer cannot fall back to tty.
-        self.assertEqual(reading.value.session_type, "unspecified")
-        self.assertIn("malformed-content", reading.notes)
-
-    def test_empty_variable_counts_as_absent(self):
-        reading = self.reading(
-            {"XDG_SESSION_TYPE": "", "XDG_SEAT": "", "DISPLAY": ":0"})
-        self.assertTrue(reading.available)
-        # Trunk never reports an empty type: an unrecognised value is the
-        # explicit ``unspecified`` token so a consumer cannot fall back to tty.
-        self.assertEqual(reading.value.session_type, "unspecified")
-        self.assertEqual(reading.value.seat, "")
-        self.assertIn("session-unset", reading.notes)
-        self.assertIn("seat-unset", reading.notes)
+    def test_unavailable_reasons_fold(self):
+        for case_name, case_env, lock_content in self.UNAVAILABLE_CASES:
+            with self.subTest(case=case_name):
+                self.setUp(); reading = self.reading(case_env, lock_signal=self.lock(lock_content) if lock_content is not None else None)
+                if case_name == 'test_no_session_variable_is_a_named_reason_and_sentence':
+                    self.assertFalse(reading.available)
+                    self.assertEqual(reading.reason, "session-unset")
+                    self.assertIsNone(reading.value)
+                    self.assertEqual(
+                        provider.describe_session(reading),
+                        "Session unavailable — no session variable")
+                elif case_name == 'test_oversized_session_type_is_value_too_long':
+                    self.assertFalse(reading.available)
+                    self.assertEqual(reading.reason, "value-too-long")
+                    self.assertEqual(
+                        provider.describe_session(reading),
+                        "Session unavailable — a session value is longer than 64 bytes")
+                elif case_name == 'test_control_characters_in_type_are_named_on_an_available_row':
+                    self.assertTrue(reading.available)
+                    # Trunk never reports an empty type: an unrecognised value is the
+                    # explicit ``unspecified`` token so a consumer cannot fall back to tty.
+                    self.assertEqual(reading.value.session_type, "unspecified")
+                    self.assertIn("control-characters", reading.notes)
+                    self.assertEqual(
+                        provider.describe_session(reading),
+                        "%s on an unknown seat, remote state unknown, lock state unknown"
+                        % UNKNOWN_TYPE)
+                elif case_name == 'test_control_characters_alone_are_a_named_unavailable_reason':
+                    self.assertFalse(reading.available)
+                    self.assertEqual(reading.reason, "control-characters")
+                    self.assertEqual(
+                        provider.describe_session(reading),
+                        "Session unavailable — a session value contains control characters")
+                elif case_name == 'test_non_ascii_type_is_named_and_never_echoed':
+                    self.assertTrue(reading.available)
+                    # Trunk never reports an empty type: an unrecognised value is the
+                    # explicit ``unspecified`` token so a consumer cannot fall back to tty.
+                    self.assertEqual(reading.value.session_type, "unspecified")
+                    self.assertIn("non-ascii", reading.notes)
+                    self.assertNotIn("w\u00e4yland",
+                                     provider.describe_session(reading))
+                elif case_name == 'test_non_ascii_alone_is_a_named_unavailable_reason':
+                    self.assertFalse(reading.available)
+                    self.assertEqual(reading.reason, "non-ascii")
+                    self.assertEqual(
+                        provider.describe_session(reading),
+                        "Session unavailable — a session value is not ASCII")
+                elif case_name == 'test_malformed_type_token_is_named_not_coerced':
+                    self.assertTrue(reading.available)
+                    # Trunk never reports an empty type: an unrecognised value is the
+                    # explicit ``unspecified`` token so a consumer cannot fall back to tty.
+                    self.assertEqual(reading.value.session_type, "unspecified")
+                    self.assertIn("malformed-content", reading.notes)
+                elif case_name == 'test_empty_variable_counts_as_absent':
+                    self.assertTrue(reading.available)
+                    # Trunk never reports an empty type: an unrecognised value is the
+                    # explicit ``unspecified`` token so a consumer cannot fall back to tty.
+                    self.assertEqual(reading.value.session_type, "unspecified")
+                    self.assertEqual(reading.value.seat, "")
+                    self.assertIn("session-unset", reading.notes)
+                    self.assertIn("seat-unset", reading.notes)
+                else: self.fail('unknown case %r' % (case_name,))
 
     # -- seat -------------------------------------------------------------
-    def test_missing_seat_has_a_named_seat_gap(self):
-        reading = self.reading(
-            {"XDG_SESSION_TYPE": "wayland", "DISPLAY": ":0"})
-        self.assertIn("seat-unset", reading.notes)
-        self.assertEqual(reading.value.detail, "unknown, local, unknown")
+    SEAT_CASES = (
+        ('test_missing_seat_has_a_named_seat_gap', {"XDG_SESSION_TYPE": "wayland", "DISPLAY": ":0"}, None),
+        ('test_oversized_seat_is_dropped_with_a_named_reason', {"XDG_SESSION_TYPE": "wayland", "XDG_SEAT": "s" * 65, "DISPLAY": ":0"}, None),
+        ('test_control_characters_in_seat_are_named', {"XDG_SESSION_TYPE": "wayland", "XDG_SEAT": "seat0\x00", "DISPLAY": ":0"}, None),
+        ('test_seat_at_the_exact_bound_is_accepted', {"XDG_SESSION_TYPE": "wayland", "XDG_SEAT": "a" * 64, "DISPLAY": ":0"}, None),
+        ('test_seat_only_still_answers_with_a_local_scope', {"XDG_SEAT": "seat0", "DISPLAY": ":0"}, None),
+    )
 
-    def test_oversized_seat_is_dropped_with_a_named_reason(self):
-        reading = self.reading(
-            {"XDG_SESSION_TYPE": "wayland", "XDG_SEAT": "s" * 65,
-             "DISPLAY": ":0"})
-        self.assertTrue(reading.available)
-        self.assertEqual(reading.value.seat, "")
-        self.assertIn("value-too-long", reading.notes)
-        self.assertEqual(
-            provider.describe_session(reading),
-            "Wayland on an unknown seat, local, lock state unknown")
+    def test_seat_rules_fold(self):
+        for case_name, case_env, lock_content in self.SEAT_CASES:
+            with self.subTest(case=case_name):
+                self.setUp(); reading = self.reading(case_env, lock_signal=self.lock(lock_content) if lock_content is not None else None)
+                if case_name == 'test_missing_seat_has_a_named_seat_gap':
+                    self.assertIn("seat-unset", reading.notes)
+                    self.assertEqual(reading.value.detail, "unknown, local, unknown")
+                elif case_name == 'test_oversized_seat_is_dropped_with_a_named_reason':
+                    self.assertTrue(reading.available)
+                    self.assertEqual(reading.value.seat, "")
+                    self.assertIn("value-too-long", reading.notes)
+                    self.assertEqual(
+                        provider.describe_session(reading),
+                        "Wayland on an unknown seat, local, lock state unknown")
+                elif case_name == 'test_control_characters_in_seat_are_named':
+                    self.assertEqual(reading.value.seat, "")
+                    self.assertIn("control-characters", reading.notes)
+                elif case_name == 'test_seat_at_the_exact_bound_is_accepted':
+                    seat = "a" * 64
+                    self.assertEqual(reading.value.seat, seat)
+                    self.assertLessEqual(
+                        len(reading.value.detail.encode("ascii")),
+                        provider.MAX_SESSION_VALUE_BYTES)
+                elif case_name == 'test_seat_only_still_answers_with_a_local_scope':
+                    self.assertTrue(reading.available)
+                    self.assertIn("session-unset", reading.notes)
+                else: self.fail('unknown case %r' % (case_name,))
 
-    def test_control_characters_in_seat_are_named(self):
-        reading = self.reading(
-            {"XDG_SESSION_TYPE": "wayland", "XDG_SEAT": "seat0\x00",
-             "DISPLAY": ":0"})
-        self.assertEqual(reading.value.seat, "")
-        self.assertIn("control-characters", reading.notes)
-
-    def test_seat_at_the_exact_bound_is_accepted(self):
-        seat = "a" * 64
-        reading = self.reading(
-            {"XDG_SESSION_TYPE": "wayland", "XDG_SEAT": seat, "DISPLAY": ":0"})
-        self.assertEqual(reading.value.seat, seat)
-        self.assertLessEqual(
-            len(reading.value.detail.encode("ascii")),
-            provider.MAX_SESSION_VALUE_BYTES)
-
-    def test_seat_only_still_answers_with_a_local_scope(self):
-        reading = self.reading({"XDG_SEAT": "seat0", "DISPLAY": ":0"})
-        self.assertTrue(reading.available)
-        self.assertIn("session-unset", reading.notes)
 
     # -- lock state -------------------------------------------------------
     def test_declared_locked_signal(self):

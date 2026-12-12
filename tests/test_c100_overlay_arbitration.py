@@ -30,13 +30,14 @@ R2  OWNER IS TOPMOST.  ``stack.owner`` is one string, written by the last
     the reverse of the order), and the launcher/notification files keep a
     literal ``escapePrecedence`` instead of the injected ``overlayPriority``.
 
-R3  DOWNWARD, THEN DOCK, THEN ROOT.  Closing the top overlay gives focus to
-    the overlay beneath, else the dock tile the user came from, else the
-    first dock tile, else ``Window.window.contentItem`` with event
-    ``focus target=none``.  Only the owned pair implements the first two
-    steps and the event; the launcher and notification centre restore
-    ``previousFocusItem`` and emit nothing.  The final ``contentItem`` branch
-    is the window root, which R3 as stated forbids.
+R3  DOWNWARD, THEN OPENER, THEN DOCK, THEN SHELL.  Closing the top overlay
+    gives focus to the overlay beneath, else the element that opened this
+    panel (reported ``dock`` for a dock tile, ``opener`` otherwise), else the
+    first dock tile, else the first shell tab stop outside the panel, else
+    nothing with event ``focus target=none``.  The window root is never a
+    handback target: every overlay's last resort is ``shellFocusFallback()``
+    or no focus move at all (quick controls since the keyboard carry; the
+    settings panel since #1099).
 
 R4  GUARDED ENTRY, UNGUARDED CLAIM.  ``openControls()`` and ``openPanel()``
     begin with ``if (opened) return``.  ``openLauncher()`` and
@@ -107,7 +108,7 @@ EXPECTED = {
         "claim_guard": False,
         "downward": True,
         "dock_restore": True,
-        "root_fallbacks": 2,
+        "root_fallbacks": 0,
         "meta_entry": "{ open: true }",
     },
     "settings": {
@@ -133,9 +134,10 @@ EXPECTED = {
 # Closed debt ledger.  Each entry is an exact count, so a third instance fails
 # and removing one without shrinking the ledger fails too.
 RULE_DEBTS = {
-    "R3_ROOT_FOCUS_FALLBACK": {
-        "quick_controls": 2,
-    },
+    # Closed by the quick-controls keyboard carry: quick controls hands its
+    # last resort to shellFocusFallback() and moves no focus at the window
+    # root, exactly as the settings panel's two were closed by #1099.
+    "R3_ROOT_FOCUS_FALLBACK": {},
     # Closed by #1080: the launcher declares the signal and emits open/close,
     # so no panel arbitrates silently any more.
     "R1_SILENT_LEGACY_ARBITRATION": [],
@@ -732,16 +734,24 @@ class Rule3FocusDownTests(ArbitrationSource):
     def test_rule3_dock_tile_is_the_second_target_and_is_a_button(self):
         """Owned release checks dock membership, then the first dock tile.
 
-        QuickControlsOverlay.qml:806-820; SettingsPanel.qml:496-510; the
-        notification centre's keyboard contract. DockTile.qml:7-9 is a
-        Button, so the handoff is a visible focus ring.
+        QuickControlsOverlay.qml's releaseOverlayFocus(); SettingsPanel.qml's
+        releaseOverlayFocus; the notification centre's keyboard contract.
+        DockTile.qml:7-9 is a Button, so the handoff is a visible focus ring.
+
+        Quick controls snapshots ``previousFocusItem`` into ``opener`` and
+        clears the property before the validity check, so it names
+        ``dockContains(opener)`` where the other two still read the property
+        directly; both forms report the same ``"dock"``/``"opener"`` step.
         """
         for name, contract in self.contracts_named(
                 "quick_controls", "settings", "notifications"):
             with self.subTest(overlay=name):
                 release = contract.release
-                self.assertIn("dockContains(previousFocusItem)", release)
-                self.assertLess(release.index("dockContains(previousFocusItem)"),
+                opener_expr = ("dockContains(opener)"
+                               if name == "quick_controls"
+                               else "dockContains(previousFocusItem)")
+                self.assertIn(opener_expr, release)
+                self.assertLess(release.index(opener_expr),
                                 release.index("var dock = dockTile()"))
                 self.assertIn('overlayStackEvent("focus", overlayId, "dock")',
                               release)
@@ -751,31 +761,32 @@ class Rule3FocusDownTests(ArbitrationSource):
             dock_tile, "Button {", 'objectName: "canopyDockTile"')
 
     def test_rule3_the_root_fallback_is_reachable_and_is_a_contradiction(self):
-        """R3 says never the window root; the base has two root fallbacks.
+        """R3 says never the window root; no overlay hands focus there now.
 
-        QuickControlsOverlay.qml:828 and :867 call
-        ``Window.window.contentItem.forceActiveFocus()`` and emit
-        ``focus target=none``.  This is debt R3_ROOT_FOCUS_FALLBACK.
-
-        SettingsPanel's two were closed by #1099: its last resort is
-        ``shellFocusFallback()``, the first shell tab stop outside the panel,
-        so this panel never hands focus to the window root at all.
+        Quick controls' two root fallbacks were closed by the keyboard carry:
+        its last resort is ``shellFocusFallback()``, the first shell tab stop
+        outside the panel, and the ``"none"`` branch moves no focus at all.
+        SettingsPanel's two were closed earlier by #1099 the same way, so
+        this panel never hands focus to the window root either. This is
+        debt R3_ROOT_FOCUS_FALLBACK, now empty.
         """
         counts = {name: contract.root_fallbacks
                   for name, contract in self.contracts.items()}
-        self.assertEqual(counts, {"launcher": 0, "quick_controls": 2,
+        self.assertEqual(counts, {"launcher": 0, "quick_controls": 0,
                                   "settings": 0, "notifications": 0})
         contract = self.contracts["quick_controls"]
-        self.assertIn("Window.window.contentItem.forceActiveFocus()",
-                      contract.release)
+        self.assertNotIn("Window.window.contentItem.forceActiveFocus()",
+                         contract.release)
+        self.assertNotIn("Window.window.contentItem.forceActiveFocus()",
+                         contract.close)
+        self.assertIn("shellFocusFallback()", contract.release)
+        self.assertIn("shellFocusFallback()", contract.close)
         settings = self.contracts["settings"]
         self.assertNotIn("Window.window.contentItem.forceActiveFocus()",
                          settings.release)
         self.assertNotIn("Window.window.contentItem.forceActiveFocus()",
                          settings.close)
         self.assertIn("shellFocusFallback()", settings.release)
-        self.assertIn("Window.window.contentItem.forceActiveFocus()",
-                      contract.close)
         self.assertIn('overlayStackEvent("focus", overlayId, "none")',
                       contract.release)
 
@@ -906,9 +917,10 @@ class Rule4IdempotenceTests(ArbitrationSource):
     def test_rule4_named_rule_debts_are_exact_and_closed(self):
         """The contradiction ledger: a third instance or a silent fix fails.
 
-        Root fallbacks: QuickControlsOverlay.qml:828,867 (SettingsPanel's two
-        were closed by #1099, which hands the last resort to the first shell
-        tab stop instead of the window root).  Legacy silence and unguarded
+        Root fallbacks: none remain (quick controls' two were closed by the
+        keyboard carry; SettingsPanel's two were closed by #1099, which hands
+        the last resort to the first shell tab stop instead of the window
+        root).  Legacy silence and unguarded
         opens: LauncherOverlay.qml:385/449 and NotificationCenter.qml:589/385.
         Legacy quick override: LauncherOverlay.qml:403 and
         NotificationCenter.qml:607.

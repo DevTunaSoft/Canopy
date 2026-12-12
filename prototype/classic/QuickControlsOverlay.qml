@@ -1128,6 +1128,10 @@ FocusScope {
         return collectFocusTargets(quickControls, [])
     }
 
+    // Focus enters only through the first tab stop of an already-open panel.
+    // `opened` is true before this runs and the root is `focus: opened`, so a
+    // closed panel can neither hold nor take focus: no hidden surface grabs
+    // it, and there is no Component.onCompleted or timer that could.
     function focusFirst() {
         if (!quickControls.opened)
             return false
@@ -1139,12 +1143,14 @@ FocusScope {
         return true
     }
 
-    // Tab walks this panel's own stops and wraps, like the other overlays.
-    // Without it the chain left the panel at its seventh control and carried on
-    // through the desktop behind it, so a person who opens the panel with the
-    // keyboard could not get back to it without walking the whole shell again.
-    // Wrapping is not a trap: Escape, handled by this same focus scope, closes
-    // the panel.
+    // Tab walks this panel's own stops in reading order — the row, its
+    // disclosure, then the row's controls — and wraps, exactly like the other
+    // Classic overlays. Without the wrap the chain left the panel at its last
+    // control and carried on through the desktop behind it, so a person who
+    // opens the panel with the keyboard could not get back to it without
+    // walking the whole shell again. Wrapping is not a trap: Escape is handled
+    // by this same focus scope, so the panel is always dismissable without a
+    // pointer.
     function focusCycle(step) {
         if (!quickControls.opened)
             return false
@@ -1202,6 +1208,8 @@ FocusScope {
         if (!item || item === quickControls || item.visible !== true
                 || item.enabled !== true)
             return false
+        // The window's content item is the root, not an element a keyboard
+        // user can act from: handing focus to it looks like losing focus.
         if (Window.window && item === Window.window.contentItem)
             return false
         var node = item
@@ -1213,6 +1221,20 @@ FocusScope {
         return true
     }
 
+    // Last resort: the first shell tab stop outside this panel (a menu bar
+    // button, a dock tile, a window control). Returns null when the shell
+    // exposes none, and the caller then moves no focus at all.
+    function shellFocusFallback() {
+        var host = overlayHost()
+        if (!host)
+            return null
+        var targets = collectFocusTargets(host, [])
+        for (var i = 0; i < targets.length; ++i) {
+            if (validHandbackTarget(targets[i]))
+                return targets[i]
+        }
+        return null
+    }
     function releaseOverlayFocus() {
         var stack = overlayStack()
         if (stack) {
@@ -1221,9 +1243,11 @@ FocusScope {
             if (stack.owner === overlayId)
                 stack.owner = ""
         }
-        // Documented chain, one observable event per step: the overlay
-        // beneath, then the dock tile (a Button, so the step is visible),
-        // then nothing.
+        // Documented handback order, one observable event per step: the
+        // overlay beneath, then the element that opened this panel — the dock
+        // tile or the affordance, reported as "dock" or "opener" — then the
+        // dock's first tile, then the first shell tab stop. Focus is never
+        // handed to the window root and never left on this hidden overlay.
         var beneath = topmostOverlay()
         if (beneath !== "") {
             var item = overlayItem(beneath)
@@ -1238,24 +1262,30 @@ FocusScope {
         // only accepted a dock tile, so closing a panel opened from the
         // affordance threw focus at the dock's first tile instead of the
         // control that opened it.
-        if (validHandbackTarget(previousFocusItem)) {
-            previousFocusItem.forceActiveFocus()
+        var opener = previousFocusItem
+        previousFocusItem = null
+        if (validHandbackTarget(opener)) {
+            opener.forceActiveFocus()
             overlayStackEvent("focus", overlayId,
-                              dockContains(previousFocusItem) ? "dock"
-                                                             : "opener")
-            previousFocusItem = null
+                              dockContains(opener) ? "dock" : "opener")
             return
         }
-        previousFocusItem = null
         var dock = dockTile()
         if (dock) {
             dock.forceActiveFocus()
             overlayStackEvent("focus", overlayId, "dock")
-        } else {
-            if (Window.window)
-                Window.window.contentItem.forceActiveFocus()
-            overlayStackEvent("focus", overlayId, "none")
+            return
         }
+        var shell = shellFocusFallback()
+        if (shell) {
+            shell.forceActiveFocus()
+            overlayStackEvent("focus", overlayId, "shell")
+            return
+        }
+        // Nothing outside this panel can take focus. Moving it to the window
+        // root would strand a keyboard user, so leave the last decision to the
+        // shell and report it honestly.
+        overlayStackEvent("focus", overlayId, "none")
     }
 
     // The one answer to "which overlay is on top" is the owner the claim
@@ -1290,8 +1320,13 @@ FocusScope {
                 return true
             }
             if (dock && Window.window) {
-                Window.window.contentItem.forceActiveFocus()
-                overlayStackEvent("focus", overlayId, "none")
+                var shell = shellFocusFallback()
+                if (shell) {
+                    shell.forceActiveFocus()
+                    overlayStackEvent("focus", overlayId, "shell")
+                } else {
+                    overlayStackEvent("focus", overlayId, "none")
+                }
                 return true
             }
             return false
@@ -1314,9 +1349,16 @@ FocusScope {
         return false
     }
 
+    // Focus rings reuse the one shared Theme object; the keyboard work adds no
+    // new colour and no new visual identity.
+    Theme { id: focusTheme }
+
     visible: opened
     focus: opened
     Keys.onEscapePressed: quickControls.closeControls()
+    // Tab and Shift+Tab walk the panel's own stops in reading order and wrap.
+    // The handlers are on the focus scope, so they see every row's focus and
+    // Escape above is never swallowed by a child.
     Keys.onTabPressed: function(event) {
         quickControls.focusCycleNext()
         event.accepted = true
@@ -1413,6 +1455,11 @@ FocusScope {
                     color: "#ffffff"
                     border.width: 1
                     border.color: "#d5e1ec"
+                    id: qcRow
+                    // Keyboard: the row itself is a tab stop, first in the
+                    // reading order of its own contents, so Tab lands on the
+                    // row before its disclosure and its controls.
+                    activeFocusOnTab: true
                     // One announced node per row: domain, badge and status
                     // sentence composed once by the panel (see
                     // rowAccessibleName). The plain text children below are
@@ -1466,12 +1513,27 @@ FocusScope {
                             }
                         }
                         Label {
+                            id: disclosure
                             objectName: "canopyQuickDisclosure"
                             Layout.fillWidth: true
                             text: quickControls.disclosureFor(modelData)
                             color: "#69798b"
                             font.pixelSize: 11
                             wrapMode: Text.WordWrap
+                            // The disclosure is the row's second tab stop: the
+                            // keyboard reaches the bounded reason before the
+                            // controls, and its ring is bound to activeFocus.
+                            activeFocusOnTab: true
+                            Rectangle {
+                                objectName: "canopyQuickDisclosureFocusRing"
+                                anchors.fill: parent
+                                anchors.margins: -3
+                                radius: 4
+                                color: "transparent"
+                                border.width: 1
+                                border.color: focusTheme.accent
+                                visible: disclosure.activeFocus
+                            }
                             Accessible.name: text
                         }
                         RowLayout {
@@ -1558,6 +1620,24 @@ FocusScope {
                                 }
                             }
                         }
+                    }
+
+                    // Visible focus ring, bound to activeFocus. It is the last
+                    // child so it paints over the row's content, and it is an
+                    // outline (margins -2, transparent fill) so the row's
+                    // geometry, spacing and fill stay exactly as they are. It
+                    // declares no accessible name or role, like the launcher's
+                    // grid ring: the row itself is the one announced node, and
+                    // the a11y projection counts that annotation set exactly.
+                    Rectangle {
+                        objectName: "canopyQuickControlRowFocusRing"
+                        anchors.fill: parent
+                        anchors.margins: -2
+                        radius: qcRow.radius + 2
+                        color: "transparent"
+                        border.width: 2
+                        border.color: focusTheme.accent
+                        visible: qcRow.activeFocus
                     }
                 }
             }

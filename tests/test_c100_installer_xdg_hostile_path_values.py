@@ -6,7 +6,6 @@ list, a dict, bytes or a broken ``__fspath__``) must produce that domain error
 instead of leaking a built-in ``TypeError``/``AttributeError`` from ``pathlib``
 or from a non-mapping ``env``.
 """
-import os
 from pathlib import Path
 import tempfile
 import unittest

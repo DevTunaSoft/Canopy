@@ -101,7 +101,6 @@ four source files and evaluates one transcription.
 
 from __future__ import annotations
 
-import hashlib
 import re
 import unittest
 from dataclasses import dataclass

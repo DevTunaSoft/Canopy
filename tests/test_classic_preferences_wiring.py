@@ -105,9 +105,36 @@ class ClassicPreferencesWiringTests(unittest.TestCase):
 
     # -- method names and arity ------------------------------------------
     def test_every_method_the_panel_calls_exists_with_the_same_arity(self):
+        # Calls on the host-status adapter (hostStatusAdapter()) land on a
+        # different object than the preferences controller, so their method
+        # names are not part of the store contract. Line-scoped exclusion:
+        # only adapter calls inside a function that binds its adapter from
+        # preferencesController() count here (preferenceViewFor, refreshStore,
+        # failureReason's parameter, setPreference's caller).
+        lines = self.panel.splitlines()
+        store_bound = set()
+        admitting = False
+        for index, line in enumerate(lines):
+            # Reset before admitting: failureReason's own signature both
+            # opens admission and contains "function ", so admitting first
+            # would immediately close it again.
+            if "function " in line and "preferencesController()" not in line \
+                    and "function failureReason(adapter)" not in line:
+                admitting = False
+            if "var adapter = preferencesController()" in line or \
+                    "function failureReason(adapter)" in line:
+                admitting = True
+            if admitting and "adapter." in line:
+                store_bound.add(index)
         calls: dict[str, int] = {}
+        for index, line in enumerate(lines):
+            if index not in store_bound:
+                continue
+            for name, arguments in re.findall(r"\badapter\.(\w+)\(([^)]*)\)", line):
+                calls[name] = len(
+                    [part for part in arguments.split(",") if part.strip()])
         for name, arguments in re.findall(
-                r"\b(?:adapter|preferencesController\(\))\.(\w+)\(([^)]*)\)",
+                r"\bpreferencesController\(\)\.(\w+)\(([^)]*)\)",
                 self.panel):
             calls[name] = len(
                 [part for part in arguments.split(",") if part.strip()])

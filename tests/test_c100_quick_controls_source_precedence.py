@@ -40,6 +40,7 @@ from types import MappingProxyType
 import unittest
 
 from canopy_features.quick_controls import host_status_provider as provider
+from tests.subtest_tables_support import assert_rows
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -484,15 +485,13 @@ class _ProviderFixture(unittest.TestCase):
 
 class PrecedenceRuleTests(unittest.TestCase):
     def test_the_rule_is_written_down_in_five_parts(self):
-        self.assertEqual(len(PRECEDENCE_RULE), 5)
-        self.assertEqual(PRECEDENCE_RULE[0].split(":")[0],
-                         "one-source-per-document")
-        self.assertEqual(PRECEDENCE_RULE[1].split(":")[0],
-                         "a-document-names-its-source")
-        self.assertEqual(PRECEDENCE_RULE[2].split(":")[0],
-                         "no-document-when-unavailable")
-        self.assertEqual(PRECEDENCE_RULE[4].split(":")[0],
-                         "the-winner-is-used-whole")
+        assert_rows(self, (
+            ('len(PRECEDENCE_RULE)', self.assertEqual, lambda: len(PRECEDENCE_RULE), lambda: 5),
+            ('PRECEDENCE_RULE[0].split(":")[0]', self.assertEqual, lambda: PRECEDENCE_RULE[0].split(":")[0], lambda: "one-source-per-document"),
+            ('PRECEDENCE_RULE[1].split(":")[0]', self.assertEqual, lambda: PRECEDENCE_RULE[1].split(":")[0], lambda: "a-document-names-its-source"),
+            ('PRECEDENCE_RULE[2].split(":")[0]', self.assertEqual, lambda: PRECEDENCE_RULE[2].split(":")[0], lambda: "no-document-when-unavailable"),
+            ('PRECEDENCE_RULE[4].split(":")[0]', self.assertEqual, lambda: PRECEDENCE_RULE[4].split(":")[0], lambda: "the-winner-is-used-whole"),
+        ))
 
     def test_precedence_is_a_total_order_with_one_winner_per_position(self):
         self.assertEqual(PRECEDENCE, (SOURCE_RUST, SOURCE_PROVIDER))
@@ -518,9 +517,11 @@ class PrecedenceRuleTests(unittest.TestCase):
                          "unknown-source")
 
     def test_a_schema_must_belong_to_the_source_that_names_it(self):
-        self.assertEqual(len(set(SCHEMAS.values())), len(SCHEMAS))
-        self.assertEqual(SCHEMAS[SOURCE_RUST], SCHEMA_V2)
-        self.assertEqual(SCHEMAS[SOURCE_PROVIDER], SCHEMA_V1)
+        assert_rows(self, (
+            ('len(set(SCHEMAS.values()))', self.assertEqual, lambda: len(set(SCHEMAS.values())), lambda: len(SCHEMAS)),
+            ('SCHEMAS[SOURCE_RUST]', self.assertEqual, lambda: SCHEMAS[SOURCE_RUST], lambda: SCHEMA_V2),
+            ('SCHEMAS[SOURCE_PROVIDER]', self.assertEqual, lambda: SCHEMAS[SOURCE_PROVIDER], lambda: SCHEMA_V1),
+        ))
         with self.assertRaises(ContractError) as caught:
             Document(SOURCE_RUST, SCHEMA_V1, v2_domains())
         self.assertEqual(caught.exception.args[0].split(":")[0],
@@ -547,10 +548,12 @@ class AgreementTests(_ProviderFixture):
     def test_both_documents_carry_the_same_domain_set(self):
         v1 = provider_document(self.status())
         v2 = rust_document()
-        self.assertEqual(tuple(v1.domains), CONTRACT_DOMAINS)
-        self.assertEqual(tuple(v2.domains), CONTRACT_DOMAINS)
-        self.assertEqual(set(v1.domains), set(v2.domains))
-        self.assertEqual(len(CONTRACT_DOMAINS), 4)
+        assert_rows(self, (
+            ('tuple(v1.domains)', self.assertEqual, lambda: tuple(v1.domains), lambda: CONTRACT_DOMAINS),
+            ('tuple(v2.domains)', self.assertEqual, lambda: tuple(v2.domains), lambda: CONTRACT_DOMAINS),
+            ('set(v1.domains)', self.assertEqual, lambda: set(v1.domains), lambda: set(v2.domains)),
+            ('len(CONTRACT_DOMAINS)', self.assertEqual, lambda: len(CONTRACT_DOMAINS), lambda: 4),
+        ))
 
     def test_both_documents_share_one_closed_state_vocabulary(self):
         v1 = provider_document(self.status())
@@ -602,22 +605,21 @@ class AgreementTests(_ProviderFixture):
             "state": TRUNCATED, "reason": "file-too-large",
             "percent": None, "status": None, "device": None, "detail": None,
         })
-        self.assertEqual(v2.state("power"), TRUNCATED)
-        self.assertEqual(v1.state("power"), v2.state("power"))
-        self.assertEqual(TRUNCATED, STATES[4])
+        assert_rows(self, (
+            ('v2.state("power")', self.assertEqual, lambda: v2.state("power"), lambda: TRUNCATED),
+            ('v1.state("power")', self.assertEqual, lambda: v1.state("power"), lambda: v2.state("power")),
+            ('TRUNCATED', self.assertEqual, lambda: TRUNCATED, lambda: STATES[4]),
+        ))
 
     def test_v2_only_reasons_and_battery_tokens_are_pinned(self):
-        self.assertEqual(
-            REASONS - provider.REASONS, V2_ONLY_REASONS | {"ok"})
-        self.assertEqual(
-            set(V2_POWER_STATUSES) - set(provider.POWER_STATUSES),
-            V2_ONLY_POWER_STATUSES)
-        self.assertEqual(
-            set(provider.POWER_STATUSES) - set(V2_POWER_STATUSES),
-            V1_ONLY_POWER_STATUSES)
-        self.assertEqual(set(provider.POWER_STATUSES), set(V1_POWER_STATUSES))
-        self.assertEqual(V2_POWER_STATUSES, (
-            "charging", "discharging", "full", "not-charging", "unknown"))
+        assert_rows(self, (
+            ('REASONS - provider.REASONS', self.assertEqual, lambda: REASONS - provider.REASONS, lambda: V2_ONLY_REASONS | {"ok"}),
+            ('set(V2_POWER_STATUSES) - set(provider.POWER_STATUSES)', self.assertEqual, lambda: set(V2_POWER_STATUSES) - set(provider.POWER_STATUSES), lambda: V2_ONLY_POWER_STATUSES),
+            ('set(provider.POWER_STATUSES) - set(V2_POWER_STATUSES)', self.assertEqual, lambda: set(provider.POWER_STATUSES) - set(V2_POWER_STATUSES), lambda: V1_ONLY_POWER_STATUSES),
+            ('set(provider.POWER_STATUSES)', self.assertEqual, lambda: set(provider.POWER_STATUSES), lambda: set(V1_POWER_STATUSES)),
+            ('V2_POWER_STATUSES', self.assertEqual, lambda: V2_POWER_STATUSES, lambda: (
+            "charging", "discharging", "full", "not-charging", "unknown")),
+        ))
 
     def test_both_documents_agree_on_the_facts_they_share(self):
         v1 = provider_document(self.status())
@@ -641,21 +643,23 @@ class DisagreementTests(_ProviderFixture):
         v1 = provider_document(self.status())
         v2 = rust_document()
         # The kernel's Full is now stated plainly by both producers.
-        self.assertEqual(v1.fact("power", "status"), "full")
-        self.assertEqual(v2.fact("power", "status"), "full")
-        self.assertEqual(v1.fact("power", "detail"), "Full")
+        assert_rows(self, (
+            ('v1.fact("power", "status")', self.assertEqual, lambda: v1.fact("power", "status"), lambda: "full"),
+            ('v2.fact("power", "status")', self.assertEqual, lambda: v2.fact("power", "status"), lambda: "full"),
+            ('v1.fact("power", "detail")', self.assertEqual, lambda: v1.fact("power", "detail"), lambda: "Full"),
+        ))
         # The remaining power disagreement is the token spelling.
         self.battery(status="Not charging\n")
         held = provider.probe(
             environ={"XDG_CURRENT_DESKTOP": "X-Cinnamon"},
             paths=self.paths(power=False))
-        self.assertEqual(
-            provider_document(held).fact("power", "status"), "not_charging")
-        self.assertEqual(
-            rust_document(power={"status": "not-charging"})
-            .fact("power", "status"), "not-charging")
-        self.assertEqual(AUTHORITY["power.status"], SOURCE_RUST)
-        self.assertIn("not-charging", AUTHORITY_REASONS["power.status"])
+        assert_rows(self, (
+            ('provider_document(held).fact("power", "status")', self.assertEqual, lambda: provider_document(held).fact("power", "status"), lambda: "not_charging"),
+            ('rust_document(power={"status": "not-charging"})\n            .fact("power", "status")', self.assertEqual, lambda: rust_document(power={"status": "not-charging"})
+            .fact("power", "status"), lambda: "not-charging"),
+            ('AUTHORITY["power.status"]', self.assertEqual, lambda: AUTHORITY["power.status"], lambda: SOURCE_RUST),
+            ('"not-charging"', self.assertIn, lambda: "not-charging", lambda: AUTHORITY_REASONS["power.status"]),
+        ))
 
     def test_unset_session_type_is_unspecified_in_v1_and_null_in_v2(self):
         status = self.status(environ={"XDG_CURRENT_DESKTOP": "X-Cinnamon"})
@@ -664,18 +668,22 @@ class DisagreementTests(_ProviderFixture):
         v2_value = rust_document().fact("session", "session_type")
         self.assertEqual(v1_raw, "unspecified")
         self.assertIsNone(v2_value)
-        self.assertEqual(repr(v1_raw), "'unspecified'")
-        self.assertEqual(repr(v2_value), "None")
-        self.assertEqual(AUTHORITY["session.session_type"], SOURCE_RUST)
+        assert_rows(self, (
+            ('repr(v1_raw)', self.assertEqual, lambda: repr(v1_raw), lambda: "'unspecified'"),
+            ('repr(v2_value)', self.assertEqual, lambda: repr(v2_value), lambda: "None"),
+            ('AUTHORITY["session.session_type"]', self.assertEqual, lambda: AUTHORITY["session.session_type"], lambda: SOURCE_RUST),
+        ))
 
     def test_disconnected_interface_is_empty_in_v1_and_null_in_v2(self):
         v1 = provider_document(self.status(route=ROUTE_NO_DEFAULT))
         v2 = rust_document(network={
             "connected": False, "interface": None, "signal": "route",
         })
-        self.assertIs(v1.fact("network", "connected"), False)
-        self.assertIs(v2.fact("network", "connected"), False)
-        self.assertEqual(v1.fact("network", "interface"), None)
+        assert_rows(self, (
+            ('v1.fact("network", "connected")', self.assertIs, lambda: v1.fact("network", "connected"), lambda: False),
+            ('v2.fact("network", "connected")', self.assertIs, lambda: v2.fact("network", "connected"), lambda: False),
+            ('v1.fact("network", "interface")', self.assertEqual, lambda: v1.fact("network", "interface"), lambda: None),
+        ))
         raw = raw_provider_document(self.status(route=ROUTE_NO_DEFAULT))
         self.assertEqual(raw["domains"]["network"]["interface"], "")
         self.assertIsNone(v2.fact("network", "interface"))
@@ -705,9 +713,11 @@ class SelectionTests(_ProviderFixture):
     def test_v1_is_used_only_when_v2_yielded_no_document(self):
         v1 = provider_document(self.status())
         winner = select_document([v1, None])
-        self.assertIs(winner, v1)
-        self.assertEqual(winner.source, SOURCE_PROVIDER)
-        self.assertEqual(winner.schema, SCHEMA_V1)
+        assert_rows(self, (
+            ('winner', self.assertIs, lambda: winner, lambda: v1),
+            ('winner.source', self.assertEqual, lambda: winner.source, lambda: SOURCE_PROVIDER),
+            ('winner.schema', self.assertEqual, lambda: winner.schema, lambda: SCHEMA_V1),
+        ))
         with self.assertRaises(ContractError):
             select_document([None, None])
 
@@ -739,12 +749,14 @@ class FabricatedThirdSourceTests(_ProviderFixture):
         v3 = replay_document()
         precedence = (SOURCE_REPLAY, SOURCE_RUST, SOURCE_PROVIDER)
         winner = select_document([v1, v2, v3], precedence=precedence)
-        self.assertIs(winner, v3)
-        self.assertEqual(winner.source, SOURCE_REPLAY)
-        self.assertEqual(winner.schema, SCHEMA_V3)
-        self.assertEqual(winner.fact("power", "percent"), 42)
-        self.assertEqual(winner.fact("network", "interface"), "replay0")
-        self.assertEqual(winner.fact("session", "seat"), "seat9")
+        assert_rows(self, (
+            ('winner', self.assertIs, lambda: winner, lambda: v3),
+            ('winner.source', self.assertEqual, lambda: winner.source, lambda: SOURCE_REPLAY),
+            ('winner.schema', self.assertEqual, lambda: winner.schema, lambda: SCHEMA_V3),
+            ('winner.fact("power", "percent")', self.assertEqual, lambda: winner.fact("power", "percent"), lambda: 42),
+            ('winner.fact("network", "interface")', self.assertEqual, lambda: winner.fact("network", "interface"), lambda: "replay0"),
+            ('winner.fact("session", "seat")', self.assertEqual, lambda: winner.fact("session", "seat"), lambda: "seat9"),
+        ))
 
     def test_dropping_the_third_source_falls_back_to_one_document(self):
         v1 = provider_document(self.status())
@@ -752,9 +764,11 @@ class FabricatedThirdSourceTests(_ProviderFixture):
         v3 = replay_document()
         precedence = (SOURCE_REPLAY, SOURCE_RUST, SOURCE_PROVIDER)
         winner = select_document([v1, v2, None], precedence=precedence)
-        self.assertIs(winner, v2)
-        self.assertEqual(winner.fact("power", "percent"), 100)
-        self.assertNotEqual(winner.fact("power", "percent"), 42)
+        assert_rows(self, (
+            ('winner', self.assertIs, lambda: winner, lambda: v2),
+            ('winner.fact("power", "percent")', self.assertEqual, lambda: winner.fact("power", "percent"), lambda: 100),
+            ('winner.fact("power", "percent") #2', self.assertNotEqual, lambda: winner.fact("power", "percent"), lambda: 42),
+        ))
 
     def test_a_third_source_without_a_domain_yields_no_document(self):
         domains = replay_document().to_dict()["domains"]
@@ -844,11 +858,13 @@ class ProducerInventoryTests(unittest.TestCase):
         sys.modules[spec.name] = module
         self.addCleanup(sys.modules.pop, spec.name, None)
         spec.loader.exec_module(module)
-        self.assertEqual(module.DOMAINS, CONTRACT_DOMAINS)
-        self.assertEqual(module.SCHEMA, SCHEMA_V2)
-        self.assertEqual(tuple(module.STATES), STATES)
-        self.assertEqual(module.REASONS, REASONS)
-        self.assertEqual(tuple(module.POWER_STATUSES), V2_POWER_STATUSES)
+        assert_rows(self, (
+            ('module.DOMAINS', self.assertEqual, lambda: module.DOMAINS, lambda: CONTRACT_DOMAINS),
+            ('module.SCHEMA', self.assertEqual, lambda: module.SCHEMA, lambda: SCHEMA_V2),
+            ('tuple(module.STATES)', self.assertEqual, lambda: tuple(module.STATES), lambda: STATES),
+            ('module.REASONS', self.assertEqual, lambda: module.REASONS, lambda: REASONS),
+            ('tuple(module.POWER_STATUSES)', self.assertEqual, lambda: tuple(module.POWER_STATUSES), lambda: V2_POWER_STATUSES),
+        ))
         parsed = module.parse_document(
             rust_document().to_json_bytes())
         self.assertEqual(parsed.available, True)
@@ -859,9 +875,11 @@ class ProducerInventoryTests(unittest.TestCase):
 class EngineeringTests(_ProviderFixture):
     def test_the_real_provider_translates_into_one_conforming_document(self):
         doc = provider_document(self.status())
-        self.assertEqual(doc.source, SOURCE_PROVIDER)
-        self.assertEqual(doc.schema, SCHEMA_V1)
-        self.assertEqual(tuple(doc.domains), CONTRACT_DOMAINS)
+        assert_rows(self, (
+            ('doc.source', self.assertEqual, lambda: doc.source, lambda: SOURCE_PROVIDER),
+            ('doc.schema', self.assertEqual, lambda: doc.schema, lambda: SCHEMA_V1),
+            ('tuple(doc.domains)', self.assertEqual, lambda: tuple(doc.domains), lambda: CONTRACT_DOMAINS),
+        ))
         for domain in CONTRACT_DOMAINS:
             self.assertEqual(doc.state(domain), PRESENT)
         payload = json.loads(doc.to_json_bytes().decode("ascii"))

@@ -96,7 +96,8 @@ class SessionDomainProbeTests(unittest.TestCase):
     def test_display_server_sentences_fold(self):
         for case_name, case_env, lock_content in self.DISPLAY_CASES:
             with self.subTest(case=case_name):
-                self.setUp(); reading = self.reading(case_env, lock_signal=self.lock(lock_content) if lock_content is not None else None)
+                self.setUp()
+                reading = self.reading(case_env, lock_signal=self.lock(lock_content) if lock_content is not None else None)
                 if case_name == 'test_x11_local_seat0_sentence':
                     self.assertTrue(reading.available)
                     self.assertEqual(reading.value.session_type, "x11")
@@ -128,7 +129,8 @@ class SessionDomainProbeTests(unittest.TestCase):
                     self.assertEqual(
                         provider.describe_session(reading),
                         "%s on an unknown seat, local, lock state unknown" % UNKNOWN_TYPE)
-                else: self.fail('unknown case %r' % (case_name,))
+                else:
+                    self.fail('unknown case %r' % (case_name,))
 
     # -- remote versus local ----------------------------------------------
     REMOTE_CASES = (
@@ -144,7 +146,8 @@ class SessionDomainProbeTests(unittest.TestCase):
     def test_remote_scope_matrix_fold(self):
         for case_name, case_env, lock_content in self.REMOTE_CASES:
             with self.subTest(case=case_name):
-                self.setUp(); reading = self.reading(case_env, lock_signal=self.lock(lock_content) if lock_content is not None else None)
+                self.setUp()
+                reading = self.reading(case_env, lock_signal=self.lock(lock_content) if lock_content is not None else None)
                 if case_name == 'test_remote_over_ssh_sentence':
                     self.assertIs(reading.value.remote, True)
                     self.assertEqual(
@@ -164,7 +167,8 @@ class SessionDomainProbeTests(unittest.TestCase):
                     self.assertIn("scope-unset", reading.notes)
                 elif case_name == 'test_ssh_wins_over_a_forwarded_display':
                     self.assertIs(reading.value.remote, True)
-                else: self.fail('unknown case %r' % (case_name,))
+                else:
+                    self.fail('unknown case %r' % (case_name,))
 
     # -- unavailable, never blank ----------------------------------------
     UNAVAILABLE_CASES = (
@@ -181,7 +185,8 @@ class SessionDomainProbeTests(unittest.TestCase):
     def test_unavailable_reasons_fold(self):
         for case_name, case_env, lock_content in self.UNAVAILABLE_CASES:
             with self.subTest(case=case_name):
-                self.setUp(); reading = self.reading(case_env, lock_signal=self.lock(lock_content) if lock_content is not None else None)
+                self.setUp()
+                reading = self.reading(case_env, lock_signal=self.lock(lock_content) if lock_content is not None else None)
                 if case_name == 'test_no_session_variable_is_a_named_reason_and_sentence':
                     self.assertFalse(reading.available)
                     self.assertEqual(reading.reason, "session-unset")
@@ -239,7 +244,8 @@ class SessionDomainProbeTests(unittest.TestCase):
                     self.assertEqual(reading.value.seat, "")
                     self.assertIn("session-unset", reading.notes)
                     self.assertIn("seat-unset", reading.notes)
-                else: self.fail('unknown case %r' % (case_name,))
+                else:
+                    self.fail('unknown case %r' % (case_name,))
 
     # -- seat -------------------------------------------------------------
     SEAT_CASES = (
@@ -253,7 +259,8 @@ class SessionDomainProbeTests(unittest.TestCase):
     def test_seat_rules_fold(self):
         for case_name, case_env, lock_content in self.SEAT_CASES:
             with self.subTest(case=case_name):
-                self.setUp(); reading = self.reading(case_env, lock_signal=self.lock(lock_content) if lock_content is not None else None)
+                self.setUp()
+                reading = self.reading(case_env, lock_signal=self.lock(lock_content) if lock_content is not None else None)
                 if case_name == 'test_missing_seat_has_a_named_seat_gap':
                     self.assertIn("seat-unset", reading.notes)
                     self.assertEqual(reading.value.detail, "unknown, local, unknown")
@@ -276,42 +283,58 @@ class SessionDomainProbeTests(unittest.TestCase):
                 elif case_name == 'test_seat_only_still_answers_with_a_local_scope':
                     self.assertTrue(reading.available)
                     self.assertIn("session-unset", reading.notes)
-                else: self.fail('unknown case %r' % (case_name,))
+                else:
+                    self.fail('unknown case %r' % (case_name,))
 
 
-    # -- lock state -------------------------------------------------------
-    def test_declared_locked_signal(self):
-        reading = self.reading(
-            {"XDG_SESSION_TYPE": "wayland", "XDG_SEAT": "seat0",
-             "WAYLAND_DISPLAY": "wayland-0"},
-            lock_signal=self.lock("locked\n", "locked-signal"))
-        self.assertIs(reading.value.locked, True)
-        self.assertEqual(reading.notes, ())
+    LOCK_CASES = (
+        ('test_declared_locked_signal', {"XDG_SESSION_TYPE": "wayland", "XDG_SEAT": "seat0", "WAYLAND_DISPLAY": "wayland-0"}, 'content', "locked\n", None),
+        ('test_declared_unlocked_signal', {"XDG_SESSION_TYPE": "x11", "XDG_SEAT": "seat0", "DISPLAY": ":0"}, 'content', "unlocked\n", None),
+        ('test_absent_lock_file_is_named_not_guessed', {"XDG_SESSION_TYPE": "wayland", "XDG_SEAT": "seat0", "DISPLAY": ":0"}, 'missing', None, 'no-lock-signal'),
+        ('test_no_declared_lock_signal_is_unknown', {"XDG_SESSION_TYPE": "wayland", "XDG_SEAT": "seat0", "DISPLAY": ":0"}, 'none', None, 'no-lock-signal'),
+        ('test_oversized_lock_file_is_value_too_long', {"XDG_SESSION_TYPE": "wayland", "XDG_SEAT": "seat0", "DISPLAY": ":0"}, 'content', b"locked\n" * 20, 'value-too-long'),
+        ('test_lock_file_control_characters_are_named', {"XDG_SESSION_TYPE": "wayland", "XDG_SEAT": "seat0", "DISPLAY": ":0"}, 'content', b"loc\nked", 'control-characters'),
+        ('test_unreadable_lock_file_is_a_named_reason', {"XDG_SESSION_TYPE": "wayland", "XDG_SEAT": "seat0", "DISPLAY": ":0"}, 'denied', None, 'file-unreadable'),
+    )
 
-    def test_declared_unlocked_signal(self):
-        reading = self.reading(
-            {"XDG_SESSION_TYPE": "x11", "XDG_SEAT": "seat0", "DISPLAY": ":0"},
-            lock_signal=self.lock("unlocked\n", "unlocked-signal"))
-        self.assertIs(reading.value.locked, False)
+    def test_lock_signal_matrix_fold(self):
+        for case_name, case_env, lock_kind, lock_content, expected_reason in self.LOCK_CASES:
+            with self.subTest(case=case_name):
+                self.setUp()
+                if lock_kind == 'content':
+                    lock_signal = self.lock(lock_content)
+                elif lock_kind == 'missing':
+                    lock_signal = str(self.root / 'no-such-lock')
+                elif lock_kind == 'none':
+                    lock_signal = None
+                elif lock_kind == 'denied':
+                    lock_signal = self.lock('locked\n', 'denied-lock')
+                else:
+                    self.fail('unknown lock kind %r' % (lock_kind,))
+                if lock_kind == 'denied':
+                    with patch.object(provider.os, 'open', side_effect=PermissionError('denied')):
+                        reading = self.reading(case_env, lock_signal=lock_signal)
+                else:
+                    reading = self.reading(case_env, lock_signal=lock_signal)
+                if case_name == 'test_declared_locked_signal':
+                    self.assertIs(reading.value.locked, True)
+                    self.assertEqual(reading.notes, ())
+                elif case_name == 'test_declared_unlocked_signal':
+                    self.assertIs(reading.value.locked, False)
+                else:
+                    self.assertIsNone(reading.value.locked)
+                    if case_name == 'test_no_declared_lock_signal_is_unknown':
+                        self.assertEqual(reading.notes, (expected_reason,))
+                        self.assertIsNone(provider.DEFAULT_PATHS.lock_signal)
+                    elif case_name == 'test_absent_lock_file_is_named_not_guessed':
+                        self.assertIn(expected_reason, reading.notes)
+                        self.assertEqual(provider.describe_session(reading), 'Wayland on seat0, local, lock state unknown')
+                    elif case_name == 'test_unreadable_lock_file_is_a_named_reason':
+                        self.assertIn(expected_reason, reading.notes)
+                        self.assertEqual(provider.describe_session(reading), 'Wayland on seat0, local, lock state unknown')
+                    else:
+                        self.assertIn(expected_reason, reading.notes)
 
-    def test_absent_lock_file_is_named_not_guessed(self):
-        reading = self.reading(
-            {"XDG_SESSION_TYPE": "wayland", "XDG_SEAT": "seat0",
-             "DISPLAY": ":0"},
-            lock_signal=str(self.root / "no-such-lock"))
-        self.assertIsNone(reading.value.locked)
-        self.assertIn("no-lock-signal", reading.notes)
-        self.assertEqual(
-            provider.describe_session(reading),
-            "Wayland on seat0, local, lock state unknown")
-
-    def test_no_declared_lock_signal_is_unknown(self):
-        reading = self.reading(
-            {"XDG_SESSION_TYPE": "wayland", "XDG_SEAT": "seat0",
-             "DISPLAY": ":0"})
-        self.assertIsNone(reading.value.locked)
-        self.assertEqual(reading.notes, ("no-lock-signal",))
-        self.assertIsNone(provider.DEFAULT_PATHS.lock_signal)
 
     def test_lock_directory_is_not_a_regular_file(self):
         directory = self.root / "lock-dir"
@@ -321,36 +344,6 @@ class SessionDomainProbeTests(unittest.TestCase):
              "DISPLAY": ":0"},
             lock_signal=str(directory))
         self.assertIn("not-regular-file", reading.notes)
-        self.assertIsNone(reading.value.locked)
-
-    def test_unreadable_lock_file_is_a_named_reason(self):
-        lock_signal = self.lock("locked\n", "denied-lock")
-        with patch.object(provider.os, "open",
-                          side_effect=PermissionError("denied")):
-            reading = self.reading(
-                {"XDG_SESSION_TYPE": "wayland", "XDG_SEAT": "seat0",
-                 "DISPLAY": ":0"},
-                lock_signal=lock_signal)
-        self.assertIn("file-unreadable", reading.notes)
-        self.assertIsNone(reading.value.locked)
-        self.assertEqual(
-            provider.describe_session(reading),
-            "Wayland on seat0, local, lock state unknown")
-
-    def test_oversized_lock_file_is_value_too_long(self):
-        reading = self.reading(
-            {"XDG_SESSION_TYPE": "wayland", "XDG_SEAT": "seat0",
-             "DISPLAY": ":0"},
-            lock_signal=self.lock(b"locked\n" * 20, "huge-lock"))
-        self.assertIn("value-too-long", reading.notes)
-        self.assertIsNone(reading.value.locked)
-
-    def test_lock_file_control_characters_are_named(self):
-        reading = self.reading(
-            {"XDG_SESSION_TYPE": "wayland", "XDG_SEAT": "seat0",
-             "DISPLAY": ":0"},
-            lock_signal=self.lock(b"loc\nked", "control-lock"))
-        self.assertIn("control-characters", reading.notes)
         self.assertIsNone(reading.value.locked)
 
     # -- bounds and isolation --------------------------------------------

@@ -35,6 +35,7 @@ from canopy_features.menus.menu_model import (
     menu_size,
     normalize_accelerator,
 )
+from tests.subtest_tables_support import assert_one_rows, assert_rows
 
 
 def _code(callable_, *args, **kwargs):
@@ -173,11 +174,12 @@ class RejectionCodeTests(unittest.TestCase):
                     _code(Action, "Open", accelerator), CODE_INVALID_ACCELERATOR)
 
     def test_item_with_empty_label_is_rejected(self):
-        self.assertEqual(_code(Action, ""), CODE_LABEL_EMPTY)
-        self.assertEqual(_code(Action, "   "), CODE_LABEL_EMPTY)
-        self.assertEqual(_code(Checkable, ""), CODE_LABEL_EMPTY)
-        self.assertEqual(
-            _code(Submenu, "", [Action("Open")]), CODE_LABEL_EMPTY)
+        assert_rows(self, (
+            ('_code(Action, "")', self.assertEqual, lambda: _code(Action, ""), lambda: CODE_LABEL_EMPTY),
+            ('_code(Action, "   ")', self.assertEqual, lambda: _code(Action, "   "), lambda: CODE_LABEL_EMPTY),
+            ('_code(Checkable, "")', self.assertEqual, lambda: _code(Checkable, ""), lambda: CODE_LABEL_EMPTY),
+            ('_code(Submenu, "", [Action("Open")])', self.assertEqual, lambda: _code(Submenu, "", [Action("Open")]), lambda: CODE_LABEL_EMPTY),
+        ))
 
     def test_item_with_unprintable_label_is_rejected(self):
         self.assertEqual(_code(Action, "Bad\tlabel"), CODE_LABEL_INVALID)
@@ -185,9 +187,11 @@ class RejectionCodeTests(unittest.TestCase):
 
     def test_non_ascii_label_over_64_bytes_is_rejected(self):
         label = "\u00e9" * 33  # 66 UTF-8 bytes, 33 characters
-        self.assertEqual(len(label.encode("utf-8")), 66)
-        self.assertEqual(_code(Action, label), CODE_LABEL_TOO_LONG)
-        self.assertEqual(_code(Checkable, label), CODE_LABEL_TOO_LONG)
+        assert_rows(self, (
+            ('len(label.encode("utf-8"))', self.assertEqual, lambda: len(label.encode("utf-8")), lambda: 66),
+            ('_code(Action, label)', self.assertEqual, lambda: _code(Action, label), lambda: CODE_LABEL_TOO_LONG),
+            ('_code(Checkable, label)', self.assertEqual, lambda: _code(Checkable, label), lambda: CODE_LABEL_TOO_LONG),
+        ))
 
     def test_ascii_label_over_64_bytes_is_rejected(self):
         self.assertEqual(_code(Action, "A" * 65), CODE_LABEL_TOO_LONG)
@@ -280,12 +284,12 @@ class BoundaryTests(unittest.TestCase):
             menu.items = ()
 
     def test_accelerator_is_stored_in_canonical_form(self):
-        self.assertEqual(Action("Open", "ctrl+o").accelerator, "Ctrl+O")
-        self.assertEqual(
-            Action("Save", "shift+ctrl+s").accelerator, "Ctrl+Shift+S")
-        self.assertEqual(Action("Help", "f5").accelerator, "F5")
-        self.assertEqual(
-            Action("Cut", "SHIFT+DELETE").accelerator, "Shift+Delete")
+        assert_rows(self, (
+            ('Action("Open", "ctrl+o").accelerator', self.assertEqual, lambda: Action("Open", "ctrl+o").accelerator, lambda: "Ctrl+O"),
+            ('Action("Save", "shift+ctrl+s").accelerator', self.assertEqual, lambda: Action("Save", "shift+ctrl+s").accelerator, lambda: "Ctrl+Shift+S"),
+            ('Action("Help", "f5").accelerator', self.assertEqual, lambda: Action("Help", "f5").accelerator, lambda: "F5"),
+            ('Action("Cut", "SHIFT+DELETE").accelerator', self.assertEqual, lambda: Action("Cut", "SHIFT+DELETE").accelerator, lambda: "Shift+Delete"),
+        ))
 
     def test_normalize_rejects_unknown_shapes(self):
         with self.assertRaises(MenuModelError):
@@ -313,9 +317,11 @@ class GeometryTests(unittest.TestCase):
         menu = Menu(
             "File", [Action("Open"), SEPARATOR, Action("Close")])
         geometry = menu.geometry(self.ROW, self.WIDTH, separator_height=9)
-        self.assertEqual(geometry.height, 2 * self.ROW + 9)
-        self.assertEqual(geometry.rows, 2)
-        self.assertEqual(geometry.separators, 1)
+        assert_rows(self, (
+            ('geometry.height', self.assertEqual, lambda: geometry.height, lambda: 2 * self.ROW + 9),
+            ('geometry.rows', self.assertEqual, lambda: geometry.rows, lambda: 2),
+            ('geometry.separators', self.assertEqual, lambda: geometry.separators, lambda: 1),
+        ))
 
     def test_each_separator_counts_once(self):
         menu = Menu(
@@ -357,9 +363,11 @@ class GeometryTests(unittest.TestCase):
 
     def test_zero_visible_count_reports_zero_at_any_width(self):
         geometry = menu_size(self.ROW, self.WIDTH, 0)
-        self.assertEqual(geometry.width, 0)
-        self.assertEqual(geometry.height, 0)
-        self.assertEqual(geometry.reason, REASON_NO_VISIBLE_ITEMS)
+        assert_rows(self, (
+            ('geometry.width', self.assertEqual, lambda: geometry.width, lambda: 0),
+            ('geometry.height', self.assertEqual, lambda: geometry.height, lambda: 0),
+            ('geometry.reason', self.assertEqual, lambda: geometry.reason, lambda: REASON_NO_VISIBLE_ITEMS),
+        ))
 
     def test_zero_visible_count_ignores_separator_count(self):
         geometry = menu_size(self.ROW, self.WIDTH, 0, separator_count=3)
@@ -385,9 +393,11 @@ class GeometryTests(unittest.TestCase):
         )
         geometry = menu.geometry(
             self.ROW, self.WIDTH, visible=lambda item: item.label == "Shown")
-        self.assertEqual(geometry.rows, 1)
-        self.assertEqual(geometry.separators, 0)
-        self.assertEqual(geometry.height, self.ROW)
+        assert_rows(self, (
+            ('geometry.rows', self.assertEqual, lambda: geometry.rows, lambda: 1),
+            ('geometry.separators', self.assertEqual, lambda: geometry.separators, lambda: 0),
+            ('geometry.height', self.assertEqual, lambda: geometry.height, lambda: self.ROW),
+        ))
 
     def test_separator_with_only_one_visible_neighbour_is_not_drawn(self):
         """A rule cannot be painted beside a single visible row.
@@ -480,19 +490,19 @@ class SeparatorPaintRuleTests(unittest.TestCase):
         # Menu rejects a leading separator, but measure_items must not size one
         # if a caller hands it a raw item list.
         geometry = self._geometry([SEPARATOR, Action("A")])
-        self.assertEqual((geometry.rows, geometry.separators), (1, 0))
-        self.assertEqual(geometry.height, self.ROW)
-        self.assertEqual(
-            _code(Menu, "File", [SEPARATOR, Action("A")]),
-            CODE_SEPARATOR_AT_EDGE)
+        assert_rows(self, (
+            ('(geometry.rows, geometry.separators)', self.assertEqual, lambda: (geometry.rows, geometry.separators), lambda: (1, 0)),
+            ('geometry.height', self.assertEqual, lambda: geometry.height, lambda: self.ROW),
+            ('_code(Menu, "File", [SEPARATOR, Action("A")])', self.assertEqual, lambda: _code(Menu, "File", [SEPARATOR, Action("A")]), lambda: CODE_SEPARATOR_AT_EDGE),
+        ))
 
     def test_trailing_separator_is_never_painted(self):
         geometry = self._geometry([Action("A"), SEPARATOR])
-        self.assertEqual((geometry.rows, geometry.separators), (1, 0))
-        self.assertEqual(geometry.height, self.ROW)
-        self.assertEqual(
-            _code(Menu, "File", [Action("A"), SEPARATOR]),
-            CODE_SEPARATOR_AT_EDGE)
+        assert_rows(self, (
+            ('(geometry.rows, geometry.separators)', self.assertEqual, lambda: (geometry.rows, geometry.separators), lambda: (1, 0)),
+            ('geometry.height', self.assertEqual, lambda: geometry.height, lambda: self.ROW),
+            ('_code(Menu, "File", [Action("A"), SEPARATOR])', self.assertEqual, lambda: _code(Menu, "File", [Action("A"), SEPARATOR]), lambda: CODE_SEPARATOR_AT_EDGE),
+        ))
 
     def test_leading_and_trailing_separators_add_no_height(self):
         geometry = self._geometry(
@@ -505,10 +515,12 @@ class SeparatorPaintRuleTests(unittest.TestCase):
         items = [Action("A"), SEPARATOR, Action("B"), SEPARATOR, Action("C")]
         geometry = self._geometry(items, visible=lambda item: item.label != "B")
         old_height = 2 * self.ROW + 2 * self.SEP  # what the old rule measured
-        self.assertEqual(old_height, 66)
-        self.assertEqual(geometry.height, 48)
-        self.assertEqual((geometry.rows, geometry.separators), (2, 0))
-        self.assertEqual(old_height - geometry.height, 2 * self.SEP)
+        assert_rows(self, (
+            ('old_height', self.assertEqual, lambda: old_height, lambda: 66),
+            ('geometry.height', self.assertEqual, lambda: geometry.height, lambda: 48),
+            ('(geometry.rows, geometry.separators)', self.assertEqual, lambda: (geometry.rows, geometry.separators), lambda: (2, 0)),
+            ('old_height - geometry.height', self.assertEqual, lambda: old_height - geometry.height, lambda: 2 * self.SEP),
+        ))
 
 
 class PaintParityTests(unittest.TestCase):
@@ -522,9 +534,11 @@ class PaintParityTests(unittest.TestCase):
         """Assert the model equals the popup band for band."""
         geometry = measure_items(items, self.ROW, self.WIDTH, visible, self.SEP)
         painted = PaintedPopup(items, visible, self.ROW, self.SEP)
-        self.assertEqual(geometry.height, painted.height)
-        self.assertEqual(geometry.separators, painted.separators)
-        self.assertEqual(geometry.rows, painted.rows)
+        assert_rows(self, (
+            ('geometry.height', self.assertEqual, lambda: geometry.height, lambda: painted.height),
+            ('geometry.separators', self.assertEqual, lambda: geometry.separators, lambda: painted.separators),
+            ('geometry.rows', self.assertEqual, lambda: geometry.rows, lambda: painted.rows),
+        ))
         if painted.rows == 0:
             self.assertEqual(
                 geometry.reason,
@@ -625,10 +639,12 @@ class PaintParityTests(unittest.TestCase):
         menu_geometry = menu.geometry(self.ROW, self.WIDTH, predicate, self.SEP)
         submenu_geometry = submenu.geometry(
             self.ROW, self.WIDTH, predicate, self.SEP)
-        self.assertEqual(menu_geometry.height, painted.height)
-        self.assertEqual(submenu_geometry.height, painted.height)
-        self.assertEqual(menu_geometry.separators, painted.separators)
-        self.assertEqual(submenu_geometry.separators, painted.separators)
+        assert_rows(self, (
+            ('menu_geometry.height', self.assertEqual, lambda: menu_geometry.height, lambda: painted.height),
+            ('submenu_geometry.height', self.assertEqual, lambda: submenu_geometry.height, lambda: painted.height),
+            ('menu_geometry.separators', self.assertEqual, lambda: menu_geometry.separators, lambda: painted.separators),
+            ('submenu_geometry.separators', self.assertEqual, lambda: submenu_geometry.separators, lambda: painted.separators),
+        ))
 
 
 class TwoPixelRegressionTests(unittest.TestCase):
@@ -640,11 +656,13 @@ class TwoPixelRegressionTests(unittest.TestCase):
             [Action("Open"), SEPARATOR, Action("Close"), Checkable("Files")],
         )
         geometry = menu.geometry(24, 200, visible=lambda item: False)
-        self.assertEqual(geometry, MenuGeometry(0, 0, 0, 0, REASON_ALL_ITEMS_INVISIBLE))
-        self.assertEqual(geometry.width, 0)
-        self.assertEqual(geometry.height, 0)
-        self.assertNotEqual(geometry.width, 2)
-        self.assertEqual(geometry.reason, "all_items_invisible")
+        assert_rows(self, (
+            ('geometry', self.assertEqual, lambda: geometry, lambda: MenuGeometry(0, 0, 0, 0, REASON_ALL_ITEMS_INVISIBLE)),
+            ('geometry.width', self.assertEqual, lambda: geometry.width, lambda: 0),
+            ('geometry.height', self.assertEqual, lambda: geometry.height, lambda: 0),
+            ('geometry.width #2', self.assertNotEqual, lambda: geometry.width, lambda: 2),
+            ('geometry.reason', self.assertEqual, lambda: geometry.reason, lambda: "all_items_invisible"),
+        ))
 
     def test_all_invisible_submenu_reports_zero_too(self):
         submenu = Submenu("Recent", [Action("a.txt"), SEPARATOR, Action("b.txt")])
@@ -705,17 +723,21 @@ class AcceleratorIndexTests(unittest.TestCase):
 
     def test_find_unknown_or_illegal_returns_none(self):
         menu = self._menu()
-        self.assertIsNone(menu.find("Ctrl+Z"))
-        self.assertIsNone(menu.find("O"))
-        self.assertIsNone(menu.find(""))
-        self.assertIsNone(menu.find(None))
+        assert_one_rows(self, (
+            ('menu.find("Ctrl+Z")', self.assertIsNone, lambda: menu.find("Ctrl+Z")),
+            ('menu.find("O")', self.assertIsNone, lambda: menu.find("O")),
+            ('menu.find("")', self.assertIsNone, lambda: menu.find("")),
+            ('menu.find(None)', self.assertIsNone, lambda: menu.find(None)),
+        ))
 
     def test_index_contains_and_get(self):
         index = self._menu().accelerators()
-        self.assertIn("CTRL+Q", index)
-        self.assertNotIn("Ctrl+Z", index)
-        self.assertNotIn("O", index)
-        self.assertEqual(index.get("ctrl+q").enabled, False)
+        assert_rows(self, (
+            ('"CTRL+Q"', self.assertIn, lambda: "CTRL+Q", lambda: index),
+            ('"Ctrl+Z"', self.assertNotIn, lambda: "Ctrl+Z", lambda: index),
+            ('"O"', self.assertNotIn, lambda: "O", lambda: index),
+            ('index.get("ctrl+q").enabled', self.assertEqual, lambda: index.get("ctrl+q").enabled, lambda: False),
+        ))
         self.assertIsNone(index.get("ctrl+z"))
         self.assertEqual(index.find("f5").label, "Find")
 

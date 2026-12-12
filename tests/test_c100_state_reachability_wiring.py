@@ -45,6 +45,8 @@ from pathlib import Path
 
 from canopy_features.quick_controls import host_status_provider as provider
 
+from tests.source_scan_support import braced_block
+
 try:  # direct execution: tests/ is sys.path[0], tests is not importable
     from tests.test_c100_subprocess_bounds import run_required
 except ImportError:  # pragma: no cover - only the direct-script path
@@ -71,22 +73,6 @@ SETTINGS_SENTENCES = {
 }
 
 
-def cpp_function_body(source: str, signature: str) -> str:
-    """The braces-delimited body of one C++ member, comments excluded by start."""
-    start = source.index(signature)
-    opening = source.index("{", start)
-    depth = 0
-    for index in range(opening, len(source)):
-        char = source[index]
-        if char == "{":
-            depth += 1
-        elif char == "}":
-            depth -= 1
-            if depth == 0:
-                return source[opening:index + 1]
-    raise AssertionError("unbalanced body for " + signature)
-
-
 def settings_initial_block() -> str:
     """The QVariantMap main.cpp hands to the settings panel at creation."""
     start = MAIN.index("// Classic settings panel:")
@@ -111,7 +97,7 @@ def panel_has_status_sentence() -> bool:
 def status_backend_view_body() -> str:
     """The compiled probe's view(), which every panel consumes."""
     start = MAIN.index("class QuickControlsHostStatusBackend")
-    return cpp_function_body(
+    return braced_block(
         MAIN[start:], "Q_INVOKABLE QVariantMap view(const QString &domain) const")
 
 
@@ -194,16 +180,26 @@ class TheCompiledAudioProbeCannotCarryVolume(unittest.TestCase):
     """Probe inputs and detail shape, read from the compiled probe itself."""
 
     def setUp(self):
-        self.body = cpp_function_body(MAIN, "Reading probeAudio() const")
+        self.body = braced_block(MAIN, "Reading probeAudio() const")
 
     def test_the_probe_reads_exactly_one_declared_file(self):
-        self.assertEqual(self.body.count("readBounded("), 1)
-        self.assertEqual(self.body.count("listBounded("), 0)
+        # One declared path, any number of re-reads. A truncated read of a
+        # whole-file table is retried at a larger bound, and that retry names
+        # the same /proc/asound/cards: the input did not change, the attempt
+        # did. A count of call sites would call the retry a new input; the set
+        # of distinct paths is the property, and a second path is a change.
+        calls = self.body.count("readBounded(")
+        declared = re.findall(
+            r'readBounded\(\s*QStringLiteral\("(/[^"]*)"\)', self.body)
         self.assertEqual(
-            re.findall(r'QStringLiteral\("(/[^"]*)"\)', self.body),
-            ["/proc/asound/cards"],
+            len(declared), calls,
+            "every readBounded() in probeAudio must name a declared path "
+            "literal; an expression hides the input from this census")
+        self.assertEqual(
+            sorted(set(declared)), ["/proc/asound/cards"],
             "probeAudio's inputs changed: a volume source must be declared and "
             "must publish kind volume, or the state stays unreachable")
+        self.assertEqual(self.body.count("listBounded("), 0)
 
     def test_the_probe_emits_one_detail_and_it_is_the_card(self):
         kinds = re.findall(r'detailKind = QStringLiteral\("([a-z_]+)"\)',
@@ -363,13 +359,21 @@ class TheSettingsPanelAndTheHostAgreeOnOneStatusSource(unittest.TestCase):
         self.assertIn("return result;", body)
         self.assertIn("QStringLiteral(\"invalid-domain\")", body)
 
-    def test_the_four_settings_sentences_have_no_reader_here(self):
+    def test_the_four_settings_sentences_now_have_a_reader(self):
+        # #1044 lands the read-only rows, so each sentence exists in the panel
+        # *and* the function that returns it exists. Existence alone is not
+        # reachability: tests/test_c100_cross_panel_sentences.py drives
+        # hostStateSentence() for every domain and every no-status cause and
+        # compares the result with the quick-controls panel, which is the
+        # driver whose assertion is false with the state off.
+        self.assertTrue(panel_has_status_sentence(),
+                        "the four sentences need the function that returns them")
         for state, sentence in SETTINGS_SENTENCES.items():
             with self.subTest(state=state):
-                self.assertNotIn(
+                self.assertIn(
                     sentence, PANEL,
-                    "the sentence for %r now exists in the panel; reachability "
-                    "must be proven, not assumed" % state)
+                    "the sentence for %r is missing from the panel that now "
+                    "renders the read-only rows" % state)
 
     def test_the_settings_state_ledger(self):
         # #1009's rule: a claim needs a test that drives the transition and an

@@ -14,32 +14,14 @@ from canopy_features.launcher.launcher_intent_summary import (
     summarize_launcher_intent,
 )
 
+from tests.hostile_values_support import CountingIds
+
 CATALOG_IDS = frozenset((
     "org.example.One.desktop",
     "org.example.Two.desktop",
     "org.example.Three.desktop",
 ))
 CATALOG = tuple((app_id, app_id.split(".")[-2]) for app_id in sorted(CATALOG_IDS))
-
-
-class CountingIds:
-    """Iterator that records how many favorite ids the composer consumed."""
-
-    def __init__(self, count, *, known=False):
-        self.count = count
-        self.known = known
-        self.consumed = 0
-
-    def __iter__(self):
-        return self
-
-    def __next__(self):
-        if self.consumed >= self.count:
-            raise StopIteration
-        self.consumed += 1
-        if self.known:
-            return "org.example.One.desktop"
-        return "unknown.app.%d" % self.consumed
 
 
 class FavoritesBoundTests(unittest.TestCase):

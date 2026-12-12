@@ -26,10 +26,10 @@ Button {
     padding: 0
     hoverEnabled: true
     onClicked: tile.activated(tile.iconName)
-    Accessible.name: iconName + " preview"
-    Accessible.description: "Original demonstration artwork, not a working app launcher"
+    Accessible.name: iconName
+    Accessible.description: iconName === "Browser" ? "opens the web browser" : iconName === "Mail" ? "opens the mail application" : iconName === "Files" ? "opens the Files preview" : iconName === "Calendar" ? "opens the calendar application" : iconName === "Photos" ? "opens the photo viewer" : iconName === "Music" ? "opens the music player" : iconName === "Terminal" ? "opens a terminal" : iconName === "Settings" ? "opens the Settings panel in this window" : "opens this application"
     ToolTip.visible: hovered
-    ToolTip.text: iconName === "Files" ? "Toggle Files preview" : iconName + " — preview only"
+    ToolTip.text: iconName === "Files" ? "Toggle Files preview" : iconName === "Settings" ? "Open Settings panel" : "Open " + iconName
     background: Item {
         Rectangle {
             // Align the hover/focus halo with the icon, not the top of
@@ -41,7 +41,12 @@ Button {
             radius: 16
             visible: tile.hovered || tile.activeFocus
             color: tile.hovered ? "#30ffffff" : "#18ffffff"
-            border.color: tile.activeFocus ? "#aac9f2ff" : "transparent"
+            // Approved mode: the pale ring is 1.27:1 on the light dock, so
+            // it takes #496b82 (3.33:1). Dark chrome keeps the pale ring,
+            // which already measures 6.47:1 on the dark dock.
+            border.color: tile.activeFocus
+                          ? (canopyApprovedMode ? "#496b82" : "#aac9f2ff")
+                          : "transparent"
             border.width: tile.activeFocus ? 2 : 0
         }
         Rectangle {

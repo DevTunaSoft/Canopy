@@ -24,8 +24,7 @@ class FiveIconPixelLockTests(unittest.TestCase):
 
     def pair(self, changed):
         with tempfile.TemporaryDirectory() as d:
-            a = Path(d) / "a.png"
-            b = Path(d) / "b.png"
+            a, b = Path(d) / "a.png", Path(d) / "b.png"
             a.write_bytes(make_rgba_png(760, 500))
             b.write_bytes(make_rgba_png(760, 500, changed))
             return compare_five(a, b, "760x500")
@@ -33,8 +32,7 @@ class FiveIconPixelLockTests(unittest.TestCase):
     def exact_pair(self, after, before=None, size="760x500"):
         width, height = [int(n) for n in size.split("x")]
         with tempfile.TemporaryDirectory() as d:
-            a = Path(d) / "a.png"
-            b = Path(d) / "b.png"
+            a, b = Path(d) / "a.png", Path(d) / "b.png"
             a.write_bytes(make_exact_rgba_png(width, height, before or {}))
             b.write_bytes(make_exact_rgba_png(width, height, after))
             return compare_five(a, b, size)
@@ -54,8 +52,7 @@ class FiveIconPixelLockTests(unittest.TestCase):
 
     def test_frozen_identity_mode_accepts_identical_v3_captures(self):
         with tempfile.TemporaryDirectory() as d:
-            a = Path(d) / "default.png"
-            b = Path(d) / "explicit.png"
+            a, b = Path(d) / "default.png", Path(d) / "explicit.png"
             a.write_bytes(make_exact_rgba_png(760, 500, {}))
             b.write_bytes(make_exact_rgba_png(760, 500, {}))
             result = compare_five(a, b, "760x500", frozen_identity=True)
@@ -66,8 +63,7 @@ class FiveIconPixelLockTests(unittest.TestCase):
 
     def test_frozen_identity_still_rejects_artwork_and_non_icon_changes(self):
         with tempfile.TemporaryDirectory() as d:
-            a = Path(d) / "default.png"
-            b = Path(d) / "explicit.png"
+            a, b = Path(d) / "default.png", Path(d) / "explicit.png"
             a.write_bytes(make_exact_rgba_png(760, 500, {}))
             frozen = CENTERS["760x500"]["desktop"][APPS.index("Photos")]
             with self.subTest(case="frozen"):
@@ -125,8 +121,7 @@ class FiveIconPixelLockTests(unittest.TestCase):
         size = "1200x750"
         centers = [pt for name, pt in zip(APPS, CENTERS[size]["desktop"])
                    if name in TARGET]
-        after = self.target_changes(centers)
-        before = {}
+        after, before = self.target_changes(centers), {}
         for app, dx, dy, red in (("Photos", 20, 4, 156),
                                  ("Photos", 20, 9, 162),
                                  ("Calendar", 14, 4, 157)):

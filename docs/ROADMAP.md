@@ -4,7 +4,7 @@
 
 Canopy is a desktop shell on KDE Plasma 6 and KWin. This roadmap orders five milestones by what
 closes [issue #107](https://github.com/DevTunaSoft/Canopy/issues/107): a standalone window is not a
-shell. This is `integration/canopy-plasma6-20261127` at `670705bc`; what exists is in
+shell. This is `integration/canopy-plasma6-20261127` at `6424af24`; what exists is in
 [ARCHITECTURE.md](ARCHITECTURE.md), and the direction is in [PLASMA6_PIVOT.md](PLASMA6_PIVOT.md).
 
 **How to read a status.** Every item carries exactly one label:
@@ -15,7 +15,7 @@ shell. This is `integration/canopy-plasma6-20261127` at `670705bc`; what exists 
 - **BLOCKED** names the fact that must change first, and whether it holds the product claim or only
   polish.
 
-Snapshot at this head: **18 DONE, 13 IN PROGRESS, 2 NOT STARTED, 2 BLOCKED** (35 items).
+Snapshot at this head: **24 DONE, 7 IN PROGRESS, 2 NOT STARTED, 2 BLOCKED** (35 items).
 
 ## 1. Put Classic inside the Plasma session
 Issue #107: session, compositor and window ownership.
@@ -28,8 +28,8 @@ Issue #107: session, compositor and window ownership.
   repeated clicks, a tooltip on exit 127. #855 (merged `83f874f2`) records the placeholder baseline.
 - **NOT STARTED — The panel item hosts the dock surface.** A containment root must be a
   `ContainmentItem`; this package declares `PANEL_LAUNCHER_APPLET` and refuses a containment type at
-  `tools/native/build_baseline.py:474`. No `ContainmentItem` exists at this head
-  (`tests/test_c100_plasmoid_launcher_contract.py:89` asserts its absence).
+  `tools/native/build_baseline.py:284`. No `ContainmentItem` exists at this head
+  (`tests/test_c100_plasmoid_launcher_contract.py:103` asserts its absence).
 - **NOT STARTED — KWin session integration.** KWin D-Bus operations exist only as a pure contract in
   `canopy_features/windows/native_window_management.py`; nothing executes them, and window
   activation remains modelled state.
@@ -46,16 +46,18 @@ state.
   #850 (merged `ac0a59ce`); #884 (merged `660148be`) makes the power row truthful for every battery
   status. Files: `canopy_features/quick_controls/host_status_provider.py`,
   `prototype/classic/QuickControlsOverlay.qml`; the host binds the provider at
-  `prototype/classic/main.cpp:3741`.
-- **IN PROGRESS — One total power row.** #943 (merged `53cb4c36`) renders a total row in
-  `prototype/classic/QuickControlsOverlay.qml:132` from `power_state` and `power_row`, but no
-  producer emits either field: `canopy_features/quick_controls/host_status_provider.py` still
-  returns the per-battery view only, so the sentence falls back to the legacy token path. #938 is
-  open and makes the row total at the producer. Remaining: merge #938 and re-measure.
+  `prototype/classic/main.cpp:8983`.
+- **DONE — One total power row.** #943 (merged `53cb4c36`) renders a total row in
+  `prototype/classic/QuickControlsOverlay.qml:126` from `power_state` and `power_row`, and the
+  compiled host now produces both: `prototype/classic/main.cpp:6583` inserts `power_state`,
+  `power_state_label` and `power_row` from `canopy_power::mapBatteryStatus`, whose total mapper is
+  called at `:6915`. The two kernel observations a three-token mapper cannot spell are carried onto
+  the published vocabulary at `:6921-6933`: `full` and `not_charging` render as "Fully charged" and
+  "Plugged in, not charging" instead of `unknown`. #1255 (merged `5d15bc19`) is the change.
 - **DONE — One overlay order and one focus owner.** #930 (merged `d412a79b`) derives stacking and
-  Escape focus from one order declared once in `prototype/classic/main.cpp:3103` and injected as
-  `overlayPriority`; the overlays declare no second rank (`QuickControlsOverlay.qml:607`,
-  `SettingsPanel.qml:267`). #856 (merged `ee6a6d9f`) is the predecessor. The guest re-measure is
+  Escape focus from one order declared once in `prototype/classic/main.cpp:7620` and injected as
+  `overlayPriority`; the overlays declare no second rank (`QuickControlsOverlay.qml:756`,
+  `SettingsPanel.qml:515`). #856 (merged `ee6a6d9f`) is the predecessor. The guest re-measure is
   §6.4.
 - **IN PROGRESS — Notification centre states.** #862 (merged `207e236f`) and #840 (merged
   `aa9f6555`) still give `prototype/classic/NotificationCenter.qml` an explicit empty, filled and
@@ -73,17 +75,17 @@ state.
   observation; nothing requests the bus name or opens a connection. #915 (merged `8e801ac4`) adds
   `canopy_features/notifications/panel_model.py`, joining host rows with the dismissals it is given.
   Remaining: feed the centre from the daemon interop contract and bind the model above.
-- **IN PROGRESS — A durable dismissal store.** `panel_model.py:179` defines the five-member
+- **IN PROGRESS — A durable dismissal store.** `panel_model.py:203` defines the five-member
   `DismissalStoreHandle` protocol (`is_dismissed`, `dismiss`, `prune`, `status`, `writable`) and a
   closed set of degraded-store reasons, but no implementation exists at this head: only the
   `FakeStore` classes in the notification test modules satisfy it. Remaining: the store, then wire
   it into the centre.
-- **IN PROGRESS — A pointer entry point for quick controls.** #992 is open and adds a 28 px
-  `Controls` tab in `prototype/classic/Main.qml` that resolves the overlay and calls
-  `openControls()`. Its guest measurement of 2026-12-04 records that Settings opens from its dock
-  tile and notifications from `Ctrl+Alt+N`, but no pointer affordance opens quick controls, so a
-  mouse user cannot reach the panel that reports network, sound, power and session. Remaining: merge
-  #992 and re-measure by pointer.
+- **DONE — A pointer entry point for quick controls.** The shape #992 proposed is at this head:
+  `prototype/classic/Main.qml:517` defines `openQuickControls()`, which resolves the
+  overlay through the host's one bridge and calls `openControls()`, the same entry point
+  `Ctrl+Alt+Q` ends in. The dock-adjacent control at `:534`-`:549` is the pointer affordance
+  (`onClicked: root.openQuickControls()`), so the panel that reports network, sound, power and
+  session is reachable by mouse. The last guest measurement (2026-12-04) predates it.
 - **IN PROGRESS — A per-application badge with a producer.** #955 (merged `5013d53d`) adds the pure
   join in `canopy_features/notifications/badge_model.py:422`: the rendered panel rows are the
   authority, so a dismissed row cannot inflate a count and a stale view degrades to zero with a
@@ -129,13 +131,13 @@ Issue #107: Shell Pack trust boundaries and in-session mode switching.
 - **DONE — Inventory across install roots.** #912 (merged `6037db49`) adds
   `canopy_features/shellpack/inventory.py`, listing every pack and duplicate without choosing a
   winner.
-- **IN PROGRESS — Installer.** #880 (merged `7f88c383`) adds
+- **DONE — Installer.** #880 (merged `7f88c383`) adds
   `canopy_features/shellpack/installer.py` with a journal written before every mutation, atomic
-  rename and rollback. Nothing calls it at this head: the only journal writer is still the test
-  fixture (`tests/test_c100_shellpack_host.py:112`). Remaining: a pack command that invokes it.
-- **IN PROGRESS — Pack command.** #901 is open, not merged; it adds
-  `canopy_features/shellpack/cli.py`. At this head the only pack command is the catalog scan in
-  `canopy_core/__main__.py`. Remaining: merge #901.
+  rename and rollback; `canopy_features/shellpack/cli.py:326` is its caller.
+- **DONE — Pack command.** #901 (merged `bc83eab0`) adds
+  `canopy_features/shellpack/cli.py`: four verbs (`status`, `verify`, `install`, `recover`), argparse
+  only, each printing one fact per line. `install` calls the installer and prints the journal path;
+  `canopy_core/__main__.py` still carries the catalog scan.
 - **IN PROGRESS — A host that owns a real presentation.** #928 (merged `72656952`) bounds and
   observes the Shell Host lifecycle in `canopy_core/shell_host.py`, but the only callers are the
   capability CLI and the synthetic `tools/shell_packs/roundtrip_harness.py`; no compiled entry point
@@ -162,22 +164,23 @@ repeated switches; third-party code stays refused.
 - **DONE — `canopy-contracts`.** #859 (merged `ad1f0e8b`) adds `rust/canopy-contracts` for focus
   order, dock pinned items and running indicators, with differential vectors against the Python
   matrices and purity tests.
-- **IN PROGRESS — `canopy-evidence`.** #868 is open, not merged; the crate is absent from this head
-  (`rust/` holds only `canopy-core` and `canopy-contracts`). Remaining: review and merge #868.
-- **IN PROGRESS — A Rust product binary, not yet in the product.** #975 (open) adds
-  `rust/canopy-status`, the lane's first product-shaped binary: it reads the four quick-controls
-  domains and prints one `canopy.quick-controls.host-status.v2` document, every key present and
-  every read bounded by bytes read rather than `st_size`. The crate carries 45 tests (3 unit, 1
-  reader, 35 contract, 6 CLI), and `rust/canopy-status/README.md` documents the wire contract. #981
-  (open) adds it to the `rust/` workspace so `.github/workflows/rust.yml` builds it; until that
-  merges, the lane's dependency assertion still admits only `canopy-core` and `canopy-contracts`. It
-  builds and runs from its branch; nothing installs it and no target links it — no `CMakeLists.txt`,
-  `build_baseline.py` or package references it, and
-  `canopy_features/quick_controls/host_status_provider.py` still answers. #991 (open) would let that
-  provider prefer the document and fall back to its in-process v1 read. Remaining: merge #975,
-  #981 and #991, then measure the installed package. The previous NOT STARTED line — "link a crate
-  into a product target" — is retired only in part: there is now a product binary, and it is linked
-  into no target.
+- **DONE — `canopy-evidence`.** #868 (merged `c629eada`) adds `rust/canopy-evidence` to the
+  workspace: `json`, `manifest`, `png`, `sha256` and `verify`, dependency-free, and `rust.yml`'s
+  dependency assertion admits it.
+- **IN PROGRESS — A Rust product binary, not yet in the workspace.** #975 (merged `f841ee61`)
+  adds `rust/canopy-status`: it reads the four quick-controls domains and prints one
+  `canopy.quick-controls.host-status.v2` document, every key present and every read bounded by
+  bytes read rather than `st_size`. `rust/canopy-status/README.md` documents the wire contract.
+  #981 (open) would add it to the `rust/` workspace so `.github/workflows/rust.yml` builds it; until
+  that merges the crate keeps its own `[workspace]` root and the lane's dependency assertion admits
+  only `canopy-core`, `canopy-contracts`, `canopy-evidence` and `canopy-shellpack`. #991 (merged
+  `1b65718c`) adds `canopy_features/quick_controls/rust_status_adapter.py`, and
+  `host_status_provider.read_document()` now prefers the binary's v2 document, whole, when an
+  installed binary answers (`tests/test_c100_status_probe_contract.py` measures a binary
+  `tools/ci/build_status_probe.py` built). `tools/qa/rust_status_install.sh` installs it at a
+  documented prefix; no package ships it and no CMake target links it. Remaining: merge #981, then
+  measure the installed package. The previous NOT STARTED line — "link a crate into a product
+  target" — is retired only in part: there is a product binary, and no target links it.
 
 ## 6. Verification and the guest gate
 
@@ -190,14 +193,15 @@ repeated switches; third-party code stays refused.
   `MERGE_CONFLICT`, `SYNC_CONFLICT` or `HEAD_CHANGED` branch, and it halts rather than guesses on
   `MERGE_CAP`, `GLOBAL_DEADLINE`, `CLEARED`, `POLL_BUDGET`, `AMBIGUOUS_STATE`, `MERGE_UNCONFIRMED`
   or `CLIENT_ERROR`. It is hand-run — no workflow calls it — holds no credentials and shells out to
-  an authenticated `gh`. #966 (open) records why it refuses what it refuses.
+  an authenticated `gh`. #966 (merged `7ebe2dcd`) records why it refuses what it refuses.
 - **DONE — State matrix.** #942 (merged `d22e7bec`) adds `tools/qa/state_matrix.py`: six declared
   dimensions give 1280 combinations, five named rules exclude 756, leaving 524 reachable states,
   each COVERED, MISSING or IMPOSSIBLE; a COVERED state always carries the claim that names it.
-  Claims are data, and no claims file is committed at this head, so all 524 report MISSING. #967 (open) adds the first
-  three — launcher, notifications and settings open over the window — and #976 (open) turns the ten
-  acceptance-critical gaps into a driver plan without claiming them. Remaining: merge #967 and
-  #976, then grow the claims file.
+  `tools/qa/state_claims.json` is committed, and at this head the audit reports 1 covered
+  (`settings/none/idle/overlays/unlocked/none`, driven by the compiled settings shortcut fixture) and
+  523 missing. #967 (open) adds launcher, notifications and settings open over the window; #976
+  (open) turns the ten acceptance-critical gaps into a driver plan without claiming them. Remaining:
+  merge #967 and #976, then grow the claims file.
 - **IN PROGRESS — A line-ending gate.** `.gitattributes` declares `*.sh text eol=lf` (#957, merged
   `1dc8f251`), which covers 49 tracked scripts and no other kind. #962 (open) adds
   `tests/test_c100_line_endings.py`, which reads index blobs, fails any new CRLF and pins the
@@ -216,11 +220,12 @@ repeated switches; third-party code stays refused.
   frame showed the claimed state. Acceptance report 5 (`docs/evidence/ACCEPTANCE_REPORT_5_2026-12-03.md`
   §6) names the rest of that frame's blind spots: no screen reader, no keyboard menu navigation, no
   menu taller than the window, and offscreen tests that cannot observe stacking or focus transfer.
-- **IN PROGRESS — One acceptance command in a fixed order.** #940 is open and adds
+- **DONE — One acceptance command in a fixed order.** #940 (merged `0b02ead7`) adds
   `tools/qa/acceptance_run.sh` and `tests/test_c100_acceptance_run_script.py`, which refuses to skip
-  a step. #941 (merged `70a88f55`) gates the runbook's flag inventory against its tools, and #932
-  (merged `c470bccf`) states the five gates in order, but the order still exists only as prose and
-  the doctor it starts with is still open (#903). Remaining: merge #940 and #903.
+  a step. #941 (merged `70a88f55`) gates the runbook's flag inventory against its tools, #932
+  (merged `c470bccf`) states the five gates in order, and #903 (merged `3b000c81`) is the doctor the
+  run starts with, `tools/doctor.py` plus `tools/qa/doctor_preflight.py`. No workflow runs
+  `acceptance_run.sh`; it is a hand-run front door.
 - **BLOCKED — Guest acceptance at an exact SHA.** The last recorded run is acceptance report 5,
   2026-12-03, at `ef4c3b3d` plus PR #889, covering the menu click path and overlay stacking only;
   its §6 names what it could not see. The last six-claim run is report 4, 2026-12-03, at `f1fa1785`,

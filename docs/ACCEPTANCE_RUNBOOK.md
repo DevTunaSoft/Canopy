@@ -11,6 +11,13 @@ Nothing else in a command is substituted.
 
 ## What changed today, and why
 
+2026-12-10: a declared tile the dock declines to offer is neither a failure nor
+a pass. It is **withheld**, reported with the launcher's own reason
+(`CANOPY_DOCK_TILE_WITHHELD <Tile> <reason>`), and the verdict reads
+`offered=N pass=N fail=0 withheld=M` so seven offered cannot read as eight
+declared. Step 35f is the rule; the dock's population policy is
+`SystemAppLauncher::tileOffered()` and `Main.qml`'s `dockTileOffered()`.
+
 Guest rounds on 2026-12-06 changed four things this procedure depends on. If you
 last read this document before them, re-read the four rows below and the part of
 step three each one names; the rest of the procedure stands.
@@ -19,7 +26,7 @@ step three each one names; the rest of the procedure stands.
 |---|---|---|
 | Tile centres were a table of fixed screen pixels, carried between rounds | 732 / 797 / 862 / 927 / 992 / 1057 / 1122 / 1187 at y=832, from the running app's own AT-SPI extents — one pixel right of the table still in the round script | step three, "Derive the centres, never copy them" |
 | `launch_window=not_found` meant the launch produced no window | Music cold-starts in 4.85-5.22 s and Mail in 23.6 s while the product polls 2 s; Mail printed it on every cold start and had always opened | step three, "Reading a `launch_window=` suffix" |
-| A pass was every tile leading somewhere, eight of eight | `tiles=8 pass=7 refused=1 fail=0` is the honest maximum here: Calendar has no application installed and says so | step three, "The honest maximum is seven of eight" |
+| A pass was every tile leading somewhere, eight of eight | a withheld tile is not a pass: `offered=7 pass=7 withheld=1` is the honest score here, and 35f names why Calendar is not offered | step three, "A tile that cannot resolve is not offered" |
 | `Ctrl+Alt+S` could be checked at any point in a run | It has to be a fresh process with no prior dock click, or #1178's defect is invisible | step three, "The keyboard path, in a fresh process" |
 
 One verdict line cost a morning. `launch_window=not_found` was read as "the
@@ -322,6 +329,15 @@ cannot state either has nothing to compare against.
     `screenshot_dimension_mismatch` and `screenshot_not_png`. It never reaches
     the guest, SSH or the VM.
 
+    It also compares the manifest's `capture_script_sha256` with the script
+    running the verify, and fails with both digests named on
+    `capture_script_digest_missing` (no digest recorded),
+    `capture_script_digest_mismatch` (a value that is not a sha256, so it was
+    never computed from a file) and `capture_script_digest_stale` (a real digest
+    of a different harness, so the capture is older than the script). A printed
+    `capture_script_sha256=` line is not a check: this comparison is what makes
+    step 45's "repeat after any change" a gate rather than a habit.
+
 35. Check the harness itself before trusting it:
     `bash tools/qa/capture_classic_acceptance.sh --self-check`. It proves the
     dispatch table covers every `cmd_*` verb, that an unknown verb exits `2`,
@@ -507,32 +523,47 @@ cannot state either has nothing to compare against.
      whose centres were not derived in that round says so, and its coordinates
      are not evidence for the next one either.
 
-#### The honest maximum is seven of eight
+#### A tile that cannot resolve is not offered
 
-35f. Measured on this guest at this head:
-
-     ```text
-     VERDICT: REFUSED tiles=8 pass=7 harness=0 product=0 refused=1
-     ```
-
-     which is `tiles=8 pass=7 refused=1 fail=0` in the short form, and it exits
-     `0`. Seven tiles led where their names say. Calendar is the one that
-     cannot: no calendar application is installed, so the tile refuses, and it
-     says so on the dock's status card. The exact sentences, in the order the
-     click produces them:
+35f. The owner's rule is that a click must lead where the tile says it leads.
+A tile whose launcher can name no destination — no approved desktop id and no
+capability candidate — has nothing to lead to, so the dock does not draw it.
+Measured on this guest at this head:
 
      ```text
-     CANOPY_REMAINING_DOCK_LAUNCH_REFUSED Calendar
-     CANOPY_DOCK_ACTIVATED "Calendar" refused:unavailable
-     Calendar is not installed on this system
+     CANOPY_DOCK_TILE_WITHHELD Calendar not-installed
+     CANOPY_DOCK_TILES_OFFERED offered=7 declared=8
+     VERDICT: PASS offered=7 pass=7 fail=0 withheld=1
      ```
 
-     The third line is the card, and it is `DockRefusalText::launchRefusal`'s
-     `NotInstalled` arm — the only arm allowed to claim absence, taken because
-     the launcher's own allowlist found no desktop entry at all. A tile stopped
-     by something else says something else; reading "not installed" off a
-     disabled launcher, or off a snap with no id, is the false-absence class
-     that one arm exists to prevent.
+     Seven tiles are offered and all seven lead where their names say. Calendar
+     is not offered, and the shell states why in its own log and on a "Calendar
+     not offered" capsule beside the dock, whose sentence is
+     `DockRefusalText::launchRefusal`'s `NotInstalled` arm: *Calendar is not
+     installed on this system*. That arm is the only one allowed to claim
+     absence, taken because neither the approved id table nor the capability
+     probe resolved anything here. A tile stopped by something else says
+     something else; reading "not installed" off a disabled launcher, or off a
+     snap with no id, is the false-absence class that one arm exists to
+     prevent.
+
+     The declared composition is still eight, and the click round reads it from
+     the tree: `Main.qml`'s `approvedDockCandidates` must equal
+     `approvedDockNames()` in `WindowActivationState.cpp`, and the shell must
+     reconcile every one of the eight as either clicked or withheld. Hiding is
+     not silent: a tile missing without a `CANOPY_DOCK_TILE_WITHHELD` line is a
+     hard failure of the round, not a skip.
+
+     Which of the eight are conditional is now documented rather than implied.
+     Program-backed candidates — Browser, Mail, Calendar, Photos, Music,
+     Terminal — are offered only when this machine resolves a program for them.
+     Files, Settings and Trash are Classic's own surfaces (the file preview, the
+     settings panel, the trash location), so no machine can make them
+     unresolvable and they are always offered. On a clean KDE image with the
+     Ubuntu browser/mail snaps and the KDE application set, the only candidate
+     that disappears is Calendar; if a calendar application is installed (by
+     category, or by the session's own registry for `text/calendar`), the tile
+     returns without a code change.
 
      The round checks the refusal instead of accepting it:
 
@@ -551,6 +582,26 @@ cannot state either has nothing to compare against.
      neighbour or stopped checking the refusal. The two verdicts that end a run
      are `VERDICT: FAIL` (a product failure) and `VERDICT: HARNESS_*` (no
      product verdict at all).
+
+     This paragraph describes the launcher before the capability fallback.
+     `SystemAppLauncher` now composes a tile's candidates as the approved ids
+     and then, only when none of them is usable, the entries the session
+     registers for the tile's role MIME type (`text/calendar`) that also
+     declare the tile's category (`Calendar`) — the same pair, in the same
+     order, this check already applies. On an image that ships such a calendar
+     the tile launches it and its row is `outcome=launched` with a
+     `launch_window=` suffix, not a refusal; if it refused anyway, this check
+     would read
+
+     ```text
+     check=contradicted reason=unavailable mime=text/calendar category=Calendar handler=<id> declares_intent
+     ```
+
+     and fail the run, because the session itself names a program that
+     registers the type and declares the category. `pass=8` is then the honest
+     result and the round can report it. On this guest there is still no such
+     entry, so the refusal remains the honest answer, and nothing above is a
+     licence to accept one without the check.
 
 #### Reading a `launch_window=` suffix
 
@@ -744,12 +795,17 @@ cannot state either has nothing to compare against.
     quick controls, notification centre): the Escape and stacking states depend
     on which overlay holds focus.
 45. Repeat after any change to `tools/qa/capture_classic_acceptance.sh`,
-    `tools/qa/guest_launch.sh` or either contract test: the manifest names the
-    capture script digest, so an old capture no longer describes the current
-    harness, and a launch that skipped the marker rule is not the current
-    launch.
+    `tools/qa/guest_launch.sh` or either contract test: the verification in
+    step 34 compares the manifest's `capture_script_sha256` with the script, so
+    an old capture fails with `reason=capture_script_digest_stale` instead of
+    passing quietly, and a launch that skipped the marker rule is not the
+    current launch.
 46. Repeat after any change to the pinned package or the binary pin: the
     manifest `binary_sha256` and `git_sha` must match the package under test.
+    No tool checks this at verify time — the binary and the checkout are on the
+    guest, so `acceptance_bundle.py` can only compare the manifest's value with
+    the startup log's and with `--build-sha`. Read both against the package you
+    meant to test; they are recorded, not verified.
 46a. Repeat the dock click round after any change to the dock action table or
     to either window token table: the round's expected outcomes and its
     attribution both come from them, so an old round is evidence for neither.

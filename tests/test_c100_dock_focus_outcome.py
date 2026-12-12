@@ -35,6 +35,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from canopy_features.dock import dock_activation_outcome as table
+from tests.subtest_tables_support import assert_rows
 
 
 LINE = re.compile(r'^CANOPY_DOCK_ACTIVATED "([^"]+)" (\S+)$')
@@ -218,10 +219,12 @@ class StateTests(unittest.TestCase):
     def test_not_installed_refuses_and_says_so(self):
         outcome = table.decide(facts("Photos", installed=False,
                                      launch_accepted=False))
-        self.assertEqual(outcome.intent, "REJECT")
-        self.assertEqual(outcome.token, "refused:unavailable")
-        self.assertIn("Photos", outcome.message)
-        self.assertIn("not installed", outcome.message)
+        assert_rows(self, (
+            ("outcome.intent", self.assertEqual, lambda: outcome.intent, lambda: "REJECT"),
+            ("outcome.token", self.assertEqual, lambda: outcome.token, lambda: "refused:unavailable"),
+            ("Photos", self.assertIn, lambda: "Photos", lambda: outcome.message),
+            ("not installed", self.assertIn, lambda: "not installed", lambda: outcome.message),
+        ))
 
     def test_a_hidden_entry_is_present_and_never_called_absent(self):
         # The conflation: one boolean answered two questions. An entry that
@@ -235,10 +238,12 @@ class StateTests(unittest.TestCase):
         # Negative control: the same tile with no entry at all still says so,
         # and the two answers are different tokens, not one word for both.
         absent = table.decide(facts("Photos", installed=False))
-        self.assertEqual(absent.token, "refused:unavailable")
-        self.assertIn("not installed", absent.message)
-        self.assertNotIn("not installed", hidden.message)
-        self.assertNotEqual(hidden.token, absent.token)
+        assert_rows(self, (
+            ("absent.token", self.assertEqual, lambda: absent.token, lambda: "refused:unavailable"),
+            ("not installed", self.assertIn, lambda: "not installed", lambda: absent.message),
+            ("not installed #2", self.assertNotIn, lambda: "not installed", lambda: hidden.message),
+            ("hidden.token", self.assertNotEqual, lambda: hidden.token, lambda: absent.token),
+        ))
 
     def test_a_hidden_entry_may_not_also_be_absent(self):
         # "present but hidden" and "installed=false" contradict each other;
@@ -248,9 +253,11 @@ class StateTests(unittest.TestCase):
 
     def test_installed_and_stopped_launches(self):
         outcome = table.decide(facts("Mail", launch_accepted=True))
-        self.assertEqual(outcome.intent, "LAUNCH")
-        self.assertEqual(outcome.token, "launched")
-        self.assertEqual(outcome.window_id, 0)
+        assert_rows(self, (
+            ("outcome.intent", self.assertEqual, lambda: outcome.intent, lambda: "LAUNCH"),
+            ("outcome.token", self.assertEqual, lambda: outcome.token, lambda: "launched"),
+            ("outcome.window_id", self.assertEqual, lambda: outcome.window_id, lambda: 0),
+        ))
 
     def test_launch_that_gio_refuses_is_a_named_refusal(self):
         outcome = table.decide(facts("Mail", launch_accepted=False))
@@ -280,10 +287,12 @@ class StateTests(unittest.TestCase):
     def test_running_with_only_an_unattributed_window_refuses_no_window(self):
         contested = window(12, owner="", pid_app="Browser", class_app="Mail")
         outcome = table.decide(attributed("Browser", windows=(contested,)))
-        self.assertEqual(outcome.token, "refused:no_window")
-        self.assertNotIn("focused", outcome.line)
-        self.assertNotIn("12", outcome.line)
-        self.assertNotIn("12", outcome.focus_log)
+        assert_rows(self, (
+            ("outcome.token", self.assertEqual, lambda: outcome.token, lambda: "refused:no_window"),
+            ("focused", self.assertNotIn, lambda: "focused", lambda: outcome.line),
+            ("12", self.assertNotIn, lambda: "12", lambda: outcome.line),
+            ("12 #2", self.assertNotIn, lambda: "12", lambda: outcome.focus_log),
+        ))
 
     def test_wayland_refuses_instead_of_pretending(self):
         outcome = table.decide(attributed("Terminal", backend="wayland"))
@@ -423,9 +432,11 @@ class AttributionTests(unittest.TestCase):
     def test_a_foreign_window_is_never_raised(self):
         fact = attributed("Mail", windows=(window(31, "Browser"),))
         outcome = table.decide(fact)
-        self.assertEqual(outcome.token, "refused:no_window")
-        self.assertNotIn("31", outcome.line)
-        self.assertNotIn("31", outcome.focus_log)
+        assert_rows(self, (
+            ("outcome.token", self.assertEqual, lambda: outcome.token, lambda: "refused:no_window"),
+            ("31", self.assertNotIn, lambda: "31", lambda: outcome.line),
+            ("31 #2", self.assertNotIn, lambda: "31", lambda: outcome.focus_log),
+        ))
 
     def test_an_attributed_window_must_agree_with_its_own_evidence(self):
         with self.assertRaises(table.OutcomeError):
@@ -468,10 +479,12 @@ class VerificationTests(unittest.TestCase):
 
     def test_focused_records_a_request_basis_in_this_tree(self):
         outcome = table.decide(attributed("Browser"))
-        self.assertEqual(outcome.verification, table.VERIFICATION_REQUEST)
-        self.assertEqual(table.VERIFICATION_REQUEST, "request")
         # The stronger basis exists as a value but is only reachable with a fact.
-        self.assertEqual(table.VERIFICATION_READ_BACK, "read_back")
+        assert_rows(self, (
+            ("outcome.verification", self.assertEqual, lambda: outcome.verification, lambda: table.VERIFICATION_REQUEST),
+            ("table.VERIFICATION_REQUEST", self.assertEqual, lambda: table.VERIFICATION_REQUEST, lambda: "request"),
+            ("table.VERIFICATION_READ_BACK", self.assertEqual, lambda: table.VERIFICATION_READ_BACK, lambda: "read_back"),
+        ))
 
     def test_a_contradicting_read_back_downgrades_to_a_refusal(self):
         outcome = table.decide(attributed("Browser", read_back=False))
@@ -516,21 +529,25 @@ class SurfaceTests(unittest.TestCase):
     def test_files_previews_even_when_the_app_is_running(self):
         fact = attributed("Files", windows=(window(11, "Files"),))
         outcome = table.decide(fact)
-        self.assertEqual(outcome.token, "preview")
-        self.assertNotEqual(outcome.token, "focused")
-        self.assertEqual(table.resolve_intent(fact), "PREVIEW")
+        assert_rows(self, (
+            ("outcome.token", self.assertEqual, lambda: outcome.token, lambda: "preview"),
+            ("outcome.token #2", self.assertNotEqual, lambda: outcome.token, lambda: "focused"),
+            ("table.resolve_intent(fact)", self.assertEqual, lambda: table.resolve_intent(fact), lambda: "PREVIEW"),
+        ))
 
     def test_a_preview_names_the_state_the_view_is_in(self):
         # The measured defect: one directionless token for both directions of
         # a toggle, so the line contradicted the screen on half the clicks.
         opened = table.decide(facts("Files", preview_visible=True))
         closed = table.decide(facts("Files", preview_visible=False))
-        self.assertEqual(opened.token, "preview")
-        self.assertEqual(closed.token, "preview")
-        self.assertEqual(opened.detail, "opened")
-        self.assertEqual(closed.detail, "closed")
-        self.assertEqual(opened.line, 'CANOPY_DOCK_ACTIVATED "Files" preview opened')
-        self.assertEqual(closed.line, 'CANOPY_DOCK_ACTIVATED "Files" preview closed')
+        assert_rows(self, (
+            ("opened.token", self.assertEqual, lambda: opened.token, lambda: "preview"),
+            ("closed.token", self.assertEqual, lambda: closed.token, lambda: "preview"),
+            ("opened.detail", self.assertEqual, lambda: opened.detail, lambda: "opened"),
+            ("closed.detail", self.assertEqual, lambda: closed.detail, lambda: "closed"),
+            ("opened.line", self.assertEqual, lambda: opened.line, lambda: 'CANOPY_DOCK_ACTIVATED "Files" preview opened'),
+            ("closed.line", self.assertEqual, lambda: closed.line, lambda: 'CANOPY_DOCK_ACTIVATED "Files" preview closed'),
+        ))
 
     def test_the_reported_state_is_derived_from_the_observed_boolean(self):
         # Not a word the caller chooses: preview_state() is the only mapping,
@@ -571,9 +588,11 @@ class SurfaceTests(unittest.TestCase):
     def test_settings_opens_the_panel_or_names_its_absence(self):
         self.assertEqual(table.decide(facts("Settings")).token, "panel")
         missing = table.decide(facts("Settings", surface_available=False))
-        self.assertEqual(missing.token, "refused:no_target")
-        self.assertIn("no usable panel target", missing.message)
-        self.assertNotIn("unavailable", missing.message)
+        assert_rows(self, (
+            ("missing.token", self.assertEqual, lambda: missing.token, lambda: "refused:no_target"),
+            ("no usable panel target", self.assertIn, lambda: "no usable panel target", lambda: missing.message),
+            ("unavailable", self.assertNotIn, lambda: "unavailable", lambda: missing.message),
+        ))
 
     def test_trash_previews_the_location_or_names_its_absence(self):
         self.assertEqual(table.decide(facts("Trash")).token, "preview")
@@ -652,20 +671,19 @@ class MergedSurfaceTests(unittest.TestCase):
             cls.cpp, "static bool reportDockFocus(WindowActivationState &state,")
 
     def test_focused_is_a_token_the_shell_really_emits(self):
-        # Exactly one producer, and it is the focus path -- not a comment or a
-        # fixture string standing in for behaviour.
-        self.assertEqual(
-            self.cpp.count('logDockActivated(name, QStringLiteral("focused"))'),
-            1)
-        self.assertIn('logDockActivated(name, QStringLiteral("focused"))',
-                      self.focus)
+        # One producer, and it is the fold the focus path asks -- not a comment,
+        # a fixture string, or a second copy of the rule in the bridge. The
+        # probe pins the rendered line the owner earns.
+        self.assertEqual(self.cpp.count('logDockActivated(name, QStringLiteral("focused"))'), 0)
+        self.assertIn("dock::decide(name.toStdString(), sheet)", self.focus)
 
     def test_every_focus_refusal_reason_is_documented_in_the_table(self):
-        emitted = set(re.findall(r'"refused:([a-z_]+)"', self.focus))
-        self.assertEqual(emitted, {"unsupported", "no_window", "raise_failed"})
-        self.assertTrue(emitted <= table.REASONS,
-                        "undocumented refusal reason: %r"
-                        % (emitted - table.REASONS))
+        # The FOCUS family's reasons belong to the fold's owner now, not to the
+        # bridge: the body carries no token, and the owner names all three.
+        emitted = set(re.findall(r'"(refused:[a-z_]+)"', (CLASSIC / "DockActivationMirror.cpp").read_text(encoding="utf-8")))
+        self.assertEqual(set(re.findall(r'"(refused:[a-z_]+)"', self.focus)), set())
+        self.assertTrue({"refused:unsupported", "refused:no_window", "refused:raise_failed"} <= emitted
+                        and {"unsupported", "no_window", "raise_failed"} <= table.REASONS)
 
     def test_the_no_grant_reason_is_reachable_from_the_shell(self):
         # A running tile without the ("Canopy", tile) grant never launches and
@@ -676,11 +694,12 @@ class MergedSurfaceTests(unittest.TestCase):
     def test_refusals_go_through_the_card_and_the_shared_sentence(self):
         # The same DockDisclosure and the same activationRefusal() composer
         # #1114 uses; no parallel surface and no invented sentence. The
-        # composer now receives the launcher's own answer, so a refusal cannot
-        # name a cause the launcher never reported.
-        self.assertIn(
-            "disclosure->show(activationRefusal(state, launcher, name, intent))",
-            self.focus)
+        # sentence a decided refusal shows is the fold's own, and the one
+        # undecided arm still asks the pre-existing composer.
+        self.assertTrue(
+            "disclosure->show(QString::fromStdString(decision.sentence))" in self.focus
+            and "disclosure->show(activationRefusal(state, launcher, name, intent))"
+            in function_body(self.cpp, "static bool reportUndecidedClick("))
         # The static helper is the only place that consults the launcher, and
         # it delegates the sentence table rather than composing its own arms.
         helper = function_body(
@@ -698,9 +717,11 @@ class MergedSurfaceTests(unittest.TestCase):
         for bridge in APP_BRIDGES:
             with self.subTest(bridge=bridge):
                 body = class_body(self.cpp, bridge)
-                self.assertNotIn('setProperty("selectionMessage"', body)
-                self.assertNotIn('"openLauncher"', body)
-                self.assertIn("reportDockFocus(", body)
+                assert_rows(self, (
+                    ("setProperty(\"selectionMessage\"", self.assertNotIn, lambda: 'setProperty("selectionMessage"', lambda: body),
+                    ("\"openLauncher\"", self.assertNotIn, lambda: '"openLauncher"', lambda: body),
+                    ("reportDockFocus(", self.assertIn, lambda: "reportDockFocus(", lambda: body),
+                ))
         self.assertEqual(self.cpp.count('setProperty("selectionMessage"'), 1)
 
     def test_liveness_is_tested_before_launch_in_every_app_bridge(self):
@@ -714,10 +735,13 @@ class MergedSurfaceTests(unittest.TestCase):
                 self.assertLess(liveness, body.index("m_launcher.launch(name)"))
 
     def test_the_raise_never_claims_observed_focus(self):
-        self.assertEqual(self.focus.count("CANOPY_DOCK_FOCUS_RAISE_REQUESTED"), 1)
-        self.assertNotIn("CANOPY_DOCK_FOCUS_CONFIRMED", self.cpp)
         # `focused` is the request basis the table records, not a read-back.
-        self.assertEqual(table.VERIFICATION_REQUEST, "request")
+        assert_rows(self, (
+            ("self.focus.count(\"CANOPY_DOCK_FOCUS_RAISE_REQUESTED\")", self.assertEqual, lambda: self.focus.count("CANOPY_DOCK_FOCUS_RAISE_REQUESTED"), lambda: 0),
+            ("the owner's companion line", self.assertEqual, lambda: (CLASSIC / "DockActivationMirror.cpp").read_text(encoding="utf-8").count("CANOPY_DOCK_FOCUS_RAISE_REQUESTED"), lambda: 1),
+            ("CANOPY_DOCK_FOCUS_CONFIRMED", self.assertNotIn, lambda: "CANOPY_DOCK_FOCUS_CONFIRMED", lambda: self.cpp),
+            ("table.VERIFICATION_REQUEST", self.assertEqual, lambda: table.VERIFICATION_REQUEST, lambda: "request"),
+        ))
 
 
 if __name__ == "__main__":

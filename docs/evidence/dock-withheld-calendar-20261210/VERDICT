@@ -1,0 +1,12 @@
+PASS offered=7 pass=7 fail=0 withheld=1
+commit=fb5ea66084a03312b649f9e919e012172ddb767f
+artifact=/home/canopy/canopy-click-accept-fb5ea66084a0/prototype/classic/build/canopy-classic-spike sha256=39c6c25b93e00bb0a4428e2f7dd9bf19a2038d413357bf07d812c78bea7ab4a9
+tile	outcome	reported_window	window_title	status	detail
+Browser	launched	52428821	Mozilla Firefox	PASS	window=52428821
+Mail	launched	54525973	Mozilla Thunderbird	PASS	window=54525973
+Files	preview	-	-	PASS	in_window_preview
+Photos	launched	56623117	Gwenview	PASS	window=56623117
+Music	launched	58720274	Elisa	PASS	window=58720274
+Terminal	launched	60817421	canopy-click-accept-fb5ea66084a0 : bash — Konsole	PASS	window=60817421
+Settings	panel	-	-	PASS	in_window_panel
+Calendar	-	-	-	WITHHELD	withheld:not-installed

@@ -397,17 +397,36 @@ def statement(text: str, anchor: str, prop: str | None = None) -> str:
     return anchor.split(prop + ":", 1)[1].strip()
 
 
-_DOCK_ARRAY = re.compile(
-    r"model: canopyApprovedMode\s*\?\s*\[(.*?)\]\s*:\s*\[(.*?)\]", re.S)
+_DOCK_CANDIDATES = {
+    "approved": ("approvedDockCandidates", 8),
+    "compact": ("previewDockCandidates", 6),
+}
 
 
 def dock_titles(mode: str) -> list[str]:
-    """The dock tile titles Main.qml declares for ``approved`` or ``compact``."""
-    match = _DOCK_ARRAY.search(qml("Main.qml"))
-    if match is None:
-        raise ContractError("Main.qml no longer declares two dock tile lists")
-    body = match.group(1 if mode == "approved" else 2)
-    return re.findall(r'\{\s*title:\s*"([^"]+)"\s*\}', body)
+    """The dock tile titles Main.qml declares for ``approved`` or ``compact``.
+
+    The titles are the declared candidate composition; which of them the dock
+    actually draws is the population policy's answer at run time
+    (``SystemAppLauncher::tileOffered``), not a second list. The count is still
+    checked so a declaration cannot shrink by accident.
+    """
+    try:
+        name, expected = _DOCK_CANDIDATES[mode]
+    except KeyError:
+        raise ContractError("unknown dock mode %r" % (mode,)) from None
+    source = qml("Main.qml")
+    try:
+        start = source.index("readonly property var %s: [" % name)
+    except ValueError:
+        raise ContractError(
+            "Main.qml no longer declares %s" % name) from None
+    body = source[start:source.index("\n    ]", start)]
+    titles = re.findall(r'\{\s*title:\s*"([^"]+)"\s*\}', body)
+    if len(titles) != expected:
+        raise ContractError("%s declares %d titles, expected %d"
+                            % (name, len(titles), expected))
+    return titles
 
 
 def declaration(text: str, name: str) -> str:

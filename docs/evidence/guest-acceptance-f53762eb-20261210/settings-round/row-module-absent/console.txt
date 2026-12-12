@@ -1,0 +1,22 @@
+== case: a row whose module the desktop does not report
+modules_mode=minus-network
+modules_count=75
+module_present_network=0
+LAUNCHED pid=11178 log=/home/canopy/canopy-settings-round.log target=unset
+WINDOW_READY=1
+BUTTON_ROW: canopy-classic-spike	button	Quick controls	1206,816 75x32	showing,visible,sensitive,enabled
+CLICK Quick controls at 1243,832
+canopy-classic-spike	button	Open Network settings	728,424 89x24	showing,visible,sensitive,enabled,focused
+BUTTON_ROW: canopy-classic-spike	button	Open Network settings	728,424 89x24	showing,visible,sensitive,enabled,focused
+CLICK Open Network settings at 772,436
+-- new window: 0x0300000d
+-- the launched process argv
+pid=11265 argv=systemsettings 
+-- alert lines from the quick controls
+MESSAGE: canopy-classic-spike	alert	This desktop does not provide the Network settings page; System Settings opened at its home page.	720,714 480x30	showing,visible,sensitive,enabled
+MESSAGE: canopy-classic-spike	alert	Unavailable — no host notification source	0,0 0x0	sensitive,enabled
+MESSAGE: canopy-classic-spike	alert	Select an installed application to launch	0,0 0x0	sensitive,enabled
+-- product log
+CANOPY_SETTINGS_TARGET_PUBLISHED: "control-centre" "no-row-requested"
+CANOPY_SETTINGS_LAUNCH_REQUESTED systemsettings
+SHOT /home/canopy/evidence/settings-round/row-module-absent/screenshot.png

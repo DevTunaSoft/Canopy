@@ -9,10 +9,37 @@ with `#[path]`, so both crates read the same bytes. `canopy-launch` keeps
 `#![forbid(unsafe_code)]`; the `unsafe` lives here and only here, because every
 pointer at this boundary is one.
 
-Three entry points:
+Six entry points:
 
-* `canopy_launch_decide(label, enabled, supported, installed, out, id_out,
-  id_cap)` — the whole decision, with the desktop database supplied as a list;
+* `canopy_launch_decide_with_hidden(label, enabled, supported, installed,
+  hidden, out, id_out, id_cap)` — the whole decision, with the desktop database
+  supplied as two lists: `installed` for the entries the session shows, and
+  `hidden` for the ones it resolved but does not show, which is the only way a
+  C caller reaches `CANOPY_LAUNCH_HIDDEN` (`4`). There is deliberately no
+  second list-less entry: `NULL` for `hidden` **is** the plain label-only call,
+  because an entry that answers both shapes cannot be forgotten by a caller
+  that already knows which one it means;
+* `canopy_launch_plan(label, enabled, supported, presence, out, id_out,
+  id_cap, sentence_out, sentence_cap)` — the same decision, id and token, plus
+  the sentence that refusal earns, from **one** presence sheet:
+  `+<desktop-id>` for a shown entry and `-<desktop-id>` for a present-but-hidden
+  one. This is the entry that cannot express the two-list hybrid: there is no
+  second list to pass `NULL` to, and an id stated twice is a failure rather
+  than a "visibility wins" answer. A sheet that names an id outside the label's
+  row, or an answer that does not fit its buffer, is `-1`; nothing partial is
+  returned;
+* `canopy_launch_activation_plan(tile, facts, out, line_out, line_cap,
+  sentence_out, sentence_cap, focus_log_out, focus_cap)` — one dock click
+  resolved from **one** fact sheet: the intent, the token, the exact
+  `CANOPY_DOCK_ACTIVATED` line, the refusal sentence, the companion
+  `CANOPY_DOCK_FOCUS_*` line and the window it named. The sheet is `key=value`
+  per line from a closed vocabulary; the four nullable facts the Python table
+  takes are closed sets whose unknown member is spelled
+  (`raise=unattempted`, `read_back=unobserved`, `launch=unattempted`,
+  `preview=unobserved`), so there is no argument a caller can pass `NULL` for
+  "I did not look". Presence is one value (`absent|hidden|visible`), so "not
+  installed but hidden" has no spelling. A rejected sheet, or a rendered string
+  that does not fit its buffer, is `-1` with every output cleared;
 * `canopy_launch_candidates(label, out, out_cap)` — the table row for one
   label, in launch order. `SystemAppLauncher::candidatesFor()` calls this when
   the CMake option is ON; `-1` means "no answer" (bad pointer, non-UTF-8 label,
@@ -39,12 +66,19 @@ beside the implementation so the two are reviewed together.
 `decide()` is allocation-free today, but a future edit could panic, and a panic
 that leaves an `extern "C"` frame aborts the process - one bad `unwrap()` would
 take the whole shell down with no message a user could act on. So every
-exported entry point runs its body under `catch_unwind` - `canopy_launch_decide`
-and `canopy_launch_candidates` alike:
+exported entry point runs its body under `catch_unwind` -
+`canopy_launch_decide_with_hidden`, `canopy_launch_plan`,
+`canopy_launch_activation_plan` and `canopy_launch_candidates` alike:
 
 * the decision returns `-1` with `out = {-1, "invalid"}`, the same fail-closed
   shape bad input already used - never `0` and never a refusal that claims a
   fact about the machine;
+* the plan does the same and clears the first byte of both the id and sentence
+  buffers, so a panic after a partial success cannot be read as a complete
+  answer;
+* the activation entry does the same and clears the first byte of all three of
+  its buffers, and resets the outcome struct to `{-1, -1, 0, 0, "invalid"}`, so
+  neither half of a partial outcome survives;
 * the table returns `-1` with the first byte of its buffer NUL, so a caller
   that ignores the count still sees no ids rather than half a row;
 * both out-parameters are overwritten, so a panic *after* a partial success

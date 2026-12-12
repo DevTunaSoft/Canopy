@@ -29,13 +29,15 @@ except ImportError:  # pragma: no cover - only the direct-script path
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "prototype" / "classic"
-BACKEND_H = (SOURCE / "FileManagerBackend.h").read_text(encoding="utf-8")
-BACKEND_CPP = (SOURCE / "FileManagerBackend.cpp").read_text(encoding="utf-8")
-WINDOW = (SOURCE / "PreviewWindow.qml").read_text(encoding="utf-8")
-MAIN = (SOURCE / "main.cpp").read_text(encoding="utf-8")
-CMAKE = (SOURCE / "CMakeLists.txt").read_text(encoding="utf-8")
-MODEL = (SOURCE / "FileModel.cpp").read_text(encoding="utf-8")
-SAFE_URI = (SOURCE / "SafeUriOpen.cpp").read_text(encoding="utf-8")
+BACKEND_H, BACKEND_CPP, WINDOW, MAIN, CMAKE, MODEL, SAFE_URI = (
+    (SOURCE / "FileManagerBackend.h").read_text(encoding="utf-8"),
+    (SOURCE / "FileManagerBackend.cpp").read_text(encoding="utf-8"),
+    (SOURCE / "PreviewWindow.qml").read_text(encoding="utf-8"),
+    (SOURCE / "main.cpp").read_text(encoding="utf-8"),
+    (SOURCE / "CMakeLists.txt").read_text(encoding="utf-8"),
+    (SOURCE / "FileModel.cpp").read_text(encoding="utf-8"),
+    (SOURCE / "SafeUriOpen.cpp").read_text(encoding="utf-8"),
+)
 
 # Explicit, ordered probe. Dolphin is first because it is the Plasma 6 default
 # and the backend the old GIO allowlist never named; xdg-open is the generic
@@ -56,8 +58,7 @@ EXPECTED_ORDER = (
 def qml_function_body(name: str) -> str:
     """Return the balanced body of one QML function from PreviewWindow.qml."""
     start = WINDOW.index("function %s(" % name)
-    opening = WINDOW.index("{", start)
-    depth = 0
+    opening, depth = WINDOW.index("{", start), 0
     for index in range(opening, len(WINDOW)):
         depth += {"{": 1, "}": -1}.get(WINDOW[index], 0)
         if depth == 0:
@@ -72,18 +73,7 @@ def probe_order_from_cpp(source: str = BACKEND_CPP) -> list[str]:
     return re.findall(r'\{\s*QStringLiteral\("([^"]+)"\)', table)
 
 
-def require_each(case, container, needles):
-    """Assert every needle appears in ``container`` (one subTest row each)."""
-    for needle in needles:
-        with case.subTest(needle=needle):
-            case.assertIn(needle, container)
-
-
-def forbid_each(case, container, needles):
-    """Assert no needle appears in ``container`` (one subTest row each)."""
-    for needle in needles:
-        with case.subTest(needle=needle):
-            case.assertNotIn(needle, container)
+from tests.subtest_tables_support import forbid_each, require_each
 
 
 class OrderedProbeTests(unittest.TestCase):
@@ -153,9 +143,11 @@ class LaunchSafetyTests(unittest.TestCase):
 
     def test_success_is_reported_only_after_the_os_accepts_the_spawn(self):
         open_body = BACKEND_CPP[BACKEND_CPP.index("bool FileManagerBackend::open()"):]
-        started = open_body.index("const bool started = QProcess::startDetached")
-        failure = open_body.index("CANOPY_FILE_MANAGER_LAUNCH_FAILED")
-        success = open_body.index("CANOPY_FILE_MANAGER_LAUNCH_REQUESTED")
+        started, failure, success = (
+            open_body.index("const bool started = QProcess::startDetached"),
+            open_body.index("CANOPY_FILE_MANAGER_LAUNCH_FAILED"),
+            open_body.index("CANOPY_FILE_MANAGER_LAUNCH_REQUESTED"),
+        )
         self.assertLess(started, failure)
         self.assertLess(failure, success)
         self.assertIn("return false;", open_body[failure:success])
@@ -165,8 +157,10 @@ class LaunchSafetyTests(unittest.TestCase):
             "FileManagerBackend fileManagerBackend(enableSystemApps);",
             'QStringLiteral("canopyFileManagerBackend")',
         ))
-        declared = MAIN.index("FileManagerBackend fileManagerBackend(enableSystemApps);")
-        used = MAIN.index('QStringLiteral("canopyFileManagerBackend"), &fileManagerBackend')
+        declared, used = (
+            MAIN.index("FileManagerBackend fileManagerBackend(enableSystemApps);"),
+            MAIN.index('QStringLiteral("canopyFileManagerBackend"), &fileManagerBackend'),
+        )
         self.assertLess(declared, used)
         disabled = BACKEND_CPP[BACKEND_CPP.index("if (!m_enabled)"):]
         self.assertIn("CANOPY_FILE_MANAGER_DISABLED", disabled)

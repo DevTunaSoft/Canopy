@@ -123,13 +123,6 @@ class RecoveryPlan:
         return self.status in (CLEAN, DISCARD, REVERT, APPLY)
 
 
-def new_transaction(
-    transaction_id: object, before: object, after: object,
-) -> Transaction:
-    """Start a ``prepared`` reorder; the caller persists ``encode()`` atomically."""
-    return Transaction(transaction_id, "prepared", before, after)
-
-
 def with_phase(transaction: object, phase: object) -> Transaction:
     """Return an equivalent record at another lifecycle phase."""
     if not isinstance(transaction, Transaction):

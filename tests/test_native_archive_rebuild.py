@@ -27,9 +27,11 @@ LEGAL_PINS = {
     "SBOM.json": "9e0b0bcd6a4d47c2f9382787028f16ce13755d83aa4410ab2d7daea78f791d52",
 }
 BUILD = ROOT / "scratch" / "native_build_baseline" / "build"
-SHIPPED = BUILD / "dist" / ra.ARCHIVE_NAME
-SOURCE_SNAPSHOT = ROOT / "scratch" / "native_build_baseline" / "source_baseline.tar.gz"
-DEV_OUT = ROOT / "scratch" / "native_dev_artifact"
+SHIPPED, SOURCE_SNAPSHOT, DEV_OUT = (
+    BUILD / "dist" / ra.ARCHIVE_NAME,
+    ROOT / "scratch" / "native_build_baseline" / "source_baseline.tar.gz",
+    ROOT / "scratch" / "native_dev_artifact",
+)
 KPKG_SHA256 = "4ff33d0172a3dba30da2af12224e3d4692033b9e45d082fed0123d61deb27e17"
 EXECUTABLE_MEMBERS = frozenset({
     "contents/bin/canopy-classic-spike",
@@ -62,8 +64,7 @@ def _old_shaped_copy_with_modes(shipped: Path, destination: Path) -> Path:
             (stage / name).unlink(missing_ok=True)
         (stage / "SHA256SUMS").write_bytes(
             bc.make_sha256sums(stage, frozenset({"SHA256SUMS"})).encode("utf-8"))
-        entries = bc.collect_files(stage)
-        seen_dirs = set()
+        entries, seen_dirs = bc.collect_files(stage), set()
         for relative, _ in entries:
             parts = relative.split("/")
             for depth in range(1, len(parts)):
@@ -143,8 +144,10 @@ class ShippedArchiveTests(unittest.TestCase):
 
     def test_verify_only_fails_closed_on_drift_and_wrong_pin(self):
         with tempfile.TemporaryDirectory() as temporary:
-            old = _old_shaped_copy(SHIPPED, Path(temporary) / "old.tar.gz")
-            out = Path(temporary) / "out"
+            old, out = (
+                _old_shaped_copy(SHIPPED, Path(temporary) / "old.tar.gz"),
+                Path(temporary) / "out",
+            )
             _prepare_out(out)
             archive = ra.repack(ROOT, old, out)["archive"]
             self.assertEqual(ra.verify_only(archive, bc.sha256_file(archive))["verdict"], "PASS")

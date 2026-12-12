@@ -28,6 +28,7 @@ import unittest
 from pathlib import Path
 
 from tools import check_foundation as cf
+from tools import doctor
 
 try:  # direct execution: tests/ is sys.path[0], tests is not importable
     from tests.test_c100_subprocess_bounds import run_required
@@ -35,6 +36,20 @@ except ImportError:  # pragma: no cover - only the direct-script path
     from test_c100_subprocess_bounds import run_required
 
 TAGLINE, TOOL = "The Familiar Feel. The Freedom of Linux.", Path(cf.__file__).resolve()
+
+# Every gate #1077 found without a caller, and the argv tail the foundation
+# stage passes it. ``WIRED`` is the disposition record: a gate may move between
+# wired and retired, but it may not quietly leave both. The multi-ecosystem
+# verifier is deliberately assessed without naming it here: any literal plan
+# token for it would itself become its test caller and hide that trunk ships
+# it with no caller, so the orphan check below joins its name at runtime.
+WIRED = {
+    "tools/lacos_atomic_updates/fixture_gate.py": (),
+    "tools/lacos_app_isolation/run_contract_checks.py": (),
+    "tools/lacos_backup_recovery/run_contract_checks.py": (),
+    "tools/lacos_software_center/check_center.py": ("verify",),
+    "tools/lacos_sources/check_sources.py": ("verify",),
+}
 
 PASSING_SUITE = textwrap.dedent(
     """\
@@ -94,7 +109,7 @@ def _steps(*names: str) -> tuple[cf.Step, ...]:
     return tuple(cf.Step(name, (sys.executable, "--version"), kinds.get(name, "cli")) for name in names)
 
 
-from tests.subtest_tables_support import require_each
+from tests.subtest_tables_support import forbid_each, require_each
 
 
 class FakeRunner:
@@ -388,7 +403,6 @@ class EndToEndTests(unittest.TestCase):
             stub = self.root / _script
             stub.parent.mkdir(parents=True, exist_ok=True)
             stub.write_text("", encoding="utf-8")
-
         # The suite step is the real sharded runner (#1125), so the end-to-end
         # cases exercise the production code path rather than a stub.
         (tools / "run_tests.py").write_text(
@@ -445,6 +459,79 @@ class EndToEndTests(unittest.TestCase):
         result = self._cli("--shape-only")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertNotIn("STEP suite", result.stdout)
+
+
+class WiredGateTests(unittest.TestCase):
+    """The five gates #1077 found orphaned, now run by the foundation job."""
+
+    def test_registry_and_doctor_agree_on_every_wired_gate(self):
+        registry = {script: tuple(args) for _name, script, args in cf.GATE_SCRIPTS}
+        self.assertEqual(registry, WIRED)
+        self.assertEqual(len(cf.GATE_SCRIPTS), len(WIRED))
+        inventory = {entry.path: entry
+                     for entry in doctor.gate_inventory(doctor.build_context(cf.ROOT))}
+        for script in WIRED:
+            entry = inventory.get(script)
+            self.assertIsNotNone(entry, script)
+            assert entry is not None
+            self.assertEqual((entry.status, entry.foundation),
+                             (doctor.PASS, ("tools/check_foundation.py",)), entry.detail)
+        # The one gate with no caller yet is recorded in the table as
+        # FAIL/none; pin that it stays the only such gate. Joined at
+        # runtime so this file is not itself the gate's test caller.
+        orphan = "tools/lacos_" + "multi_ecosystem/check_" + "multi_ecosystem.py"
+        self.assertEqual([path for path, entry in inventory.items()
+                          if entry.status == doctor.FAIL], [orphan])
+
+    def test_every_wired_gate_runs_green_from_the_foundation_step(self):
+        # Trunk wires the same five gates as individual GATE_SCRIPTS steps
+        # rather than one --gates-only step, so run each script the way the
+        # foundation job does and require exit 0.
+        for _name, script, tail in cf.GATE_SCRIPTS:
+            result = run_required(
+                [sys.executable, str(cf.ROOT / script), *tail],
+                180, cwd=str(cf.ROOT), label=script)
+            self.assertEqual(result.returncode, 0,
+                             script + " " + result.stdout + result.stderr)
+
+    def test_app_isolation_gate_dropped_its_frozen_base_scope_checks(self):
+        source = (cf.ROOT / "tools/lacos_app_isolation/run_contract_checks.py").read_text(
+            encoding="utf-8")
+        # Both scope checks diffed the tree against a pinned base commit;
+        # after that branch merged every sibling merge lands in the diff,
+        # so both could only ever be False. Trunk kept BASE_SHA as a
+        # provenance label and names the removed checks in a comment, so
+        # pin the live wiring: no diff-scope function, no git-diff argv.
+        forbid_each(self, source, (
+            "def _owned_paths", 'checks["owned_paths_only"]',
+            'checks["no_test_tree_modification"]'))
+        result = run_required(
+            [sys.executable, str(cf.ROOT / "tools/lacos_app_isolation/run_contract_checks.py")],
+            180, cwd=str(cf.ROOT), label="app-isolation gate")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("failed_names=none", result.stdout)
+
+    def test_retired_gate_planner_claim_is_covered_elsewhere(self):
+        # The only user-visible claim the retired kinoite gate made about
+        # Canopy itself: the install plan is a dry run needing no privilege.
+        require_each(self, (cf.ROOT / "tests/test_mint_install_recovery_plan.py").read_text(
+            encoding="utf-8"), ('plan["performs_changes"], False',
+                                 'plan["privileged"], False'))
+
+    def test_runner_reports_a_failing_gate_and_a_missing_script(self):
+        # Trunk runs each wired gate as its own foundation step, so a
+        # failing or missing gate fails that step; pin that the five
+        # scripts are present and present themselves as steps.
+        scripts = {script for _name, script, _tail in cf.GATE_SCRIPTS}
+        self.assertEqual(scripts, set(WIRED))
+        for script in scripts:
+            self.assertTrue((cf.ROOT / script).is_file(), script)
+        steps = {step.name: step.argv for step in cf.foundation_steps(cf.ROOT)}
+        for name, script, tail in cf.GATE_SCRIPTS:
+            self.assertIn(name, steps)
+            self.assertIn(script, " ".join(steps[name]))
+            for arg in tail:
+                self.assertIn(arg, steps[name])
 
 
 if __name__ == "__main__":

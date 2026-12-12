@@ -8,10 +8,10 @@ of an approved state, not a cache to update until CI is green.
 
 | Kind | Where it lives | What it records and computes | A wrong value means |
 |---|---|---|---|
-| Projection | `BASE_VISUAL_PROJECTION_SHA256`, `tests/test_classic_status_a11y.py:45` | The five Classic QML panels with every `Accessible.*` line and the A11Y-ANNOUNCE block removed; `visual_projection()` line 90 sha256s the UTF-8 text. | A rendered byte moved, or a raw digest was pasted in. It is line based, so removing a continuation line of an `Accessible` binding also moves it. |
-| Rendered half | `RENDERED_VISUAL_SHA256`, `tests/test_nd041_native_settings_controls_wiring.py:29` | `SettingsPanel.qml` and `QuickControlsOverlay.qml` from the first `visible: opened` line to EOF; `rendered_visual_half()` line 52 sha256s that half. | Geometry, colour, font, label or order moved below the boundary, or the boundary line moved. Above it is state wiring only. |
-| Raw sha256 | `MERGED_SHA256`, `tests/test_native_display_response.py:26`; `MAIN_CPP_SHA256`, `tests/test_c100_dock_intent_wiring.py` | Whole-file bytes of 8 paths: four display modules, `main.cpp`, its test, a vectors JSON and the doc; `test_merged_display_modules_byte_identical_at_tip` line 209. The dock-intent table records one path, `main.cpp`, the same way. | Any byte changed, comments and whitespace included. It cannot tell visual from nonvisual. |
-| Git blob | `pinned`, `tests/test_classic_qt_source.py:59`; `MAIN_CPP_GIT_BLOB_SHA1`, `tests/test_c100_dock_intent_wiring.py` | SHA-1 of `HEAD:<path>` for 12 approved art and manifest paths; `committed_blob_sha1` line 91 reads `git show`, not the working tree. The dock-intent table pins `main.cpp` the same way. | The commit's bytes differ, by content or line endings. A working-tree digest is the wrong value. `DockTile.qml` and `manifest.json` also carry scalar git-blob pins in `tests/test_classic_dock_frozen.py`. |
+| Projection | `BASE_VISUAL_PROJECTION_SHA256`, `tests/test_classic_status_a11y.py:45` | The five Classic QML panels with every `Accessible.*` line and the A11Y-ANNOUNCE block removed; `visual_projection()` line 464 sha256s the UTF-8 text. | A rendered byte moved, or a raw digest was pasted in. It is line based, so removing a continuation line of an `Accessible` binding also moves it. |
+| Rendered half | `RENDERED_VISUAL_SHA256`, `tests/test_nd041_native_settings_controls_wiring.py:37` | `SettingsPanel.qml` and `QuickControlsOverlay.qml` from the first `visible: opened` line to EOF; `rendered_visual_half()` line 125 sha256s that half. | Geometry, colour, font, label or order moved below the boundary, or the boundary line moved. Above it is state wiring only. |
+| Raw sha256 | `MERGED_SHA256`, `tests/test_native_display_response.py:26`; `MAIN_CPP_SHA256`, `tests/test_c100_dock_intent_wiring.py` | Whole-file bytes of 8 paths: four display modules, `main.cpp`, its test, a vectors JSON and the doc; `test_merged_display_modules_byte_identical_at_tip` line 618. The dock-intent table records one path, `main.cpp`, the same way. | Any byte changed, comments and whitespace included. It cannot tell visual from nonvisual. |
+| Git blob | `pinned`, `tests/test_classic_qt_source.py:101`; `MAIN_CPP_GIT_BLOB_SHA1`, `tests/test_c100_dock_intent_wiring.py` | SHA-1 of `HEAD:<path>` for 12 approved art and manifest paths; `committed_blob_sha1s()` line 29 reads `git show`, not the working tree. The dock-intent table pins `main.cpp` the same way. | The commit's bytes differ, by content or line endings. A working-tree digest is the wrong value. `DockTile.qml` and `manifest.json` also carry scalar git-blob pins in `tests/test_classic_dock_frozen.py`. |
 | Protected asset | `PROTECTED_FILES`, `tools/protected_asset_guard.py:37` | SHA-256 plus exact byte count for 12 owner-approved files; `sha256_file()` line 117, `check()` line 128. | Approved artwork or theme bytes moved, or a substitute, symlink, missing or extra file appeared. The guard fails closed. |
 
 A whole-file digest belongs in a table keyed by the path it covers, so the
@@ -205,8 +205,8 @@ Two projections are pinned tonight, and they answer different questions.
 
 | Table | Function | Files | Includes | Excludes |
 |---|---|---|---|---|
-| `BASE_VISUAL_PROJECTION_SHA256`, `tests/test_classic_status_a11y.py:45` | `visual_projection()`, `:90` | `PreviewWindow.qml`, `LauncherOverlay.qml`, `QuickControlsOverlay.qml`, `SettingsPanel.qml`, `NotificationCenter.qml` | every line left after the two removals, CRLF normalised to LF | any line containing `Accessible.`, and every line between `// A11Y-ANNOUNCE-BEGIN` and `// A11Y-ANNOUNCE-END` |
-| `RENDERED_VISUAL_SHA256`, `tests/test_nd041_native_settings_controls_wiring.py:29` | `rendered_visual_half()`, `:52` | `SettingsPanel.qml`, `QuickControlsOverlay.qml` | from the first line whose `strip()` is `visible: opened` to EOF: geometry, colours, fonts, labels, component order | everything above that line: properties, functions, state bindings |
+| `BASE_VISUAL_PROJECTION_SHA256`, `tests/test_classic_status_a11y.py:45` | `visual_projection()`, `:464` | `PreviewWindow.qml`, `LauncherOverlay.qml`, `QuickControlsOverlay.qml`, `SettingsPanel.qml`, `NotificationCenter.qml` | every line left after the two removals, CRLF normalised to LF | any line containing `Accessible.`, and every line between `// A11Y-ANNOUNCE-BEGIN` and `// A11Y-ANNOUNCE-END` |
+| `RENDERED_VISUAL_SHA256`, `tests/test_nd041_native_settings_controls_wiring.py:37` | `rendered_visual_half()`, `:125` | `SettingsPanel.qml`, `QuickControlsOverlay.qml` | from the first line whose `strip()` is `visible: opened` to EOF: geometry, colours, fonts, labels, component order | everything above that line: properties, functions, state bindings |
 
 A rendered-half digest can stay unchanged while the projection moves, because
 the half starts at `visible: opened` and the projection does not. #1012 edited
@@ -291,6 +291,43 @@ Any value here, or `PIN_TIP_COMMIT`, moves only after the owner decides and the 
 
 ## Tools
 
+The refresh flow is three commands, in this order:
+
+```sh
+python tools/qa/pin_refresh.py check
+python tools/qa/pin_refresh.py explain prototype/classic/QuickControlsOverlay.qml
+python tools/qa/pin_refresh.py refresh --reason "what moved and why it is acceptable"
+python tools/qa/pin_refresh.py check          # expect 0
+```
+
+`check` names every stale pin with its recorded and computed digest and exits 1
+(2 when the audit cannot complete). It calls `pin_audit.audit()`, the same
+function `.github/workflows/pins.yml` runs, so it cannot disagree with CI about
+what is stale. `explain <file>` says which pin covers a file, which modules read
+that table, and what a change to the file means for each reader; it exits 1 when
+no pin covers the file.
+
+`refresh --reason "<sentence>"` moves exactly the stale entries of the three
+plain sha256 tables (`MERGED_SHA256`, `BASE_VISUAL_PROJECTION_SHA256`,
+`RENDERED_VISUAL_SHA256`), prints the pin-table diff and a suggested commit
+message, then re-reads the tables it wrote. It refuses an empty or
+whitespace-only reason, an unknown table, a pin whose file is missing, a
+recorded value that moved since `check`, an edit larger than the file it
+describes, and - this is the rule, enforced - a pinned source file that is
+dirty in the worktree. **A pin moves in its own commit**: commit the change
+first, then refresh, then commit only the pin table the tool touched. The tool
+refuses because the two commits are the record of what moved; squashing them
+destroys the only evidence a reviewer can check. It also never touches a
+matching pin, so a second `refresh` is a no-op.
+
+`refresh` and `explain` do not decide whether a change was approved. They make
+the recorded value equal the bytes on disk and cannot tell a changed file from a
+mistyped pin. The reviewer still needs the diff of the pinned file, a rendering
+or projection diff for a visual change, and the owner's recorded decision for
+approved art.
+
+The read-only audit stays available for a whole-tree view:
+
 ```
 python tools/qa/pin_audit.py report
 python tools/qa/pin_audit.py check
@@ -311,10 +348,11 @@ honest outcome and a precise list, not a resumable worktree.
 
 `report` prints every pin with its recorded and computed value plus a
 copy-paste replacement; it exits 0 even when stale. `check` exits 1 on stale
-and 2 when the audit cannot complete, so it is the CI form. On `07943b25` it
-reports 48 pins in 6 kinds, all MATCH; the sixth kind is the approved-art manifest.
+and 2 when the audit cannot complete, so it is the CI form. On the merged
+trunk tree it reports 50 pins in 6 kinds, all MATCH apart from the rostered
+gaps it names; the sixth kind is the approved-art manifest.
 
-```
+```sh
 python -m unittest tests.test_c100_pin_kind_contract
 ```
 
@@ -330,7 +368,9 @@ PIN_KIND_CONTRACT_FAILURE
   reason: this table pins sha256(visual_projection(text)); a raw-bytes hash or a different projection is the wrong kind here
 ```
 
-If either tool path is absent on your checkout, it has not reached your branch; run the owning test modules instead of hand-computing.
+If `tools/qa/pin_refresh.py` or `tools/qa/pin_audit.py` is absent on your
+checkout, it has not reached your branch; run the owning test modules instead
+of hand-computing.
 
 None of the commands above is the foundation verdict. After a pin refresh run
 `python tools/check_foundation.py`: it runs the shape checks and then the same

@@ -1,5 +1,4 @@
 """Inert host-owned callbacks only; no real Qt/OS event claims."""
-import math
 from pathlib import Path
 from threading import Thread
 import unittest

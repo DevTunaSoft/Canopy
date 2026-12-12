@@ -19,7 +19,6 @@ Every case uses a throwaway directory; no real user configuration is touched.
 """
 import hashlib
 import json
-import os
 import stat
 from pathlib import Path
 import tempfile

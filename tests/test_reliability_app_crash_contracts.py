@@ -5,7 +5,6 @@ Every signal in these tests travels through the existing
 signals or kills a process.
 """
 import ast
-import subprocess
 import sys
 import unittest
 from dataclasses import FrozenInstanceError

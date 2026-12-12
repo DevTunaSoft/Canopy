@@ -37,7 +37,6 @@ import gc
 import re
 import tracemalloc
 import unittest
-from pathlib import Path
 
 from canopy_features.notifications.notification_buffer import (
     MAX_AGE_SECONDS,

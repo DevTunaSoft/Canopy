@@ -11,7 +11,6 @@ test replays those exact vectors so no accepted decision can move silently.
 from pathlib import Path
 import ast
 import json
-import subprocess
 import sys
 import types
 import unittest

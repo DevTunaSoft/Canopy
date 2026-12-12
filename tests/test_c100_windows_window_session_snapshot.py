@@ -10,7 +10,6 @@ fail-closed input validation.
 
 from dataclasses import FrozenInstanceError, replace
 import json
-from pathlib import Path
 import unittest
 from types import MappingProxyType
 

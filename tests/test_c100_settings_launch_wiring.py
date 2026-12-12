@@ -102,7 +102,15 @@ PANEL_FUNCTIONS = (
 #: `SettingsPanel.qml` entry in tests/test_nd041_native_settings_controls_wiring.py,
 #: which hashes the same half from the other end.
 RENDERED_VISUAL_SHA256 = (
-    "13db6f0f08021e0de7c90f869fe48a667598490d7b9d77316afd805e3c57239f"
+    # Moved once for the theme-apply rebase: the panel carries the Appearance
+    # row's System/Light/Dark vocabulary and Theme tokens in place of literals.
+    # Old: 4ca07a759f29a151ef4ad7061d240832ef6936fa00f8b49005f1fd5df9624010
+    # Merged with trunk host-status rows, session sentences and the restored
+    # settableValues definition; digest recomputed from merged bytes by
+    # tools/qa/pin_merge_resolve.py and equals the nd041 entry.
+    # Old (trunk): 13db6f0f08021e0de7c90f869fe48a667598490d7b9d77316afd805e3c57239f
+    # Old (branch): b4990c524f8de56917c64acbdbe8e9c9513bb641152af5e21d533f4144e26ba1
+    "ea4d17accb710e2e0abc95a50f4838d42999662ee9c4454367f942dd3c09467a"
 )
 
 

@@ -53,10 +53,20 @@ RENDERED_VISUAL_SHA256 = {
     # Pin resolved from a merge conflict by tools/qa/pin_merge_resolve.py:
     # merge of trunk dbae33e4 into the refusal-truth branch: digest recomputed
     # from the merged bytes
+    # Pin conflict comments merged by tools/qa/pin_merge_resolve.py: union
+    # merge of trunk host-status rows and the branch theme helpers; digests
+    # recomputed from merged bytes
+    # Pin refreshed by tools/qa/pin_refresh.py: Theme apply rebased onto
+    # e4a3e273: SettingsPanel.qml gains the Appearance row and Theme tokens
+    # while keeping trunk's keyboard, row announcement and power row;
+    # Theme.qml adds the light/dark palettes and reduced-motion router
     # Pin refreshed by tools/qa/pin_refresh.py: #752's five Accessible.name
     # additions on SettingsPanel.qml and the union merge with trunk change the
     # two rendered-visual digests; no colour, geometry, font, elision or
     # component order moved
+    # Pin resolved from a merge conflict by tools/qa/pin_merge_resolve.py:
+    # union merge of trunk host-status rows and the branch theme helpers;
+    # digests recomputed from merged bytes
     "SettingsPanel.qml":
         # Merged 2026-12-09 (#752 rebased): five Accessible.name additions on
         # SettingsPanel.qml (subheading, row title, option button, unavailable
@@ -80,7 +90,9 @@ RENDERED_VISUAL_SHA256 = {
         # bounded volume detail, and the row title stays `Accessible.ignored`
         # because the row already announces its composed name. No colour,
         # geometry, font, object name or component order changed.
-        "13db6f0f08021e0de7c90f869fe48a667598490d7b9d77316afd805e3c57239f",
+        # Old pin (HEAD): b4990c524f8de56917c64acbdbe8e9c9513bb641152af5e21d533f4144e26ba1
+        # Old pin (origin/integration/canopy-plasma6-20261127): 13db6f0f08021e0de7c90f869fe48a667598490d7b9d77316afd805e3c57239f
+        "ea4d17accb710e2e0abc95a50f4838d42999662ee9c4454367f942dd3c09467a",
     # Pin refreshed by tools/qa/pin_refresh.py: dead-QML sweep removed four
     # unused ids and one write-only property; no colour, geometry, font,
     # elision or visible string moved

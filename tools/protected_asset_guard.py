@@ -86,8 +86,20 @@ PROTECTED_FILES: dict[str, tuple[str, int]] = {
         3767,
     ),
     "prototype/classic/Theme.qml": (
-        "f79ab1eb44c4ad953c03e17ac2f045dadadb289f89372aa118f7f19f3cffd866",
-        899,
+        # Moved by hand under docs/PIN_WORKFLOW.md for #876; pinned refresh
+        # refuses a protected_asset entry by design and prints the value, so
+        # the digest below is the value it printed, not one typed from memory.
+        # Old value (899 bytes, the single-palette Theme):
+        # f79ab1eb44c4ad953c03e17ac2f045dadadb289f89372aa118f7f19f3cffd866
+        # Old value (11367 bytes, the light/dark palettes and reduced-motion
+        # router, before the reserved-word rename):
+        # e2070e81a0156a1e3eed8a70e9f19b4590bddec72668dee1a86f252f8d5214d5
+        # The 11367 -> 11363 move is the QML cache compiler's reserved word:
+        # resolveReducedMotion(user, native) was renamed to (user, host) with
+        # the argument position and the call site unchanged. No token name,
+        # colour value, geometry or byte of text moved. 4 characters shorter.
+        "44e33eed8cfea216761df994c0fb6ecbeae6e2057606453d446d9eb120d70fc3",
+        11363,
     ),
 }
 

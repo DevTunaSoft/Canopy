@@ -290,6 +290,19 @@ BASE_VISUAL_PROJECTION_SHA256 = {
     # (LauncherOverlay, PreviewWindow, SettingsPanel, QuickControlsOverlay)
     # and main.cpp's machine-fact guards changed, so their pinned digests move
     # with them.
+    # Pin conflict comments merged by tools/qa/pin_merge_resolve.py: union
+    # merge of trunk host-status rows and the branch theme helpers; digests
+    # recomputed from merged bytes
+    # Pin refreshed by tools/qa/pin_refresh.py: Theme apply rebased onto
+    # e4a3e273: SettingsPanel.qml gains the Appearance row and Theme tokens
+    # while keeping trunk's keyboard, row announcement and power row;
+    # Theme.qml adds the light/dark palettes and reduced-motion router
+    # Pin refreshed by tools/qa/pin_refresh.py: theme-apply rebase: the
+    # guarded theme reload on open moves the SettingsPanel visual projection
+    # Pin refreshed by tools/qa/pin_refresh.py: SettingsPanel.qml regains the
+    # closing brace the c423eed8 trunk merge dropped from notifyThemeChanged;
+    # the projection is line based, so restoring a non-visual line moves it
+    # without any colour, token or geometry change
     # Pin refreshed by tools/qa/pin_refresh.py: the settings session row
     # states its three facts separately over merged bytes, so one visible line
     # becomes three; no colour, geometry, font or elision moved
@@ -298,6 +311,9 @@ BASE_VISUAL_PROJECTION_SHA256 = {
     # session probe reports the row unobserved when it read no session fact;
     # one visible line appears and one blank line goes, no colour, geometry,
     # font or elision moved
+    # Pin resolved from a merge conflict by tools/qa/pin_merge_resolve.py:
+    # union merge of trunk host-status rows and the branch theme helpers;
+    # digests recomputed from merged bytes
     "SettingsPanel.qml":
         # Same non-visual overlay-order change on the trunk; rendered half
         # identical (trunk pin 24a0a7478e452794fcf59e294005e2685a7dbf205de26b6aa1c0972c29509127).
@@ -337,7 +353,9 @@ BASE_VISUAL_PROJECTION_SHA256 = {
         # repeated "Read-only — " prefix and the sound row appends its bounded
         # volume detail. Rendered text only; geometry, colours, fonts and the
         # row delegate are unchanged.
-        "d5addf55b4078ac90079a1bac4d21b43e31630f6e141d92733cce06ef1cdabea",
+        # Old pin (HEAD): 9acef264deee2a95267c8718b5e77a6e3436c671aa74cb6920a8f5ac4f819957
+        # Old pin (origin/integration/canopy-plasma6-20261127): d5addf55b4078ac90079a1bac4d21b43e31630f6e141d92733cce06ef1cdabea
+        "b44c772847c8b1025c11da20186c5cafb6f81e0fffefdde7b935dc518f0c0abb",
     # Refreshed by the integrator for the model-driven centre: the panel now
     # draws the rows its model renders, so the caption, the two empty states
     # and the badge count come from the model rather than from an embedded JS
@@ -675,7 +693,10 @@ class ClassicStatusAccessibilityTests(unittest.TestCase):
 
     def test_negative_control_visual_text_change_fails(self):
         raw = self.sources["SettingsPanel.qml"]
-        hostile = raw.replace('color: "#31475e"', 'color: "#31475f"', 1)
+        # The panel is token-only after the theme work, so the probe moves a
+        # token reference instead of a literal that no longer exists.
+        hostile = raw.replace("color: focusTheme.messageText",
+                              "color: focusTheme.muted", 1)
         self.assertNotEqual(hostile, raw)
         self.assertNotEqual(
             hashlib.sha256(visual_projection(hostile).encode("utf-8")).hexdigest(),

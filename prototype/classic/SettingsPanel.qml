@@ -208,6 +208,69 @@ FocusScope {
         return []
     }
 
+    // The compiled host store owns reduced motion. Appearance is persisted by
+    // the Theme token owner through the same QSettings store until a host
+    // adapter exposes a durable theme key; a host that does expose one always
+    // wins, so this fallback never shadows a real store.
+    function controllerThemeAvailable() {
+        var adapter = preferencesController()
+        if (!adapter || typeof adapter.view !== "function")
+            return false
+        try {
+            var supplied = adapter.view("theme")
+            return supplied !== null && typeof supplied === "object"
+                    && supplied.available === true
+                    && allowedValues("theme").indexOf(supplied.value) >= 0
+        } catch (error) {
+            return false
+        }
+    }
+
+    function localThemeView() {
+        return {
+            key: "theme",
+            title: titleFor("theme"),
+            value: focusTheme.themePreference,
+            available: true,
+            disclosure: "Applied immediately; saved in the Classic preference store",
+            source: "theme_tokens"
+        }
+    }
+
+    function notifyThemeChanged(value) {
+        var targets = []
+        if (typeof canopyPreferencesStore !== "undefined"
+                && canopyPreferencesStore !== null)
+            targets.push(canopyPreferencesStore)
+        if (typeof canopySettingsPreferences !== "undefined"
+                && canopySettingsPreferences !== null)
+            targets.push(canopySettingsPreferences)
+        for (var i = 0; i < targets.length; ++i) {
+            try {
+                targets[i].preferenceChanged("theme", value)
+            } catch (error) {
+                // The durable value is already applied; a store without the
+                // notification signal simply updates on its next read.
+            }
+        }
+    }
+
+    // The choices a row may actually draw. The vocabulary above is the
+    // contract's value domain; whether a button can be set is the adapter's
+    // answer, and a row must not draw a control it can never enable. When no
+    // value is settable the row is a disclosed placeholder and renders its
+    // badge instead (the delegate already hides the badge only when it draws
+    // choices, so this is the one predicate that decides the row's shape).
+    function settableValues(key) {
+        var allowed = allowedValues(key)
+        var settable = []
+        for (var i = 0; i < allowed.length; ++i) {
+            if (canSet(key, allowed[i]))
+                settable.push(allowed[i])
+        }
+        return settable
+    }
+
     // ---- Read-only host status -------------------------------------------
     // The compiled shell registers the bounded host-status probe as
     // `canopyHostStatus`. It answers one read-only view() per domain and is
@@ -660,6 +723,8 @@ FocusScope {
             return fallbackView(key,
                 "Unavailable — the preferences store returned an unreadable row")
         }
+        if (key === "theme")
+            return localThemeView()
         return fallbackView(key)
     }
 
@@ -701,13 +766,25 @@ FocusScope {
         var view = viewFor(key)
         return allowed.length > 0 && allowed.indexOf(value) >= 0
                 && view.available === true
-                && preferencesController() !== null
-                && typeof preferencesController().setPreference === "function"
     }
 
     function setValue(key, value) {
         if (!canSet(key, value)) {
             selectionMessage = titleFor(key) + " — " + viewFor(key).disclosure
+            return false
+        }
+        if (key === "theme" && !controllerThemeAvailable()) {
+            var applied = focusTheme.applyThemePreference(value)
+            storeRevision = storeRevision + 1
+            if (applied && focusTheme.themePreference === value) {
+                selectionMessage = "Applied " + titleFor(key).toLowerCase()
+                        + "; theme updates immediately"
+                preferenceChanged(key, value)
+                notifyThemeChanged(value)
+                return true
+            }
+            selectionMessage = titleFor(key)
+                    + " — Unavailable — could not persist preference"
             return false
         }
         var accepted = false
@@ -784,6 +861,11 @@ FocusScope {
         if (opened)
             return
         selectionMessage = ""
+        // Re-read the durable theme on every open. The guard keeps the
+        // function runnable in the publish contract's node harness, which
+        // loads openPanel() outside a QML scene and has no Theme instance.
+        if (typeof focusTheme !== "undefined")
+            focusTheme.reloadPreferences()
         // Read first, then bump the revision: one bounded probe pass, no timer.
         refreshHostStatus()
         refreshStore()
@@ -1239,7 +1321,7 @@ FocusScope {
 
     Rectangle {
         anchors.fill: parent
-        color: "#690d1a2b"
+        color: focusTheme.modalScrim
         MouseArea {
             anchors.fill: parent
             onClicked: settingsPanel.closePanel()
@@ -1253,9 +1335,9 @@ FocusScope {
         width: Math.min(parent.width - 42, 540)
         height: Math.min(parent.height - 50, 468)
         radius: 22
-        color: "#f3f8fc"
+        color: focusTheme.panelSurface
         border.width: 1
-        border.color: "#b7d0dce8"
+        border.color: focusTheme.panelBorder
         clip: true
 
         Label {
@@ -1264,7 +1346,7 @@ FocusScope {
             anchors.topMargin: 14
             anchors.horizontalCenter: parent.horizontalCenter
             text: "Settings"
-            color: "#2b3e52"
+            color: focusTheme.headingText
             font.pixelSize: 19
             font.weight: Font.DemiBold
             Accessible.name: "Settings"
@@ -1276,7 +1358,7 @@ FocusScope {
             anchors.horizontalCenter: parent.horizontalCenter
             width: panel.width - 36
             text: "Preferences are saved locally; unavailable settings stay disabled"
-            color: "#69798b"
+            color: focusTheme.muted
             font.pixelSize: 11
             wrapMode: Text.WordWrap
             horizontalAlignment: Text.AlignHCenter
@@ -1313,9 +1395,9 @@ FocusScope {
                         width: rowsColumn.width
                         height: 40
                         radius: 12
-                        color: "#ffffff"
+                        color: focusTheme.rowSurface
                         border.width: 1
-                        border.color: "#d5e1ec"
+                        border.color: focusTheme.rowBorder
                         // Keyboard: the row itself is a tab stop, first in the
                         // reading order of its own contents, so Tab lands on the
                         // row before its disclosure and its control.
@@ -1339,7 +1421,7 @@ FocusScope {
                                     objectName: "canopySettingsTitle"
                                     Layout.fillWidth: true
                                     text: settingsPanel.viewFor(modelData).title
-                                    color: "#273345"
+                                    color: focusTheme.foreground
                                     font.pixelSize: 12
                                     font.weight: Font.DemiBold
                                     elide: Text.ElideRight
@@ -1352,7 +1434,7 @@ FocusScope {
                                     objectName: "canopySettingsDisclosure"
                                     Layout.fillWidth: true
                                     text: settingsPanel.viewFor(modelData).disclosure
-                                    color: "#69798b"
+                                    color: focusTheme.muted
                                     font.pixelSize: 10
                                     elide: Text.ElideRight
                                     // The disclosure is the row's second tab
@@ -1388,6 +1470,9 @@ FocusScope {
                                         case "unset": return "Default"
                                         case "full": return "Full"
                                         case "reduce": return "Reduce"
+                                        case "system": return "System"
+                                        case "light": return "Light"
+                                        case "dark": return "Dark"
                                         default: return modelData
                                         }
                                     }
@@ -1422,16 +1507,16 @@ FocusScope {
                                         color: optionButton.enabled
                                                && (optionButton.hovered
                                                    || optionButton.checked)
-                                               ? "#d7e7f7" : "#eef2f8"
+                                               ? focusTheme.controlHover : focusTheme.controlSurface
                                         border.width: optionButton.activeFocus ? 2 : 1
                                         border.color: optionButton.activeFocus
                                                       ? focusTheme.accent
-                                                      : "#b7d0dce8"
+                                                      : focusTheme.panelBorder
                                     }
                                     contentItem: Label {
                                         text: optionButton.text
                                         color: optionButton.enabled
-                                               ? "#273345" : "#69798b"
+                                               ? focusTheme.foreground : focusTheme.muted
                                         font.pixelSize: 10
                                         verticalAlignment: Text.AlignVCenter
                                         horizontalAlignment: Text.AlignHCenter
@@ -1454,13 +1539,13 @@ FocusScope {
                                 Accessible.description: disclosureLabel.text
                                 background: Rectangle {
                                     radius: 8
-                                    color: "#eef2f8"
+                                    color: focusTheme.controlSurface
                                     border.width: 1
-                                    border.color: "#b7d0dce8"
+                                    border.color: focusTheme.panelBorder
                                 }
                                 contentItem: Label {
                                     text: unavailableButton.text
-                                    color: "#69798b"
+                                    color: focusTheme.muted
                                     font.pixelSize: 10
                                     verticalAlignment: Text.AlignVCenter
                                     horizontalAlignment: Text.AlignHCenter
@@ -1500,7 +1585,7 @@ FocusScope {
             anchors.leftMargin: 20
             anchors.rightMargin: 20
             text: settingsPanel.selectionMessage
-            color: "#31475e"
+            color: focusTheme.messageText
             font.pixelSize: 10
             wrapMode: Text.WordWrap
             horizontalAlignment: Text.AlignHCenter
@@ -1513,6 +1598,10 @@ FocusScope {
             onTextChanged: {
                 if (text === "" || !a11yAnnounceReady)
                     return;
+                if (typeof canopyStatusAnnouncer === "undefined") {
+                    Accessible.announce(text, Accessible.Assertive);
+                    return;
+                }
                 if (canopyStatusAnnouncer.nativeAnnounceAvailable)
                     Accessible.announce(text, Accessible.Assertive);
                 else
@@ -1549,14 +1638,14 @@ FocusScope {
                 radius: 8
                 color: systemButton.enabled
                        && (systemButton.hovered || systemButton.activeFocus)
-                       ? "#d7e7f7" : "#eef2f8"
+                       ? focusTheme.controlHover : focusTheme.controlSurface
                 border.width: systemButton.activeFocus ? 2 : 1
                 border.color: systemButton.activeFocus ? focusTheme.accent
-                                                       : "#b7d0dce8"
+                                                       : focusTheme.panelBorder
             }
             contentItem: Label {
                 text: systemButton.text
-                color: systemButton.enabled ? "#273345" : "#69798b"
+                color: systemButton.enabled ? focusTheme.foreground : focusTheme.muted
                 font.pixelSize: 11
                 verticalAlignment: Text.AlignVCenter
                 horizontalAlignment: Text.AlignHCenter

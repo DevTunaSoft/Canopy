@@ -1,0 +1,9 @@
+# text/calendar registry, korganizer absent
+default: thunderbird_thunderbird.desktop
+id | Categories
+thunderbird_thunderbird.desktop | Application;Network;Email;
+libreoffice-writer.desktop | Office;WordProcessor;
+okularApplication_txt.desktop | Qt;KDE;Graphics;Viewer;
+org.kde.kate.desktop | Qt;KDE;Utility;TextEditor;Development;
+vim.desktop | Utility;TextEditor;
+thunderbird_thunderbird.desktop | Application;Network;Email;

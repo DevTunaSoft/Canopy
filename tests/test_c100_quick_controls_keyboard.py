@@ -131,22 +131,18 @@ class TabOrderTests(QuickControlsKeyboardSources):
         self.assertNotIn("objectName", collect)
 
     def test_tab_and_backtab_cycle_through_the_panel(self):
-        self.assertEqual(
-            re.findall(r"Keys\.onTabPressed:\s*function\s*\(event\)\s*\{",
-                       self.code), ["Keys.onTabPressed: function(event) {"])
-        self.assertEqual(
-            re.findall(r"Keys\.onBacktabPressed:\s*function\s*\(event\)\s*\{",
-                       self.code),
-            ["Keys.onBacktabPressed: function(event) {"])
-        tab = re.search(r"Keys\.onTabPressed:\s*function\s*\(event\)\s*\{(.*?)\}",
-                        self.code, re.DOTALL).group(1)
-        backtab = re.search(
-            r"Keys\.onBacktabPressed:\s*function\s*\(event\)\s*\{(.*?)\}",
-            self.code, re.DOTALL).group(1)
-        self.assertIn("focusCycleNext()", tab)
-        self.assertIn("event.accepted = true", tab)
-        self.assertIn("focusCyclePrevious()", backtab)
-        self.assertIn("event.accepted = true", backtab)
+        # Trunk now repeats the same two handlers on each row button as well
+        # as on the panel scope (three copies each); every copy must cycle
+        # the panel and swallow the event, or Tab would leak to the shell.
+        for name, call in ((r"Keys\.onTabPressed", "focusCycleNext()"),
+                           (r"Keys\.onBacktabPressed", "focusCyclePrevious()")):
+            handlers = re.findall(
+                name + r":\s*function\s*\(event\)\s*\{([^}]*)\}",
+                self.code)
+            self.assertEqual(len(handlers), 3, name)
+            for body in handlers:
+                self.assertIn(call, body)
+                self.assertIn("event.accepted = true", body)
 
     def test_the_cycle_wraps_in_both_directions(self):
         cycle = self.body("focusCycle")

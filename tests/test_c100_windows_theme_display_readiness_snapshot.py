@@ -1,34 +1,21 @@
 """Tests for the bounded, immutable theme/portal/display readiness snapshot."""
 
-import ast
 from dataclasses import FrozenInstanceError
 import json
-from pathlib import Path
 import unittest
-from types import MappingProxyType
 
 from canopy_features.reliability import screen_topology_change as topology
 from canopy_features.reliability import theme_transition_rollback as theme
 from canopy_features.reliability.theme_transition_rollback import Snapshot
 from canopy_features.windows import wayland_portal_capabilities as portal
+from tests.snapshot_support import encode as _encode, plain as _plain
+from tools.qa.import_surface import assert_no_forbidden_imports
+from tools.qa.snapshot_views import assert_fresh_read_only_view, assert_key_order
 
 
 def _m():
     from canopy_features.windows import theme_display_readiness_snapshot as module
     return module
-
-
-def _plain(value):
-    if isinstance(value, MappingProxyType):
-        return {key: _plain(item) for key, item in value.items()}
-    if isinstance(value, tuple):
-        return tuple(_plain(item) for item in value)
-    return value
-
-
-def _encode(record):
-    return json.dumps(_plain(record.to_dict()), sort_keys=True,
-                      separators=(",", ":")).encode("utf-8")
 
 
 def _theme():
@@ -75,32 +62,22 @@ class ThemeDisplayReadinessSnapshotTests(unittest.TestCase):
                 setattr(target, field, "mutated")
 
     def test_to_dict_is_fresh_read_only_view(self):
-        record = _compose_clean()
-        view = record.to_dict()
-        again = record.to_dict()
-        self.assertIsInstance(view, MappingProxyType)
-        self.assertIsNot(view, again)
-        for key in ("theme", "portal", "display"):
-            self.assertIsNot(view[key], again[key])
-        with self.assertRaises(TypeError):
-            view["status"] = "tampered"
-        with self.assertRaises(TypeError):
-            view["portal"]["usable"] = ()
+        assert_fresh_read_only_view(
+            self, _compose_clean(), ("theme", "portal", "display"),
+            ("portal", "usable", ()))
 
     def test_to_dict_key_order_is_fixed(self):
         view = _compose_clean().to_dict()
-        self.assertEqual(tuple(view), (
-            "schema", "status", "acceptance", "observation",
-            "theme", "portal", "display"))
-        self.assertEqual(tuple(view["theme"]), (
-            "state", "active", "candidate", "single_owner",
-            "live_resource_count", "abandoned"))
-        self.assertEqual(tuple(view["portal"]), (
-            "session_type", "wayland", "window_enumeration", "usable",
-            "denied", "missing", "unknown_permission"))
-        self.assertEqual(tuple(view["display"]), (
-            "sequence", "monitor_count", "connectors", "action_kinds",
-            "suspended"))
+        assert_key_order(self, view, (
+            (None, ("schema", "status", "acceptance", "observation",
+                    "theme", "portal", "display")),
+            ("theme", ("state", "active", "candidate", "single_owner",
+                       "live_resource_count", "abandoned")),
+            ("portal", ("session_type", "wayland", "window_enumeration",
+                        "usable", "denied", "missing", "unknown_permission")),
+            ("display", ("sequence", "monitor_count", "connectors",
+                         "action_kinds", "suspended")),
+        ))
 
     def test_deterministic_bytes_for_equal_inputs(self):
         self.assertEqual(_encode(_compose_clean()), _encode(_compose_clean()))
@@ -203,18 +180,7 @@ class ThemeDisplayReadinessSnapshotTests(unittest.TestCase):
             _m().compose(_theme(), _portal(), object())
 
     def test_purity_ast(self):
-        source = Path(_m().__file__).read_text(encoding="utf-8")
-        imports = set()
-        for node in ast.walk(ast.parse(source)):
-            if isinstance(node, ast.Import):
-                imports.update(alias.name.split(".")[0]
-                               for alias in node.names)
-            elif isinstance(node, ast.ImportFrom) and node.module:
-                imports.add(node.module.split(".")[0])
-        forbidden = {"os", "sys", "socket", "subprocess", "threading",
-                     "time", "datetime", "random", "asyncio", "PySide6",
-                     "PyQt6"}
-        self.assertFalse(imports & forbidden)
+        assert_no_forbidden_imports(self, _m())
 
 
 if __name__ == "__main__":

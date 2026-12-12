@@ -24,7 +24,10 @@
 #   --window-timeout SECONDS wait for a real window (default 45)
 #
 # Verify a capture (no guest, no VM, no SSH):
-#   --verify                 re-hash every screenshot named in the manifest
+#   --verify                 re-hash every screenshot named in the manifest,
+#                            and compare the manifest's capture_script_sha256
+#                            with this script; a manifest from another harness
+#                            (or one with no digest at all) fails by name
 #   --manifest PATH          manifest to verify (default: OUT_DIR/manifest.json)
 #
 # Check the harness itself (no guest, no VM, no SSH):
@@ -599,6 +602,15 @@ is_uint() {
     case "$1" in ''|*[!0-9]*) return 1 ;; *) return 0 ;; esac
 }
 
+# True for exactly 64 lowercase hex digits: the only shape a sha256 can have.
+# A recorded digest that fails this was never computed from any file, so it is
+# reported as a different event from one that is well formed and disagrees.
+is_sha256() {
+    [ "${#1}" -eq 64 ] || return 1
+    case "$1" in *[!0-9a-f]*) return 1 ;; esac
+    return 0
+}
+
 # Derives an absolute click target from measured MENU_BUTTON lines. On success
 # it sets CLICK_X/CLICK_Y/CLICK_SOURCE; on failure it sets DERIVE_REASON to a
 # machine-readable name and returns 1. It never falls back to an offset.
@@ -675,22 +687,27 @@ measure_menu_required() { # state button
 sha256_file() {
     local f=$1 out
     if command -v sha256sum >/dev/null 2>&1; then
-        out=$(sha256sum "$f" | awk '{print $1}') || return 1
+        out=$(sha256sum "$f") || return 1
     elif command -v shasum >/dev/null 2>&1; then
-        out=$(shasum -a 256 "$f" | awk '{print $1}') || return 1
+        out=$(shasum -a 256 "$f") || return 1
     else
         return 1
     fi
     # GNU coreutils escapes a path containing a backslash by prefixing the
-    # whole output line with one; strip it or a native C:\ path never hashes.
+    # whole output line with one; first field only (pure bash, no awk spawn).
     out=${out#\\}
+    out=${out%%[[:space:]]*}
     [ "${#out}" -eq 64 ] || return 1
     case "$out" in *[!0-9a-f]*) return 1 ;; esac
     printf '%s' "$out"
 }
 
 file_bytes() {
-    wc -c < "$1" | tr -d '[:space:]'
+    local n
+    n=$(wc -c < "$1") || return 1
+    while [[ $n == [[:space:]]* ]]; do n=${n#[[:space:]]}; done
+    while [[ $n == *[[:space:]] ]]; do n=${n%[[:space:]]}; done
+    printf '%s' "$n"
 }
 
 # Reads width and height from a PNG's IHDR in one read. Fails closed on
@@ -698,7 +715,8 @@ file_bytes() {
 png_dimensions() {
     local f=$1 hdr whex hhex w h
     [ -f "$f" ] && [ -r "$f" ] || return 1
-    hdr=$(od -An -tx1 -N24 "$f" 2>/dev/null | tr -d ' \n') || return 1
+    hdr=$(od -An -tx1 -N24 "$f" 2>/dev/null) || return 1
+    hdr=${hdr//[[:space:]]/}
     [ "${#hdr}" -ge 48 ] || return 1
     [ "${hdr:0:16}" = "89504e470d0a1a0a" ] || return 1
     [ "${hdr:24:8}" = "49484452" ] || return 1
@@ -752,13 +770,44 @@ vfail() {
     printf '%s: verify: FAIL %s\n' "$PROG" "$*" >&2
 }
 
-# Re-hash every screenshot the manifest names. Never reaches the guest, SSH or
-# VBoxManage. Every rejection names its reason so a caller can tell a missing
-# file from an edited image.
+# The manifest records the digest of the script that wrote it (runbook step 45).
+# Reading that value back and printing it proved nothing: a manifest claiming
+# `"capture_script_sha256": "deadbeef"` still exited 0, so "repeat after any
+# change" had no gate behind it. Compare it with the script running now, and
+# name the event in the vocabulary the pin audit uses (match, stale, missing),
+# where every outcome other than a match fails closed:
+#   missing   no digest recorded: a capture older than the field, or hand built
+#   mismatch  a value that is not a sha256, so it was never computed from a file
+#   stale     a well-formed digest of a different harness: repeat the capture
+# The digest is over this checkout's bytes, the same convention the screenshots
+# use. A capture carried between hosts that disagree about line endings reads as
+# stale, which repeats the capture rather than passing quietly.
+verify_capture_script_digest() {
+    local manifest=$1 recorded actual script
+    script=$0
+    recorded=$(sed -n 's/^  "capture_script_sha256": "\([^"]*\)".*/\1/p' "$manifest" | head -1)
+    actual=$(sha256_file "$script" 2>/dev/null) || actual=""
+    if [ -z "$recorded" ]; then
+        vfail "reason=capture_script_digest_missing script=$script expected_sha256=absent actual_sha256=${actual:-unreadable}"
+    elif ! is_sha256 "$recorded"; then
+        vfail "reason=capture_script_digest_mismatch script=$script expected_sha256=$recorded actual_sha256=${actual:-unreadable}"
+    elif [ -z "$actual" ]; then
+        vfail "reason=capture_script_unreadable script=$script expected_sha256=$recorded"
+    elif [ "$recorded" != "$actual" ]; then
+        vfail "reason=capture_script_digest_stale script=$script expected_sha256=$recorded actual_sha256=$actual action=repeat_the_capture"
+    else
+        printf '%s: verify: capture script digest matches capture_script_sha256=%s\n' \
+            "$PROG" "$recorded"
+    fi
+}
+
+# Re-hash every screenshot the manifest names, and compare the harness digest it
+# records. Never reaches the guest, SSH or VBoxManage. Every rejection names its
+# reason so a caller can tell a missing file from an edited image.
 verify_manifest() {
     local manifest=$1 base line name shot sha bytes width height file
     local actual_bytes actual_sha dims actual_w actual_h expected_count count=0
-    local hv cs
+    local hv
     VERIFY_FAILURES=0
 
     base=$(dirname "$manifest")
@@ -776,15 +825,12 @@ verify_manifest() {
     fi
 
     hv=$(sed -n 's/^  "harness_version": "\([^"]*\)".*/\1/p' "$manifest" | head -1)
-    cs=$(sed -n 's/^  "capture_script_sha256": "\([^"]*\)".*/\1/p' "$manifest" | head -1)
     if [ -n "$hv" ]; then
         printf '%s: verify: manifest harness_version=%s\n' "$PROG" "$hv"
     else
         printf '%s: verify: manifest has no harness_version (older capture)\n' "$PROG" >&2
     fi
-    if [ -n "$cs" ]; then
-        printf '%s: verify: manifest capture_script_sha256=%s\n' "$PROG" "$cs"
-    fi
+    verify_capture_script_digest "$manifest"
 
     expected_count=$(sed -n 's/^  "state_count": \([0-9][0-9]*\),*$/\1/p' "$manifest" | head -1)
 
@@ -1065,6 +1111,15 @@ release_build_lock() {
     BUILD_LOCK_HELD=0
 }
 
+# Two digests in this manifest are checked and two are not, and the difference
+# is stated here instead of being inferred from the field names:
+#   screenshot_sha256      checked: --verify re-hashes every named file
+#   capture_script_sha256  checked: --verify compares it with this script
+#   build.binary_sha256    informational: the binary is on the guest and no
+#                          host-side copy exists to hash; acceptance_bundle.py
+#                          cross-checks it against the startup log's value
+#   build.git_sha          informational: the checkout is on the guest; the
+#                          bundle compares it with --build-sha when supplied
 write_manifest() { # exit_code
     local rc=$1 complete=false body="" entry shot state_count
     [ "$rc" -eq 0 ] && [ "${#STATE_JSON[@]}" -eq "${#STATES[@]}" ] && complete=true

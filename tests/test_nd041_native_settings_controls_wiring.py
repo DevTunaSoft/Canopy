@@ -17,20 +17,102 @@ from pathlib import Path
 from canopy_features.accessibility import reduced_motion_contract
 from canopy_features.settings.persisted_preferences import KEYS
 from canopy_features.system.quick_controls_state import DISCLOSURES, STATUS_LABELS
+from tests.qml_source_support import code_without_comment_lines, function_block, normalized
 
 ROOT = Path(__file__).resolve().parents[1]
 CLASSIC = ROOT / "prototype" / "classic"
 SETTINGS = CLASSIC / "SettingsPanel.qml"
 OVERLAY = CLASSIC / "QuickControlsOverlay.qml"
 
-# SHA-256 of every byte from the first `visible: opened` line to EOF at the
-# exact base tip 7535c0e9bc030d8fdf500967e56e385530bede96. All geometry,
-# colours, fonts, object names, labels and component order live in this half.
+# SHA-256 of every byte from the first `visible: opened` line to EOF for the
+# owned QML blobs at PR head 395cced2c2be3bf91e7b9f113754d26638b43287
+# (unchanged by the remediation commit). The only byte delta from the base
+# pins (38f1cf15… / 257e00bb…) is `Accessible.*` name/description lines added
+# below the boundary by the owned a11y change; no geometry, colour, font,
+# object name, label or component-order line changed. The complementary
+# rendered-input projection (all `Accessible.*` lines removed) stays byte
+# frozen and is pinned by tests/test_classic_status_a11y.py and by
+# scratch/native_a11y_qml/verify_owned_a11y_qml.py. Test-only sync; no
+# visual source was edited here.
 RENDERED_VISUAL_SHA256 = {
+    # Pin refreshed for the power vocabulary: the no-options badge now reads
+    # rowBadgeFor(modelData), so a Row that carries a real host observation
+    # says "Read-only" instead of "Unavailable". Geometry, colours, fonts and
+    # component order are unchanged.
+    # Old pin: adde7e81b3ef5f5ed5a49836c840a4ea9e2bce3699aea20c886a1e3e0b55b6c7
+    # Pin conflict comments merged by tools/qa/pin_merge_resolve.py: merge of
+    # trunk dbae33e4 into the refusal-truth branch: digest recomputed from the
+    # merged bytes
+    # Pin refreshed by tools/qa/pin_refresh.py: Refusal sentences in the
+    # pinned QML panels and main.cpp now derive from the launcher's own
+    # Refusal answer; only user-visible failure text and its comments changed,
+    # no geometry, colour or layout.
+    # Refreshed for the row-shape fix: see tests/test_classic_status_a11y.py;
+    # the rendered half's one delta is the Appearance row's choices replaced by
+    # its badge and the choice announcement naming its own row.
+    # Pin resolved from a merge conflict by tools/qa/pin_merge_resolve.py:
+    # merge of trunk dbae33e4 into the refusal-truth branch: digest recomputed
+    # from the merged bytes
+    # Pin refreshed by tools/qa/pin_refresh.py: #752's five Accessible.name
+    # additions on SettingsPanel.qml and the union merge with trunk change the
+    # two rendered-visual digests; no colour, geometry, font, elision or
+    # component order moved
     "SettingsPanel.qml":
-        "adde7e81b3ef5f5ed5a49836c840a4ea9e2bce3699aea20c886a1e3e0b55b6c7",
+        # Merged 2026-12-09 (#752 rebased): five Accessible.name additions on
+        # SettingsPanel.qml (subheading, row title, option button, unavailable
+        # button, Open system Settings button). No colour, geometry, font,
+        # elision or component order moved.
+        # Old pin (HEAD, pre-merge): e5520ba7705c453014148cc98d36f3a71e725f65f68150b644adca6d2dc2c1c5
+        # Merged with the post-#1114 trunk: the no-options badge now reads
+        # rowBadgeFor(modelData) through rowBadgeText(), so a Row that carries a
+        # real host observation says "Read-only" instead of "Unavailable" and
+        # the visible word cannot drift from the announced one. Geometry,
+        # colours, fonts and component order are unchanged.
+        # Old pin (branch, power vocabulary):
+        # 220c1ffd0d0da28b3a1720c02e19ebbfd898bb2cb75a2ef048843c0efc83cad8
+        # Old pin (trunk, keyboard/focus-ring half):
+        # 213f35d2638fe52b03baaa435c5f1f78cbf069af4f12378e5011aaa6a2e8607b
+        # Old pin (HEAD): b82c5e666d03ab33a5a9992d0ee067a20879187d2b3fc34fbdf36deeb1519555
+        # Old pin (origin/integration/canopy-plasma6-20261127): fdaca09c3ed3422363edf1ad86ac89481338ab3c92fc42e3dd048095f3fcd795
+        # Pin refreshed for the cross-panel sentence reconciliation (#1044)
+        # merged with #752's secondary-label names: the settings row's status
+        # line no longer repeats the badge word, the sound row carries its
+        # bounded volume detail, and the row title stays `Accessible.ignored`
+        # because the row already announces its composed name. No colour,
+        # geometry, font, object name or component order changed.
+        "13db6f0f08021e0de7c90f869fe48a667598490d7b9d77316afd805e3c57239f",
+    # Pin refreshed by tools/qa/pin_refresh.py: dead-QML sweep removed four
+    # unused ids and one write-only property; no colour, geometry, font,
+    # elision or visible string moved
+    # Old pin (HEAD, pre-merge): 19349a4fdd952bc9a83d24ea644e5ea84dbd512ad9f2be1f76074c67dddcda0c
+    # Pin refreshed by tools/qa/pin_refresh.py: #752's five Accessible.name
+    # additions on SettingsPanel.qml and the union merge with trunk change the
+    # two rendered-visual digests; no colour, geometry, font, elision or
+    # component order moved
+    # Pin refreshed by tools/qa/pin_refresh.py: QuickControlsOverlay.qml: #752
+    # removes the duplicate Accessible.name/description on the per-domain
+    # title and host-status labels; no colour, geometry, font, elision or
+    # visible string moved
+    # Pin refreshed by tools/qa/pin_refresh.py: QuickControlsOverlay.qml: #752
+    # removes the duplicate Accessible.name/description on the per-domain
+    # title, host-status and button content labels; no colour, geometry, font,
+    # elision or visible string moved
+    # Pin refreshed by tools/qa/pin_refresh.py: two QML overlays changed to
+    # trap Tab and Shift+Tab; the pins record their bytes
+    # Pin refreshed by tools/qa/pin_refresh.py: capability-token work and
+    # opener handback moved guarded regions of QuickControlsOverlay.qml and
+    # main.cpp while their behaviour contracts were re-proven by parity and
+    # structure tests
+    # Pin refreshed by tools/qa/pin_refresh.py: capability-token work and
+    # opener handback moved guarded regions of QuickControlsOverlay.qml and
+    # main.cpp while their behaviour contracts were re-proven by parity and
+    # structure tests
     "QuickControlsOverlay.qml":
-        "ad2a2189129e045cce71f8513da6f2f31540f1b6d8de8ab6412faac7a10aa69a",
+        # Same reconciliation, quick-controls half, merged with #752's
+        # removal of the duplicate per-domain names: the row's status line
+        # names the missing observation and the composed accessible name is
+        # joined with the em dash. Rendered text only.
+        "d904a942b24d7926b369e07ad309557a92592225b991ccacfe180ad7abe0058e",
 }
 
 FORBIDDEN = (
@@ -40,35 +122,12 @@ FORBIDDEN = (
 )
 
 
-def code_only(source: str) -> str:
-    return "\n".join(line for line in normalized(source).split("\n")
-                     if not line.lstrip().startswith("//"))
-
-
-def normalized(source: str) -> str:
-    return source.replace("\r\n", "\n")
-
-
 def rendered_visual_half(source: str) -> str:
     lines = normalized(source).split("\n")
     for index, line in enumerate(lines):
         if line.strip() == "visible: opened":
             return "\n".join(lines[index:])
     raise AssertionError("no rendered visual boundary")
-
-
-def function_block(source: str, name: str) -> str:
-    lines = normalized(source).split("\n")
-    starts = [i for i, line in enumerate(lines)
-              if line.strip().startswith("function " + name + "(")]
-    if len(starts) != 1:
-        raise AssertionError("%s found %d times" % (name, len(starts)))
-    depth = 0
-    for index in range(starts[0], len(lines)):
-        depth += lines[index].count("{") - lines[index].count("}")
-        if depth == 0 and index > starts[0]:
-            return "\n".join(lines[starts[0]:index + 1])
-    raise AssertionError("unbalanced function " + name)
 
 
 class RenderedVisualLockTests(unittest.TestCase):
@@ -140,7 +199,7 @@ class SettingsWiringTests(unittest.TestCase):
     def test_no_polling_transport_or_privileged_write(self):
         for forbidden in FORBIDDEN:
             with self.subTest(forbidden=forbidden):
-                self.assertNotIn(forbidden, code_only(self.qml))
+                self.assertNotIn(forbidden, code_without_comment_lines(self.qml))
 
 
 class QuickControlsWiringTests(unittest.TestCase):
@@ -196,7 +255,7 @@ class QuickControlsWiringTests(unittest.TestCase):
     def test_no_polling_transport_or_privileged_action_change(self):
         for forbidden in FORBIDDEN:
             with self.subTest(forbidden=forbidden):
-                self.assertNotIn(forbidden, code_only(self.qml))
+                self.assertNotIn(forbidden, code_without_comment_lines(self.qml))
         actions = function_block(self.qml, "actionFor")
         for action in ("toggle_wifi", "toggle_mute", "suspend", "lock"):
             self.assertIn('return "%s"' % action, actions)

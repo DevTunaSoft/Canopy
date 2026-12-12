@@ -342,8 +342,11 @@ MAIN_CPP_SHA256 = {
     # (launcher lifecycle in main.cpp) with branch size-gate refusal split;
     # main.cpp pins recomputed for merged bytes, no accept/refuse change
     # beyond split messages.
+    # Pin refreshed by tools/qa/pin_refresh.py: main.cpp registers
+    # PreferencesStoreAdapter as canopyPreferencesStore (carry of PR 984 onto
+    # trunk): recompute merged main.cpp digests
     "prototype/classic/main.cpp":
-        "5036e33c53de3279cdc6861ec43427881be6d5d54273c7bdf6397976502cce50",
+        "c171418d7b4ee67b73d3016cdbdcf26c7958563e94c77b5f49ed917e14a95868",
 }
 MAIN_CPP_GIT_BLOB_SHA1 = {
     # Pin refreshed by tools/qa/pin_refresh.py: the integration head rewrote
@@ -460,7 +463,10 @@ MAIN_CPP_GIT_BLOB_SHA1 = {
     # (launcher lifecycle in main.cpp) with branch size-gate refusal split;
     # main.cpp pins recomputed for merged bytes, no accept/refuse change
     # beyond split messages.
-    "prototype/classic/main.cpp": "536f794ad167de75612608549eee5f32173e148a",
+    # Pin refreshed by tools/qa/pin_refresh.py: main.cpp registers
+    # PreferencesStoreAdapter as canopyPreferencesStore (carry of PR 984 onto
+    # trunk): recompute merged main.cpp digests
+    "prototype/classic/main.cpp": "b31fcea9f375ffc45b10daf67d749d7d03979ee9",
 }
 
 

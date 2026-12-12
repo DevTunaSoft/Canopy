@@ -31,10 +31,12 @@ import unittest
 try:  # direct execution: tests/ is sys.path[0], tests is not importable
     from tests.qt_toolchain_support import qt_toolchain as _toolchain
     from tests.qt_toolchain_support import toolchain_env as _tool_env
+    from tests.subtest_tables_support import assert_one_rows, assert_rows
     from tests.test_c100_subprocess_bounds import run_required
 except ImportError:  # pragma: no cover - only the direct-script path
     from qt_toolchain_support import qt_toolchain as _toolchain
     from qt_toolchain_support import toolchain_env as _tool_env
+    from subtest_tables_support import assert_one_rows, assert_rows
     from test_c100_subprocess_bounds import run_required
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -128,9 +130,7 @@ def bridge_class_source() -> str:
     the ``openControls`` invocation -- is the host's committed source.
     """
     text = MAIN_CPP.read_text(encoding="utf-8").replace("\r\n", "\n")
-    start = text.index(BRIDGE_HEADER)
-    end = text.index(BRIDGE_TAIL, start) + len(BRIDGE_TAIL)
-    block = text[start:end]
+    start = text.index(BRIDGE_HEADER); block = text[start:text.index(BRIDGE_TAIL, start) + len(BRIDGE_TAIL)]
     if "    Q_OBJECT\n" not in block:
         raise AssertionError("QuickControlsBridge no longer declares Q_OBJECT")
     return block.replace("    Q_OBJECT\n", "", 1)
@@ -146,14 +146,9 @@ def compiled_probe(folder: Path):
     if toolchain is None:
         raise unittest.SkipTest("Qt 6 C++ toolchain not available")
     gpp, includes, libs = toolchain
-    source = folder / "qc_bridge_probe.cpp"
-    binary = folder / "qc_bridge_probe.exe"
+    source, binary = folder / "qc_bridge_probe.cpp", folder / "qc_bridge_probe.exe"
     source.write_text(probe_source(), encoding="utf-8")
-    include_args = ["-I" + includes]
-    for module in ("QtCore", "QtGui", "QtQml", "QtQuick", "QtTest"):
-        module_dir = Path(includes) / module
-        if module_dir.is_dir():
-            include_args.append("-I" + str(module_dir))
+    include_args = ["-I" + includes] + ["-I" + str(Path(includes) / m) for m in ("QtCore", "QtGui", "QtQml", "QtQuick", "QtTest") if (Path(includes) / m).is_dir()]
     command = [
         gpp, "-std=c++17", "-fPIC", *include_args, str(source),
         "-L" + libs, "-lQt6Quick", "-lQt6Qml", "-lQt6Test", "-lQt6Gui",
@@ -170,12 +165,7 @@ def compiled_probe(folder: Path):
 
 
 def parse_scalars(output: str):
-    values = {}
-    for line in output.splitlines():
-        key, _, value = line.partition(" ")
-        if key and value:
-            values[key] = value
-    return values
+    return {k: v for line in output.splitlines() if (k := line.partition(" ")[0]) and (v := line.partition(" ")[2])}
 
 
 class AffordanceSourceContractTests(unittest.TestCase):
@@ -188,24 +178,22 @@ class AffordanceSourceContractTests(unittest.TestCase):
         cls.bridge = bridge_class_source()
 
     def test_the_click_path_reaches_the_bridge_in_committed_source(self):
-        with self.subTest(check="extracted"):
-            self.assertIn("Q_INVOKABLE bool open()", self.bridge)
-            self.assertIn('QMetaObject::invokeMethod(m_overlay, "openControls"', self.bridge)
-            self.assertIn("void attach(QQuickItem *overlay)", self.bridge)
-        with self.subTest(check="registered"):
-            self.assertIn('QStringLiteral("canopyQuickControls")', self.main_cpp)
-            attach = self.main_cpp.index("quickControlsBridge.attach(quickControlsOverlay);")
-            create = self.main_cpp.index("quickControlsOverlay = qobject_cast<QQuickItem *>(")
-            self.assertGreater(attach, create)
-        with self.subTest(check="click"):
-            affordance = self.main_qml[self.main_qml.index("id: quickControlsAffordance"):]
-            affordance = affordance[:affordance.index("\n    }\n")]
-            self.assertIn("onClicked: if (visible) root.openQuickControls()", affordance)
-            self.assertIn('objectName: "canopyQuickControlsAffordance"', affordance)
-            function = self.main_qml[self.main_qml.index("    function openQuickControls()"):]
-            function = function[:function.index("\n    }\n")]
-            self.assertIn("canopyQuickControls.open()", function)
-            self.assertNotIn("root.contentItem", function)
+        attach, create = self.main_cpp.index("quickControlsBridge.attach(quickControlsOverlay);"), self.main_cpp.index("quickControlsOverlay = qobject_cast<QQuickItem *>(")
+        affordance = self.main_qml[self.main_qml.index("id: quickControlsAffordance"):]
+        affordance = affordance[:affordance.index("\n    }\n")]
+        function = self.main_qml[self.main_qml.index("    function openQuickControls()"):]
+        function = function[:function.index("\n    }\n")]
+        assert_rows(self, (
+            ("open_decl", self.assertIn, lambda: "Q_INVOKABLE bool open()", lambda: self.bridge),
+            ("invoke", self.assertIn, lambda: 'QMetaObject::invokeMethod(m_overlay, "openControls"', lambda: self.bridge),
+            ("attach_decl", self.assertIn, lambda: "void attach(QQuickItem *overlay)", lambda: self.bridge),
+            ("registered", self.assertIn, lambda: 'QStringLiteral("canopyQuickControls")', lambda: self.main_cpp),
+            ("attach_after_create", self.assertGreater, lambda: attach, lambda: create),
+            ("click", self.assertIn, lambda: "onClicked: if (visible) root.openQuickControls()", lambda: affordance),
+            ("object_name", self.assertIn, lambda: 'objectName: "canopyQuickControlsAffordance"', lambda: affordance),
+            ("open_call", self.assertIn, lambda: "canopyQuickControls.open()", lambda: function),
+            ("no_tree_walk", self.assertNotIn, lambda: "root.contentItem", lambda: function),
+        ))
 
 
 @unittest.skipUnless(_toolchain(), "Qt 6 C++ toolchain not available")
@@ -226,11 +214,7 @@ class QuickControlsBridgeCompiledTests(unittest.TestCase):
         cls._tmp.cleanup()
 
     def run_probe(self, mode="open"):
-        env = _tool_env(self.gpp)
-        env["QT_QPA_PLATFORM"] = "offscreen"
-        env["QT_FORCE_STDERR_LOGGING"] = "1"
-        env["QT_QUICK_CONTROLS_STYLE"] = "Basic"
-        env.pop("DISPLAY", None)
+        env = _tool_env(self.gpp); env.update(QT_QPA_PLATFORM="offscreen", QT_FORCE_STDERR_LOGGING="1", QT_QUICK_CONTROLS_STYLE="Basic"); env.pop("DISPLAY", None)
         result = run_required(
             [str(self.binary), str(OVERLAY_QML), mode],
             timeout=120, env=env, cwd=str(Path(self.binary).parent),
@@ -242,26 +226,25 @@ class QuickControlsBridgeCompiledTests(unittest.TestCase):
         return output
 
     def test_bridge_open_transitions_the_real_overlay(self):
-        output = self.run_probe("open")
-        scalars = parse_scalars(output)
-        self.assertIn("QuickControlsBridge", bridge_class_source())
-        self.assertIn("BRIDGE_OPENED 1", output)
-        self.assertEqual(scalars["SPY_VALID"], "1", output)
-        self.assertEqual(scalars["BEFORE_OPENED"], "0", output)
-        self.assertEqual(scalars["BEFORE_VISIBLE"], "0", output)
-        self.assertEqual(scalars["BRIDGE_OPEN"], "1", output)
-        self.assertEqual(scalars["BRIDGE_OPENED"], "1", output)
-        self.assertEqual(scalars["BRIDGE_VISIBLE"], "1", output)
-        events = scalars["BRIDGE_EVENTS"].split("\x1f")
-        self.assertIn("open|quick_controls|", events, output)
+        output = self.run_probe("open"); scalars = parse_scalars(output); events = scalars["BRIDGE_EVENTS"].split("\x1f")
+        assert_rows(self, (
+            ("bridge_class", self.assertIn, lambda: "QuickControlsBridge", lambda: bridge_class_source()),
+            ("bridge_opened_line", self.assertIn, lambda: "BRIDGE_OPENED 1", lambda: output),
+            ("spy_valid", self.assertEqual, lambda: scalars["SPY_VALID"], lambda: "1"),
+            ("before_opened", self.assertEqual, lambda: scalars["BEFORE_OPENED"], lambda: "0"),
+            ("before_visible", self.assertEqual, lambda: scalars["BEFORE_VISIBLE"], lambda: "0"),
+            ("bridge_open", self.assertEqual, lambda: scalars["BRIDGE_OPEN"], lambda: "1"),
+            ("bridge_opened", self.assertEqual, lambda: scalars["BRIDGE_OPENED"], lambda: "1"),
+            ("bridge_visible", self.assertEqual, lambda: scalars["BRIDGE_VISIBLE"], lambda: "1"),
+            ("event", self.assertIn, lambda: "open|quick_controls|", lambda: events),
+        ))
         for mode, scalars_expected in (
             ("no-open", {"BEFORE_OPENED": "0", "BRIDGE_OPEN": "0", "BRIDGE_OPENED": "0", "BRIDGE_VISIBLE": "0"}),
             ("detached", {"BRIDGE_OPEN": "0", "BRIDGE_OPENED": "0", "BRIDGE_VISIBLE": "0"}),
         ):
             with self.subTest(mode=mode):
                 neg = parse_scalars(self.run_probe(mode))
-                for key, expected in scalars_expected.items():
-                    self.assertEqual(neg[key], expected, mode)
+                assert_rows(self, tuple((k, self.assertEqual, lambda k=k: neg[k], lambda e=v: e) for k, v in scalars_expected.items()))
 
 
 if __name__ == "__main__":

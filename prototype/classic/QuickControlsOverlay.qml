@@ -1455,7 +1455,7 @@ FocusScope {
                     color: "#ffffff"
                     border.width: 1
                     border.color: "#d5e1ec"
-                    id: controlRow
+                    id: qcRow
                     // Keyboard: the row itself is a tab stop, first in the
                     // reading order of its own contents, so Tab lands on the
                     // row before its disclosure and its controls.
@@ -1633,11 +1633,11 @@ FocusScope {
                         objectName: "canopyQuickControlRowFocusRing"
                         anchors.fill: parent
                         anchors.margins: -2
-                        radius: controlRow.radius + 2
+                        radius: qcRow.radius + 2
                         color: "transparent"
                         border.width: 2
                         border.color: focusTheme.accent
-                        visible: controlRow.activeFocus
+                        visible: qcRow.activeFocus
                     }
                 }
             }

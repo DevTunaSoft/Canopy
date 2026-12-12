@@ -154,7 +154,7 @@ class TabOrderTests(QuickControlsKeyboardSources):
 
 class FocusRingTests(QuickControlsKeyboardSources):
     def test_the_row_ring_is_bound_to_active_focus(self):
-        self.assertIn("visible: controlRow.activeFocus", self.row_ring)
+        self.assertIn("visible: qcRow.activeFocus", self.row_ring)
         self.assertIn("border.width: 2", self.row_ring)
         self.assertIn('color: "transparent"', self.row_ring)
 

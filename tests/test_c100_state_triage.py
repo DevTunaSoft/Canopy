@@ -60,10 +60,7 @@ class CensusTests(unittest.TestCase):
         cls.census = st.triage(cls.matrix)
 
     def assert_bucket(self, state_id, bucket, rule_id):
-        verdict = st.verdict_for(state_id)
-        self.assertEqual(verdict.state_id, state_id)
-        self.assertEqual(verdict.bucket, bucket, state_id)
-        self.assertEqual(verdict.rule_id, rule_id, state_id)
+        verdict = st.verdict_for(state_id); self.assertEqual(verdict.state_id, state_id); self.assertEqual(verdict.bucket, bucket, state_id); self.assertEqual(verdict.rule_id, rule_id, state_id)
 
     def test_census_counts_are_the_remeasured_totals(self):
         assert_rows(self, (("total", self.assertEqual, lambda: self.census.total, lambda: 522), ("buckets", self.assertEqual, lambda: {bucket: self.census.by_bucket.get(bucket, 0) for bucket in st.BUCKETS}, lambda: {st.OVER: 497, st.GAP: 20, st.FAC: 5})))
@@ -91,16 +88,13 @@ class CensusTests(unittest.TestCase):
     def test_every_fac_state_resolves_a_text_target(self):
         for verdict in self.census.verdicts:
             fields = sm.parse_state_id(verdict.state_id)
-            if verdict.bucket == st.FAC:
-                self.assertIsNotNone(st.text_target(fields), verdict.state_id)
-            if verdict.bucket == st.OVER and verdict.rule_id == "NO-TEXT-TARGET":
-                self.assertIsNone(st.text_target(fields), verdict.state_id)
+            if verdict.bucket == st.FAC: self.assertIsNotNone(st.text_target(fields), verdict.state_id)
+            if verdict.bucket == st.OVER and verdict.rule_id == "NO-TEXT-TARGET": self.assertIsNone(st.text_target(fields), verdict.state_id)
 
     def test_active_states_without_a_text_target_are_never_fac(self):
         for verdict in self.census.verdicts:
             fields = sm.parse_state_id(verdict.state_id)
-            if fields["input-method"] == "active" and st.text_target(fields) is None:
-                self.assertNotEqual(verdict.bucket, st.FAC, verdict.state_id)
+            if fields["input-method"] == "active" and st.text_target(fields) is None: self.assertNotEqual(verdict.bucket, st.FAC, verdict.state_id)
 
     def test_text_target_reads_panel_menu_and_focus(self):
         def resolve(panel="launcher", menu="none", focus="overlays", pointer="idle"):
@@ -152,20 +146,11 @@ class SourceTests(unittest.TestCase):
     def test_source_check_bites_on_a_new_text_field(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            for qml in set(st.PANEL_QML.values()) | {st.WINDOW_TEXT_TARGET.qml}:
-                path = root / qml
-                path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_text("Item {}\n", encoding="utf-8")
-            launcher = root / st.PANEL_TEXT_TARGETS["launcher"].qml
-            launcher.write_text("TextField {}\n", encoding="utf-8")
-            preview = root / st.WINDOW_TEXT_TARGET.qml
-            preview.write_text("TextField {}\n", encoding="utf-8")
-            self.assertEqual(st.verify_sources(root), ())
-            settings = root / st.PANEL_QML["settings"]
-            settings.write_text("Item { TextField {} }\n", encoding="utf-8")
-            problems = st.verify_sources(root)
-            self.assertEqual(len(problems), 1)
-            self.assertIn("settings", problems[0])
+            for qml in set(st.PANEL_QML.values()) | {st.WINDOW_TEXT_TARGET.qml}: path = root / qml; path.parent.mkdir(parents=True, exist_ok=True); path.write_text("Item {}\n", encoding="utf-8")
+            launcher = root / st.PANEL_TEXT_TARGETS["launcher"].qml; launcher.write_text("TextField {}\n", encoding="utf-8")
+            preview = root / st.WINDOW_TEXT_TARGET.qml; preview.write_text("TextField {}\n", encoding="utf-8")
+            self.assertEqual(st.verify_sources(root), ()); settings = root / st.PANEL_QML["settings"]; settings.write_text("Item { TextField {} }\n", encoding="utf-8")
+            problems = st.verify_sources(root); self.assertEqual(len(problems), 1); self.assertIn("settings", problems[0])
 
     def test_cli_json_matches_the_census(self):
         out = io.StringIO()

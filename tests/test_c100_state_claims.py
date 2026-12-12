@@ -128,7 +128,7 @@ class ClaimProblem:
 
 def _dotted(node: ast.AST) -> str:
     """Return ``a.b.c`` for a Name/Attribute chain, else an empty string."""
-    return _dotted(node.value) + "." + node.attr if isinstance(node, ast.Attribute) and _dotted(node.value) else (node.id if isinstance(node, ast.Name) else "")
+    return (_dotted(node.value) + "." + node.attr if isinstance(node, ast.Attribute) and _dotted(node.value) else (node.id if isinstance(node, ast.Name) else ""))
 
 
 def _literal_bool(node: ast.AST):
@@ -142,20 +142,17 @@ def _decorator_skips_unconditionally(decorator: ast.AST) -> bool:
     """True only for a decorator that skips on every run."""
     target = decorator.func if isinstance(decorator, ast.Call) else decorator
     name = _dotted(target)
-    if name in ("unittest.skip", "skip", "pytest.mark.skip"):
-        return True
-    if name in ("unittest.skipIf", "skipIf", "pytest.mark.skipif") and decorator.args:
-        return _literal_bool(decorator.args[0]) is True
-    if name in ("unittest.skipUnless", "skipUnless") and decorator.args:
-        return _literal_bool(decorator.args[0]) is False
+    if name in ("unittest.skip", "skip", "pytest.mark.skip"): return True
+    args = decorator.args if isinstance(decorator, ast.Call) else ()
+    if args and name in ("unittest.skipIf", "skipIf", "pytest.mark.skipif"): return _literal_bool(args[0]) is True
+    if args and name in ("unittest.skipUnless", "skipUnless"): return _literal_bool(args[0]) is False
     return False
 
 
 def _body_skips_unconditionally(node: ast.AST) -> bool:
     """True when the first statement always skips, before any condition."""
     body = getattr(node, "body", ())
-    if not body:
-        return False
+    if not body: return False
     first = body[0]
     call = first.value if isinstance(first, ast.Expr) and isinstance(first.value, ast.Call) else None
     exc = (first.exc.func if isinstance(first.exc, ast.Call) else first.exc) if isinstance(first, ast.Raise) and first.exc is not None else None
@@ -170,19 +167,14 @@ def _parse_file(path_str: str) -> tuple[ast.Module, str]:
 
 def parse_claim_fields(state_id: str, claim: object) -> ClaimFields:
     """Split a claim into its four fields or raise TestLookupError(MISSING_FIELD)."""
-    if not isinstance(claim, str):
-        raise TestLookupError(
-            MISSING_FIELD, "claim must be a string, got " + type(claim).__name__
-        )
+    if not isinstance(claim, str): raise TestLookupError(MISSING_FIELD, "claim must be a string, got " + type(claim).__name__)
     parts = claim.split(SEPARATOR)
     values = {}
     for part in parts:
         key, equals, value = part.partition("=")
         key, value = key.strip(), value.strip()
-        if not equals or not key:
-            raise TestLookupError(MISSING_FIELD, "malformed field: " + part.strip())
-        if key in values:
-            raise TestLookupError(DUPLICATE_FIELD, "field repeated: " + key)
+        if not equals or not key: raise TestLookupError(MISSING_FIELD, "malformed field: " + part.strip())
+        if key in values: raise TestLookupError(DUPLICATE_FIELD, "field repeated: " + key)
         values[key] = value
     guards = (
         (next((k for k in FIELD_ORDER if k not in values), None),
@@ -194,11 +186,9 @@ def parse_claim_fields(state_id: str, claim: object) -> ClaimFields:
         (next((k for k in FIELD_ORDER if k in values and not values[k]), None),
          lambda k: "empty field: " + k),
     )
-    for bad, detail in guards:
-        if bad:
-            raise TestLookupError(MISSING_FIELD, detail(bad))
-    if not DATE_RE.fullmatch(values["verified"]):
-        raise TestLookupError(INVALID_DATE, "verified must be YYYY-MM-DD: " + values["verified"])
+    bad, detail = next(((guard, make) for guard, make in guards if guard), (None, None))
+    if bad: raise TestLookupError(MISSING_FIELD, detail(bad))
+    if not DATE_RE.fullmatch(values["verified"]): raise TestLookupError(INVALID_DATE, "verified must be YYYY-MM-DD: " + values["verified"])
     try:
         datetime.date.fromisoformat(values["verified"])
     except ValueError:
@@ -216,38 +206,27 @@ def _under(path, root):
 def resolve_test(root: Path, test_id: str) -> TestSymbol:
     """Resolve a claim's test id or raise TestLookupError with a reason kind."""
     match = TEST_ID_RE.fullmatch(test_id)
-    if match is None:
-        raise TestLookupError(MISSING_TEST, "not a tests/<file>.py::test id")
+    if match is None: raise TestLookupError(MISSING_TEST, "not a tests/<file>.py::test id")
     relative, class_name, method_name = match.groups()
-    if method_name is None:
-        # ``tests/file.py::test_name``: the second group is the top-level test.
-        class_name, method_name = None, class_name
+    if method_name is None: class_name, method_name = None, class_name  # second group is the top-level test
 
     path = (Path(root) / relative).resolve()
     guards = (
         (not _under(path, root), MISSING_TEST, "test id escapes the repository root"),
         (not path.is_file(), MISSING_TEST, "test file does not exist: " + relative),
     )
-    for failed, kind, detail in guards:
-        if failed:
-            raise TestLookupError(kind, detail)
+    failed, kind, detail = next(((f, k, d) for f, k, d in guards if f), (False, None, None))
+    if failed: raise TestLookupError(kind, detail)
     tree, text = _parse_file(str(path))
     class_node = next((node for node in tree.body if isinstance(node, ast.ClassDef) and node.name == class_name), None) if class_name else None
     if class_name and class_node is None: raise TestLookupError(MISSING_TEST, "class does not exist: " + class_name)
     owner_body = class_node.body if class_node is not None else tree.body
     candidates = [node for node in owner_body
                   if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == method_name]
-    if not candidates:
-        raise TestLookupError(
-            MISSING_TEST,
-            "test method does not exist: "
-            + (class_name + "." if class_name else "")
-            + method_name,
-        )
+    if not candidates: raise TestLookupError(MISSING_TEST, "test method does not exist: " + (class_name + "." if class_name else "") + method_name)
 
     method = candidates[0]
-    if not method.name.startswith("test"):
-        raise TestLookupError(NOT_A_TEST, "named symbol is not a test: " + method.name)
+    if not method.name.startswith("test"): raise TestLookupError(NOT_A_TEST, "named symbol is not a test: " + method.name)
     def _skips(node): return _body_skips_unconditionally(node) or any(_decorator_skips_unconditionally(i) for i in node.decorator_list)
     skipped = _skips(method) or (class_node is not None and _skips(class_node))
     body = ast.get_source_segment(text, method) or ""
@@ -262,10 +241,8 @@ def audit_claim(state_id: str, claim: object, root: Path = REPO_ROOT):
         return [ClaimProblem(state_id, str(claim), UNKNOWN_STATE, str(error))]
     def problem(kind, detail): return [ClaimProblem(state_id, str(claim), kind, detail)]
     cell = {c.state.id: c for c in build_matrix({}).cells}.get(state_id)
-    if cell is None:
-        return problem(UNKNOWN_STATE, "state is not enumerated")
-    if cell.status == IMPOSSIBLE:
-        return problem(IMPOSSIBLE_STATE, "{}: {}".format(cell.rule_id, cell.reason))
+    if cell is None: return problem(UNKNOWN_STATE, "state is not enumerated")
+    if cell.status == IMPOSSIBLE: return problem(IMPOSSIBLE_STATE, "{}: {}".format(cell.rule_id, cell.reason))
 
     try:
         fields = parse_claim_fields(state_id, claim)
@@ -277,17 +254,11 @@ def audit_claim(state_id: str, claim: object, root: Path = REPO_ROOT):
     except TestLookupError as error:
         return problem(error.kind, error.detail)
     if symbol.skipped: return problem(UNCONDITIONALLY_SKIPPED, "test can never run: " + fields.test)
-    for failed, kind, detail in (
-        (fields.drives not in symbol.body, NOT_DRIVEN,
-         "drives token {!r} is absent from {}".format(fields.drives, fields.test)),
-        (fields.assertion not in symbol.body, ASSERTION_ABSENT,
-         "assert token {!r} is absent from {}".format(fields.assertion, fields.test)),
-        (not re.search(r"\bassert", symbol.body), ASSERTION_ABSENT,
-         "test body contains no assertion: " + fields.test),
-    ):
-        if failed:
-            return problem(kind, detail)
-    return []
+    return next((problem(kind, detail) for failed, kind, detail in (
+        (fields.drives not in symbol.body, NOT_DRIVEN, "drives token {!r} is absent from {}".format(fields.drives, fields.test)),
+        (fields.assertion not in symbol.body, ASSERTION_ABSENT, "assert token {!r} is absent from {}".format(fields.assertion, fields.test)),
+        (not re.search(r"\bassert", symbol.body), ASSERTION_ABSENT, "test body contains no assertion: " + fields.test),
+    ) if failed), [])
 
 
 def audit_claims(claims, root: Path = REPO_ROOT):
@@ -311,8 +282,7 @@ class RealClaimsFileTests(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.claims = load_claims(CLAIMS_PATH)
-        cls.matrix = build_matrix(cls.claims)
+        cls.claims = load_claims(CLAIMS_PATH); cls.matrix = build_matrix(cls.claims)
 
     def test_the_shipped_ledger_is_present_trusted_and_complete(self):
         document = json.loads(CLAIMS_PATH.read_text(encoding="utf-8"))
@@ -349,8 +319,7 @@ class RealClaimsFileTests(unittest.TestCase):
                 out, err = io.StringIO(), io.StringIO()
                 with redirect_stdout(out), redirect_stderr(err):
                     code = main(argv)
-                for _label2, expected in checks:
-                    self.assertEqual(code, expected, label)
+                for _label2, expected in checks: self.assertEqual(code, expected, label)
                 if label == "summary":
                     assert_rows(self, (("line", self.assertIn, lambda: "COVERED 2  MISSING 522  IMPOSSIBLE 756", lambda: out.getvalue()), ("err", self.assertEqual, lambda: err.getvalue(), lambda: "")))
                 elif label == "json":
@@ -421,8 +390,7 @@ def _claim(**overrides):
         "assert": "OPENED",
         "verified": "2026-12-04",
     }
-    fields.update(overrides)
-    return SEPARATOR.join("{}={}".format(key, fields[key]) for key in FIELD_ORDER)
+    fields.update(overrides); return SEPARATOR.join("{}={}".format(key, fields[key]) for key in FIELD_ORDER)
 
 
 class RejectedClaimTests(unittest.TestCase):
@@ -430,11 +398,8 @@ class RejectedClaimTests(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls._tmp = tempfile.TemporaryDirectory(prefix="canopy-state-claims-")
-        cls.root = Path(cls._tmp.name)
-        tests = cls.root / "tests"
-        tests.mkdir()
-        (tests / "test_fixture.py").write_text(FIXTURE_SUITE, encoding="utf-8")
+        cls._tmp = tempfile.TemporaryDirectory(prefix="canopy-state-claims-"); cls.root = Path(cls._tmp.name)
+        tests = cls.root / "tests"; tests.mkdir(); (tests / "test_fixture.py").write_text(FIXTURE_SUITE, encoding="utf-8")
 
     @classmethod
     def tearDownClass(cls):
@@ -528,11 +493,8 @@ class RejectedClaimTests(unittest.TestCase):
                     claim = _claim() + SEPARATOR + "witness=hand"
                 elif claim is None:
                     claim = self._row_claim(label)
-                problems = self.audit(state_id, claim)
-                self.assertEqual(
-                    [problem.kind for problem in problems], kinds)
-                if needle is not None:
-                    self.assertIn(needle, problems[0].detail)
+                problems = self.audit(state_id, claim); self.assertEqual([p.kind for p in problems], kinds)
+                if needle is not None: self.assertIn(needle, problems[0].detail)
 
     def test_accepted_claims_pass_the_audit(self):
         for label, test_id in (

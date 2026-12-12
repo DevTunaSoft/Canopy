@@ -131,8 +131,7 @@ def bridge_class_source() -> str:
     """
     text = MAIN_CPP.read_text(encoding="utf-8").replace("\r\n", "\n")
     start = text.index(BRIDGE_HEADER); block = text[start:text.index(BRIDGE_TAIL, start) + len(BRIDGE_TAIL)]
-    if "    Q_OBJECT\n" not in block:
-        raise AssertionError("QuickControlsBridge no longer declares Q_OBJECT")
+    if "    Q_OBJECT\n" not in block: raise AssertionError("QuickControlsBridge no longer declares Q_OBJECT")
     return block.replace("    Q_OBJECT\n", "", 1)
 
 
@@ -143,8 +142,7 @@ def probe_source() -> str:
 def compiled_probe(folder: Path):
     """Compile the probe once; return its path or skip with the reason."""
     toolchain = _toolchain()
-    if toolchain is None:
-        raise unittest.SkipTest("Qt 6 C++ toolchain not available")
+    if toolchain is None: raise unittest.SkipTest("Qt 6 C++ toolchain not available")
     gpp, includes, libs = toolchain
     source, binary = folder / "qc_bridge_probe.cpp", folder / "qc_bridge_probe.exe"
     source.write_text(probe_source(), encoding="utf-8")
@@ -157,10 +155,7 @@ def compiled_probe(folder: Path):
     built = run_required(command, timeout=240, cwd=str(folder),
                          env=_tool_env(gpp), text=False,
                          label="g++ compiled quick-controls bridge probe")
-    if built.returncode != 0:
-        message = ((built.stdout or b"") + (built.stderr or b"")).decode(
-            "utf-8", "replace")[-4000:]
-        raise AssertionError("quick-controls probe compile failed:\n" + message)
+    if built.returncode != 0: raise AssertionError("quick-controls probe compile failed:\n" + ((built.stdout or b"") + (built.stderr or b"")).decode("utf-8", "replace")[-4000:])
     return binary
 
 
@@ -173,16 +168,12 @@ class AffordanceSourceContractTests(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.main_qml = MAIN_QML.read_text(encoding="utf-8")
-        cls.main_cpp = MAIN_CPP.read_text(encoding="utf-8")
-        cls.bridge = bridge_class_source()
+        cls.main_qml = MAIN_QML.read_text(encoding="utf-8"); cls.main_cpp = MAIN_CPP.read_text(encoding="utf-8"); cls.bridge = bridge_class_source()
 
     def test_the_click_path_reaches_the_bridge_in_committed_source(self):
         attach, create = self.main_cpp.index("quickControlsBridge.attach(quickControlsOverlay);"), self.main_cpp.index("quickControlsOverlay = qobject_cast<QQuickItem *>(")
-        affordance = self.main_qml[self.main_qml.index("id: quickControlsAffordance"):]
-        affordance = affordance[:affordance.index("\n    }\n")]
-        function = self.main_qml[self.main_qml.index("    function openQuickControls()"):]
-        function = function[:function.index("\n    }\n")]
+        affordance = self.main_qml[self.main_qml.index("id: quickControlsAffordance"):]; affordance = affordance[:affordance.index("\n    }\n")]
+        function = self.main_qml[self.main_qml.index("    function openQuickControls()"):]; function = function[:function.index("\n    }\n")]
         assert_rows(self, (
             ("open_decl", self.assertIn, lambda: "Q_INVOKABLE bool open()", lambda: self.bridge),
             ("invoke", self.assertIn, lambda: 'QMetaObject::invokeMethod(m_overlay, "openControls"', lambda: self.bridge),
@@ -202,12 +193,9 @@ class QuickControlsBridgeCompiledTests(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.toolchain = _toolchain()
-        assert cls.toolchain is not None
-        cls.gpp = cls.toolchain[0]
-        cls._tmp = tempfile.TemporaryDirectory(prefix="canopy-qc-claims-")
-        folder = Path(cls._tmp.name)
-        cls.binary = compiled_probe(folder)
+        cls.toolchain = _toolchain(); assert cls.toolchain is not None
+        cls.gpp = cls.toolchain[0]; cls._tmp = tempfile.TemporaryDirectory(prefix="canopy-qc-claims-")
+        folder = Path(cls._tmp.name); cls.binary = compiled_probe(folder)
 
     @classmethod
     def tearDownClass(cls):

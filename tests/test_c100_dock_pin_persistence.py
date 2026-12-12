@@ -19,6 +19,7 @@ from unittest import mock
 
 from canopy_features.dock import dock_pinned_items as pins
 from canopy_features.dock import dock_pin_persistence as persistence
+from tests.subtest_tables_support import assert_rows
 
 
 class PinPersistenceTests(unittest.TestCase):
@@ -70,15 +71,13 @@ class PinPersistenceTests(unittest.TestCase):
 
     def test_first_write_creates_canonical_versioned_document(self):
         order = self._write(["nemo", "terminal"])
-        self.assertEqual(order.version, persistence.FORMAT_VERSION)
-        self.assertEqual(order.revision, 1)
-        self.assertEqual(order.items, ("nemo", "terminal"))
-        self.assertEqual(
-            self.path.read_bytes(),
-            b'{"items":["nemo","terminal"],"revision":1,"version":1}',
-        )
-        self.assertEqual(persistence.inspect_state(
-            self.path, root=self.root).status, persistence.STATUS_OK)
+        assert_rows(self, (
+            ('order.version', self.assertEqual, lambda: order.version, lambda: persistence.FORMAT_VERSION),
+            ('order.revision', self.assertEqual, lambda: order.revision, lambda: 1),
+            ('order.items', self.assertEqual, lambda: order.items, lambda: ('nemo', 'terminal')),
+            ('self.path.read_bytes()', self.assertEqual, lambda: self.path.read_bytes(), lambda: b'{"items":["nemo","terminal"],"revision":1,"version":1}'),
+            ('persistence.inspect_state(self.path, root=s...', self.assertEqual, lambda: persistence.inspect_state(self.path, root=self.root).status, lambda: persistence.STATUS_OK),
+        ))
 
     def test_round_trip_through_a_fresh_store_preserves_order_and_revision(self):
         self._write(["nemo", "terminal", "files"])
@@ -92,10 +91,12 @@ class PinPersistenceTests(unittest.TestCase):
 
     def test_empty_order_is_valid_and_round_trips(self):
         order = self._write([])
-        self.assertEqual(order.items, ())
-        self.assertEqual(self._reopen().snapshot(), ())
-        self.assertEqual(self._reopen().status, persistence.STATUS_OK)
-        self.assertEqual(self._reopen().revision, 1)
+        assert_rows(self, (
+            ('order.items', self.assertEqual, lambda: order.items, lambda: ()),
+            ('self._reopen().snapshot()', self.assertEqual, lambda: self._reopen().snapshot(), lambda: ()),
+            ('self._reopen().status', self.assertEqual, lambda: self._reopen().status, lambda: persistence.STATUS_OK),
+            ('self._reopen().revision', self.assertEqual, lambda: self._reopen().revision, lambda: 1),
+        ))
 
     def test_unversioned_document_is_read_as_version_one(self):
         raw = self._put(b'{"items":["nemo","terminal"]}')
@@ -126,10 +127,12 @@ class PinPersistenceTests(unittest.TestCase):
             lambda: persistence.read_order(self.path, root=self.root))
         self.assertEqual(error.version, 2)
         report = persistence.inspect_state(self.path, root=self.root)
-        self.assertEqual(report.status, persistence.STATUS_FUTURE)
-        self.assertEqual(report.code, persistence.FUTURE_VERSION)
-        self.assertEqual(report.version, 2)
-        self.assertEqual(report.order.items, ())
+        assert_rows(self, (
+            ('report.status', self.assertEqual, lambda: report.status, lambda: persistence.STATUS_FUTURE),
+            ('report.code', self.assertEqual, lambda: report.code, lambda: persistence.FUTURE_VERSION),
+            ('report.version', self.assertEqual, lambda: report.version, lambda: 2),
+            ('report.order.items', self.assertEqual, lambda: report.order.items, lambda: ()),
+        ))
         self._refusal(
             persistence.FUTURE_VERSION,
             lambda: self._write(["terminal"], expected=0))
@@ -473,12 +476,12 @@ class PinPersistenceTests(unittest.TestCase):
         alice.pin("nemo")
         bob.pin("browser")
         bob.pin("files")
-        self.assertEqual(alice.snapshot(), ("nemo",))
-        self.assertEqual(bob.snapshot(), ("browser", "files"))
-        self.assertEqual(
-            persistence.DockPinStore.for_user(self.root, "alice").snapshot(),
-            ("nemo",))
-        self.assertNotEqual(alice.path, bob.path)
+        assert_rows(self, (
+            ('alice.snapshot()', self.assertEqual, lambda: alice.snapshot(), lambda: ('nemo',)),
+            ('bob.snapshot()', self.assertEqual, lambda: bob.snapshot(), lambda: ('browser', 'files')),
+            ('persistence.DockPinStore.for_user(self.root...', self.assertEqual, lambda: persistence.DockPinStore.for_user(self.root, 'alice').snapshot(), lambda: ('nemo',)),
+            ('alice.path', self.assertNotEqual, lambda: alice.path, lambda: bob.path),
+        ))
 
     def test_invalid_profile_and_path_boundaries_are_refused(self):
         for user in ("", "ALICE", "../bob", "a/b", None, 7):
@@ -527,10 +530,12 @@ class PinPersistenceTests(unittest.TestCase):
                       "threading", "QProcess", "while True"):
             with self.subTest(token=token):
                 self.assertNotIn(token, source)
-        self.assertEqual(persistence.FORMAT_VERSION, 1)
-        self.assertEqual(persistence.STATE_BASENAME, "dock_pins.json")
-        self.assertEqual(pins.MAX_PINS, 64)
-        self.assertEqual(pins.MAX_ID_LENGTH, 128)
+        assert_rows(self, (
+            ('persistence.FORMAT_VERSION', self.assertEqual, lambda: persistence.FORMAT_VERSION, lambda: 1),
+            ('persistence.STATE_BASENAME', self.assertEqual, lambda: persistence.STATE_BASENAME, lambda: 'dock_pins.json'),
+            ('pins.MAX_PINS', self.assertEqual, lambda: pins.MAX_PINS, lambda: 64),
+            ('pins.MAX_ID_LENGTH', self.assertEqual, lambda: pins.MAX_ID_LENGTH, lambda: 128),
+        ))
         for code in (persistence.ORDER_NOT_LIST,
                      persistence.DUPLICATE_PIN_ID,
                      persistence.UNKNOWN_PIN_ID,

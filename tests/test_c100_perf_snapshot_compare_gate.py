@@ -1,5 +1,4 @@
 """Contract tests for the bounded offline performance snapshot compare gate."""
-import ast
 import io
 import json
 import os
@@ -15,6 +14,10 @@ from canopy_features.performance.launch_latency import LaunchSample, summarize
 from canopy_features.performance.memory_delta import MemorySample, report_growth
 from canopy_features.performance.performance_snapshot import compose_snapshot
 from tools.qa import perf_snapshot_compare_gate as gate
+try:  # direct execution: tests/ is sys.path[0], tests is not importable
+    from tests.test_c100_canopy_release_gate import GatePurityMixin
+except ImportError:  # pragma: no cover - only the direct-script path
+    from test_c100_canopy_release_gate import GatePurityMixin
 
 
 def artifact(frame_times=(16.7, 16.8, 33.4),
@@ -297,26 +300,13 @@ class FileBoundaryTests(unittest.TestCase):
         self.assertIn("QT_PERF_COMPARE_FAIL:", err.getvalue())
 
 
-class PurityTests(unittest.TestCase):
+class PurityTests(GatePurityMixin, unittest.TestCase):
+    PURE_MODULE = gate
+    PURE_ALLOWED = frozenset({"argparse", "dataclasses", "json", "math", "os",
+                              "pathlib", "stat", "sys", "tools"})
+
     def test_no_forbidden_imports_or_exec(self):
-        source = (Path(gate.__file__).resolve()).read_text(encoding="utf-8")
-        tree = ast.parse(source)
-        allowed = {"argparse", "dataclasses", "json", "math", "os",
-                   "pathlib", "stat", "sys", "tools"}
-        forbidden = {"time", "random", "subprocess", "socket", "threading",
-                     "datetime", "multiprocessing", "ctypes"}
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Import):
-                for alias in node.names:
-                    top = alias.name.split(".")[0]
-                    self.assertNotIn(top, forbidden)
-                    self.assertIn(top, allowed)
-            elif isinstance(node, ast.ImportFrom):
-                top = (node.module or "").split(".")[0]
-                self.assertNotIn(top, forbidden)
-                self.assertIn(top, allowed)
-            elif isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
-                self.assertNotIn(node.func.attr, {"system", "popen", "Popen"})
+        self.assert_gate_is_pure()
 
 
 if __name__ == "__main__":

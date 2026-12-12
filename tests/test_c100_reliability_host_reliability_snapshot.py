@@ -7,7 +7,6 @@ composition, bounded embedded collections, immutable views, deterministic
 bytes, explicit status derivation and fail-closed input validation.
 """
 
-import ast
 from dataclasses import FrozenInstanceError
 import json
 from pathlib import Path
@@ -18,15 +17,9 @@ from canopy_features.reliability import event_delivery_loss as delivery
 from canopy_features.reliability import startup_checkpoints as checkpoints
 from canopy_features.reliability import host_reliability_snapshot as snapshot
 from canopy_features.windows import switcher_state as switcher
-
-
-def _plain(value):
-    """Recursively turn MappingProxyType views into plain dicts for JSON."""
-    if isinstance(value, MappingProxyType):
-        return {key: _plain(item) for key, item in value.items()}
-    if isinstance(value, tuple):
-        return tuple(_plain(item) for item in value)
-    return value
+from tests.snapshot_support import plain as _plain
+from tests.snapshot_support import switcher_snapshot
+from tools.qa.import_surface import assert_no_forbidden_imports, source_of
 
 
 def _clean_startup():
@@ -45,18 +38,12 @@ def _clean_delivery():
     return channel
 
 
-def _clean_switcher():
-    state = switcher.SwitcherState([10, 20, 30], current=10)
-    state.begin()
-    state.next()
-    return state.snapshot()
-
 
 def _compose_clean():
     channel = _clean_delivery()
     return snapshot.compose(
         _clean_startup(), channel.stats, channel.overflow_notices(),
-        _clean_switcher())
+        switcher_snapshot())
 
 
 class HostReliabilitySnapshotTests(unittest.TestCase):
@@ -115,7 +102,7 @@ class HostReliabilitySnapshotTests(unittest.TestCase):
         self.assertGreater(len(channel.overflow_notices()), snapshot.MAX_NOTICES)
         record = snapshot.compose(
             _clean_startup(), channel.stats, channel.overflow_notices(),
-            _clean_switcher())
+            switcher_snapshot())
         self.assertEqual(record.delivery.notice_count, snapshot.MAX_NOTICES)
         self.assertEqual(record.delivery.last_policy, "reject_new")
         self.assertEqual(record.status, snapshot.STATUS_ATTENTION)
@@ -127,7 +114,7 @@ class HostReliabilitySnapshotTests(unittest.TestCase):
         channel = _clean_delivery()
         record = snapshot.compose(
             decision, channel.stats, channel.overflow_notices(),
-            _clean_switcher())
+            switcher_snapshot())
         self.assertEqual(record.status, snapshot.STATUS_BLOCKED)
         self.assertTrue(record.is_blocked)
         self.assertFalse(record.startup.safe_to_start)
@@ -139,7 +126,7 @@ class HostReliabilitySnapshotTests(unittest.TestCase):
         channel = _clean_delivery()
         record = snapshot.compose(
             decision, channel.stats, channel.overflow_notices(),
-            _clean_switcher())
+            switcher_snapshot())
         self.assertEqual(record.status, snapshot.STATUS_BLOCKED)
 
     def test_status_attention_on_real_delivery_anomaly(self):
@@ -150,7 +137,7 @@ class HostReliabilitySnapshotTests(unittest.TestCase):
         channel.send(3, "c")  # drops oldest -> notice + dropped counter
         record = snapshot.compose(
             _clean_startup(), channel.stats, channel.overflow_notices(),
-            _clean_switcher())
+            switcher_snapshot())
         self.assertGreater(record.delivery.dropped, 0)
         self.assertEqual(record.status, snapshot.STATUS_ATTENTION)
 
@@ -171,7 +158,7 @@ class HostReliabilitySnapshotTests(unittest.TestCase):
         with self.assertRaises(snapshot.SnapshotError):
             snapshot.compose(
                 decision, channel.stats, channel.overflow_notices(),
-                _clean_switcher())
+                switcher_snapshot())
 
     def test_overridden_startup_flags_fail_closed(self):
         # A subclass still passes isinstance(), so the snapshot must re-derive
@@ -193,7 +180,7 @@ class HostReliabilitySnapshotTests(unittest.TestCase):
         with self.assertRaises(snapshot.SnapshotError):
             snapshot.compose(
                 decision, channel.stats, channel.overflow_notices(),
-                _clean_switcher())
+                switcher_snapshot())
 
     def test_rollback_without_unwind_steps_is_still_blocked(self):
         # recover() legitimately emits ROLLBACK with an empty unwind tuple
@@ -205,7 +192,7 @@ class HostReliabilitySnapshotTests(unittest.TestCase):
         channel = _clean_delivery()
         record = snapshot.compose(
             decision, channel.stats, channel.overflow_notices(),
-            _clean_switcher())
+            switcher_snapshot())
         self.assertEqual(record.status, snapshot.STATUS_BLOCKED)
         self.assertTrue(record.is_blocked)
         self.assertEqual(record.startup.unwind_count, 0)
@@ -213,7 +200,7 @@ class HostReliabilitySnapshotTests(unittest.TestCase):
     def test_wrong_component_types_fail_closed(self):
         channel = _clean_delivery()
         good = (_clean_startup(), channel.stats, channel.overflow_notices(),
-                _clean_switcher())
+                switcher_snapshot())
         # An empty tuple is the valid "no notices" value, so it is not a
         # wrong-type fixture for any component.
         bad_values = (None, 7, "token", [], {})
@@ -231,7 +218,7 @@ class HostReliabilitySnapshotTests(unittest.TestCase):
             with self.subTest(bad=bad):
                 with self.assertRaises(snapshot.SnapshotError):
                     snapshot.compose(
-                        _clean_startup(), channel.stats, bad, _clean_switcher())
+                        _clean_startup(), channel.stats, bad, switcher_snapshot())
 
     def test_invalid_counters_and_flags_fail_closed(self):
         channel = _clean_delivery()
@@ -242,7 +229,7 @@ class HostReliabilitySnapshotTests(unittest.TestCase):
                     **base.__dict__, "sent": bad})
                 with self.assertRaises(snapshot.SnapshotError):
                     snapshot.compose(
-                        _clean_startup(), bad_stats, (), _clean_switcher())
+                        _clean_startup(), bad_stats, (), switcher_snapshot())
 
     def test_long_reason_is_bounded(self):
         decision = checkpoints.RecoveryDecision(
@@ -250,7 +237,7 @@ class HostReliabilitySnapshotTests(unittest.TestCase):
         channel = _clean_delivery()
         record = snapshot.compose(
             decision, channel.stats, channel.overflow_notices(),
-            _clean_switcher())
+            switcher_snapshot())
         self.assertEqual(len(record.startup.reason), snapshot.MAX_REASON_CHARS)
 
     def test_switcher_order_is_bounded_even_for_oversized_view(self):
@@ -274,17 +261,10 @@ class HostReliabilitySnapshotTests(unittest.TestCase):
             self.assertNotIn(forbidden, encoded)
 
     def test_module_is_pure(self):
-        source = (Path(snapshot.__file__).read_text(encoding="utf-8"))
-        tree = ast.parse(source)
-        imported = set()
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Import):
-                imported.update(alias.name for alias in node.names)
-            elif isinstance(node, ast.ImportFrom) and node.module:
-                imported.add(node.module)
-        forbidden = {"time", "datetime", "random", "subprocess", "socket",
-                     "threading", "asyncio", "os", "tempfile"}
-        self.assertFalse(imported & forbidden)
+        source = source_of(snapshot)
+        assert_no_forbidden_imports(self, source, {
+            "time", "datetime", "random", "subprocess", "socket", "threading",
+            "asyncio", "os", "tempfile"})
         self.assertNotIn("open(", source)
 
 

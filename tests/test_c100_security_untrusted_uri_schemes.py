@@ -23,15 +23,18 @@ class PermittedSchemeTests(unittest.TestCase):
         self.assertEqual(validate_uri_intent("https://example.com/page?q=1"),
                          "https")
 
-    def test_http_and_mailto_are_permitted(self):
-        self.assertEqual(validate_uri_intent("http://example.com"), "http")
-        self.assertEqual(validate_uri_intent("mailto:user@example.com"),
-                         "mailto")
+    # One row per former sibling method; the label is that method's name.
+    PERMITTED_SCHEME_ROWS_CASES = (
+        # label, expected, v1, expected2, v3
+        ('test_http_and_mailto_are_permitted', 'http', 'http://example.com', 'mailto', 'mailto:user@example.com'),
+        ('test_scheme_case_is_normalised', 'https', 'HTTPS://example.com', 'mailto', 'MaIlTo:user@example.com'),
+    )
 
-    def test_scheme_case_is_normalised(self):
-        self.assertEqual(validate_uri_intent("HTTPS://example.com"), "https")
-        self.assertEqual(validate_uri_intent("MaIlTo:user@example.com"),
-                         "mailto")
+    def test_permitted_scheme_rows(self):
+        for label, expected, v1, expected2, v3 in self.PERMITTED_SCHEME_ROWS_CASES:
+            with self.subTest(label):
+                self.assertEqual(validate_uri_intent(v1), expected)
+                self.assertEqual(validate_uri_intent(v3), expected2)
 
     def test_query_and_fragment_characters_are_allowed(self):
         uri = "https://example.com/a?x=1&y=2#frag%20ment"
@@ -67,15 +70,19 @@ class JavascriptSchemeTests(unittest.TestCase):
                 with self.assertRaises(UntrustedUriError):
                     validate_uri_intent(uri)
 
-    def test_unicode_lookalike_javascript_is_rejected(self):
+    # One row per former sibling method; the label is that method's name.
+    JAVASCRIPT_SCHEME_ROWS_CASES = (
+        # label, v0
         # Fullwidth Latin letters and a fullwidth colon must not parse.
-        self.assertFalse(is_permitted_uri(
-            "\uff4a\uff41\uff56\uff41\uff53\uff43\uff52\uff49\uff50\uff54"
-            "\uff1aalert(1)"))
-
-    def test_encoded_colon_does_not_become_a_scheme(self):
+        ('test_unicode_lookalike_javascript_is_rejected', 'ｊａｖａｓｃｒｉｐｔ：alert(1)'),
         # No literal ':' before the payload means no valid scheme.
-        self.assertFalse(is_permitted_uri("javascript%3Aalert(1)"))
+        ('test_encoded_colon_does_not_become_a_scheme', 'javascript%3Aalert(1)'),
+    )
+
+    def test_javascript_scheme_rows(self):
+        for label, v0 in self.JAVASCRIPT_SCHEME_ROWS_CASES:
+            with self.subTest(label):
+                self.assertFalse(is_permitted_uri(v0))
 
     def test_other_dangerous_schemes_are_rejected(self):
         for uri in ("data:text/html,<script>alert(1)</script>",
@@ -115,18 +122,20 @@ class NewlinePayloadTests(unittest.TestCase):
 
 
 class MalformedIntentTests(unittest.TestCase):
-    def test_empty_and_schemeless_uris_are_rejected(self):
-        for uri in ("", "example.com/path", "//example.com/path", "/etc/passwd",
-                    ":https://example.com"):
-            with self.subTest(uri=uri):
-                self.assertFalse(is_permitted_uri(uri))
 
-    def test_malformed_scheme_is_rejected(self):
-        for uri in ("1http://example.com", "ht tp://example.com",
-                    "http+evil://example.com:", "++://example.com",
-                    "http@example.com"):
-            with self.subTest(uri=uri):
-                self.assertFalse(is_permitted_uri(uri))
+    # One row per former sibling method; the label is that method's name.
+    MALFORMED_SCHEME_ROWS_CASES = (
+        # label, v0, v1, v2, v3, v4
+        ('test_empty_and_schemeless_uris_are_rejected', '', 'example.com/path', '//example.com/path', '/etc/passwd', ':https://example.com'),
+        ('test_malformed_scheme_is_rejected', '1http://example.com', 'ht tp://example.com', 'http+evil://example.com:', '++://example.com', 'http@example.com'),
+    )
+
+    def test_malformed_scheme_rows(self):
+        for label, v0, v1, v2, v3, v4 in self.MALFORMED_SCHEME_ROWS_CASES:
+            with self.subTest(label):
+                for uri in (v0, v1, v2, v3, v4):
+                    with self.subTest(uri=uri):
+                        self.assertFalse(is_permitted_uri(uri))
 
     def test_non_string_types_are_rejected(self):
         for uri in (None, 123, b"https://example.com", ["https://example.com"]):
@@ -166,23 +175,21 @@ class OtherCategoryBoundaryTests(unittest.TestCase):
     def _label(uri):
         return uri.encode("unicode_escape").decode("ascii")
 
-    def test_lone_surrogate_in_authority_or_path_is_rejected(self):
-        for uri in ("https://exa\ud800mple.com",
-                    "https://example.com/\ud800",
-                    "https://example.com/?x=\udfff"):
-            with self.subTest(uri=self._label(uri)):
-                with self.assertRaises(UntrustedUriError):
-                    validate_uri_intent(uri)
-                self.assertFalse(is_permitted_uri(uri))
+    # One row per former sibling method; the label is that method's name.
+    UNASSIGNED_AND_PRIVATE_USE_ROWS_CASES = (
+        # label, v0, v1, v2
+        ('test_lone_surrogate_in_authority_or_path_is_rejected', 'https://exa\ud800mple.com', 'https://example.com/\ud800', 'https://example.com/?x=\udfff'),
+        ('test_unassigned_private_use_and_noncharacter_are_rejected', 'https://example.com/\u0378', 'https://example.com/\ue000', 'https://example.com/\ufffe'),
+    )
 
-    def test_unassigned_private_use_and_noncharacter_are_rejected(self):
-        for uri in ("https://example.com/\u0378",      # Cn
-                    "https://example.com/\ue000",      # Co
-                    "https://example.com/\ufffe"):     # Cn (noncharacter)
-            with self.subTest(uri=self._label(uri)):
-                with self.assertRaises(UntrustedUriError):
-                    validate_uri_intent(uri)
-                self.assertFalse(is_permitted_uri(uri))
+    def test_unassigned_and_private_use_rows(self):
+        for label, v0, v1, v2 in self.UNASSIGNED_AND_PRIVATE_USE_ROWS_CASES:
+            with self.subTest(label):
+                for uri in (v0, v1, v2):
+                    with self.subTest(uri=self._label(uri)):
+                        with self.assertRaises(UntrustedUriError):
+                            validate_uri_intent(uri)
+                        self.assertFalse(is_permitted_uri(uri))
 
     def test_combining_mark_is_not_over_rejected(self):
         # Mn is not an 'Other' category; keep ordinary content permitted.

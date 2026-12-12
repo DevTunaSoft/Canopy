@@ -16,6 +16,7 @@ import tempfile
 import unittest
 
 from tools.qa import startup_report as gate
+from tests.subtest_tables_support import assert_one_rows, assert_rows
 
 MARKER = gate.MARKER
 CAP = gate.MAX_LOG_BYTES
@@ -75,10 +76,12 @@ class StartupReportTestCase(unittest.TestCase):
 class CleanStartTests(StartupReportTestCase):
     def test_clean_start_is_clean_and_complete(self):
         record = self.record(CLEAN_LOG)
-        self.assertEqual(record["verdict"], "clean")
-        self.assertEqual(record["completeness"], "complete")
-        self.assertEqual(record["reasons"], [])
-        self.assertEqual(record["failures"], [])
+        assert_rows(self, (
+            ("record['verdict']", self.assertEqual, lambda: record['verdict'], lambda: 'clean'),
+            ("record['completeness']", self.assertEqual, lambda: record['completeness'], lambda: 'complete'),
+            ("record['reasons']", self.assertEqual, lambda: record['reasons'], lambda: []),
+            ("record['failures']", self.assertEqual, lambda: record['failures'], lambda: []),
+        ))
 
     def test_clean_start_counts_are_zero_and_marker_is_named(self):
         record = self.record(CLEAN_LOG)
@@ -86,24 +89,30 @@ class CleanStartTests(StartupReportTestCase):
         self.assertEqual(record["window_ready"]["count"], 1)
         self.assertEqual(record["window_ready"]["line"], 3)
         self.assertFalse(record["window_ready"]["timestamp_present"])
-        self.assertEqual(record["counts"]["qml_warning"], 0)
-        self.assertEqual(record["counts"]["qml_error"], 0)
-        self.assertEqual(record["counts"]["asset_open_failure"], 0)
-        self.assertEqual(record["counts"]["warning_classes"], {})
+        assert_rows(self, (
+            ("record['counts']['qml_warning']", self.assertEqual, lambda: record['counts']['qml_warning'], lambda: 0),
+            ("record['counts']['qml_error']", self.assertEqual, lambda: record['counts']['qml_error'], lambda: 0),
+            ("record['counts']['asset_open_failure']", self.assertEqual, lambda: record['counts']['asset_open_failure'], lambda: 0),
+            ("record['counts']['warning_classes']", self.assertEqual, lambda: record['counts']['warning_classes'], lambda: {}),
+        ))
 
     def test_check_mode_passes_a_clean_log(self):
         path = self.write(CLEAN_LOG)
         code, out, err = self.run_cli(path, "--check")
-        self.assertEqual(code, 0)
-        self.assertIn("PASS: clean", out)
-        self.assertNotIn("FAIL", out)
-        self.assertEqual(err, "")
+        assert_rows(self, (
+            ('code', self.assertEqual, lambda: code, lambda: 0),
+            ("'PASS: clean'", self.assertIn, lambda: 'PASS: clean', lambda: out),
+            ("'FAIL'", self.assertNotIn, lambda: 'FAIL', lambda: out),
+            ('err', self.assertEqual, lambda: err, lambda: ''),
+        ))
 
     def test_schema_identity_and_notes_are_present(self):
         record = self.record(CLEAN_LOG)
-        self.assertEqual(record["schema"], "canopy.startup-report")
-        self.assertEqual(record["schema_version"], 1)
-        self.assertEqual(record["tool"], "tools/qa/startup_report.py")
+        assert_rows(self, (
+            ('record["schema"]', self.assertEqual, lambda: record["schema"], lambda: "canopy.startup-report"),
+            ('record["schema_version"]', self.assertEqual, lambda: record["schema_version"], lambda: 1),
+            ('record["tool"]', self.assertEqual, lambda: record["tool"], lambda: "tools/qa/startup_report.py"),
+        ))
         self.assertTrue(record["notes"])
         self.assertEqual(record["source"]["byte_cap"], CAP)
 
@@ -111,18 +120,22 @@ class CleanStartTests(StartupReportTestCase):
 class AssetFailureTests(StartupReportTestCase):
     def test_asset_failure_is_failed_and_counted(self):
         record = self.record(f"{MARKER}\n{ASSET_LINE}\n")
-        self.assertEqual(record["verdict"], "failed")
-        self.assertEqual(record["counts"]["asset_open_failure"], 1)
-        self.assertIn("asset_open_failure", record["reasons"])
+        assert_rows(self, (
+            ('record["verdict"]', self.assertEqual, lambda: record["verdict"], lambda: "failed"),
+            ('record["counts"]["asset_open_failure"]', self.assertEqual, lambda: record["counts"]["asset_open_failure"], lambda: 1),
+            ('"asset_open_failure"', self.assertIn, lambda: "asset_open_failure", lambda: record["reasons"]),
+        ))
 
     def test_asset_failure_detail_names_the_wallpaper(self):
         record = self.record(f"{MARKER}\n{ASSET_LINE}\n")
         self.assertEqual(len(record["failures"]), 1)
         failure = record["failures"][0]
-        self.assertEqual(failure["code"], "asset_open_failure")
-        self.assertEqual(failure["line"], 2)
-        self.assertIn("assets/approved/wallpaper/", failure["detail"])
-        self.assertIn("Cannot open:", failure["detail"])
+        assert_rows(self, (
+            ("failure['code']", self.assertEqual, lambda: failure['code'], lambda: 'asset_open_failure'),
+            ("failure['line']", self.assertEqual, lambda: failure['line'], lambda: 2),
+            ("'assets/approved/wallpaper/'", self.assertIn, lambda: 'assets/approved/wallpaper/', lambda: failure['detail']),
+            ("'Cannot open:'", self.assertIn, lambda: 'Cannot open:', lambda: failure['detail']),
+        ))
 
     def test_asset_failure_check_prints_one_line_and_exits_1(self):
         path = self.write(f"{MARKER}\n{ASSET_LINE}\n")
@@ -142,20 +155,24 @@ class AssetFailureTests(StartupReportTestCase):
 class QmlFindingTests(StartupReportTestCase):
     def test_qml_warning_is_warnings_not_clean(self):
         record = self.record(f"{MARKER}\n{WARN_LINE}\n")
-        self.assertEqual(record["verdict"], "warnings")
-        self.assertEqual(record["completeness"], "complete")
-        self.assertEqual(record["counts"]["qml_warning"], 1)
-        self.assertEqual(record["counts"]["qml_error"], 0)
-        self.assertEqual(record["failures"], [])
+        assert_rows(self, (
+            ("record['verdict']", self.assertEqual, lambda: record['verdict'], lambda: 'warnings'),
+            ("record['completeness']", self.assertEqual, lambda: record['completeness'], lambda: 'complete'),
+            ("record['counts']['qml_warning']", self.assertEqual, lambda: record['counts']['qml_warning'], lambda: 1),
+            ("record['counts']['qml_error']", self.assertEqual, lambda: record['counts']['qml_error'], lambda: 0),
+            ("record['failures']", self.assertEqual, lambda: record['failures'], lambda: []),
+        ))
 
     def test_qml_warning_classes_are_counted_per_class(self):
         log = f"{MARKER}\n{WARN_LINE}\n{WARN_LINE}\n{STYLE_LINE}\n"
         record = self.record(log)
         classes = record["counts"]["warning_classes"]
-        self.assertEqual(classes["parameter_injection_deprecated"], 2)
-        self.assertEqual(classes["style_customization_unsupported"], 1)
-        self.assertNotIn("other", classes)
-        self.assertEqual(record["counts"]["qml_warning"], 3)
+        assert_rows(self, (
+            ("classes['parameter_injection_deprecated']", self.assertEqual, lambda: classes['parameter_injection_deprecated'], lambda: 2),
+            ("classes['style_customization_unsupported']", self.assertEqual, lambda: classes['style_customization_unsupported'], lambda: 1),
+            ("'other'", self.assertNotIn, lambda: 'other', lambda: classes),
+            ("record['counts']['qml_warning']", self.assertEqual, lambda: record['counts']['qml_warning'], lambda: 3),
+        ))
 
     def test_unclassified_qml_warning_falls_into_other(self):
         log = f"{MARKER}\nqml: Warning: qrc:/X.qml:9:1: something odd happened\n"
@@ -164,10 +181,12 @@ class QmlFindingTests(StartupReportTestCase):
 
     def test_qml_error_is_failed(self):
         record = self.record(f"{MARKER}\n{ERROR_LINE}\n")
-        self.assertEqual(record["verdict"], "failed")
-        self.assertEqual(record["counts"]["qml_error"], 1)
-        self.assertEqual(record["counts"]["qml_warning"], 0)
-        self.assertEqual(record["failures"][0]["code"], "qml_error")
+        assert_rows(self, (
+            ("record['verdict']", self.assertEqual, lambda: record['verdict'], lambda: 'failed'),
+            ("record['counts']['qml_error']", self.assertEqual, lambda: record['counts']['qml_error'], lambda: 1),
+            ("record['counts']['qml_warning']", self.assertEqual, lambda: record['counts']['qml_warning'], lambda: 0),
+            ("record['failures'][0]['code']", self.assertEqual, lambda: record['failures'][0]['code'], lambda: 'qml_error'),
+        ))
 
     def test_qml_error_check_mode_fails_with_one_line(self):
         path = self.write(f"{MARKER}\n{ERROR_LINE}\n")
@@ -179,9 +198,11 @@ class QmlFindingTests(StartupReportTestCase):
     def test_warnings_only_log_passes_check_mode(self):
         path = self.write(f"{MARKER}\n{WARN_LINE}\n")
         code, out, err = self.run_cli(path, "--check")
-        self.assertEqual(code, 0)
-        self.assertIn("PASS: warnings", out)
-        self.assertEqual(err, "")
+        assert_rows(self, (
+            ('code', self.assertEqual, lambda: code, lambda: 0),
+            ('"PASS: warnings"', self.assertIn, lambda: "PASS: warnings", lambda: out),
+            ('err', self.assertEqual, lambda: err, lambda: ""),
+        ))
 
     def test_engine_failure_without_qml_location_is_an_error(self):
         log = f"{MARKER}\n{gate.QML_ENGINE_FAILURE}\n"
@@ -205,17 +226,21 @@ class MarkerDisciplineTests(StartupReportTestCase):
 
     def test_duplicate_markers_are_refused(self):
         record = self.record(f"{MARKER}\n{MARKER}\n")
-        self.assertEqual(record["verdict"], "failed")
-        self.assertEqual(record["completeness"], "refused")
-        self.assertEqual(record["window_ready"]["count"], 2)
-        self.assertIn("window_ready_marker_duplicated", record["reasons"])
+        assert_rows(self, (
+            ("record['verdict']", self.assertEqual, lambda: record['verdict'], lambda: 'failed'),
+            ("record['completeness']", self.assertEqual, lambda: record['completeness'], lambda: 'refused'),
+            ("record['window_ready']['count']", self.assertEqual, lambda: record['window_ready']['count'], lambda: 2),
+            ("'window_ready_marker_duplicated'", self.assertIn, lambda: 'window_ready_marker_duplicated', lambda: record['reasons']),
+        ))
 
     def test_duplicate_markers_fail_check_mode(self):
         path = self.write(f"{MARKER}\n{MARKER}\n")
         code, out, err = self.run_cli(path, "--check")
-        self.assertEqual(code, 1)
-        self.assertIn("FAIL: window_ready_marker_duplicated:", out)
-        self.assertIn("lines 1, 2", out)
+        assert_rows(self, (
+            ('code', self.assertEqual, lambda: code, lambda: 1),
+            ('"FAIL: window_ready_marker_duplicated:"', self.assertIn, lambda: "FAIL: window_ready_marker_duplicated:", lambda: out),
+            ('"lines 1, 2"', self.assertIn, lambda: "lines 1, 2", lambda: out),
+        ))
 
     def test_missing_marker_fails_check_mode(self):
         path = self.write("CANOPY_FILES_DOCK_NATIVE_LAUNCH_CONNECTED\n")
@@ -225,18 +250,22 @@ class MarkerDisciplineTests(StartupReportTestCase):
 
     def test_marker_lookalike_is_not_a_marker(self):
         record = self.record(f"{MARKER}_FAIL: boom\n{MARKER}2\n")
-        self.assertEqual(record["window_ready"]["count"], 0)
-        self.assertEqual(record["verdict"], "failed")
-        self.assertIn("window_ready_marker_missing", record["reasons"])
+        assert_rows(self, (
+            ('record["window_ready"]["count"]', self.assertEqual, lambda: record["window_ready"]["count"], lambda: 0),
+            ('record["verdict"]', self.assertEqual, lambda: record["verdict"], lambda: "failed"),
+            ('"window_ready_marker_missing"', self.assertIn, lambda: "window_ready_marker_missing", lambda: record["reasons"]),
+        ))
 
 
 class TruncationTests(StartupReportTestCase):
     def test_truncated_final_line_is_reported_not_dropped(self):
         record = self.record(f"CANOPY_QUICK_CONTROLS_HOST_INJECTED\n{MARKER}")
         self.assertTrue(record["truncated_final_line"])
-        self.assertEqual(record["completeness"], "incomplete")
-        self.assertIn("final_line_truncated", record["reasons"])
-        self.assertEqual(record["verdict"], "warnings")
+        assert_rows(self, (
+            ('record["completeness"]', self.assertEqual, lambda: record["completeness"], lambda: "incomplete"),
+            ('"final_line_truncated"', self.assertIn, lambda: "final_line_truncated", lambda: record["reasons"]),
+            ('record["verdict"]', self.assertEqual, lambda: record["verdict"], lambda: "warnings"),
+        ))
         self.assertTrue(record["window_ready"]["present"])
 
     def test_truncated_final_line_is_still_parsed(self):
@@ -257,9 +286,11 @@ class EncodingAndSizeTests(StartupReportTestCase):
         raw = f"{MARKER}\n".encode("utf-8") + b"\xff\xfe mangled line\n"
         record = self.record(raw)
         self.assertTrue(record["source"]["non_utf8"])
-        self.assertIn("non_utf8_byte_present", record["reasons"])
-        self.assertNotEqual(record["verdict"], "clean")
-        self.assertEqual(record["completeness"], "incomplete")
+        assert_rows(self, (
+            ('"non_utf8_byte_present"', self.assertIn, lambda: "non_utf8_byte_present", lambda: record["reasons"]),
+            ('record["verdict"]', self.assertNotEqual, lambda: record["verdict"], lambda: "clean"),
+            ('record["completeness"]', self.assertEqual, lambda: record["completeness"], lambda: "incomplete"),
+        ))
 
     def test_non_utf8_record_hashes_raw_bytes(self):
         raw = f"{MARKER}\n".encode("utf-8") + b"\xff\n"
@@ -269,10 +300,12 @@ class EncodingAndSizeTests(StartupReportTestCase):
 
     def test_empty_file_is_failed_with_log_empty(self):
         record = self.record(b"")
-        self.assertEqual(record["verdict"], "failed")
-        self.assertEqual(record["completeness"], "incomplete")
-        self.assertEqual(record["reasons"], ["log_empty"])
-        self.assertEqual(record["source"]["bytes_read"], 0)
+        assert_rows(self, (
+            ("record['verdict']", self.assertEqual, lambda: record['verdict'], lambda: 'failed'),
+            ("record['completeness']", self.assertEqual, lambda: record['completeness'], lambda: 'incomplete'),
+            ("record['reasons']", self.assertEqual, lambda: record['reasons'], lambda: ['log_empty']),
+            ("record['source']['bytes_read']", self.assertEqual, lambda: record['source']['bytes_read'], lambda: 0),
+        ))
 
     def test_empty_file_hashes_the_known_empty_digest(self):
         record = self.record(b"")
@@ -283,11 +316,13 @@ class EncodingAndSizeTests(StartupReportTestCase):
 
     def test_oversized_file_is_refused_and_read_is_bounded(self):
         record = self.record(b"x" * (CAP + 4096))
-        self.assertEqual(record["verdict"], "failed")
-        self.assertEqual(record["completeness"], "refused")
-        self.assertEqual(record["reasons"][0], "log_exceeds_byte_cap")
-        self.assertEqual(record["source"]["bytes_read"], CAP)
-        self.assertEqual(record["source"]["size_bytes"], CAP + 4096)
+        assert_rows(self, (
+            ("record['verdict']", self.assertEqual, lambda: record['verdict'], lambda: 'failed'),
+            ("record['completeness']", self.assertEqual, lambda: record['completeness'], lambda: 'refused'),
+            ("record['reasons'][0]", self.assertEqual, lambda: record['reasons'][0], lambda: 'log_exceeds_byte_cap'),
+            ("record['source']['bytes_read']", self.assertEqual, lambda: record['source']['bytes_read'], lambda: CAP),
+            ("record['source']['size_bytes']", self.assertEqual, lambda: record['source']['size_bytes'], lambda: CAP + 4096),
+        ))
         self.assertFalse(record["source"]["sha256_whole_file"])
         self.assertIsNone(record["truncated_final_line"])
 
@@ -310,9 +345,11 @@ class TimingTests(StartupReportTestCase):
 
     def test_exit_code_absent_yields_no_elapsed(self):
         record = self.record(CLEAN_LOG)
-        self.assertFalse(record["exit"]["present"])
-        self.assertIsNone(record["exit"]["code"])
-        self.assertIsNone(record["marker_to_exit_ms"])
+        assert_one_rows(self, (
+            ('record["exit"]["present"]', self.assertFalse, lambda: record["exit"]["present"]),
+            ('record["exit"]["code"]', self.assertIsNone, lambda: record["exit"]["code"]),
+            ('record["marker_to_exit_ms"]', self.assertIsNone, lambda: record["marker_to_exit_ms"]),
+        ))
 
     def test_exit_without_timestamp_yields_no_elapsed(self):
         log = "07:00:01.500 " + MARKER + "\nexit code: 0\n"
@@ -324,9 +361,11 @@ class TimingTests(StartupReportTestCase):
     def test_marker_without_timestamp_yields_no_elapsed(self):
         log = MARKER + "\n07:00:04.704 exit code: 0\n"
         record = self.record(log)
-        self.assertTrue(record["exit"]["timestamp_present"])
-        self.assertFalse(record["window_ready"]["timestamp_present"])
-        self.assertIsNone(record["marker_to_exit_ms"])
+        assert_one_rows(self, (
+            ('record["exit"]["timestamp_present"]', self.assertTrue, lambda: record["exit"]["timestamp_present"]),
+            ('record["window_ready"]["timestamp_present"]', self.assertFalse, lambda: record["window_ready"]["timestamp_present"]),
+            ('record["marker_to_exit_ms"]', self.assertIsNone, lambda: record["marker_to_exit_ms"]),
+        ))
 
     def test_clock_offsets_are_relative_and_may_precede_the_marker(self):
         log = (
@@ -347,9 +386,11 @@ class TimingTests(StartupReportTestCase):
         record = self.record(log)
         self.assertEqual(record["marker_to_exit_ms"], 2250)
         payload = json.dumps(record, sort_keys=True)
-        self.assertNotIn("2026-12-03", payload)
-        self.assertNotIn("21:14", payload)
-        self.assertEqual(record["window_ready"]["timestamp_format"], "absolute")
+        assert_rows(self, (
+            ('"2026-12-03"', self.assertNotIn, lambda: "2026-12-03", lambda: payload),
+            ('"21:14"', self.assertNotIn, lambda: "21:14", lambda: payload),
+            ('record["window_ready"]["timestamp_format"]', self.assertEqual, lambda: record["window_ready"]["timestamp_format"], lambda: "absolute"),
+        ))
 
     def test_mixed_timestamp_shapes_give_null_offsets(self):
         log = "07:00:01.500 " + MARKER + "\n2026-12-03T21:14:07.250 exit code: 1\n"
@@ -380,9 +421,11 @@ class ProvenanceFieldTests(StartupReportTestCase):
             + MARKER + "\n"
         )
         record = self.record(log)
-        self.assertEqual(record["binary"]["path"], "/opt/canopy/bin/canopy-classic-spike")
-        self.assertEqual(record["binary"]["sha256"], "a1" * 32)
-        self.assertEqual(record["binary"]["line"], 1)
+        assert_rows(self, (
+            ('record["binary"]["path"]', self.assertEqual, lambda: record["binary"]["path"], lambda: "/opt/canopy/bin/canopy-classic-spike"),
+            ('record["binary"]["sha256"]', self.assertEqual, lambda: record["binary"]["sha256"], lambda: "a1" * 32),
+            ('record["binary"]["line"]', self.assertEqual, lambda: record["binary"]["line"], lambda: 1),
+        ))
 
     def test_binary_sha256_absent_is_null(self):
         record = self.record(CLEAN_LOG)
@@ -435,9 +478,11 @@ class RecordShapeTests(StartupReportTestCase):
 
     def test_missing_file_exits_2_without_a_record(self):
         code, out, err = self.run_cli(self.dir / "absent.log")
-        self.assertEqual(code, 2)
-        self.assertEqual(out, "")
-        self.assertIn("not found", err)
+        assert_rows(self, (
+            ('code', self.assertEqual, lambda: code, lambda: 2),
+            ('out', self.assertEqual, lambda: out, lambda: ""),
+            ('"not found"', self.assertIn, lambda: "not found", lambda: err),
+        ))
 
 
 if __name__ == "__main__":

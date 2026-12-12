@@ -50,8 +50,7 @@ def _recovery_host():
         directory=Path("/nonexecuted/classic"), entrypoint="ui/Main.qml",
         shell_api=1, ui_engine="qt-qml", capabilities=frozenset({"dock"}),
     )
-    failures = {"deactivate": True}
-    views = []
+    failures, views = {"deactivate": True}, []
 
     def factory():
         view = _View(failures)
@@ -65,8 +64,7 @@ def _recovery_host():
     host.switch(PACK_ID)
     first = host.stop()
     assert first.status == "RECOVERY_REQUIRED" and host.needs_recovery
-    adapter_ref = weakref.ref(adapter)
-    callback_ref = weakref.ref(authorize)
+    adapter_ref, callback_ref = weakref.ref(adapter), weakref.ref(authorize)
     return host, adapter_ref, callback_ref
 
 
@@ -83,9 +81,7 @@ class FocusAdapterRecoveryCleanupTests(unittest.TestCase):
         self.assertIsNone(callback_ref())
 
     def test_repeated_frozen_stop_cycles_do_not_retain_adapters(self):
-        hosts = []
-        adapters = []
-        callbacks = []
+        hosts, adapters, callbacks = [], [], []
         for _ in range(16):
             host, adapter_ref, callback_ref = _recovery_host()
             self.assertEqual(host.stop().status, "RECOVERY_REQUIRED")
@@ -102,8 +98,7 @@ class FocusAdapterRecoveryCleanupTests(unittest.TestCase):
         host, adapter_ref, callback_ref = _recovery_host()
         before = host.audit_snapshot()
         self.assertGreater(before.focus_decision_count, -1)
-        result = host.stop()
-        after = host.audit_snapshot()
+        result, after = host.stop(), host.audit_snapshot()
         gc.collect()
 
         self.assertEqual(result.status, "RECOVERY_REQUIRED")

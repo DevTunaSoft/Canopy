@@ -6,6 +6,13 @@ deterministic fake GIO static library and asserts exact desktop-ID mapping, the
 capability fallback order and refusal behaviour. No GLib/GIO dev package, desktop database, X server, real
 application process, production source, QML, asset or visual change is involved.
 
+The fixture is **file-backed**. Each case writes the `.desktop` entry it
+describes into a throwaway XDG data home, and the shim reads that file: its
+`g_desktop_app_info_new()` returns NULL for `Hidden=true` exactly as GLib does,
+and its `g_app_info_should_show()` applies the `NoDisplay` / `OnlyShowIn` /
+`NotShowIn` rule instead of returning TRUE. A case therefore cannot pass by
+agreeing with a CSV that has no `Hidden` key.
+
 The separate workflow `.github/workflows/classic-launch-fixture.yml` runs this
 on `ubuntu-24.04` with `build-essential cmake ninja-build qt6-base-dev`. It
 never touches `classic-qt.yml` or the active icon-gate fix.
@@ -18,7 +25,7 @@ never touches `classic-qt.yml` or the active icon-gate fix.
 | `run_fixture.sh` | Export → SHA-256 verify → configure → build → run → gate |
 | `expected-source-sha256.txt` | Pinned unmodified production source hashes |
 | `fake_gio/` | Minimal fake GIO declarations and call-logging shim |
-| `harness/system_app_launcher_fixture.cpp` | 11 core cases, 4 capability cases (two argv groups) + 1 no-GIO case |
+| `harness/system_app_launcher_fixture.cpp` | 12 core cases, 4 capability cases (two argv groups) + 1 no-GIO case |
 | `../fake_gio_evidence_gate.py` | Text-level evidence gate; emits labelled JSON |
 | `../../../tests/test_fake_gio_evidence_gate.py` | Deterministic gate tests |
 
@@ -28,13 +35,13 @@ The GIO binary takes a case group as its second argument and reports that
 group's own count, so a group's size is stated by the run that measured it:
 
 ```text
-gio_fixture <fake-gio-log-path> core         # 11 cases -> gio-fixture.log
+gio_fixture <fake-gio-log-path> core         # 12 cases -> gio-fixture.log
 gio_fixture <fake-gio-log-path> capability   #  4 cases -> gio-capability.log
 gio_fixture_fallback <fake-gio-log-path>     #  1 case  -> gio-fallback.log
 ```
 
-`core` is the eleven cases this fixture has always carried (six mappings, the
-Browser fallback order, four GIO refusals); `capability` is the four cases
+`core` is the twelve cases this fixture carries (six mappings, the
+Browser fallback order, five GIO refusals including the present-but-hidden entry); `capability` is the four cases
 that measure the registry fallback and the dock's population answer. The group
 argument is required and anything else is a hard usage error: one invocation
 runs one set and cannot describe it
@@ -61,10 +68,12 @@ Positive mapping (one enabled desktop ID per case; exact call sequence checked):
 Plus Browser fallback order (`firefox.desktop` → `org.mozilla.firefox.desktop`)
 and refusals: opt-in disabled (zero GIO calls), unknown free-form action
 (`CANOPY_APP_LAUNCH_REJECTED`, zero GIO calls), no desktop entry
-(`CANOPY_APP_LAUNCH_UNAVAILABLE`, zero `should_show`/`launch` calls), launch
-failure (`CANOPY_APP_LAUNCH_FAILED`, one `launch` call, no fallback) and a
-second binary compiled without `CANOPY_HAVE_GIO` where all seven probed labels
-return false from both `canLaunch` and `launch`.
+(`CANOPY_APP_LAUNCH_UNAVAILABLE`, zero `should_show`/`launch` calls), **a
+desktop file that exists with `Hidden=true`** (refusal token `hidden`, zero
+`should_show`/`launch` calls - it is present and excluded, never "not
+installed"), launch failure (`CANOPY_APP_LAUNCH_FAILED`, one `launch` call, no
+fallback) and a second binary compiled without `CANOPY_HAVE_GIO` where all seven
+probed labels return false from both `canLaunch` and `launch`.
 
 Capability fallback (Calendar, the `capability` group):
 
@@ -73,6 +82,7 @@ Capability fallback (Calendar, the `capability` group):
 | `capability:fixed-ids-win` | GNOME entry installed, KDE entry also registered | the GNOME id launches; zero `default_for_type`/`all_for_type` queries |
 | `capability:resolves-the-image-calendar` | only `org.kde.korganizer.desktop`, `Categories=Office;Calendar;` | that id launches after the table is probed, and `capabilityAppForToken("korganizer")` answers `Calendar` |
 | `refusal:capability-rejects-a-mail-client` | only Thunderbird, default for `text/calendar`, `Categories=Network;Email;` | refuses, zero `launch` calls: a mail client is not a calendar |
+| `capability:tile-offered` | session calendar, then mail-client only, then launcher disabled | offered only with the calendar and when disabled; never for the mail client alone |
 
 The registry answers are scripted per case (`fake_gio_configure_type()`), and
 the call log names every query, so a case proves both that the lookup happened

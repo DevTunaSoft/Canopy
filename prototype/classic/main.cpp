@@ -1220,6 +1220,18 @@ public slots:
             if (reportDockFocus(m_state, m_launcher, m_raiser, m_disclosure, name, intent))
                 return;
             qWarning() << "CANOPY_FILES_DOCK_INTENT_REFUSED" << intent;
+            // An entry whose desktop file exists but that this session does
+            // not show is presence, not absence: the launcher's own answer
+            // says so, and it earns the hidden token on its own line.
+            if (m_launcher.refusalFor(name)
+                    == SystemAppLauncher::Refusal::HiddenEntry) {
+                qWarning() << "CANOPY_FILES_DOCK_UNAVAILABLE:"
+                           << "the files entry is hidden in this session";
+                logDockActivated(name, QStringLiteral("refused:hidden"));
+                if (m_disclosure)
+                    m_disclosure->show(launchRefusalSentence(m_launcher, name));
+                return;
+            }
             // A running tile the gate refused never launched anywhere: the
             // missing ("Canopy", tile) grant is the cause, not a disabled
             // launcher, and no raise was attempted.
@@ -1244,7 +1256,12 @@ public slots:
             return;
         }
         qWarning() << "CANOPY_FILES_DOCK_LAUNCH_REFUSED";
-        logDockActivated(name, QStringLiteral("refused:unavailable"));
+        // A hidden entry is present and excluded, not unavailable.
+        logDockActivated(name,
+                         m_launcher.refusalFor(name)
+                                 == SystemAppLauncher::Refusal::HiddenEntry
+                             ? QStringLiteral("refused:hidden")
+                             : QStringLiteral("refused:unavailable"));
         if (!m_disclosure) {
             qWarning() << "CANOPY_FILES_DOCK_STATUS_UNAVAILABLE";
             return;
@@ -2379,7 +2396,14 @@ public slots:
         // 3. Neither route worked: say so here, never in the launcher.
         const QString reason = m_backend.reason();
         qWarning() << "CANOPY_TERMINAL_DOCK_UNAVAILABLE:" << reason;
-        logDockActivated(name, QStringLiteral("refused:no_terminal"));
+        // A terminal entry that exists but is hidden is not "no terminal on
+        // this machine": the program is here and the session excludes it. It
+        // keeps the hidden token; every other dead end keeps the terminal's.
+        logDockActivated(name,
+                         m_launcher.refusalFor(name)
+                                 == SystemAppLauncher::Refusal::HiddenEntry
+                             ? QStringLiteral("refused:hidden")
+                             : QStringLiteral("refused:no_terminal"));
         if (!m_disclosure) {
             qWarning() << "CANOPY_TERMINAL_DOCK_STATUS_UNAVAILABLE";
             return;
@@ -2439,6 +2463,18 @@ public slots:
         // success and is disclosed on the dock's own status card.
         const QSet<quint32> before = m_windows ? m_windows->windowIds()
                                                : QSet<quint32>();
+        // A file that exists but that this session does not show is presence,
+        // not absence. The launcher's own answer decides it, so the tile never
+        // says "not installed" and never logs the absence token for it.
+        if (m_launcher.refusalFor(name)
+                == SystemAppLauncher::Refusal::HiddenEntry) {
+            qWarning() << "CANOPY_REMAINING_DOCK_UNAVAILABLE:" << name
+                       << "the entry is hidden in this session";
+            logDockActivated(name, QStringLiteral("refused:hidden"));
+            if (m_disclosure)
+                m_disclosure->show(launchRefusalSentence(m_launcher, name));
+            return;
+        }
         if (m_launcher.launch(name)) {
             qInfo() << "CANOPY_REMAINING_DOCK_LAUNCH_REQUESTED" << name;
             finishDockLaunch(name, m_raiser, m_windows, m_disclosure, before);
@@ -3829,7 +3865,15 @@ public slots:
                 qInfo() << "CANOPY_INTENT_DOCK_LAUNCH_REQUESTED" << name;
                 finishDockLaunch(name, m_raiser, m_windows, m_disclosure, before);
             } else {
-                logDockActivated(name, QStringLiteral("refused:unavailable"));
+                // The attempt failed for a reason the launcher already knows.
+                // A hidden entry is not "unavailable": it is present and the
+                // session excludes it, so it keeps its own token even here.
+                if (m_launcher.refusalFor(name)
+                        == SystemAppLauncher::Refusal::HiddenEntry) {
+                    logDockActivated(name, QStringLiteral("refused:hidden"));
+                } else {
+                    logDockActivated(name, QStringLiteral("refused:unavailable"));
+                }
                 // The intent was LAUNCH and the launcher itself said no: its
                 // own answer names the cause, never a generic "rejected".
                 if (m_disclosure)
@@ -3839,6 +3883,20 @@ public slots:
         }
         if (reportDockFocus(m_state, m_launcher, m_raiser, m_disclosure, name, intent))
             return;
+        // An allowlisted entry whose desktop file exists but that this session
+        // does not show is a fact about the machine, not a policy opinion and
+        // not a gate decision. It is also not absence: the launcher's own
+        // answer says which fact it is, so only HiddenEntry earns the hidden
+        // token and this tile can never say the program is missing.
+        if (m_launcher.refusalFor(name)
+                == SystemAppLauncher::Refusal::HiddenEntry) {
+            qWarning() << "CANOPY_INTENT_DOCK_UNAVAILABLE:"
+                       << "the entry is hidden in this session";
+            logDockActivated(name, QStringLiteral("refused:hidden"));
+            if (m_disclosure)
+                m_disclosure->show(launchRefusalSentence(m_launcher, name));
+            return;
+        }
         qWarning() << "CANOPY_INTENT_DOCK_REFUSED" << name << intent;
         // A running tile the gate refused never launched anywhere: the missing
         // ("Canopy", tile) grant is the cause, not a disabled launcher, and no

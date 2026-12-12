@@ -293,6 +293,15 @@ MERGED_SHA256 = {
     # (launcher lifecycle in main.cpp) with branch size-gate refusal split;
     # main.cpp pins recomputed for merged bytes, no accept/refuse change
     # beyond split messages.
+    # Pin refreshed by tools/qa/pin_refresh.py: Merge #1252 hidden-entry
+    # resolution onto trunk 4774fc8e: main.cpp now carries trunk bytes plus
+    # the branch refused:hidden bridges, so its three pins move to the merged
+    # bytes; no display, geometry, QML or approved-art byte changed.
+    # Pin refreshed by tools/qa/pin_refresh.py: Merge #1252 hidden-entry
+    # resolution onto trunk 4774fc8e: main.cpp now carries trunk lifecycle and
+    # size-gate refusal bytes plus the branch refused:hidden bridges, so its
+    # three pins move to the merged bytes; no display, geometry, QML or
+    # approved-art byte changed.
     "prototype/classic/main.cpp":
         # Pin refreshed for the host row self-test fix: both fixtures now derive
         # their verdict from the fact a row reports (a shared fact-derived
@@ -464,7 +473,7 @@ MERGED_SHA256 = {
         # The launch-refusal decision left SystemAppLauncher.cpp for
         # rust/canopy-launch; main.cpp now asks the launcher for the sentence
         # instead of composing it, which is the whole of this digest's change.
-        "5036e33c53de3279cdc6861ec43427881be6d5d54273c7bdf6397976502cce50",
+        "500ae7ac97d5e23956c0b71a9ff61a97c68a88f5d7df76de84e9bcc7a614fdb4",
     "tests/test_native_display_contract.py":
         "440118874a8c53a8817d2f161101b97d5e717b1eb1a1e9b6c0f4cd3e15e24432",
     "scratch/native_host_wiring/canonical_vectors.json":

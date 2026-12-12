@@ -31,9 +31,13 @@ enum {
     CANOPY_LAUNCH_NOT_INSTALLED = 1,
     CANOPY_LAUNCH_DISABLED = 2,
     CANOPY_LAUNCH_UNSUPPORTED = 3,
-    /* An entry resolved and this session does not show it. Only the list entry
-     * can answer it (a plan sheet states the same fact as `-<desktop-id>`), so
-     * a caller that passes NULL for the hidden list never sees this code.
+    /* An entry resolved and this session does not show it: its `.desktop`
+     * file exists but Hidden=true, NoDisplay=true, or an excluding
+     * OnlyShowIn/NotShowIn says not to show it (g_desktop_app_info_new()
+     * returns NULL for Hidden=true, exactly like a missing file, so the
+     * caller states the file's fact). Only the list entry can answer it (a
+     * plan sheet states the same fact as `-<desktop-id>`), so a caller that
+     * passes NULL for the hidden list never sees this code.
      * Present, not missing. */
     CANOPY_LAUNCH_HIDDEN = 4,
     CANOPY_LAUNCH_INVALID = -1
@@ -55,9 +59,11 @@ typedef struct canopy_launch_refusal {
  *   supported   non-zero when the build can see desktop entries.
  *   installed   ids the caller's resolver accepts AND the session shows,
  *               newline-separated.
- *   hidden      ids the resolver accepts but the session does not show,
- *               newline-separated, or NULL for "nothing is hidden". An id in
- *               both lists is present: visibility wins.
+ *   hidden      ids whose `.desktop` file exists but that this session does
+ *               not show (Hidden=true, NoDisplay, an excluding
+ *               OnlyShowIn/NotShowIn), newline-separated, or NULL for
+ *               "nothing is hidden" (NULL is EMPTY, never a failure). An id
+ *               in both lists is present: visibility wins.
  *   out         receives the refusal code and its token.
  *   id_out      receives the first resolvable allowlisted id, NUL-terminated.
  *   id_cap      bytes writable at id_out; the id is dropped if it does not fit.

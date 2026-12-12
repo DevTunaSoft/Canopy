@@ -262,6 +262,47 @@ fn every_focus_sentence_is_the_text_in_dock_refusal_text() {
 }
 
 #[test]
+fn the_hidden_fact_reaches_the_c_face_as_code_four() {
+    // `Presence::Hidden` -> `Refusal::HiddenEntry` -> code 4 is one claim that
+    // crosses two files and an enum boundary, so it is pinned at each seam
+    // instead of being assumed. A "reserved" code that nothing can produce is
+    // the same hollow promise as an unreachable branch; the capi's own test
+    // executes the pair, and this test fails if the wiring it executes is
+    // broken on either side.
+    let decide = read("rust/canopy-launch/src/decide.rs");
+    assert!(
+        decide.contains("Presence::Hidden => saw_entry = true"),
+        "decide() no longer records a hidden entry as presence"
+    );
+
+    let refusal = read("rust/canopy-launch/src/refusal.rs");
+    assert!(
+        refusal.contains("Refusal::HiddenEntry => b\"hidden\\0\""),
+        "the hidden refusal lost its stable token"
+    );
+
+    let capi = read("rust/canopy-launch-capi/src/capi.rs");
+    assert!(
+        capi.contains("Presence::Hidden"),
+        "the C face cannot construct the hidden fact, so code 4 is unreachable"
+    );
+    assert!(
+        capi.contains("Refusal::HiddenEntry => 4"),
+        "the C face no longer maps a hidden entry to code 4"
+    );
+
+    let header = read("rust/canopy-launch-capi/include/canopy_launch.h");
+    assert!(
+        header.contains("CANOPY_LAUNCH_HIDDEN = 4"),
+        "the published C code for a hidden entry is not 4"
+    );
+    assert!(
+        !header.contains("Reserved for a caller that can report"),
+        "the header still calls code 4 reserved: the caller can now report it"
+    );
+}
+
+#[test]
 fn the_refusal_tokens_are_the_cpp_switch_arms() {
     let cpp = read("prototype/classic/SystemAppLauncher.cpp");
     let switch = function_body(&cpp, "QString SystemAppLauncher::refusalToken(");

@@ -364,6 +364,7 @@ inline int selfTest()
 #include <QUrl>
 #include <QAction>
 #include <QSettings>
+#include <QSaveFile>
 #include <QAccessible>
 #include <QStandardPaths>
 #include <QThread>
@@ -544,6 +545,381 @@ private:
 
     QSettings m_settings;
     QString m_reducedMotion;
+};
+
+// Classic preferences store adapter. It is the compiled host half of
+// canopy_features/settings/preferences_store.py: one bounded, schema-checked
+// JSON document at $XDG_CONFIG_HOME/canopy/preferences.json, falling back to
+// ~/.config/canopy/preferences.json. SettingsPanel.qml reaches it through the
+// `canopyPreferencesStore` context property; the panel never opens a file.
+//
+// The adapter surface is exactly the one SettingsPanel.qml already calls:
+//   view(key)                 -> {key, title, value, available, disclosure, source}
+//   setPreference(key, value) -> bool, never a thrown exception
+//   lastError()               -> bounded printable-ASCII reason ("" when clean)
+//   reload()                  -> re-read the document, used when the panel opens
+//
+// The document is read once at construction and again only on an explicit
+// reload(): no property access touches the disk and no timer, thread, process,
+// socket or privileged path exists. A missing document is the normal first
+// run. A hostile or unusable location (a relative or NUL-bearing
+// XDG_CONFIG_HOME, a regular file where the config directory belongs, an
+// unwritable directory, an oversized or unparsable document) is refused: the
+// adapter returns no path, stays read-only, exposes one fixed reason and
+// refuses every write instead of repairing or replacing bytes it could not
+// read. Qt's JSON reader keeps the last of duplicate keys; the Python store
+// rejects the document instead. Neither ever crashes the panel.
+class PreferencesStoreAdapter final : public QObject {
+    Q_OBJECT
+public:
+    explicit PreferencesStoreAdapter(QObject *parent = nullptr)
+        : QObject(parent) {
+        m_path = resolveStorePath(&m_refusal);
+        reload();
+    }
+
+    Q_INVOKABLE QVariantMap view(const QString &key) const {
+        QVariantMap row;
+        row.insert(QStringLiteral("key"), key);
+        row.insert(QStringLiteral("title"), titleFor(key));
+        row.insert(QStringLiteral("source"), QStringLiteral("preferences_store"));
+        row.insert(QStringLiteral("value"), QString());
+        row.insert(QStringLiteral("available"), false);
+        row.insert(QStringLiteral("disclosure"), noContractDisclosure());
+        if (!schemaKeys().contains(key))
+            return row;
+        // Only a readable, writable document offers a value to the panel: an
+        // unusable location must never present a default as if it were saved.
+        row.insert(QStringLiteral("value"),
+                   m_available ? m_values.value(key) : QString());
+        row.insert(QStringLiteral("available"), m_available);
+        row.insert(QStringLiteral("disclosure"),
+                   m_available ? savedDisclosure()
+                               : (m_lastError.isEmpty() ? readOnlyDisclosure()
+                                                        : m_lastError));
+        return row;
+    }
+
+    Q_INVOKABLE bool setPreference(const QString &key, const QString &value) {
+        if (!schemaKeys().contains(key)) {
+            m_lastError = QStringLiteral(
+                "Unavailable — unknown preference key");
+            return false;
+        }
+        if (!allowedValues(key).contains(value)) {
+            m_lastError = QStringLiteral(
+                "Unavailable — unsupported preference value");
+            return false;
+        }
+        if (m_values.value(key).toString() == value)
+            return true;
+        if (!m_available || !m_writable) {
+            if (m_lastError.isEmpty())
+                m_lastError = readOnlyDisclosure();
+            return false;
+        }
+        const QVariant previousValue = m_values.value(key);
+        const bool wasPresent = m_present.contains(key);
+        const QMap<QString, QJsonValue> previousExtras = m_extras;
+        m_values.insert(key, value);
+        m_present.insert(key);
+        if (!writeDocument(key)) {
+            // A refused or failed write leaves the durable value in place.
+            m_values.insert(key, previousValue);
+            if (!wasPresent)
+                m_present.remove(key);
+            m_extras = previousExtras;
+            return false;
+        }
+        m_lastError.clear();
+        emit preferenceChanged(key, value);
+        return true;
+    }
+
+    // Bounded, printable-ASCII reason for the last refused save; the panel
+    // rejects anything longer than 96 characters or outside ASCII.
+    Q_INVOKABLE QString lastError() const {
+        QString reason = m_lastError;
+        reason.replace(QChar(0x2014), QLatin1Char('-'));
+        if (reason.isEmpty() || reason.size() > 96)
+            return QStringLiteral("Unavailable - could not save preference");
+        for (const QChar character : reason) {
+            if (character.unicode() < 0x20 || character.unicode() > 0x7e)
+                return QStringLiteral(
+                    "Unavailable - could not save preference");
+        }
+        return reason;
+    }
+
+    // One read at startup and one per explicit panel open; nothing polls.
+    Q_INVOKABLE void reload() {
+        m_values = defaultValues();
+        m_present.clear();
+        m_extras.clear();
+        m_writable = false;
+        m_available = false;
+        m_lastError = m_refusal;
+        if (m_path.isEmpty())
+            return;
+        const QFileInfo target(m_path);
+        const QString directory = target.absolutePath();
+        if (!target.exists()) {
+            m_writable = true;
+            m_available = directoryWritable(directory);
+            if (!m_available)
+                m_lastError = readOnlyDisclosure();
+            return;
+        }
+        if (!target.isFile()) {
+            m_lastError = readOnlyDisclosure();
+            return;
+        }
+        QFile file(m_path);
+        if (!file.open(QIODevice::ReadOnly)) {
+            m_lastError = unreadableDisclosure();
+            return;
+        }
+        const QByteArray raw = file.read(kMaxDocumentBytes + 1);
+        file.close();
+        if (raw.size() > kMaxDocumentBytes) {
+            m_lastError = oversizedDisclosure();
+            return;
+        }
+        QJsonParseError parseError{};
+        const QJsonDocument parsed = QJsonDocument::fromJson(raw, &parseError);
+        if (parseError.error != QJsonParseError::NoError || !parsed.isObject()) {
+            m_lastError = invalidDocumentDisclosure();
+            return;
+        }
+        const QJsonObject root = parsed.object();
+        if (root.size() != 2 || !root.contains(QStringLiteral("version"))
+                || !root.contains(QStringLiteral("values"))) {
+            m_lastError = invalidDocumentDisclosure();
+            return;
+        }
+        const QJsonValue version = root.value(QStringLiteral("version"));
+        if (!version.isDouble()) {
+            m_lastError = invalidDocumentDisclosure();
+            return;
+        }
+        if (version.toDouble() != double(kSchemaVersion)) {
+            m_lastError = unsupportedDisclosure();
+            return;
+        }
+        const QJsonValue stored = root.value(QStringLiteral("values"));
+        if (!stored.isObject()) {
+            m_lastError = invalidDocumentDisclosure();
+            return;
+        }
+        const QJsonObject values = stored.toObject();
+        for (auto entry = values.begin(); entry != values.end(); ++entry) {
+            const QString key = entry.key();
+            if (!schemaKeys().contains(key)) {
+                if (m_extras.size() >= kMaxExtraKeys) {
+                    // A document whose unknown keys cannot be preserved is
+                    // never rewritten.
+                    m_values = defaultValues();
+                    m_present.clear();
+                    m_extras.clear();
+                    m_lastError = invalidDocumentDisclosure();
+                    return;
+                }
+                m_extras.insert(key, entry.value());
+                continue;
+            }
+            const QJsonValue value = entry.value();
+            if (value.isString()
+                    && allowedValues(key).contains(value.toString())) {
+                m_values.insert(key, value.toString());
+                m_present.insert(key);
+            }
+            // A wrong-typed declared value stays at its declared default and
+            // is not marked present, so the next save rewrites it cleanly.
+        }
+        m_writable = true;
+        m_available = directoryWritable(directory);
+        if (!m_available)
+            m_lastError = readOnlyDisclosure();
+    }
+
+    // Seeded from the same document the panel writes, so the motion policy and
+    // the settings row can never disagree after a restart.
+    QString reducedMotion() const {
+        return m_values.value(QStringLiteral("reduced_motion")).toString();
+    }
+
+signals:
+    void preferenceChanged(const QString &key, const QString &value);
+
+private:
+    static constexpr int kSchemaVersion = 1;
+    static constexpr int kMaxDocumentBytes = 8192;
+    static constexpr int kMaxExtraKeys = 32;
+
+    static QStringList schemaKeys() {
+        return { QStringLiteral("reduced_motion"), QStringLiteral("theme") };
+    }
+
+    static QStringList allowedValues(const QString &key) {
+        if (key == QStringLiteral("reduced_motion"))
+            return { QStringLiteral("unset"), QStringLiteral("full"),
+                     QStringLiteral("reduce") };
+        if (key == QStringLiteral("theme"))
+            return { QStringLiteral("system"), QStringLiteral("light"),
+                     QStringLiteral("dark") };
+        return {};
+    }
+
+    static QVariantMap defaultValues() {
+        QVariantMap values;
+        values.insert(QStringLiteral("reduced_motion"),
+                      QStringLiteral("unset"));
+        values.insert(QStringLiteral("theme"), QStringLiteral("system"));
+        return values;
+    }
+
+    static QString titleFor(const QString &key) {
+        if (key == QStringLiteral("reduced_motion"))
+            return QStringLiteral("Reduced motion");
+        if (key == QStringLiteral("theme"))
+            return QStringLiteral("Appearance");
+        if (key == QStringLiteral("network"))
+            return QStringLiteral("Network");
+        if (key == QStringLiteral("audio"))
+            return QStringLiteral("Sound");
+        if (key == QStringLiteral("power"))
+            return QStringLiteral("Power");
+        if (key == QStringLiteral("session"))
+            return QStringLiteral("Session");
+        if (key == QStringLiteral("shell_pack"))
+            return QStringLiteral("Shell pack");
+        if (key == QStringLiteral("notifications"))
+            return QStringLiteral("Notifications");
+        return QStringLiteral("Unknown");
+    }
+
+    // Fixed, bounded disclosures shared with preferences_store.py.
+    static QString savedDisclosure() {
+        return QStringLiteral("Saved in the XDG config directory; "
+                              "approved preview visuals do not change");
+    }
+    static QString noContractDisclosure() {
+        return QStringLiteral("Unavailable — no persisted preference contract");
+    }
+    static QString readOnlyDisclosure() {
+        return QStringLiteral("Unavailable — preferences file is read-only");
+    }
+    static QString unsupportedDisclosure() {
+        return QStringLiteral(
+            "Unavailable — preferences file has an unsupported schema version");
+    }
+    static QString unreadableDisclosure() {
+        return QStringLiteral(
+            "Unavailable — preferences file could not be read");
+    }
+    static QString writeFailedDisclosure() {
+        return QStringLiteral("Unavailable — could not save preference");
+    }
+    static QString oversizedDisclosure() {
+        return QStringLiteral(
+            "Unavailable — preferences file exceeds the size limit");
+    }
+    static QString invalidDocumentDisclosure() {
+        // The compiled adapter never rewrites a document it could not parse.
+        return QStringLiteral(
+            "Unavailable — preferences file is not a valid document");
+    }
+
+    // XDG_CONFIG_HOME is honoured only when it is absolute and free of NUL, as
+    // the base-directory spec requires. A location that exists but is not a
+    // directory is refused outright: no path is returned, so nothing below can
+    // open, create or replace anything under it.
+    static QString resolveStorePath(QString *refusal) {
+        QString configHome;
+        const QByteArray raw = qgetenv("XDG_CONFIG_HOME");
+        if (!raw.isEmpty()) {
+            const QString candidate = QFile::decodeName(raw);
+            if (!candidate.isEmpty() && !candidate.contains(QChar(0))
+                    && QDir::isAbsolutePath(candidate))
+                configHome = QDir::cleanPath(candidate);
+        }
+        if (configHome.isEmpty())
+            configHome = QDir::cleanPath(
+                QDir::homePath() + QStringLiteral("/.config"));
+        const QFileInfo home(configHome);
+        const QFileInfo appDir(configHome + QStringLiteral("/canopy"));
+        if ((home.exists() && !home.isDir())
+                || (appDir.exists() && !appDir.isDir())) {
+            *refusal = unreadableDisclosure();
+            return QString();
+        }
+        return configHome + QStringLiteral("/canopy/preferences.json");
+    }
+
+    // The nearest existing ancestor must be a writable directory; the write
+    // itself stays the authority, this only avoids advertising a doomed save.
+    static bool directoryWritable(const QString &directory) {
+        QFileInfo info(directory);
+        while (!info.exists()) {
+            const QString parent = info.absolutePath();
+            if (parent.isEmpty() || parent == info.absoluteFilePath())
+                return false;
+            info.setFile(parent);
+        }
+        return info.isDir() && info.isWritable();
+    }
+
+    // Atomic replace through QSaveFile (temp file beside the document, then
+    // rename), so a crash cannot leave a half-written document.
+    bool writeDocument(const QString &changedKey) {
+        const QString directory = QFileInfo(m_path).absolutePath();
+        if (!QDir().mkpath(directory)) {
+            m_lastError = writeFailedDisclosure();
+            return false;
+        }
+        QJsonObject values;
+        for (auto entry = m_extras.begin(); entry != m_extras.end(); ++entry)
+            values.insert(entry.key(), entry.value());
+        QSet<QString> keys = m_present;
+        keys.insert(changedKey);
+        for (const QString &key : schemaKeys()) {
+            if (keys.contains(key))
+                values.insert(key, m_values.value(key).toString());
+        }
+        QJsonObject root;
+        root.insert(QStringLiteral("version"), kSchemaVersion);
+        root.insert(QStringLiteral("values"), values);
+        QByteArray payload = QJsonDocument(root).toJson(QJsonDocument::Compact);
+        payload.append('\n');
+        if (payload.size() > kMaxDocumentBytes) {
+            m_lastError = writeFailedDisclosure();
+            return false;
+        }
+        QSaveFile file(m_path);
+        if (!file.open(QIODevice::WriteOnly)) {
+            m_lastError = writeFailedDisclosure();
+            return false;
+        }
+        if (file.write(payload) != payload.size()) {
+            file.cancelWriting();
+            m_lastError = writeFailedDisclosure();
+            return false;
+        }
+        if (!file.commit()) {
+            m_lastError = writeFailedDisclosure();
+            return false;
+        }
+        return true;
+    }
+
+    QString m_path;
+    QString m_refusal;
+    QString m_lastError;
+    QVariantMap m_values;
+    QSet<QString> m_present;
+    QMap<QString, QJsonValue> m_extras;
+    bool m_writable = false;
+    bool m_available = false;
 };
 
 // Read-only policy bridge for QML animation durations. Native accessibility
@@ -8970,9 +9346,13 @@ int main(int argc, char *argv[]) {
     TerminalBackend terminalBackend(enableSystemApps);
     WindowActivationState activationState;
     SettingsPreferencesBridge settingsPreferences;
+    // PR #863's store, read once here (construction) and again only when
+    // the panel opens. The legacy QSettings bridge above stays registered
+    // as the fallback for hosts without this store.
+    PreferencesStoreAdapter preferencesStore;
     // QML animation durations read this one policy object. It is declared
     // before the engine so it outlives every binding that references it.
-    ReducedMotionBridge reducedMotion(settingsPreferences.reducedMotion());
+    ReducedMotionBridge reducedMotion(preferencesStore.reducedMotion());
     // Declared before the engine so the QML status labels can reach the
     // version-guarded announcement path for their whole lifetime.
     StatusAnnounceBridge statusAnnouncer;
@@ -8980,6 +9360,16 @@ int main(int argc, char *argv[]) {
                      &SettingsPreferencesBridge::preferenceChanged,
                      &reducedMotion,
                      [&reducedMotion](const QString &key, const QString &value) {
+        if (key == QStringLiteral("reduced_motion"))
+            reducedMotion.setUserPreference(value);
+    });
+    // The panel now persists into the store, so the same one-shot signal
+    // keeps the animation policy on the value the panel displays.
+    QObject::connect(&preferencesStore,
+                     &PreferencesStoreAdapter::preferenceChanged,
+                     &reducedMotion,
+                     [&reducedMotion](const QString &key,
+                                      const QString &value) {
         if (key == QStringLiteral("reduced_motion"))
             reducedMotion.setUserPreference(value);
     });
@@ -9525,6 +9915,12 @@ int main(int argc, char *argv[]) {
         TrashDockLaunchBridge::trashLocation());
     engine.rootContext()->setContextProperty(
         QStringLiteral("canopySettingsPreferences"), &settingsPreferences);
+    // The exact name SettingsPanel.qml binds (canopyPreferencesStore) and
+    // the exact adapter methods it calls: view(key),
+    // setPreference(key, value), lastError(), reload(). Registered before
+    // the panel component is created below.
+    engine.rootContext()->setContextProperty(
+        QStringLiteral("canopyPreferencesStore"), &preferencesStore);
     // Non-visual policy for QML animation durations; no visual input changes.
     engine.rootContext()->setContextProperty(
         QStringLiteral("canopyReducedMotion"), &reducedMotion);
@@ -9914,7 +10310,7 @@ int main(int argc, char *argv[]) {
         initial.insert(QStringLiteral("width"), window->contentItem()->width());
         initial.insert(QStringLiteral("height"), window->contentItem()->height());
         initial.insert(QStringLiteral("controller"),
-                       QVariant::fromValue<QObject *>(&settingsPreferences));
+                       QVariant::fromValue<QObject *>(&preferencesStore));
         // The published target is a construction input, never an open-time
         // mutation: the panel document is created with this map applied, so
         // every opener (dock tile, Ctrl+Alt+S, a QML caller of openPanel())

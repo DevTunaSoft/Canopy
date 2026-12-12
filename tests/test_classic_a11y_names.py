@@ -22,7 +22,6 @@ attached ``Accessible`` API cannot be attached to them; Qt owns their popup
 semantics. Shipped inventory (2026-12-03): 15 entries + 4 separators = 19
 annotated elements.
 """
-from pathlib import Path
 import re
 import unittest
 

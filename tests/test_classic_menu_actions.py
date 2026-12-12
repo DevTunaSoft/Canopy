@@ -34,7 +34,6 @@ Shipped inventory (2026-12-03):
 Adding an entry without an outcome fails the gate: the parser enumerates the
 document, so the new block is checked like every other one.
 """
-from pathlib import Path
 import re
 import unittest
 

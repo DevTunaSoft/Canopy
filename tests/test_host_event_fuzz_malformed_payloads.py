@@ -13,7 +13,6 @@ the frozen public record can be built directly, so the controller must recheck
 the payload bound before it calls the producer or commits authoritative state.
 """
 import json
-import math
 from pathlib import Path
 import unittest
 

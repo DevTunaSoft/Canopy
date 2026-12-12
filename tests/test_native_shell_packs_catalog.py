@@ -6,7 +6,6 @@ without loading QML or touching a desktop session.
 """
 
 import shutil
-import subprocess
 import sys
 import tempfile
 import unittest

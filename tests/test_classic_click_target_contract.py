@@ -36,7 +36,6 @@ no Trash tile; that presence check is the one red row left, and it names #1229.
 """
 from __future__ import annotations
 
-import re
 import unittest
 
 try:  # package run: tests/ is not sys.path[0]

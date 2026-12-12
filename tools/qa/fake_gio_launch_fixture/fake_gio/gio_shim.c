@@ -164,12 +164,34 @@ const char *g_desktop_app_info_get_categories(GDesktopAppInfo *info) {
     return app->categories;
 }
 
+/* Both reads are logged: the launcher resolves the process name from the
+ * same entry before it launches it, and the exact call log is the contract.
+ * The program is derived from the entry's own id when the scripted registry
+ * named none, so the name is stable and no host binary is named. It is read,
+ * never executed -- this shim starts no process, so the launcher's name-based
+ * observation finds nothing and the launch is reported unverified. */
 const char *g_app_info_get_id(GAppInfo *appinfo) {
+    record("id", appinfo ? appinfo->id : "");
     return appinfo && appinfo->id[0] ? appinfo->id : NULL;
 }
 
 const char *g_app_info_get_executable(GAppInfo *appinfo) {
-    return appinfo && appinfo->executable[0] ? appinfo->executable : NULL;
+    const char *id = appinfo ? appinfo->id : "";
+    record("executable", id);
+    if (appinfo && appinfo->executable[0])
+        return appinfo->executable;
+    static char executable[256];
+    size_t length = strlen(id);
+    if (length > 8 && strcmp(id + length - 8, ".desktop") == 0)
+        length -= 8;
+    const char *base = id;
+    for (size_t index = 0; index < length; ++index) {
+        if (id[index] == "/")
+            base = id + index + 1;
+    }
+    snprintf(executable, sizeof executable, "/usr/bin/%.*s",
+             (int)((id + length) - base), base);
+    return executable;
 }
 
 static GAppInfo *new_registry_info(const char *id, const char *categories,
@@ -221,33 +243,6 @@ GList *g_app_info_get_all_for_type(const char *content_type) {
 gboolean g_app_info_should_show(GAppInfo *appinfo) {
     record("should_show", appinfo ? appinfo->id : "");
     return TRUE;
-}
-
-/* The entry's program, derived from its own id so the name is stable and no
- * host binary is named: "firefox.desktop" -> "/usr/bin/firefox". It is read,
- * never executed -- this shim starts no process, so the launcher's name-based
- * observation finds nothing and the launch is reported unverified. */
-const char *g_app_info_get_executable(GAppInfo *appinfo) {
-    const char *id = appinfo ? appinfo->id : "";
-    record("executable", id);
-    static char executable[256];
-    size_t length = strlen(id);
-    if (length > 8 && strcmp(id + length - 8, ".desktop") == 0)
-        length -= 8;
-    const char *base = id;
-    for (size_t index = 0; index < length; ++index) {
-        if (id[index] == '/')
-            base = id + index + 1;
-    }
-    snprintf(executable, sizeof executable, "/usr/bin/%.*s",
-             (int)((id + length) - base), base);
-    return executable;
-}
-
-const char *g_app_info_get_id(GAppInfo *appinfo) {
-    const char *id = appinfo ? appinfo->id : "";
-    record("id", id);
-    return id;
 }
 
 gboolean g_app_info_launch(GAppInfo *appinfo, void *files,

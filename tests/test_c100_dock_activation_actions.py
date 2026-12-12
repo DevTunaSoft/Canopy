@@ -219,6 +219,10 @@ class HostSourceContract(unittest.TestCase):
         cls.launcher = (CLASSIC / "SystemAppLauncher.cpp").read_text(
             encoding="utf-8")
 
+    def _bridge(self, declaration: str) -> str:
+        """One bridge class body, for contracts that branch on its text."""
+        return class_body(self.cpp, declaration)
+
     def assert_body_contains(self, declaration: str, *needles: str) -> str:
         """Every needle must appear in the declared class's source body."""
         body = class_body(self.cpp, declaration)

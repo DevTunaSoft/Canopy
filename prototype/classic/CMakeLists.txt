@@ -203,6 +203,7 @@ endif()
 qt_add_executable(canopy-capability-registry-probe
     tests/CapabilityRegistryProbe.cpp
     SystemAppLauncher.cpp SystemAppLauncher.h
+    LaunchOutcome.h LaunchObservation.cpp LaunchObservation.h
     DockLaunchRefusal.cpp DockLaunchRefusal.h
     DockRefusalText.cpp DockRefusalText.h
     SafeUriOpen.cpp SafeUriOpen.h
@@ -371,6 +372,7 @@ if(CANOPY_RUST_LAUNCH)
     add_executable(canopy-rust-launch-table-probe
         tests/RustLaunchTableProbe.cpp
         SystemAppLauncher.cpp SystemAppLauncher.h
+        LaunchOutcome.h LaunchObservation.cpp LaunchObservation.h
         DockLaunchRefusal.cpp DockLaunchRefusal.h
         DockRefusalText.cpp DockRefusalText.h
         SafeUriOpen.cpp SafeUriOpen.h)

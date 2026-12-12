@@ -110,12 +110,14 @@ RENDERED_VISUAL_SHA256 = {
     # Pin refreshed by tools/qa/pin_refresh.py: Merge trunk 4ae4a005 into
     # quick-controls keyboard branch: recompute QuickControlsOverlay pins from
     # merged bytes
+    # Pin refreshed by tools/qa/pin_refresh.py: overlay row id renamed from
+    # the swept dead name to qcRow; pins recomputed from merged bytes
     "QuickControlsOverlay.qml":
         # Same reconciliation, quick-controls half, merged with #752's
         # removal of the duplicate per-domain names: the row's status line
         # names the missing observation and the composed accessible name is
         # joined with the em dash. Rendered text only.
-        "6ab0907203d1ed2b032f2fecdfc9f11cff71a19857908c687bb0a925cd6129dc",
+        "b4500496bb4152b40a0a837800497cc0fe1a1d2fd9b31d849e38601d4e587d53",
 }
 
 FORBIDDEN = (

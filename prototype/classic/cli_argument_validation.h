@@ -33,7 +33,7 @@ inline constexpr std::array<std::string_view, 11> kValueOptions = {
     "--self-test-settings-entrypoint",
 };
 
-inline constexpr std::array<std::string_view, 43> kFlagOptions = {
+inline constexpr std::array<std::string_view, 49> kFlagOptions = {
     "--native-host-events",
     "--native-host-event-json",
     "--self-test-native-host-events",
@@ -57,13 +57,18 @@ inline constexpr std::array<std::string_view, 43> kFlagOptions = {
     "--require-five-production-icons",
     "--self-test-window-activation-fixture",
     "--self-test-window-observer-fixture",
+    "--self-test-launch-window-fixture",
     "--self-test-quick-controls",
     "--self-test-quick-controls-host",
+    "--self-test-quick-controls-power-matrix",
+    "--self-test-overlays",
+    "--self-test-menus",
     "--self-test-notification-center",
     "--self-test-settings",
     "--self-test-settings-open",
     "--self-test-files-dock-status",
     "--self-test-files-dock-fixture",
+    "--self-test-files-escape-at-home",
     "--self-test-browser-dock-status",
     "--self-test-browser-dock-fixture",
     "--self-test-mail-dock-status",
@@ -79,6 +84,7 @@ inline constexpr std::array<std::string_view, 43> kFlagOptions = {
     "--self-test-dock-activation",
     "--self-test-dock-disclosure-queue",
     "--self-test-files-trash-row",
+    "--self-test-launcher-lifecycle",
 };
 
 struct ValidationResult {

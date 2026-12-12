@@ -33,6 +33,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from tests.subtest_tables_support import require_each, require_values
 
 try:  # direct execution: tests/ is sys.path[0], tests is not importable
     from tests.test_c100_subprocess_bounds import run_bounded
@@ -50,14 +51,19 @@ TILE_NAMES = ("Files", "Browser", "Settings", "Photos", "Terminal", "Trash")
 #: plus the `refused:<reason>` family.
 BASE_VOCABULARY = ("launched", "focused", "preview", "panel")
 
-# The six measured lines, one per tile, exactly as the guest wrote them at
-# trunk f000eef7: one `CANOPY_DOCK_ACTIVATED` line per click, naming its tile.
+# The six measured lines, one per tile: one `CANOPY_DOCK_ACTIVATED` line per
+# click, naming its tile. Terminal's row is the exact trunk line from
+# `tests/fixtures/dock_round_20261205_activation_lines.tsv` (trunk d329855d):
+# since #1185 a launch appends a `launch_window=` detail on the same line, so a
+# parser that requires the line to end after the outcome can only fail it for
+# the wrong reason.
 MEASURED = {
     "Files": 'CANOPY_DOCK_ACTIVATED "Files" preview',
     "Browser": 'CANOPY_DOCK_ACTIVATED "Browser" refused:unavailable',
     "Settings": 'CANOPY_DOCK_ACTIVATED "Settings" panel',
     "Photos": 'CANOPY_DOCK_ACTIVATED "Photos" refused:unavailable',
-    "Terminal": 'CANOPY_DOCK_ACTIVATED "Terminal" launched',
+    "Terminal": ('CANOPY_DOCK_ACTIVATED "Terminal" launched '
+                 'launch_window=found window=54525965 raise=accepted'),
     "Trash": 'CANOPY_DOCK_ACTIVATED "Trash" refused:no_trash_location',
 }
 
@@ -204,6 +210,8 @@ def classify_matrix():
         ("settings", "Settings", MEASURED["Settings"]),
         ("photos", "Photos", MEASURED["Photos"]),
         ("terminal", "Terminal", MEASURED["Terminal"]),
+        ("files_preview_opened", "Files",
+         'CANOPY_DOCK_ACTIVATED "Files" preview opened'),
         ("trash", "Trash", MEASURED["Trash"]),
         ("unexpected", "Files", 'CANOPY_DOCK_ACTIVATED "Files" launched'),
         ("foreign", "Photos", "CLASSIC_OVERLAY_EVENT open overlay=launcher target= rank= 1"),
@@ -422,20 +430,17 @@ class ScriptShapeTests(unittest.TestCase):
     def test_one_ssh_shape_names_key_and_port(self):
         calls = [line for line in _code().splitlines() if line.strip().startswith("ssh ")]
         self.assertEqual(len(calls), 1, calls)
-        self.assertIn('-i "$SSH_KEY"', calls[0])
-        self.assertIn('-p "$SSH_PORT"', calls[0])
+        require_each(self, calls[0], ('-i "$SSH_KEY"', '-p "$SSH_PORT"'))
         self.assertEqual(_code().count('ssh -i "$SSH_KEY"'), 1)
 
     def test_ssh_never_prompts_or_weakens_host_key_checking(self):
         text = _source()
-        self.assertIn("BatchMode=yes", text)
-        self.assertIn("StrictHostKeyChecking=accept-new", text)
+        require_each(self, text, ("BatchMode=yes", "StrictHostKeyChecking=accept-new"))
         self.assertNotIn("StrictHostKeyChecking=no", text)
 
     def test_every_guest_action_goes_through_the_guest_wrapper(self):
         body = _function("guest")
-        self.assertIn("remote ", body)
-        self.assertIn("bash '$GUEST_HELPER'", body)
+        require_each(self, body, ("remote ", "bash '$GUEST_HELPER'"))
 
     def test_ssh_settings_are_never_printed_or_written(self):
         for line in _source().splitlines():
@@ -445,8 +450,7 @@ class ScriptShapeTests(unittest.TestCase):
 
     def test_the_pointer_must_be_over_the_app_window_before_the_click(self):
         helper = _function("write_guest_helper")
-        self.assertIn("getmouselocation", helper)
-        self.assertIn("pointer_over_other_window", helper)
+        require_each(self, helper, ("getmouselocation", "pointer_over_other_window"))
         tap = helper[helper.index("cmd_tap()"):]
         self.assertLess(tap.index("getmouselocation"), tap.index("xdotool click 1"))
 
@@ -461,8 +465,7 @@ class ScriptShapeTests(unittest.TestCase):
         """
         tap = _function("write_guest_helper")
         tap = tap[tap.index("cmd_tap()"):]
-        self.assertIn("screen_x=$((got_x + x))", tap)
-        self.assertIn("screen_y=$((got_y + y))", tap)
+        require_each(self, tap, ("screen_x=$((got_x + x))", "screen_y=$((got_y + y))"))
         moves = [line for line in tap.splitlines() if "mousemove" in line]
         self.assertEqual(len(moves), 1, moves)
         self.assertIn('"$screen_x" "$screen_y"', moves[0],
@@ -514,10 +517,10 @@ class TileTableTests(unittest.TestCase):
         """A reordered dock must refuse the run, not click the wrong pixels."""
         original = (CLASSIC / "Main.qml").read_text(encoding="utf-8")
         swapped = original.replace(
-            '                        { title: "Files" },\n'
-            '                        { title: "Browser" },',
-            '                        { title: "Browser" },\n'
-            '                        { title: "Files" },')
+            '        { title: "Files" },\n'
+            '        { title: "Browser" },',
+            '        { title: "Browser" },\n'
+            '        { title: "Files" },')
         self.assertNotEqual(swapped, original, "the six-tile block moved")
         with tempfile.TemporaryDirectory() as root:
             doctored = Path(root) / "Main.qml"
@@ -577,9 +580,7 @@ class GeometryTests(unittest.TestCase):
 
     def test_theme_constants_are_the_ones_the_script_names(self):
         qml = qml_geometry()
-        self.assertEqual(qml["DOCK_SIZE"], 96)
-        self.assertEqual(qml["DOCK_PADDING"], 14)
-        self.assertEqual(qml["DOCK_SPACING"], 7)
+        require_values(self, qml, (("DOCK_SIZE", 96), ("DOCK_PADDING", 14), ("DOCK_SPACING", 7)))
 
     def test_tile_size_comes_from_docktile_qml(self):
         qml = qml_geometry()
@@ -587,8 +588,7 @@ class GeometryTests(unittest.TestCase):
 
     def test_bottom_margin_and_edge_inset_come_from_main_qml(self):
         qml = qml_geometry()
-        self.assertEqual(qml["DOCK_BOTTOM_MARGIN"], 22)
-        self.assertEqual(qml["DOCK_EDGE_INSET"], 32)
+        require_values(self, qml, (("DOCK_BOTTOM_MARGIN", 22), ("DOCK_EDGE_INSET", 32)))
 
     def test_dry_run_centres_match_the_independent_model(self):
         result = dry_run()
@@ -614,8 +614,7 @@ class GeometryTests(unittest.TestCase):
     def test_impossible_windows_are_refused(self):
         result = _bash("geometry_fits 400 750; echo rc=$?; "
                        "geometry_fits 1200 100; echo rc=$?")
-        self.assertIn("dock_tiles_clipped", result.stdout)
-        self.assertIn("dock_below_window", result.stdout)
+        require_each(self, result.stdout, ("dock_tiles_clipped", "dock_below_window"))
         self.assertEqual(result.stdout.strip().splitlines()[-1], "rc=1")
 
     def test_a_script_constant_changed_without_the_qml_is_a_mismatch(self):
@@ -646,50 +645,45 @@ class GeometryTests(unittest.TestCase):
 # Classification of a log slice, exercised by sourcing the script.
 # ---------------------------------------------------------------------------
 class ClassifyTests(unittest.TestCase):
-    def test_files_preview_passes(self):
-        self.assertEqual(classify_matrix()["files_refusal"],
-                         ("PASS", "preview", "none"))
+    # One row per former method: the label it reported under, the matrix key it
+    # read, and the (status, actual, reason) triple the classifier must return.
+    CLASSIFY_ROWS = (
+        ("test_files_preview_passes", "files_refusal",
+         ("PASS", "preview", "none")),
+        ("test_no_line_is_silent_and_never_a_pass", "empty",
+         ("SILENT", "-", "no_line_for_tile")),
+        ("test_another_tiles_line_is_misattributed", "browser_line_as_files",
+         ("MISATTRIBUTED", "Browser", "line_belongs_to_Browser")),
+        ("test_settings_activation_line_is_a_panel", "settings",
+         ("PASS", "panel", "none")),
+        ("test_photos_refusal_passes", "photos",
+         ("PASS", "refused:unavailable", "none")),
+        ("test_terminal_launch_passes", "terminal",
+         ("PASS", "launched", "none")),
+        # The product writes the detail on the same line (#1185), so the
+        # outcome must be read from its own field, never from the last token.
+        ("test_a_detail_suffix_does_not_change_the_outcome", "files_preview_opened",
+         ("PASS", "preview", "none")),
+        ("test_trash_location_refusal_passes", "trash",
+         ("PASS", "refused:no_trash_location", "none")),
+        ("test_a_valid_but_unexpected_outcome_is_wrong_not_passed", "unexpected",
+         ("WRONG", "launched", "category_mismatch")),
+        ("test_a_foreign_line_does_not_become_evidence", "foreign",
+         ("SILENT", "-", "no_line_for_tile")),
+        ("test_a_lookalike_tile_name_never_becomes_this_tiles_evidence", "near_miss",
+         ("MISATTRIBUTED", "Mail", "line_belongs_to_Mail")),
+        ("test_an_outcome_outside_the_vocabulary_is_wrong_not_a_pass",
+         "not_a_vocabulary_token",
+         ("WRONG", "refused:", "outcome_not_in_vocabulary")),
+        ("test_a_malformed_activation_line_is_not_evidence", "wrong_shape",
+         ("SILENT", "-", "no_line_for_tile")),
+    )
 
-    def test_no_line_is_silent_and_never_a_pass(self):
-        self.assertEqual(classify_matrix()["empty"], ("SILENT", "-", "no_line_for_tile"))
-
-    def test_another_tiles_line_is_misattributed(self):
-        self.assertEqual(classify_matrix()["browser_line_as_files"],
-                         ("MISATTRIBUTED", "Browser", "line_belongs_to_Browser"))
-
-    def test_settings_activation_line_is_a_panel(self):
-        self.assertEqual(classify_matrix()["settings"], ("PASS", "panel", "none"))
-
-    def test_photos_refusal_passes(self):
-        self.assertEqual(classify_matrix()["photos"],
-                         ("PASS", "refused:unavailable", "none"))
-
-    def test_terminal_launch_passes(self):
-        self.assertEqual(classify_matrix()["terminal"], ("PASS", "launched", "none"))
-
-    def test_trash_location_refusal_passes(self):
-        self.assertEqual(classify_matrix()["trash"],
-                         ("PASS", "refused:no_trash_location", "none"))
-
-    def test_a_valid_but_unexpected_outcome_is_wrong_not_passed(self):
-        self.assertEqual(classify_matrix()["unexpected"],
-                         ("WRONG", "launched", "category_mismatch"))
-
-    def test_a_foreign_line_does_not_become_evidence(self):
-        self.assertEqual(classify_matrix()["foreign"],
-                         ("SILENT", "-", "no_line_for_tile"))
-
-    def test_a_lookalike_tile_name_never_becomes_this_tiles_evidence(self):
-        self.assertEqual(classify_matrix()["near_miss"],
-                         ("MISATTRIBUTED", "Mail", "line_belongs_to_Mail"))
-
-    def test_an_outcome_outside_the_vocabulary_is_wrong_not_a_pass(self):
-        self.assertEqual(classify_matrix()["not_a_vocabulary_token"],
-                         ("WRONG", "refused:", "outcome_not_in_vocabulary"))
-
-    def test_a_malformed_activation_line_is_not_evidence(self):
-        self.assertEqual(classify_matrix()["wrong_shape"],
-                         ("SILENT", "-", "no_line_for_tile"))
+    def test_each_log_slice_is_classified_as_its_row_says(self):
+        matrix = classify_matrix()
+        for label, key, expected in self.CLASSIFY_ROWS:
+            with self.subTest(label):
+                self.assertEqual(matrix[key], expected)
 
 
 class VerdictTests(unittest.TestCase):
@@ -704,23 +698,18 @@ class VerdictTests(unittest.TestCase):
         rows = [f"{index}|{name}|1,1|{EXPECTED[name]}|{EXPECTED[name]}|none|PASS|LINE"
                 for index, name in enumerate(TILE_NAMES)]
         out = self.verdict(rows)
-        self.assertIn("rc=0", out)
-        self.assertIn("VERDICT: PASS tiles=6 pass=6 silent=0", out)
+        require_each(self, out, ("rc=0", "VERDICT: PASS tiles=6 pass=6 silent=0"))
 
     def test_one_silent_row_fails_the_verdict(self):
         rows = [f"{index}|{name}|1,1|{EXPECTED[name]}|{EXPECTED[name]}|none|PASS|LINE"
                 for index, name in enumerate(TILE_NAMES)]
         rows[3] = "3|Photos|1,1|refused:unavailable|-|no_line_for_tile|SILENT|-"
         out = self.verdict(rows)
-        self.assertIn("rc=1", out)
-        self.assertIn("VERDICT: FAIL tiles=6 pass=5 silent=1", out)
-        self.assertIn("TABLE Photos", out)
-        self.assertIn("| SILENT", out)
+        require_each(self, out, ("rc=1", "VERDICT: FAIL tiles=6 pass=5 silent=1", "TABLE Photos", "| SILENT"))
 
     def test_an_incomplete_table_can_never_pass(self):
         out = self.verdict(["0|Files|1,1|preview|preview|none|PASS|LINE"])
-        self.assertIn("rc=1", out)
-        self.assertIn("reason=incomplete_run", out)
+        require_each(self, out, ("rc=1", "reason=incomplete_run"))
 
 
 # ---------------------------------------------------------------------------
@@ -743,8 +732,7 @@ class SimulatedRunTests(unittest.TestCase):
     def test_a_passing_run_writes_the_table_with_both_columns(self):
         sim = simulation("ok")
         table = sim.table()
-        self.assertIn("expected", table.splitlines()[0])
-        self.assertIn("actual", table.splitlines()[0])
+        require_each(self, table.splitlines()[0], ("expected", "actual"))
         self.assertEqual(len(table.splitlines()), 7, table)
         for name in TILE_NAMES:
             row = [line for line in table.splitlines() if line.startswith(name + "\t")]
@@ -763,31 +751,27 @@ class SimulatedRunTests(unittest.TestCase):
 
     def test_a_silent_tile_is_named_in_the_verdict_file(self):
         sim = simulation("silent_photos")
-        self.assertIn("TABLE Photos", sim.verdict())
-        self.assertIn("| SILENT", sim.verdict())
+        require_each(self, sim.verdict(), ("TABLE Photos", "| SILENT"))
 
     def test_another_tiles_line_fails_attribution(self):
         sim = simulation("misattributed")
         self.assertEqual(sim.result.returncode, 1, sim.result.stdout)
         files = [line for line in sim.result.stdout.splitlines()
                  if line.startswith("TILE Files ")]
-        self.assertIn("status=MISATTRIBUTED", files[0])
-        self.assertIn("actual=Browser", files[0])
+        require_each(self, files[0], ("status=MISATTRIBUTED", "actual=Browser"))
         self.assertIn("VERDICT: FAIL tiles=6 pass=5", sim.result.stdout)
 
     def test_no_window_refuses_before_any_click(self):
         sim = simulation("no_window")
         self.assertEqual(sim.result.returncode, 2, sim.result.stdout + sim.result.stderr)
-        self.assertIn("REFUSED:", sim.result.stdout)
-        self.assertIn("no click was made", sim.result.stdout)
+        require_each(self, sim.result.stdout, ("REFUSED:", "no click was made"))
         self.assertEqual(sim.clicks(), [])
         self.assertTrue((sim.out / "REFUSAL").is_file())
 
     def test_a_window_at_the_wrong_height_refuses_before_any_click(self):
         sim = simulation("drifted_window")
         self.assertEqual(sim.result.returncode, 2, sim.result.stdout)
-        self.assertIn("window_geometry_not_expected", sim.result.stdout)
-        self.assertIn("got=1200x800 want=1200x750", sim.result.stdout)
+        require_each(self, sim.result.stdout, ("window_geometry_not_expected", "got=1200x800 want=1200x750"))
         self.assertEqual(sim.clicks(), [])
 
     def test_a_display_that_came_back_small_refuses_before_any_click(self):
@@ -821,8 +805,7 @@ class UsageTests(unittest.TestCase):
     def test_help_prints_the_usage_and_exits_zero(self):
         result = _run("--help")
         self.assertEqual(result.returncode, 0)
-        self.assertIn("--ssh-host", result.stdout)
-        self.assertIn("Exit codes:", result.stdout)
+        require_each(self, result.stdout, ("--ssh-host", "Exit codes:"))
 
     def test_dry_run_needs_no_guest_and_writes_nothing(self):
         with tempfile.TemporaryDirectory() as tmp:

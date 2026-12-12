@@ -1,0 +1,9 @@
+tile	outcome	reported_window	window_title	wm_class	status	detail	screenshot
+Browser	launched	56623125	Mozilla Firefox	Navigator, firefox_firefox	PASS	window=56623125	tile-01-Browser.png
+Mail	launched	58720277	Mozilla Thunderbird	Mail, thunderbird_thunderbird	PASS	window=58720277	tile-02-Mail.png
+Files	preview	-	-	-	PASS	in_window_preview	tile-03-Files.png
+Calendar	launched	60817421	Calendar  — KOrganizer	korganizer, korganizer	PASS	window=60817421	tile-04-Calendar.png
+Photos	launched	73400333	Gwenview	gwenview, gwenview	PASS	window=73400333	tile-05-Photos.png
+Music	launched	75497490	Elisa	elisa, elisa	PASS	window=75497490	tile-06-Music.png
+Terminal	launched	77594637	canopy-click-accept-dc536bfae371 : bash — Konsole	konsole, konsole	PASS	window=77594637	tile-07-Terminal.png
+Settings	panel	-	-	-	PASS	in_window_panel	tile-08-Settings.png

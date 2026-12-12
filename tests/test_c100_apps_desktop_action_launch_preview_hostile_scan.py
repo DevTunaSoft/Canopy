@@ -20,6 +20,7 @@ from canopy_features.apps.desktop_action_launch_preview import (
     compose_desktop_action_launch_preview,
 )
 from canopy_features.apps.desktop_actions import DesktopAction, DesktopActionScan
+from tools.qa.preview_contracts import assert_terse_denial
 
 TEXT = "[Desktop Entry]\nType=Application\nName=Example\nActions=NewWindow;\n"
 OPTIONS = dict(
@@ -36,37 +37,37 @@ def compose_with(scan):
         return compose_desktop_action_launch_preview(TEXT, **OPTIONS)
 
 
-class HostileParsedSourceTests(unittest.TestCase):
-    def assert_terse_denial(self, result):
-        self.assertEqual(result.status, STATUS_DENIED)
-        self.assertEqual(result.reason, REASON_INVALID_ACTIONS)
-        self.assertFalse(result.ready)
-        self.assertEqual(result.declared_count, 0)
-        self.assertEqual(result.action_count, 0)
-        self.assertEqual(result.argv_length, 0)
-        self.assertEqual(result.claims, ())
+_DENIAL_ZERO_FIELDS = ("declared_count", "action_count", "argv_length")
 
+class HostileParsedSourceTests(unittest.TestCase):
     def test_unhashable_declared_label_denied_without_raw_exception(self):
-        self.assert_terse_denial(
-            compose_with(DesktopActionScan((["NewWindow"],), (ACTION,), ())))
+        assert_terse_denial(
+            self, compose_with(DesktopActionScan((["NewWindow"],), (ACTION,), ())),
+            STATUS_DENIED, REASON_INVALID_ACTIONS, _DENIAL_ZERO_FIELDS)
 
     def test_unhashable_action_label_denied_without_raw_exception(self):
         hostile = DesktopAction({"NewWindow": 1}, "name",
                                 "/usr/bin/example --new-window", "icon")
-        self.assert_terse_denial(
-            compose_with(DesktopActionScan(("NewWindow",), (hostile,), ())))
+        assert_terse_denial(
+            self, compose_with(DesktopActionScan(("NewWindow",), (hostile,), ())),
+            STATUS_DENIED, REASON_INVALID_ACTIONS, _DENIAL_ZERO_FIELDS)
 
     def test_wrong_type_label_container_denied(self):
-        self.assert_terse_denial(
-            compose_with(DesktopActionScan(["NewWindow"], (ACTION,), ())))
+        assert_terse_denial(
+            self, compose_with(DesktopActionScan(["NewWindow"], (ACTION,), ())),
+            STATUS_DENIED, REASON_INVALID_ACTIONS, _DENIAL_ZERO_FIELDS)
 
     def test_duplicate_declared_id_denied(self):
-        self.assert_terse_denial(compose_with(
-            DesktopActionScan(("NewWindow", "NewWindow"), (ACTION,), ())))
+        assert_terse_denial(
+            self, compose_with(
+            DesktopActionScan(("NewWindow", "NewWindow"), (ACTION,), ())),
+            STATUS_DENIED, REASON_INVALID_ACTIONS, _DENIAL_ZERO_FIELDS)
 
     def test_duplicate_action_id_denied(self):
-        self.assert_terse_denial(compose_with(
-            DesktopActionScan(("NewWindow",), (ACTION, ACTION), ())))
+        assert_terse_denial(
+            self, compose_with(
+            DesktopActionScan(("NewWindow",), (ACTION, ACTION), ())),
+            STATUS_DENIED, REASON_INVALID_ACTIONS, _DENIAL_ZERO_FIELDS)
 
     def test_well_formed_scan_still_ready(self):
         result = compose_with(DesktopActionScan(("NewWindow",), (ACTION,), ()))

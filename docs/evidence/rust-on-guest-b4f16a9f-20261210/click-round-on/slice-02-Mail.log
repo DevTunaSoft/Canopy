@@ -1,0 +1,9 @@
+CANOPY_APP_LAUNCH_REQUESTED: "Mail"
+CANOPY_MAIL_DOCK_LAUNCH_REQUESTED
+[Parent 5721, Main Thread] WARNING: Theme parsing error: gtk.css:1:21: Failed to import: Error opening file /home/canopy/snap/thunderbird/1346/.config/gtk-3.0/colors.css: No such file or directory: 'glib warning', file toolkit/xre/nsSigHandlers.cpp:244
+
+(thunderbird_thunderbird:5721): Gtk-WARNING **: 15:39:23.486: Theme parsing error: gtk.css:1:21: Failed to import: Error opening file /home/canopy/snap/thunderbird/1346/.config/gtk-3.0/colors.css: No such file or directory
+Gtk-Message: 15:39:23.608: Failed to load module "colorreload-gtk-module"
+Gtk-Message: 15:39:23.609: Failed to load module "window-decorations-gtk-module"
+CANOPY_WINDOW_OBSERVER_APPLIED observed 5 attributed 2 owners 2 refs 2
+CANOPY_DOCK_ACTIVATED "Mail" launched launch_window=late window=69206037 raise=accepted latency_ms=16928

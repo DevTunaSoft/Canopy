@@ -85,8 +85,10 @@ def dock_block(source=MAIN_QML):
 
 
 def badge_source():
-    """The overlay block from its declaration to the frozen dock block."""
-    return MAIN_QML[MAIN_QML.index(LAYER_START):MAIN_QML.index(DOCK_START)]
+    """The overlay block from its declaration to the dock population section."""
+    start = MAIN_QML.index(LAYER_START)
+    end = MAIN_QML.index("// ---- Dock population", start)
+    return MAIN_QML[start:end]
 
 
 def badge_js():

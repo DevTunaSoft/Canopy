@@ -15,6 +15,8 @@ from canopy_features.installer.installer_plan_snapshot import (
     MAX_OWNED_FILES, SCHEMA, InstallerPlanSnapshot, SnapshotError, snapshot,
 )
 
+from tests.subtest_tables_support import require_values
+
 NEGATIVE_CLAIMS = (
     "filesystem_verified", "binary_verified", "uninstall_executed",
     "session_registered", "package_installed", "release_approved",
@@ -62,13 +64,15 @@ def compose(rec):
 class RealCompositionTests(unittest.TestCase):
     def test_all_boundaries_decide(self):
         out = compose(record())
-        self.assertEqual(out["status"], "PLAN_SNAPSHOT")
+        require_values(self, out, (
+            ("status", "PLAN_SNAPSHOT"),
+            ("icon_status", "AVAILABLE"),
+            ("xdg_status", "WITHIN_HOME"),
+            ("ownership_status", "VALID"),
+            ("ownership_file_count", 1),
+            ("session_status", "VALID"),
+        ))
         self.assertEqual(out["schema"], SCHEMA)
-        self.assertEqual(out["icon_status"], "AVAILABLE")
-        self.assertEqual(out["xdg_status"], "WITHIN_HOME")
-        self.assertEqual(out["ownership_status"], "VALID")
-        self.assertEqual(out["ownership_file_count"], 1)
-        self.assertEqual(out["session_status"], "VALID")
 
     def test_all_negative_claims_hardcoded(self):
         for key in NEGATIVE_CLAIMS:
@@ -76,8 +80,7 @@ class RealCompositionTests(unittest.TestCase):
 
     def test_missing_tool_is_fixed_token(self):
         out = compose(record(available=False))
-        self.assertEqual(out["icon_status"], "UNAVAILABLE")
-        self.assertEqual(out["ownership_status"], "VALID")
+        require_values(self, out, (("icon_status", "UNAVAILABLE"), ("ownership_status", "VALID")))
 
     def test_icon_dir_outside_home_is_invalid_token(self):
         self.assertEqual(
@@ -100,20 +103,20 @@ class RealCompositionTests(unittest.TestCase):
 
     def test_bad_ownership_manifest_is_isolated(self):
         out = compose(record(ownership={"schema": 2, "files": {}}))
-        self.assertEqual(out["ownership_status"], "INVALID")
-        self.assertEqual(out["ownership_file_count"], 0)
-        self.assertEqual(out["session_status"], "VALID")
+        require_values(self, out, (
+            ("ownership_status", "INVALID"),
+            ("ownership_file_count", 0),
+            ("session_status", "VALID"),
+        ))
 
     def test_oversized_ownership_prebounded(self):
         files = {"f" + str(i): "a" * 64 for i in range(MAX_OWNED_FILES + 1)}
         out = compose(record(ownership={"schema": 1, "files": files}))
-        self.assertEqual(out["ownership_status"], "INVALID")
-        self.assertEqual(out["ownership_file_count"], 0)
+        require_values(self, out, (("ownership_status", "INVALID"), ("ownership_file_count", 0)))
 
     def test_bad_session_text_is_isolated(self):
         out = compose(record(entry="[Desktop Entry]\nType=Session\n"))
-        self.assertEqual(out["session_status"], "INVALID")
-        self.assertEqual(out["icon_status"], "AVAILABLE")
+        require_values(self, out, (("session_status", "INVALID"), ("icon_status", "AVAILABLE")))
 
     def test_exec_shell_syntax_is_invalid(self):
         text = entry_text(exec_path="/usr/bin/sh -c sudo")
@@ -123,10 +126,12 @@ class RealCompositionTests(unittest.TestCase):
         rec = record(dirs=["/usr/share/icons"], kind="bogus",
                      ownership={"schema": 99}, entry="garbage")
         out = compose(rec)
-        self.assertEqual(out["icon_status"], "INVALID")
-        self.assertEqual(out["xdg_status"], "INVALID")
-        self.assertEqual(out["ownership_status"], "INVALID")
-        self.assertEqual(out["session_status"], "INVALID")
+        require_values(self, out, (
+            ("icon_status", "INVALID"),
+            ("xdg_status", "INVALID"),
+            ("ownership_status", "INVALID"),
+            ("session_status", "INVALID"),
+        ))
         for key in NEGATIVE_CLAIMS:
             self.assertIs(out[key], False)
 
@@ -153,9 +158,11 @@ class RealCompositionTests(unittest.TestCase):
         rec["env"]["XDG_CACHE_HOME"] = "/var/cache"
         rec["ownership_manifest"]["files"]["extra"] = "b" * 64
         out = made.as_dict()
-        self.assertEqual(out["icon_status"], "AVAILABLE")
-        self.assertEqual(out["xdg_status"], "WITHIN_HOME")
-        self.assertEqual(out["ownership_file_count"], 1)
+        require_values(self, out, (
+            ("icon_status", "AVAILABLE"),
+            ("xdg_status", "WITHIN_HOME"),
+            ("ownership_file_count", 1),
+        ))
 
 
 class WrapperBoundaryTests(unittest.TestCase):

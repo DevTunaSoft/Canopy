@@ -1,0 +1,9 @@
+tile	outcome	reported_window	window_title	wm_class	status	detail	screenshot
+Browser	launched	67108885	Mozilla Firefox	Navigator, firefox_firefox	PASS	window=67108885	tile-01-Browser.png
+Mail	launched	69206037	Mozilla Thunderbird	Mail, thunderbird_thunderbird	PASS	window=69206037	tile-02-Mail.png
+Files	preview	-	-	-	PASS	in_window_preview	tile-03-Files.png
+Photos	launched	71303181	Gwenview	gwenview, gwenview	PASS	window=71303181	tile-04-Photos.png
+Music	launched	73400338	Elisa	elisa, elisa	PASS	window=73400338	tile-05-Music.png
+Terminal	launched	75497485	Built-in — Konsole	konsole, konsole	PASS	window=75497485	tile-06-Terminal.png
+Settings	panel	-	-	-	PASS	in_window_panel	tile-07-Settings.png
+Calendar	-	-	-	-	WITHHELD	withheld:not-installed	-

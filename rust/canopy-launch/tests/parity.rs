@@ -1,13 +1,20 @@
-//! The gate that makes this crate a shadow rather than a rival.
+//! The gate that pins this crate's tables to the C++ source.
 //!
-//! Every assertion here reads the C++ source that is still authoritative and
-//! compares it to this crate's tables. Nothing is compared to a restated copy of
-//! the C++: the C++ is parsed, so adding an app to `SystemAppLauncher.cpp` and
-//! forgetting this crate is a red test, not a silent divergence.
+//! Every assertion here reads the C++ source and compares it to this crate's
+//! tables. Nothing is compared to a restated copy of the C++: the C++ is parsed,
+//! so adding an app to `SystemAppLauncher.cpp` and forgetting this crate is a
+//! red test, not a silent divergence.
 //!
-//! If this crate ever becomes the source, this file is the thing that deletes
-//! itself and the C++ side starts reading Rust. Until then it is the proof that
-//! the two agree today.
+//! Since the launch-refusal decision moved here, the C++ that remains is of two
+//! kinds and both are pinned below:
+//!
+//! * the *gatherers* - the candidate table and the capability table the shipped
+//!   launcher reads its facts through, which stay authoritative because they
+//!   hold machine-specific knowledge (which vendor ids ship in this image, which
+//!   category names a calendar entry);
+//! * the *mirrors* - the refusal sentence composer and the OFF build's fold,
+//!   compiled only where this crate is absent. They are pinned here so a tree
+//!   without Rust cannot drift from the tree with it.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -111,6 +118,38 @@ fn cpp_candidates(source: &str) -> Vec<(String, Vec<String>)> {
     table
 }
 
+/// Pull the `{"label", "mime", "category"}` triples out of a
+/// `kCapabilityIntents[] = { ... }` table.
+///
+/// Three quoted literals per entry, in that order, is the whole shape; the
+/// parser reads the quotes rather than the braces so a comment or a nested
+/// aggregate cannot shift an entry.
+fn cpp_capabilities(source: &str) -> Vec<(String, String, String)> {
+    let stripped = strip_comments(source);
+    let start = stripped
+        .find("kCapabilityIntents[] = {")
+        .unwrap_or_else(|| panic!("the capability table is gone from the C++ source"));
+    let body = &stripped[start..];
+    let end = body.find("\n};").expect("the capability table closes");
+    let mut literals: Vec<String> = Vec::new();
+    let mut scan = &body[..end];
+    while let Some(pos) = scan.find('"') {
+        let tail = &scan[pos + 1..];
+        let close = tail.find('"').expect("a capability literal closes");
+        literals.push(tail[..close].to_string());
+        scan = &tail[close + 1..];
+    }
+    assert_eq!(
+        literals.len() % 3,
+        0,
+        "the capability table is not made of label/mime/category triples: {literals:?}"
+    );
+    literals
+        .chunks(3)
+        .map(|t| (t[0].clone(), t[1].clone(), t[2].clone()))
+        .collect()
+}
+
 /// The body of the last `QString <name>(` definition in the C++ source.
 ///
 /// Each such function ends with an unindented `}`. The launch and activation
@@ -175,6 +214,7 @@ fn every_launch_sentence_is_the_text_in_dock_refusal_text() {
 
     for refusal in [
         canopy_launch::Refusal::NotInstalled,
+        canopy_launch::Refusal::HiddenEntry,
         canopy_launch::Refusal::Disabled,
         canopy_launch::Refusal::Unsupported,
         canopy_launch::Refusal::None,
@@ -229,6 +269,7 @@ fn the_refusal_tokens_are_the_cpp_switch_arms() {
     for refusal in [
         canopy_launch::Refusal::None,
         canopy_launch::Refusal::NotInstalled,
+        canopy_launch::Refusal::HiddenEntry,
         canopy_launch::Refusal::Disabled,
         canopy_launch::Refusal::Unsupported,
     ] {
@@ -238,4 +279,46 @@ fn the_refusal_tokens_are_the_cpp_switch_arms() {
             "token {token:?} is not in the C++ switch"
         );
     }
+}
+
+#[test]
+fn the_rust_capabilities_are_the_cpp_capability_tables() {
+    let rust: Vec<(String, String, String)> = canopy_launch::CAPABILITIES
+        .iter()
+        .map(|(label, capability)| {
+            (
+                (*label).to_string(),
+                capability.mime.to_string(),
+                capability.category.to_string(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        rust.len(),
+        1,
+        "one capability is declared today (Calendar); parsed {rust:?}"
+    );
+
+    // The shipped launcher's gatherer. This table is the one fact the C++ keeps:
+    // which category names this kind of program in this image's registry. The
+    // decision that reads it is this crate's.
+    let launcher = cpp_capabilities(&read("prototype/classic/SystemAppLauncher.cpp"));
+    assert_eq!(
+        launcher, rust,
+        "canopy-launch's capability table disagrees with SystemAppLauncher.cpp; \
+         the shipped launcher states the fact from its own copy, so a drift here \
+         changes which entries a click can reach"
+    );
+
+    // The OFF build's fold, which must answer from the same table as the plan it
+    // replaces. If these diverge, a tree built without Rust refuses a Calendar
+    // click the Rust build would offer.
+    let mirror = cpp_capabilities(&read(
+        "prototype/classic/SystemAppLauncherRefusalMirror.cpp",
+    ));
+    assert_eq!(
+        mirror, rust,
+        "the OFF build's mirror declares a different capability table than this \
+         crate; a tree without Rust would answer differently from a tree with it"
+    );
 }

@@ -153,6 +153,11 @@ REFUSAL_REASONS = frozenset({
     "SYNC_CONFLICT",
     "HEAD_CHANGED",
     "HEAD_KEPT_MOVING",
+    "CLAIM_AMBIGUOUS",
+    "CLAIM_UNREACHABLE",
+    "CLAIM_HEAD_MOVED",
+    "CLAIM_REFRESH_FAILED",
+    "CLAIM_GATE_FAILED",
 })
 
 STOP_REASONS = frozenset({
@@ -1117,6 +1122,71 @@ class MergeTrain:
             trunk_sha=self._trunk_sha,
             attempt=tracked.syncs,
         )
+        # The merge above changed the head, so the body's tested-commit claim
+        # now names the previous head. Re-point it before the queue spends a
+        # window on a gate that would refuse every step for bookkeeping.
+        self._refresh_claim(result, tracked, before)
+
+    # -- the claim refresh -------------------------------------------------
+
+    CLAIM_REFUSALS = {
+        "AMBIGUOUS": "CLAIM_AMBIGUOUS",
+        "UNREACHABLE": "CLAIM_UNREACHABLE",
+        "HEAD_MOVED": "CLAIM_HEAD_MOVED",
+        "REWRITE_FAILED": "CLAIM_REFRESH_FAILED",
+    }
+
+    def _refresh_claim(self, result: TrainResult, tracked: _Tracked,
+                       previous: str) -> None:
+        """Re-point the body's tested-commit claim at the head this sync made.
+
+        A client without the capability keeps the loop's previous behaviour:
+        the refresh is a lander capability, not a rule of the loop, so a
+        contract-test client with no body to edit changes nothing.
+
+        A client that has it and refuses -- two candidate commits, a claim the
+        head does not descend from, an edit that did not land -- is refused
+        here, before the merge, because the claim gate would fail that pull
+        request anyway and the thirty-minute window is what this train exists
+        to protect.
+        """
+        hook = getattr(self._client, "refresh_claim", None)
+        if hook is None:
+            return
+        report = self._call(
+            lambda: hook(tracked.number, previous_head=previous,
+                         expected_head=tracked.head),
+            pr=tracked.number,
+        )
+        if self._halted:
+            tracked.phase = "FAILED"
+            return
+        if not isinstance(report, dict):
+            self._refuse(result, tracked.number, "CLAIM_REFRESH_FAILED",
+                         detail="the refresh returned no report")
+            tracked.phase = "FAILED"
+            return
+        kind = report.get("kind")
+        gate = report.get("gate") or {}
+        self._events.emit(
+            "claim_refresh",
+            pr=tracked.number,
+            kind=kind,
+            cue=report.get("cue"),
+            from_head=previous,
+            to_head=tracked.head,
+            reason=(report.get("reason") or "")[:200],
+        )
+        refusal = self.CLAIM_REFUSALS.get(kind)
+        if refusal is not None:
+            self._refuse(result, tracked.number, refusal,
+                         detail=(report.get("reason") or "")[:200])
+            tracked.phase = "FAILED"
+            return
+        if gate.get("outcome") == "FAIL":
+            self._refuse(result, tracked.number, "CLAIM_GATE_FAILED",
+                         line=(gate.get("line") or "")[:300])
+            tracked.phase = "FAILED"
 
     # -- dry run -----------------------------------------------------------
 
@@ -1538,15 +1608,6 @@ class GhClient:
             return "HTTP_" + match.group(1)
         return "GH_EXIT_" + str(code)
 
-    def _api(self, method: str, path: str, fields: dict | None = None) -> str:
-        args = ["api", "--method", method, path, "-H", "Accept: application/vnd.github+json"]
-        for key, value in (fields or {}).items():
-            args += ["-f", "%s=%s" % (key, value)]
-        code, out, err = self._run(args)
-        if code != 0:
-            raise GitHubError(self._error_token(code, err))
-        return out
-
     # -- capabilities ------------------------------------------------------
 
     def trunk_head(self) -> str:
@@ -1680,6 +1741,32 @@ class GhClient:
         if type(sha) is not str or not SHA40.fullmatch(sha):
             raise GitHubError("MALFORMED_MERGE_RESPONSE")
         return MergeResult(True, "MERGED", sha)
+
+    def refresh_claim(self, number: int, *, previous_head: str,
+                      expected_head: str) -> dict:
+        """Re-point the body's tested-commit claim at *expected_head*.
+
+        Delegates to ``tools/qa/claim_refresh.py``: one read of the body, one
+        compare for reachability, one body edit only when the claim is stale
+        but honest, and the production claim gate afterwards.  A refusal comes
+        back as a report rather than an exception, so the train can name the
+        reason and spend the window on the next pull request.
+        """
+        from tools.qa import claim_refresh
+
+        try:
+            return claim_refresh.refresh_pull_request(
+                self._slug, number, head_sha=expected_head,
+                previous_head=previous_head, gh=self._gh,
+                timeout=self._timeout,
+            )
+        except claim_refresh.RefreshError as exc:
+            return {
+                "kind": claim_refresh.REWRITE_FAILED,
+                "reason": str(exc)[:200],
+                "cue": None,
+                "gate": None,
+            }
 
 
 # --------------------------------------------------------------------------

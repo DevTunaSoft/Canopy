@@ -8,13 +8,17 @@
 //! * [`pinned_items`] ports `canopy_features/dock/dock_pinned_items.py`.
 //! * [`running_indicators`] ports
 //!   `canopy_features/dock/dock_running_indicators.py`.
+//! * [`panel_model`] ports `canopy_features/notifications/panel_model.py`:
+//!   the render join only (snapshot rows + stated store facts → panel rows).
+//!   Persistence and the construction-time prune stay host-side; see the
+//!   module docs.
 //!
-//! All three are pure: no I/O, no global state, no threads, no clock and no
-//! randomness. All three are safe Rust; `unsafe` is forbidden crate-wide. None
-//! of them can panic on any input a caller can construct, because every value
-//! type is validated before it exists and every fallible transition returns a
-//! typed error. A caller that needs proof can run the corpora in
-//! `tests/no_panic_corpus.rs`.
+//! All four are pure: no I/O, no global state, no threads, no clock and no
+//! randomness. All four are safe Rust; `unsafe` is forbidden crate-wide. None
+//! of them can panic on any input a caller can construct: every value type is
+//! validated before it exists and every fallible transition returns a typed
+//! error (the panel join is total and has no fallible transition). A caller
+//! that needs proof can run the corpora in `tests/no_panic_corpus.rs`.
 //!
 //! Where a port cannot be identical to Python, the module documentation says so
 //! at the exact function and `rust/README.md` lists every named divergence.
@@ -28,5 +32,6 @@
 #![deny(missing_debug_implementations)]
 
 pub mod focus_order;
+pub mod panel_model;
 pub mod pinned_items;
 pub mod running_indicators;

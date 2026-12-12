@@ -23,6 +23,11 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from tests.subtest_tables_support import (
+    require_each,
+    forbid_each,
+)
+
 try:
     from tests.qt_toolchain_support import node_engine
 except ImportError:
@@ -194,61 +199,66 @@ class MenuAnchoringWiring(unittest.TestCase):
                 self.assertIn('function open() { return shellMenus.openOwnedMenu("%s", anchorItem) }'
                               % name, BAR)
                 self.assertIn("property var anchorItem: null", BAR)
-        self.assertIn("function openOwnedMenu(name, anchor)", BAR)
+        require_each(self, BAR, (
+            "function openOwnedMenu(name, anchor)",
+            'return menusLoader.item.openMenuAt(name, anchor)',
+        ))
         self.assertEqual(BAR.count('shellMenus.openOwnedMenu("'), len(MENU_NAMES))
-        self.assertIn('return menusLoader.item.openMenuAt(name, anchor)', BAR)
 
     def test_main_binds_each_button_to_its_menu(self):
-        self.assertIn("property: \"anchorItem\"", MAIN)
-        self.assertIn("value: topMenuButton", MAIN)
-        self.assertIn('readonly property var actionMenu: shellMenus.menuFor(modelData)', MAIN)
+        require_each(self, MAIN, (
+            "property: \"anchorItem\"", "value: topMenuButton",
+            'readonly property var actionMenu: shellMenus.menuFor(modelData)',
+            "onClicked: actionMenu.open()",
+        ))
         # The existing call contract stays untouched.
-        self.assertIn("onClicked: actionMenu.open()", MAIN)
 
     def test_popup_opens_at_the_computed_position(self):
         open_body = POPUPS.split("function openMenuAt(", 1)[1]
-        self.assertIn("menu.popup(space, Qt.point(position.x, position.y))", open_body)
-        self.assertIn("menuPopupPosition(anchor, size, screen)", open_body)
-        self.assertIn("let position = menuPopupPosition(anchor, size, screen)", open_body)
+        require_each(self, open_body, (
+            "menu.popup(space, Qt.point(position.x, position.y))",
+            "menuPopupPosition(anchor, size, screen)",
+            "let position = menuPopupPosition(anchor, size, screen)",
+            "position = menuPopupPosition(anchor, settled, screen)",
+            "menu.x = position.x", "menu.y = position.y",
+        ))
         # Opening creates the popup's content, so the real size can arrive
         # only after the first position; the rule is re-applied with it.
         self.assertLess(open_body.index("menu.popup("),
                         open_body.index("const settled = menuPopupSize(menu)"))
-        self.assertIn("position = menuPopupPosition(anchor, settled, screen)", open_body)
-        self.assertIn("menu.x = position.x", open_body)
-        self.assertIn("menu.y = position.y", open_body)
 
     def test_popup_size_comes_from_item_metrics(self):
         # Menu.implicitWidth is not populated until the popup window is laid
         # out, which is too late to clamp against a screen edge.
         self.assertIn("function menuPopupSize(menu)", POPUPS)
         size_body = POPUPS.split("function menuPopupSize(", 1)[1].split("\n    }", 1)[0]
-        self.assertIn("menu.itemAt(i)", size_body)
-        self.assertIn("entry.implicitWidth", size_body)
-        self.assertIn("entry.implicitHeight", size_body)
-        self.assertIn("2 * menu.padding", size_body)
+        require_each(self, size_body, (
+            "menu.itemAt(i)", "entry.implicitWidth", "entry.implicitHeight",
+            "2 * menu.padding",
+        ))
 
     def test_anchor_column_reaches_the_menu_bar_edge(self):
         # The button is vertically centred in the 32 px bar; the popup must
         # start at the bar's bottom, not 3 px inside it.
-        self.assertIn("const rowBottom = row ? row.mapToItem(space, 0, row.height).y", POPUPS)
-        self.assertIn("height: Math.max(anchorItem.height, rowBottom - origin.y)", POPUPS)
+        require_each(self, POPUPS, (
+            "const rowBottom = row ? row.mapToItem(space, 0, row.height).y",
+            "height: Math.max(anchorItem.height, rowBottom - origin.y)",
+        ))
 
     def test_bar_closes_the_other_popup_before_opening(self):
-        self.assertIn("if (popups[i] !== menu && popups[i].visible)", POPUPS)
-        self.assertIn("popups[i].close()", POPUPS)
+        require_each(self, POPUPS, ("if (popups[i] !== menu && popups[i].visible)", "popups[i].close()"))
 
     def test_button_metrics_derive_from_the_rendered_label(self):
         self.assertIn(
             "Layout.preferredWidth: menuLabel.implicitWidth + 2 * root.menuButtonGutter", MAIN)
         self.assertIn(
             "Layout.preferredHeight: menuLabel.implicitHeight + 2 * root.menuButtonGutter", MAIN)
-        self.assertIn("readonly property int menuButtonGutter: 6", MAIN)
-        self.assertIn("leftPadding: root.menuButtonGutter", MAIN)
-        self.assertIn("rightPadding: root.menuButtonGutter", MAIN)
+        require_each(self, MAIN, (
+            "readonly property int menuButtonGutter: 6",
+            "leftPadding: root.menuButtonGutter", "rightPadding: root.menuButtonGutter",
+        ))
         # The old fixed-size button is gone.
-        self.assertNotIn("Layout.preferredHeight: 27", MAIN)
-        self.assertNotIn("padding: 6", MAIN)
+        forbid_each(self, MAIN, ("Layout.preferredHeight: 27", "padding: 6"))
 
     def test_files_entry_is_not_an_inert_label(self):
         self.assertNotIn('text: "Files"', MAIN)
@@ -273,11 +283,10 @@ class MenuAnchoringWiring(unittest.TestCase):
                 self.assertIn(binding.replace("\n", "\n"), POPUPS.replace("\r\n", "\n"))
 
     def test_tooltip_is_dismissed_as_a_popup_opens(self):
-        self.assertIn("ToolTip.toolTip.hide()", BAR)
+        require_each(self, BAR, ("ToolTip.toolTip.hide()", "function dismissToolTip()"))
         helper = BAR.split("function openOwnedMenu(", 1)[1]
         self.assertLess(helper.index("        dismissToolTip()"),
                         helper.index("openMenuAt(name, anchor)"))
-        self.assertIn("function dismissToolTip()", BAR)
         self.assertIn("if (appLauncher.visible)\n                shellMenus.dismissToolTip()", MAIN)
 
 

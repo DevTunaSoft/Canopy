@@ -79,15 +79,72 @@ class AuditTests(unittest.TestCase):
         return findings[0]
 
     # -- the six required shapes -----------------------------------------
-    def test_pinned_function_body_is_source_shape(self):
-        finding = self.one("""
+    # The behaviour-assertion and comment cases of the brief live in
+    # NO_FINDING_ROWS below, next to the other cases that audit to nothing.
+    FINDING_ROWS = (
+        (
+            "test_pinned_function_body_is_source_shape",
+            """
             def test_pin(self):
                 sentence = function_block(QML, "sentenceFor")
                 self.assertIn("return disclosureFor(domain)", sentence)
-        """)
-        self.assertEqual(finding.klass, "source-shape")
-        self.assertIn("function body", finding.reason)
+        """,
+            "source-shape",
+            "function body",
+        ),
+        (
+            "test_digest_pin_is_legitimate",
+            """
+            def test_digest(self):
+                self.assertEqual(hashlib.sha256(QML.encode()).hexdigest(),
+                                 SHA256_PIN)
+        """,
+            "legitimate",
+            "frozen bytes",
+        ),
+    )
 
+    def test_finding_rows(self):
+        for label, body, klass, reason in self.FINDING_ROWS:
+            with self.subTest(label):
+                finding = self.one(body)
+                self.assertEqual(finding.klass, klass)
+                self.assertIn(reason, finding.reason)
+
+    FILE_FINDING_ROWS = (
+        (
+            "test_mirror_of_mirror_reads_another_test",
+            """
+            def test_mirror(self):
+                other = (ROOT / "tests" / "test_other.py").read_text(
+                    encoding="utf-8")
+                self.assertIn("EXPECTED_STATUS = 3", other)
+        """,
+            {"tests/test_other.py": "EXPECTED_STATUS = 3\n"},
+            "mirror-of-mirror",
+            "another test",
+        ),
+        (
+            "test_json_fixture_read_is_not_source_text",
+            """
+            def test_json(self):
+                data = (ROOT / "config.json").read_text(encoding="utf-8")
+                self.assertIn("theme", data)
+        """,
+            {"config.json": '{"theme": "dark"}\n'},
+            "legitimate",
+            "parsed data",
+        ),
+    )
+
+    def test_file_finding_rows(self):
+        for label, body, files, klass, reason in self.FILE_FINDING_ROWS:
+            with self.subTest(label):
+                finding = self.one(body, files=files)
+                self.assertEqual(finding.klass, klass)
+                self.assertIn(reason, finding.reason)
+
+    # -- classification details ------------------------------------------
     def test_forbidden_string_is_legitimate(self):
         finding = self.one("""
             def test_forbidden(self):
@@ -96,39 +153,6 @@ class AuditTests(unittest.TestCase):
         self.assertEqual(finding.klass, "legitimate")
         self.assertEqual(finding.blocking_score, 0)
 
-    def test_digest_pin_is_legitimate(self):
-        finding = self.one("""
-            def test_digest(self):
-                self.assertEqual(hashlib.sha256(QML.encode()).hexdigest(),
-                                 SHA256_PIN)
-        """)
-        self.assertEqual(finding.klass, "legitimate")
-        self.assertIn("frozen bytes", finding.reason)
-
-    def test_mirror_of_mirror_reads_another_test(self):
-        finding = self.one("""
-            def test_mirror(self):
-                other = (ROOT / "tests" / "test_other.py").read_text(
-                    encoding="utf-8")
-                self.assertIn("EXPECTED_STATUS = 3", other)
-        """, files={"tests/test_other.py": "EXPECTED_STATUS = 3\n"})
-        self.assertEqual(finding.klass, "mirror-of-mirror")
-        self.assertIn("another test", finding.reason)
-
-    def test_behaviour_assertion_is_not_flagged(self):
-        self.assertEqual(self.audit("""
-            def test_behaviour(self):
-                self.assertEqual(sentence_for("up"), "Connected")
-        """), [])
-
-    def test_comment_mentioning_assertin_is_not_a_pin(self):
-        self.assertEqual(self.audit("""
-            def test_comment(self):
-                # self.assertIn("return disclosureFor(domain)", sentence)
-                self.assertEqual(sentence_for("up"), "Connected")
-        """), [])
-
-    # -- classification details ------------------------------------------
     def test_exact_return_call_scores_above_a_property_literal(self):
         code = self.one("""
             def test_code(self):
@@ -153,13 +177,55 @@ class AuditTests(unittest.TestCase):
         self.assertGreaterEqual(finding.blocking_score, 80)
         self.assertIn("numeric rank", finding.reason)
 
-    def test_percent_template_keeps_the_pinned_shape(self):
-        finding = self.one("""
+    KLASS_ROWS = (
+        (
+            "test_percent_template_keeps_the_pinned_shape",
+            """
             def test_template(self):
                 self.assertIn('case stateUnavailable: return "%s"' % "UNAVAILABLE",
                               QML)
-        """)
-        self.assertEqual(finding.klass, "source-shape")
+        """,
+            "source-shape",
+        ),
+        (
+            "test_assert_true_membership_is_source_shape",
+            """
+            def test_true(self):
+                self.assertTrue("return disclosureFor(domain)" in QML)
+        """,
+            "source-shape",
+        ),
+        (
+            "test_assert_false_membership_is_a_forbidden_string",
+            """
+            def test_false(self):
+                self.assertFalse("Qt.quit()" in QML)
+        """,
+            "legitimate",
+        ),
+        (
+            "test_forbidden_regex_is_legitimate",
+            """
+            def test_regex(self):
+                self.assertNotRegex(QML, r"\\d+\\s*<\\s*bestPriority")
+        """,
+            "legitimate",
+        ),
+        (
+            "test_regex_subject_is_the_text_argument",
+            """
+            def test_regex_subject(self):
+                self.assertRegex(QML, r"function sentenceFor\\(")
+        """,
+            "source-shape",
+        ),
+    )
+
+    def test_klass_rows(self):
+        for label, body, klass in self.KLASS_ROWS:
+            with self.subTest(label):
+                finding = self.one(body)
+                self.assertEqual(finding.klass, klass)
 
     def test_prose_sentence_outranks_a_bare_identifier(self):
         prose = self.one("""
@@ -175,51 +241,64 @@ class AuditTests(unittest.TestCase):
         self.assertEqual(bare.klass, "literal-presence")
         self.assertGreater(prose.blocking_score, bare.blocking_score)
 
-    def test_assert_true_membership_is_source_shape(self):
-        finding = self.one("""
-            def test_true(self):
-                self.assertTrue("return disclosureFor(domain)" in QML)
-        """)
-        self.assertEqual(finding.klass, "source-shape")
-
-    def test_assert_false_membership_is_a_forbidden_string(self):
-        finding = self.one("""
-            def test_false(self):
-                self.assertFalse("Qt.quit()" in QML)
-        """)
-        self.assertEqual(finding.klass, "legitimate")
-
-    def test_forbidden_regex_is_legitimate(self):
-        finding = self.one("""
-            def test_regex(self):
-                self.assertNotRegex(QML, r"\\d+\\s*<\\s*bestPriority")
-        """)
-        self.assertEqual(finding.klass, "legitimate")
-
-    def test_regex_subject_is_the_text_argument(self):
-        finding = self.one("""
-            def test_regex_subject(self):
-                self.assertRegex(QML, r"function sentenceFor\\(")
-        """)
-        self.assertEqual(finding.klass, "source-shape")
-
     # -- exclusions -------------------------------------------------------
-    def test_json_fixture_read_is_not_source_text(self):
-        finding = self.one("""
-            def test_json(self):
-                data = (ROOT / "config.json").read_text(encoding="utf-8")
-                self.assertIn("theme", data)
-        """, files={"config.json": '{"theme": "dark"}\n'})
-        self.assertEqual(finding.klass, "legitimate")
-        self.assertIn("parsed data", finding.reason)
-
-    def test_debt_name_alone_is_not_a_pin(self):
-        # A name is not evidence: only a read from a file plus a debt-named
-        # constant is treated as a known-debt ledger.
-        self.assertEqual(self.audit("""
+    NO_FINDING_ROWS = (
+        (
+            "test_behaviour_assertion_is_not_flagged",
+            """
+            def test_behaviour(self):
+                self.assertEqual(sentence_for("up"), "Connected")
+        """,
+        ),
+        (
+            "test_comment_mentioning_assertin_is_not_a_pin",
+            """
+            def test_comment(self):
+                # self.assertIn("return disclosureFor(domain)", sentence)
+                self.assertEqual(sentence_for("up"), "Connected")
+        """,
+        ),
+        (
+            # A name is not evidence: only a read from a file plus a
+            # debt-named constant is treated as a known-debt ledger.
+            "test_debt_name_alone_is_not_a_pin",
+            """
             def test_ledger(self):
                 self.assertIn("known broken", KNOWN_DEBT_LEDGER)
-        """), [])
+        """,
+        ),
+        (
+            "test_docstring_mentioning_assertin_is_not_a_pin",
+            '''
+            def test_doc(self):
+                """The old shape was assertIn("return x", body)."""
+                self.assertEqual(sentence_for("up"), "Connected")
+        ''',
+        ),
+        (
+            "test_assertin_on_a_list_is_not_a_pin",
+            """
+            def test_list(self):
+                self.assertIn("up", ["up", "down"])
+        """,
+        ),
+        (
+            # TEXT is source at module level; this method rebinds it to a
+            # rendered report, so an assertion on it is not a pin on product
+            # source.
+            "test_shadowed_local_name_is_not_treated_as_source",
+            """
+            def test_shadow(self):
+                TEXT = render_report()
+                self.assertIn("status", TEXT)
+        """,
+        ),
+    )
+
+    def test_no_finding_rows(self):
+        for label, body in self.NO_FINDING_ROWS:
+            with self.subTest(label):
+                self.assertEqual(self.audit(body), [])
 
     def test_debt_named_source_read_is_legitimate(self):
         with tempfile.TemporaryDirectory(prefix="bugpin-") as directory:
@@ -247,19 +326,6 @@ class AuditTests(unittest.TestCase):
                 self.assertEqual(blob, b"\\x89PNG")
         """, files={"approved.png": "not really a png"}), [])
 
-    def test_docstring_mentioning_assertin_is_not_a_pin(self):
-        self.assertEqual(self.audit('''
-            def test_doc(self):
-                """The old shape was assertIn("return x", body)."""
-                self.assertEqual(sentence_for("up"), "Connected")
-        '''), [])
-
-    def test_assertin_on_a_list_is_not_a_pin(self):
-        self.assertEqual(self.audit("""
-            def test_list(self):
-                self.assertIn("up", ["up", "down"])
-        """), [])
-
     def test_module_level_assertion_is_ignored(self):
         # A module-level assert is not inside a test method, so it is not a
         # test expectation at all.
@@ -274,15 +340,6 @@ class AuditTests(unittest.TestCase):
                 "assert 'return disclosureFor(domain)' in QML\n",
                 encoding="utf-8")
             self.assertEqual(bp.Analyzer(root).run(), [])
-
-    def test_shadowed_local_name_is_not_treated_as_source(self):
-        # TEXT is source at module level; this method rebinds it to a rendered
-        # report, so an assertion on it is not a pin on product source.
-        self.assertEqual(self.audit("""
-            def test_shadow(self):
-                TEXT = render_report()
-                self.assertIn("status", TEXT)
-        """), [])
 
     # -- reporting --------------------------------------------------------
     def test_summary_counts_every_class(self):

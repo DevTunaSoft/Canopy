@@ -1,0 +1,14 @@
+date: Thu Dec 10 22:16:49 UTC 2026
+Linux canopy-plasma6 7.0.0-48-generic #48-Ubuntu SMP PREEMPT_DYNAMIC Wed Dec  2 13:12:37 UTC 2026 x86_64 GNU/Linux
+distro: Ubuntu 26.04 LTS
+dpkg -l lines: 2583
+dpkg installed: 2578
+gcc (Ubuntu 15.2.0-16ubuntu1) 15.2.0
+g++ (Ubuntu 15.2.0-16ubuntu1) 15.2.0
+cmake version 4.2.3
+pkg-config gio-unix-2.0: 2.88.0
+libglib2.0-dev: 2.88.0-1ubuntu0.1
+cargo 1.100.1 (3acc79c0c 2026-11-05)
+rustc 1.100.1 (20ddd0171 2026-11-25)
+stable-x86_64-unknown-linux-gnu (default)
+cpus: 1

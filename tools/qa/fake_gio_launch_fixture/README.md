@@ -2,8 +2,8 @@
 
 Additive CI tooling under `tools/qa/`. It compiles the **unmodified**
 `prototype/classic/SystemAppLauncher.{h,cpp}` from a git object against a
-deterministic fake GIO static library and asserts exact desktop-ID mapping and
-refusal behaviour. No GLib/GIO dev package, desktop database, X server, real
+deterministic fake GIO static library and asserts exact desktop-ID mapping, the
+capability fallback order and refusal behaviour. No GLib/GIO dev package, desktop database, X server, real
 application process, production source, QML, asset or visual change is involved.
 
 The separate workflow `.github/workflows/classic-launch-fixture.yml` runs this
@@ -19,9 +19,32 @@ never touches `classic-qt.yml` or the active icon-gate fix.
 | `expected-source-sha256.txt` | Pinned unmodified production source hashes (the launcher) |
 | `expected-observation-sha256.txt` | Pinned hashes of the shared `LaunchObservation` the launcher reports from |
 | `fake_gio/` | Minimal fake GIO declarations and call-logging shim |
-| `harness/system_app_launcher_fixture.cpp` | 11 mapping/refusal cases + 1 no-GIO case |
+| `harness/system_app_launcher_fixture.cpp` | 11 core cases, 4 capability cases (two argv groups) + 1 no-GIO case |
 | `../fake_gio_evidence_gate.py` | Text-level evidence gate; emits labelled JSON |
 | `../../../tests/test_fake_gio_evidence_gate.py` | Deterministic gate tests |
+
+## Case groups and their logs
+
+The GIO binary takes a case group as its second argument and reports that
+group's own count, so a group's size is stated by the run that measured it:
+
+```text
+gio_fixture <fake-gio-log-path> core         # 11 cases -> gio-fixture.log
+gio_fixture <fake-gio-log-path> capability   #  4 cases -> gio-capability.log
+gio_fixture_fallback <fake-gio-log-path>     #  1 case  -> gio-fallback.log
+```
+
+`core` is the eleven cases this fixture has always carried (six mappings, the
+Browser fallback order, four GIO refusals); `capability` is the four cases
+that measure the registry fallback and the dock's population answer. The group
+argument is required and anything else is a hard usage error: one invocation
+runs one set and cannot describe it
+as another. `run_fixture.sh` runs `capability` **first**, because every case
+truncates the shared fake-GIO call log and the gate reads
+`fake-gio-call-log.txt` back as the core group's last case
+(`refusal:launch-failure-no-fallback`). `fake_gio_evidence_gate.py` reads the
+two case logs separately and fails closed if either group's set, order, detail
+or summary differs from its contract.
 
 ## Case contract
 
@@ -49,6 +72,18 @@ Each positive case's exact call log is `new`, `should_show`, `new`,
 launcher resolves the process name it watches before it launches anything; this
 shim starts no process, so an accepted request can never be observed and is
 reported as unverified rather than as a start.
+
+Capability fallback (Calendar, the `capability` group):
+
+| Case | Scripted registry | Expected |
+| --- | --- | --- |
+| `capability:fixed-ids-win` | GNOME entry installed, KDE entry also registered | the GNOME id launches; zero `default_for_type`/`all_for_type` queries |
+| `capability:resolves-the-image-calendar` | only `org.kde.korganizer.desktop`, `Categories=Office;Calendar;` | that id launches after the table is probed, and `capabilityAppForToken("korganizer")` answers `Calendar` |
+| `refusal:capability-rejects-a-mail-client` | only Thunderbird, default for `text/calendar`, `Categories=Network;Email;` | refuses, zero `launch` calls: a mail client is not a calendar |
+
+The registry answers are scripted per case (`fake_gio_configure_type()`), and
+the call log names every query, so a case proves both that the lookup happened
+and that it did not happen where an approved id answered.
 
 ## Evidence labels
 

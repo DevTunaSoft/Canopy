@@ -1,0 +1,17 @@
+== Rust activation fold, built from rust/canopy-launch-capi at the ref under test
+-- cargo build --release --locked --offline --manifest-path rust/canopy-launch-capi/Cargo.toml
+-- g++ -std=c++17 -DCANOPY_RUST_LAUNCH=1 tests/DockActivationProbe.cpp DockActivation.cpp DockActivationMirror.cpp libcanopy_launch_capi.a
+
+PASS dock activation: 19512 worlds, Rust and the C++ mirror agree, 19525 reads through canopy_launch_activation_plan
+exit=0
+
+== canopy_launch_activation_reads() around one click
+reads_before=0
+reads_after=1
+delta=1
+rc=0 intent=1 refused=0 window=0 token=launched
+line=CANOPY_DOCK_ACTIVATED "Browser" launched
+sentence=-
+focus_log=-
+last_error=(none)
+exit=0

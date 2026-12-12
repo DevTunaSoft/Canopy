@@ -14,6 +14,11 @@ from tests.five_dock_centering_support import (
     WORKFLOW,
 )
 
+from tests.subtest_tables_support import (
+    require_each,
+    forbid_each,
+)
+
 # Pinned digests that the live pin inventory (tests/test_c100_pin_audit_live.py)
 # declares against this module: keep them here, not in the support module.
 V3_PACK_MANIFEST_SHA256 = (
@@ -50,10 +55,9 @@ class FiveIconSourceContractTests(unittest.TestCase):
     def test_default_runtime_and_exact_rollbacks_are_preserved(self):
         self.assertIn('args.contains(QStringLiteral("--dock-five-center-review"))',
                       self.main)
-        self.assertIn("const bool dockFiveCenterModeSelected =", self.main)
+        require_each(self, self.main, ("const bool dockFiveCenterModeSelected =", "DOCK_FIVE_CENTER_FAIL"))
         self.assertIn("(dockFiveCenterReviewMode || !dockCleanEdgesReviewMode)",
                       self.main)
-        self.assertIn("DOCK_FIVE_CENTER_FAIL", self.main)
         self.assertNotIn("dockFiveCenterReviewMode = true", self.main)
         self.assertIn('bool fiveOnlyCenterReviewMode = false', self.header)
         self.assertIn("if (fiveOnlyCenterReviewMode && !cleanSourceEdgesReviewMode)",
@@ -81,52 +85,51 @@ class CiPackStagingContractTests(unittest.TestCase):
 
     def test_ci_exports_validates_and_stages_the_v3_pack(self):
         wf = self.workflow
-        self.assertIn("--export-five-production-icons build/classic/production-icons", wf)
-        self.assertIn("tools/validate_five_production_icons.py", wf)
-        self.assertIn("--production-dir build/classic/production-icons", wf)
-        self.assertIn("production-icons/manifest.json", wf)
-        self.assertIn("sha256sum build/classic/production-icons/manifest.json", wf)
-        self.assertIn("--pack-dir build/classic/production-icons", wf)
-        self.assertIn("--reproducible-dir test-artifacts/reproducible-five-icons", wf)
-        self.assertIn("--approved-art-dir prototype/classic/assets/approved", wf)
-        self.assertIn("V3_PACK_NORMALIZED_IDENTITY_PASS", wf)
-        self.assertIn("five-production-pack-identity.json", wf)
+        require_each(self, wf, (
+            "--export-five-production-icons build/classic/production-icons",
+            "tools/validate_five_production_icons.py",
+            "--production-dir build/classic/production-icons",
+            "production-icons/manifest.json",
+            "sha256sum build/classic/production-icons/manifest.json",
+            "--pack-dir build/classic/production-icons",
+            "--reproducible-dir test-artifacts/reproducible-five-icons",
+            "--approved-art-dir prototype/classic/assets/approved",
+            "V3_PACK_NORMALIZED_IDENTITY_PASS", "five-production-pack-identity.json",
+        ))
         # The exported raster is runner-dependent: no byte-exact gate remains.
-        self.assertNotIn("| sha256sum -c -", wf)
-        self.assertNotIn("diff -r build/classic/production-icons", wf)
+        forbid_each(self, wf, ("| sha256sum -c -", "diff -r build/classic/production-icons"))
         for raw_hash in HISTORICAL_CI_EXPORT_SHA256S:
             self.assertNotIn(raw_hash, wf)
 
     def test_ci_verifies_default_activation_identity_not_a_widened_rectangle(self):
         wf = self.workflow
-        self.assertIn("--frozen-identity", wf)
-        self.assertIn('--before "test-artifacts/classic-$size.png"', wf)
-        self.assertIn("dock-five-center-identity-$size.json", wf)
+        require_each(self, wf, (
+            "--frozen-identity", '--before "test-artifacts/classic-$size.png"',
+            "dock-five-center-identity-$size.json",
+        ))
         self.assertNotIn("--dock-clean-edges-review", wf)
 
     def test_ci_requires_verified_runtime_and_rejects_fallback(self):
         wf = self.workflow
-        self.assertIn("--require-five-production-icons", wf)
-        self.assertIn("--pack-log test-artifacts/five-production-runtime.log", wf)
-        self.assertIn("FIVE_PRODUCTION_PACK_VERIFIED=1", wf)
-        self.assertIn("tools.check_five_dock_centering", wf)
+        require_each(self, wf, (
+            "--require-five-production-icons",
+            "--pack-log test-artifacts/five-production-runtime.log",
+            "FIVE_PRODUCTION_PACK_VERIFIED=1", "tools.check_five_dock_centering",
+            "verify_pack_activation",
+        ))
         # A staged log check must explicitly reject a fallback verdict.
-        self.assertIn("verify_pack_activation", wf)
 
     def test_acceptance_doc_records_bounded_jitter_not_zero_pixels(self):
         doc = self.acceptance
-        self.assertIn("bounded one-level compositing jitter", doc)
-        self.assertIn("FROZEN_JITTER_MAX", doc)
-        self.assertNotIn("rejects even **one changed", doc)
-        self.assertNotIn("rejects even one changed", doc)
+        require_each(self, doc, ("bounded one-level compositing jitter", "FROZEN_JITTER_MAX"))
+        forbid_each(self, doc, ("rejects even **one changed", "rejects even one changed"))
         self.assertIn(V3_PACK_MANIFEST_SHA256, doc)
         self.assertIn(V3_RENDERER, doc)
 
     def test_acceptance_doc_records_normalized_pack_identity_not_raw_hash(self):
         doc = self.acceptance
         self.assertIn(V3_NORMALIZED_PACK_SHA256, doc)
-        self.assertIn("bounded normalized", doc)
-        self.assertIn("MAX_PACK_CHANNELS_PER_ICON", doc)
+        require_each(self, doc, ("bounded normalized", "MAX_PACK_CHANNELS_PER_ICON"))
         for raw_hash in HISTORICAL_CI_EXPORT_SHA256S:
             self.assertIn(raw_hash, doc)
         self.assertNotIn("An independent re-export must byte-match", doc)

@@ -79,57 +79,34 @@ class ApprovedZipInstallerTests(unittest.TestCase):
                                  content)
             self.assertEqual(len(list(output.rglob("*.png"))), 9)
             install_archive(archive, output, manifest)
+    # One row per former method: the fixture it built, the reason it must
+    # refuse with, and whether the refusal has to leave no destination behind.
+    REFUSAL_ROWS = (
+        ("test_missing_asset_fails_without_destination",
+         {"omit": "approved-art/icons/Browser_Option_3.png"}, "missing", True),
+        ("test_tampered_asset_fails_without_destination",
+         {"tamper": "approved-art/icons/Files_Option_2.png"},
+         "SHA-256 mismatch", True),
+        ("test_extra_traversal_path_is_refused",
+         {"unexpected": "../escape.png"}, "unexpected ZIP path", True),
+        ("test_duplicate_member_is_refused",
+         {"duplicate": "approved-art/icons/Browser_Option_3.png"},
+         "Duplicate", False),
+        ("test_provenance_manifest_must_match_local_lock",
+         {"changed_manifest": True}, "provenance", False),
+        ("test_symlink_member_is_refused",
+         {"link": "approved-art/icons/Browser_Option_3.png"}, "symlink", False),
+    )
 
-    def test_missing_asset_fails_without_destination(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            missing = "approved-art/icons/Browser_Option_3.png"
-            archive, manifest, _ = fixture(root, omit=missing)
-            output = root / "artwork"
-            with self.assertRaisesRegex(ArtworkError, "missing"):
-                install_archive(archive, output, manifest)
-            self.assertFalse(output.exists())
-
-    def test_tampered_asset_fails_without_destination(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            archive, manifest, _ = fixture(
-                root, tamper="approved-art/icons/Files_Option_2.png")
-            output = root / "artwork"
-            with self.assertRaisesRegex(ArtworkError, "SHA-256 mismatch"):
-                install_archive(archive, output, manifest)
-            self.assertFalse(output.exists())
-
-    def test_extra_traversal_path_is_refused(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            archive, manifest, _ = fixture(root, unexpected="../escape.png")
-            with self.assertRaisesRegex(ArtworkError, "unexpected ZIP path"):
-                install_archive(archive, root / "artwork", manifest)
-            self.assertFalse((root / "artwork").exists())
-
-    def test_duplicate_member_is_refused(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            archive, manifest, _ = fixture(
-                root, duplicate="approved-art/icons/Browser_Option_3.png")
-            with self.assertRaisesRegex(ArtworkError, "Duplicate"):
-                install_archive(archive, root / "artwork", manifest)
-
-    def test_provenance_manifest_must_match_local_lock(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            archive, manifest, _ = fixture(root, changed_manifest=True)
-            with self.assertRaisesRegex(ArtworkError, "provenance"):
-                install_archive(archive, root / "artwork", manifest)
-
-    def test_symlink_member_is_refused(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            archive, manifest, _ = fixture(
-                root, link="approved-art/icons/Browser_Option_3.png")
-            with self.assertRaisesRegex(ArtworkError, "symlink"):
-                install_archive(archive, root / "artwork", manifest)
+    def test_each_broken_archive_is_refused_by_its_own_reason(self):
+        for label, options, reason, leaves_no_destination in self.REFUSAL_ROWS:
+            with self.subTest(label), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                archive, manifest, _ = fixture(root, **options)
+                with self.assertRaisesRegex(ArtworkError, reason):
+                    install_archive(archive, root / "artwork", manifest)
+                if leaves_no_destination:
+                    self.assertFalse((root / "artwork").exists())
 
     def test_existing_modified_install_refuses_overwrite(self):
         with tempfile.TemporaryDirectory() as tmp:

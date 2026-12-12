@@ -233,8 +233,7 @@ def resolve_test(root: Path, test_id: str) -> TestSymbol:
             raise TestLookupError(kind, detail)
     tree, text = _parse_file(str(path))
     class_node = next((node for node in tree.body if isinstance(node, ast.ClassDef) and node.name == class_name), None) if class_name else None
-    if class_name and class_node is None:
-        raise TestLookupError(MISSING_TEST, "class does not exist: " + class_name)
+    if class_name and class_node is None: raise TestLookupError(MISSING_TEST, "class does not exist: " + class_name)
     owner_body = class_node.body if class_node is not None else tree.body
     candidates = [node for node in owner_body
                   if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == method_name]
@@ -249,8 +248,7 @@ def resolve_test(root: Path, test_id: str) -> TestSymbol:
     method = candidates[0]
     if not method.name.startswith("test"):
         raise TestLookupError(NOT_A_TEST, "named symbol is not a test: " + method.name)
-    def _skips(node):
-        return _body_skips_unconditionally(node) or any(_decorator_skips_unconditionally(i) for i in node.decorator_list)
+    def _skips(node): return _body_skips_unconditionally(node) or any(_decorator_skips_unconditionally(i) for i in node.decorator_list)
     skipped = _skips(method) or (class_node is not None and _skips(class_node))
     body = ast.get_source_segment(text, method) or ""
     return TestSymbol(path, class_name or "", method_name, skipped, body)
@@ -262,8 +260,7 @@ def audit_claim(state_id: str, claim: object, root: Path = REPO_ROOT):
         matrix_module.parse_state_id(state_id)
     except ClaimsError as error:
         return [ClaimProblem(state_id, str(claim), UNKNOWN_STATE, str(error))]
-    def problem(kind, detail):
-        return [ClaimProblem(state_id, str(claim), kind, detail)]
+    def problem(kind, detail): return [ClaimProblem(state_id, str(claim), kind, detail)]
     cell = {c.state.id: c for c in build_matrix({}).cells}.get(state_id)
     if cell is None:
         return problem(UNKNOWN_STATE, "state is not enumerated")
@@ -274,14 +271,12 @@ def audit_claim(state_id: str, claim: object, root: Path = REPO_ROOT):
         fields = parse_claim_fields(state_id, claim)
     except TestLookupError as error:
         return problem(error.kind, error.detail)
-    if TEST_ID_RE.fullmatch(fields.test) is None:
-        return problem(UNNAMED_TEST, "test field does not name a tests/<file>.py::test id")
+    if TEST_ID_RE.fullmatch(fields.test) is None: return problem(UNNAMED_TEST, "test field does not name a tests/<file>.py::test id")
     try:
         symbol = resolve_test(root, fields.test)
     except TestLookupError as error:
         return problem(error.kind, error.detail)
-    if symbol.skipped:
-        return problem(UNCONDITIONALLY_SKIPPED, "test can never run: " + fields.test)
+    if symbol.skipped: return problem(UNCONDITIONALLY_SKIPPED, "test can never run: " + fields.test)
     for failed, kind, detail in (
         (fields.drives not in symbol.body, NOT_DRIVEN,
          "drives token {!r} is absent from {}".format(fields.drives, fields.test)),
@@ -321,14 +316,7 @@ class RealClaimsFileTests(unittest.TestCase):
 
     def test_the_shipped_ledger_is_present_trusted_and_complete(self):
         document = json.loads(CLAIMS_PATH.read_text(encoding="utf-8"))
-        assert_rows(self, (
-            ("is_file", self.assertTrue, lambda: CLAIMS_PATH.is_file(), lambda: True),
-            ("schema", self.assertEqual, lambda: document["schema"], lambda: 1),
-            ("len", self.assertEqual, lambda: len(self.claims), lambda: 2),
-            ("claims_set", self.assertEqual, lambda: set(self.claims), lambda: {"quick-controls/none/idle/overlays/unlocked/none", "settings/none/idle/overlays/unlocked/none"}),
-            ("audit", self.assertEqual, lambda: audit_claims(self.claims, REPO_ROOT), lambda: []),
-            ("unknown", self.assertEqual, lambda: self.matrix.unknown_claim_ids, lambda: ()),
-        ))
+        assert_rows(self, (("is_file", self.assertTrue, lambda: CLAIMS_PATH.is_file(), lambda: True), ("schema", self.assertEqual, lambda: document["schema"], lambda: 1), ("len", self.assertEqual, lambda: len(self.claims), lambda: 2), ("claims_set", self.assertEqual, lambda: set(self.claims), lambda: {"quick-controls/none/idle/overlays/unlocked/none", "settings/none/idle/overlays/unlocked/none"}), ("audit", self.assertEqual, lambda: audit_claims(self.claims, REPO_ROOT), lambda: []), ("unknown", self.assertEqual, lambda: self.matrix.unknown_claim_ids, lambda: ())))
 
     def test_every_claim_is_covered_by_a_runnable_driving_test(self):
         for state_id, claim in self.claims.items():
@@ -340,23 +328,12 @@ class RealClaimsFileTests(unittest.TestCase):
 
     def test_counts_missing_and_demoted_states_agree_with_the_tool(self):
         missing = set(self.matrix.missing_ids())
-        assert_rows(self, (
-            ("total", self.assertEqual, lambda: self.matrix.total, lambda: 1280),
-            ("reachable", self.assertEqual, lambda: self.matrix.reachable, lambda: 524),
-            ("impossible", self.assertEqual, lambda: self.matrix.impossible, lambda: 756),
-            ("covered", self.assertEqual, lambda: self.matrix.covered, lambda: 2),
-            ("missing", self.assertEqual, lambda: self.matrix.missing, lambda: 522),
-            ("len_missing", self.assertEqual, lambda: len(missing), lambda: 522),
-        ))
+        assert_rows(self, (("total", self.assertEqual, lambda: self.matrix.total, lambda: 1280), ("reachable", self.assertEqual, lambda: self.matrix.reachable, lambda: 524), ("impossible", self.assertEqual, lambda: self.matrix.impossible, lambda: 756), ("covered", self.assertEqual, lambda: self.matrix.covered, lambda: 2), ("missing", self.assertEqual, lambda: self.matrix.missing, lambda: 522), ("len_missing", self.assertEqual, lambda: len(missing), lambda: 522)))
         for state_id in self.claims:
             self.assertNotIn(state_id, missing)
-        for state_id in (
-            "launcher/none/idle/overlays/unlocked/none",
-            "notifications/none/idle/overlays/unlocked/none",
-        ):
+        for state_id in ("launcher/none/idle/overlays/unlocked/none", "notifications/none/idle/overlays/unlocked/none"):
             with self.subTest(state_id=state_id):
-                self.assertNotIn(state_id, self.claims)
-                self.assertEqual(self.matrix.cell(state_id).status, MISSING)
+                assert_rows(self, (("not_claimed", self.assertNotIn, lambda: state_id, lambda: self.claims), ("missing", self.assertEqual, lambda: self.matrix.cell(state_id).status, lambda: MISSING)))
 
     def test_cli_reports_the_same_partition_in_every_mode(self):
         for label, argv, checks in (
@@ -572,14 +549,7 @@ class RejectedClaimTests(unittest.TestCase):
             build_matrix({IMPOSSIBLE_ID: _claim()})
 
     def test_all_problems_are_reported_across_claims(self):
-        problems = audit_claims(
-            {
-                "closed/none/idle": _claim(),
-                "notifications/none/idle/overlays/unlocked/none":
-                    _claim(test="tests/test_fixture.py::LiveTests::test_absent"),
-            },
-            self.root,
-        )
+        problems = audit_claims({"closed/none/idle": _claim(), "notifications/none/idle/overlays/unlocked/none": _claim(test="tests/test_fixture.py::LiveTests::test_absent")}, self.root)
         assert_rows(self, (("kinds", self.assertEqual, lambda: [problem.kind for problem in problems], lambda: [UNKNOWN_STATE, MISSING_TEST]), ("sorted", self.assertEqual, lambda: [p.state_id for p in problems], lambda: sorted(p.state_id for p in problems))))
 
 

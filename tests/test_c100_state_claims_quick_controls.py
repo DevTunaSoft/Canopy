@@ -221,8 +221,7 @@ class QuickControlsBridgeCompiledTests(unittest.TestCase):
             text=False, label="quick-controls bridge probe")
         output = ((result.stdout or b"") + (result.stderr or b"")).decode(
             "utf-8", "replace")
-        self.assertEqual(result.returncode, 0, output[-4000:])
-        self.assertNotIn("QML_ERROR", output, output[-4000:])
+        self.assertEqual(result.returncode, 0, output[-4000:]); self.assertNotIn("QML_ERROR", output, output[-4000:])
         return output
 
     def test_bridge_open_transitions_the_real_overlay(self):

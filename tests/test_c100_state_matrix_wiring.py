@@ -25,6 +25,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from tools import check_foundation  # noqa: E402
+from tests.subtest_tables_support import assert_rows  # noqa: E402
 from tools.qa import state_matrix_verify as verify  # noqa: E402
 from tools.qa.state_matrix import build_matrix, load_claims  # noqa: E402
 
@@ -47,25 +48,16 @@ def shipped_matrix():
 class CountTests(unittest.TestCase):
     def test_counts_at_the_current_trunk(self):
         matrix = shipped_matrix()
-        self.assertEqual(matrix.total, 1280)
-        self.assertEqual(matrix.reachable, 524)
-        self.assertEqual(matrix.impossible, 756)
-        self.assertEqual(matrix.covered, 2)
-        self.assertEqual(matrix.missing, 522)
+        assert_rows(self, (("total", self.assertEqual, lambda: matrix.total, lambda: 1280), ("reachable", self.assertEqual, lambda: matrix.reachable, lambda: 524), ("impossible", self.assertEqual, lambda: matrix.impossible, lambda: 756), ("covered", self.assertEqual, lambda: matrix.covered, lambda: 2), ("missing", self.assertEqual, lambda: matrix.missing, lambda: 522)))
 
     def test_reachable_plus_impossible_is_the_whole_product(self):
         matrix = shipped_matrix()
-        self.assertEqual(matrix.reachable + matrix.impossible, matrix.total)
-        self.assertEqual(sum(matrix.impossible_by_rule.values()), matrix.impossible)
-        self.assertEqual(matrix.covered + matrix.missing, matrix.reachable)
+        assert_rows(self, (("sum", self.assertEqual, lambda: matrix.reachable + matrix.impossible, lambda: matrix.total), ("by_rule", self.assertEqual, lambda: sum(matrix.impossible_by_rule.values()), lambda: matrix.impossible), ("split", self.assertEqual, lambda: matrix.covered + matrix.missing, lambda: matrix.reachable)))
 
     def test_covered_set_is_exactly_the_two_driven_states(self):
         matrix = shipped_matrix()
         covered = dict(verify.covered_states(matrix))
-        self.assertEqual(set(covered), {SETTINGS, QUICK_CONTROLS})
-        self.assertIn("test_classic_settings_reachability.py", covered[SETTINGS])
-        self.assertIn(
-            "test_c100_state_claims_quick_controls.py", covered[QUICK_CONTROLS])
+        assert_rows(self, (("set", self.assertEqual, lambda: set(covered), lambda: {SETTINGS, QUICK_CONTROLS}), ("settings_file", self.assertIn, lambda: "test_classic_settings_reachability.py", lambda: covered[SETTINGS]), ("qc_file", self.assertIn, lambda: "test_c100_state_claims_quick_controls.py", lambda: covered[QUICK_CONTROLS])))
 
     def test_every_covered_claim_is_honest(self):
         matrix = shipped_matrix()
@@ -83,10 +75,8 @@ class CountTests(unittest.TestCase):
 class DocsAgreementTests(unittest.TestCase):
     def test_docs_row_matches_the_tool(self):
         matrix = shipped_matrix()
-        self.assertEqual(verify.docs_disagreements(matrix), ())
         documented = verify.documented_counts()
-        self.assertIsNotNone(documented)
-        self.assertEqual(documented, verify.measured_counts(matrix))
+        assert_rows(self, (("disagreements", self.assertEqual, lambda: verify.docs_disagreements(matrix), lambda: ()), ("documented", self.assertIsNotNone, lambda: documented, lambda: True), ("agree", self.assertEqual, lambda: documented, lambda: verify.measured_counts(matrix))))
 
     def test_docs_row_names_the_command_that_produces_it(self):
         text = verify.QUALITY_PATH.read_text(encoding="utf-8")
@@ -105,15 +95,11 @@ class DocsAgreementTests(unittest.TestCase):
             self.assertNotEqual(inflated, original)
             copy.write_text(inflated, encoding="utf-8")
             problems = verify.docs_disagreements(matrix, copy)
-        self.assertTrue(any("10 covered" in problem for problem in problems), problems)
-        self.assertTrue(any("514 missing" in problem for problem in problems), problems)
+        assert_rows(self, (("covered", self.assertTrue, lambda: any("10 covered" in problem for problem in problems), lambda: True), ("missing", self.assertTrue, lambda: any("514 missing" in problem for problem in problems), lambda: True)))
 
     def test_foundation_check_runs_the_state_matrix(self):
         errors, summary = check_foundation.validate_state_matrix()
-        self.assertEqual(errors, [])
-        self.assertIn("1280 total", summary)
-        self.assertIn("2 covered", summary)
-        self.assertIn("522 missing", summary)
+        assert_rows(self, (("errors", self.assertEqual, lambda: errors, lambda: []), ("total", self.assertIn, lambda: "1280 total", lambda: summary), ("covered", self.assertIn, lambda: "2 covered", lambda: summary), ("missing", self.assertIn, lambda: "522 missing", lambda: summary)))
 
 
 class SkipPathTests(unittest.TestCase):
@@ -122,9 +108,7 @@ class SkipPathTests(unittest.TestCase):
         audit = verify.audit_claim(SETTINGS, claim)
         with mock.patch.dict(os.environ, {"CANOPY_CLASSIC_BINARY": ""}):
             verdict, detail = verify.execute_claim(audit)
-        self.assertEqual(verdict, "SKIP")
-        self.assertIn("CANOPY_CLASSIC_BINARY", detail)
-        self.assertNotEqual(verdict, "PASS")
+        assert_rows(self, (("verdict", self.assertEqual, lambda: verdict, lambda: "SKIP"), ("detail_name", self.assertIn, lambda: "CANOPY_CLASSIC_BINARY", lambda: detail), ("not_pass", self.assertNotEqual, lambda: verdict, lambda: "PASS")))
 
     def test_skipped_unittest_output_is_classified_skip(self):
         output = (
@@ -135,8 +119,7 @@ class SkipPathTests(unittest.TestCase):
             "Ran 1 test in 0.001s\n\nOK (skipped=1)\n"
         )
         verdict, reason = verify.classify_execution(0, output)
-        self.assertEqual(verdict, "SKIP")
-        self.assertIn("CANOPY_CLASSIC_BINARY", reason)
+        assert_rows(self, (("verdict", self.assertEqual, lambda: verdict, lambda: "SKIP"), ("reason_name", self.assertIn, lambda: "CANOPY_CLASSIC_BINARY", lambda: reason)))
 
     def test_a_real_pass_is_the_only_pass(self):
         verdict, _ = verify.classify_execution(0, "Ran 1 test in 0.001s\n\nOK\n")
@@ -197,16 +180,7 @@ class MachineReadableTests(unittest.TestCase):
         code, out, err = run_cli("--format", "json")
         self.assertEqual(code, 0, err)
         document = json.loads(out)
-        self.assertEqual(document["matrix"]["total"], 1280)
-        self.assertEqual(document["matrix"]["reachable"], 524)
-        self.assertEqual(document["matrix"]["impossible"], 756)
-        self.assertEqual(document["matrix"]["covered"], 2)
-        self.assertEqual(document["matrix"]["missing"], 522)
-        self.assertTrue(document["docs"]["agree"])
-        self.assertEqual(
-            {entry["state"] for entry in document["covered"]},
-            {SETTINGS, QUICK_CONTROLS}
-        )
+        assert_rows(self, (("total", self.assertEqual, lambda: document["matrix"]["total"], lambda: 1280), ("reachable", self.assertEqual, lambda: document["matrix"]["reachable"], lambda: 524), ("impossible", self.assertEqual, lambda: document["matrix"]["impossible"], lambda: 756), ("covered", self.assertEqual, lambda: document["matrix"]["covered"], lambda: 2), ("missing", self.assertEqual, lambda: document["matrix"]["missing"], lambda: 522), ("agree", self.assertTrue, lambda: document["docs"]["agree"], lambda: True), ("states", self.assertEqual, lambda: {entry["state"] for entry in document["covered"]}, lambda: {SETTINGS, QUICK_CONTROLS})))
 
 
 if __name__ == "__main__":

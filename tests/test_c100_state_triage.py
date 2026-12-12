@@ -19,6 +19,7 @@ import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from tests.subtest_tables_support import assert_one_rows, assert_rows  # noqa: E402
 from tools.qa import state_matrix as sm  # noqa: E402
 from tools.qa import state_triage as st  # noqa: E402
 
@@ -65,20 +66,10 @@ class CensusTests(unittest.TestCase):
         self.assertEqual(verdict.rule_id, rule_id, state_id)
 
     def test_census_counts_are_the_remeasured_totals(self):
-        self.assertEqual(self.census.total, 522)
-        self.assertEqual(
-            {bucket: self.census.by_bucket.get(bucket, 0) for bucket in st.BUCKETS},
-            {st.OVER: 497, st.GAP: 20, st.FAC: 5},
-        )
+        assert_rows(self, (("total", self.assertEqual, lambda: self.census.total, lambda: 522), ("buckets", self.assertEqual, lambda: {bucket: self.census.by_bucket.get(bucket, 0) for bucket in st.BUCKETS}, lambda: {st.OVER: 497, st.GAP: 20, st.FAC: 5})))
 
     def test_rule_census_is_disjoint_and_totals_the_missing_count(self):
-        self.assertEqual(self.census.by_rule["NO-TEXT-TARGET"], 17)
-        self.assertEqual(self.census.by_rule["IME"], 5)
-        self.assertEqual(sum(self.census.by_rule.values()), self.census.total)
-        self.assertEqual(
-            sum(self.census.by_bucket.values()),
-            self.census.total,
-        )
+        assert_rows(self, (("no_text", self.assertEqual, lambda: self.census.by_rule["NO-TEXT-TARGET"], lambda: 17), ("ime", self.assertEqual, lambda: self.census.by_rule["IME"], lambda: 5), ("rules_total", self.assertEqual, lambda: sum(self.census.by_rule.values()), lambda: self.census.total), ("buckets_total", self.assertEqual, lambda: sum(self.census.by_bucket.values()), lambda: self.census.total)))
 
     def test_the_nine_textless_panel_states_are_over(self):
         self.assertEqual(len(TEXTLESS_ACTIVE), 9)
@@ -124,15 +115,8 @@ class CensusTests(unittest.TestCase):
                 }
             )
 
-        self.assertEqual(resolve().qml, "prototype/classic/LauncherOverlay.qml")
-        self.assertEqual(
-            resolve(focus="window-content").qml, "prototype/classic/PreviewWindow.qml"
-        )
-        self.assertIsNone(resolve(panel="settings"))
-        self.assertIsNone(resolve(menu="open-focused"))
-        self.assertIsNone(resolve(panel="closed"))
-        self.assertIsNone(resolve(focus="none"))
-        self.assertIsNone(resolve(focus="dock-tile"))
+        assert_rows(self, (("default", self.assertEqual, lambda: resolve().qml, lambda: "prototype/classic/LauncherOverlay.qml"), ("window", self.assertEqual, lambda: resolve(focus="window-content").qml, lambda: "prototype/classic/PreviewWindow.qml")))
+        assert_one_rows(self, (("settings", self.assertIsNone, lambda: resolve(panel="settings")), ("menu", self.assertIsNone, lambda: resolve(menu="open-focused")), ("closed", self.assertIsNone, lambda: resolve(panel="closed")), ("nofocus", self.assertIsNone, lambda: resolve(focus="none")), ("docktile", self.assertIsNone, lambda: resolve(focus="dock-tile"))))
 
     def test_rules_are_invariant_to_dimensions_they_do_not_read(self):
         for rule in st.RULES:
@@ -153,18 +137,13 @@ class CensusTests(unittest.TestCase):
                         )
 
     def test_triage_does_not_change_matrix_coverage(self):
-        self.assertEqual(self.matrix.total, 1280)
-        self.assertEqual(self.matrix.reachable, 524)
-        self.assertEqual(self.matrix.impossible, 756)
-        self.assertEqual(self.matrix.covered, 2)
-        self.assertEqual(self.matrix.missing, 522)
+        assert_rows(self, (("total", self.assertEqual, lambda: self.matrix.total, lambda: 1280), ("reachable", self.assertEqual, lambda: self.matrix.reachable, lambda: 524), ("impossible", self.assertEqual, lambda: self.matrix.impossible, lambda: 756), ("covered", self.assertEqual, lambda: self.matrix.covered, lambda: 2), ("missing", self.assertEqual, lambda: self.matrix.missing, lambda: 522)))
 
 
 class SourceTests(unittest.TestCase):
     def test_panel_surfaces_cover_every_open_panel(self):
         values = next(d.values for d in sm.DIMENSIONS if d.name == "panel")
-        self.assertEqual({value for value in values if value != "closed"}, set(st.PANEL_QML))
-        self.assertEqual(set(st.PANEL_QML), set(st.TEXTLESS_PANELS) | set(st.PANEL_TEXT_TARGETS))
+        assert_rows(self, (("panels", self.assertEqual, lambda: {value for value in values if value != "closed"}, lambda: set(st.PANEL_QML)), ("union", self.assertEqual, lambda: set(st.PANEL_QML), lambda: set(st.TEXTLESS_PANELS) | set(st.PANEL_TEXT_TARGETS))))
         self.assertFalse(set(st.TEXTLESS_PANELS) & set(st.PANEL_TEXT_TARGETS))
 
     def test_source_declarations_agree_with_the_qml(self):
@@ -192,11 +171,8 @@ class SourceTests(unittest.TestCase):
         out = io.StringIO()
         with redirect_stdout(out):
             code = st.main(["--format", "json"])
-        self.assertEqual(code, 0)
         document = json.loads(out.getvalue())
-        self.assertEqual(document["buckets"]["total"], 522)
-        self.assertEqual(document["buckets"][st.OVER], 497)
-        self.assertEqual(document["buckets"][st.FAC], 5)
+        assert_rows(self, (("code", self.assertEqual, lambda: code, lambda: 0), ("total", self.assertEqual, lambda: document["buckets"]["total"], lambda: 522), ("over", self.assertEqual, lambda: document["buckets"][st.OVER], lambda: 497), ("fac", self.assertEqual, lambda: document["buckets"][st.FAC], lambda: 5)))
 
 
 if __name__ == "__main__":

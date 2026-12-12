@@ -9,7 +9,6 @@ bytes, explicit status derivation and fail-closed input validation.
 
 from dataclasses import FrozenInstanceError
 import json
-from pathlib import Path
 import unittest
 from types import MappingProxyType
 

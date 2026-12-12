@@ -1,7 +1,6 @@
 """Contract tests for the bounded offline performance snapshot compare gate."""
 import io
 import json
-import os
 from pathlib import Path
 import tempfile
 import unittest

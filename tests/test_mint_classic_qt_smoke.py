@@ -6,7 +6,6 @@ requires executing the tool inside an actual Linux Mint guest.
 import json
 import os
 from pathlib import Path
-import struct
 import tempfile
 import unittest
 from unittest.mock import patch

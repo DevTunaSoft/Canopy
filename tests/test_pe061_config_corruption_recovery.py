@@ -6,7 +6,6 @@ compiled Qt/Mint behavior is exercised or claimed.
 """
 
 import json
-import os
 from pathlib import Path
 import tempfile
 import unittest

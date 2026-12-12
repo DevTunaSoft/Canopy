@@ -21,7 +21,6 @@ load-then-open ordering that the runtime measurement cannot see.
 from __future__ import annotations
 
 import json
-import shutil
 import tempfile
 import unittest
 from pathlib import Path

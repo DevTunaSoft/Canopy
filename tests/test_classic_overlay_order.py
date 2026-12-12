@@ -12,7 +12,6 @@ directory named by the PR.
 """
 from __future__ import annotations
 
-from pathlib import Path
 import re
 import unittest
 from tests.qml_source_support import (

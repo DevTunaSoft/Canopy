@@ -23,6 +23,11 @@ from canopy_features.dock.native_display_response import (
 )
 
 ROOT = Path(__file__).resolve().parents[1]
+# Old (HEAD launch line): the launch detail reports launch_window=pending
+# with its 2000 ms bound (or unattributable for a token-less app) instead of
+# claiming not_found; superseded by trunk's found/late/not_found vocabulary.
+# The 2026-12-11 carry keeps trunk's MERGED_SHA256 table; pin_refresh
+# recomputes the digest from the merged bytes in its own commit.
 MERGED_SHA256 = {
     "canopy_features/dock/display_change_response.py":
         "99f8dcd2f8ea25cf829dd153fdbce02fe9e611960c42c13ad86d479b4f297856",
@@ -293,6 +298,9 @@ MERGED_SHA256 = {
     # (launcher lifecycle in main.cpp) with branch size-gate refusal split;
     # main.cpp pins recomputed for merged bytes, no accept/refuse change
     # beyond split messages.
+    # Pin refreshed by tools/qa/pin_refresh.py: Carry T-CARRY1137: main.cpp
+    # carries trunk window layer plus launch-observation gate; digests
+    # recomputed from merged bytes
     "prototype/classic/main.cpp":
         # Pin refreshed for the host row self-test fix: both fixtures now derive
         # their verdict from the fact a row reports (a shared fact-derived
@@ -464,7 +472,7 @@ MERGED_SHA256 = {
         # The launch-refusal decision left SystemAppLauncher.cpp for
         # rust/canopy-launch; main.cpp now asks the launcher for the sentence
         # instead of composing it, which is the whole of this digest's change.
-        "5036e33c53de3279cdc6861ec43427881be6d5d54273c7bdf6397976502cce50",
+        "060fbf4e574c9f52d4387faf62463f846de962bc7c8a9b497306e26f1a6fa40a",
     "tests/test_native_display_contract.py":
         "440118874a8c53a8817d2f161101b97d5e717b1eb1a1e9b6c0f4cd3e15e24432",
     "scratch/native_host_wiring/canonical_vectors.json":

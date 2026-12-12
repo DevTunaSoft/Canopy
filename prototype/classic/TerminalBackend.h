@@ -5,6 +5,8 @@
 #include <QString>
 #include <QStringList>
 
+#include "LaunchOutcome.h"
+
 // Ordered, read-only probe for a real Linux terminal binary.
 //
 // Why this exists: the Terminal dock tile asked GIO for a desktop entry and
@@ -50,9 +52,11 @@ public:
     Q_INVOKABLE QStringList probedNames() const;
 
     // Starts the resolved terminal with no arguments.
-    // Returns true only when the OS accepted the spawn request; it never claims
-    // that a window appeared.
-    Q_INVOKABLE bool open();
+    // Returns LaunchOutcome::Started only when the spawn was accepted AND the
+    // child was still alive after one bounded wait (LaunchObservation), with
+    // its pid. An accepted spawn whose child exited during that wait is
+    // Accepted -- never Started -- and nothing here claims a window appeared.
+    LaunchOutcome open();
 
     // Test seam: the ordered allowlist. No runtime caller supplies it.
     static QStringList orderedProgramNames();

@@ -226,7 +226,7 @@ fi
 # Qt6Test is what produces both test binaries. Its absence is the root cause of
 # the old silent skip, so it is never allowed to be a quiet pass.
 if ! grep -q '^Qt6Test_DIR:' "$BUILD_DIR/CMakeCache.txt" 2>/dev/null; then
-    reason="Qt6 Test component not found at configure time; canopy-safe-uri-open-test and canopy-single-instance-test were not generated"
+    reason="Qt6 Test component not found at configure time; canopy-safe-uri-open-test, canopy-single-instance-test and canopy-terminal-backend-test were not generated"
     if [ "$REQUIRE_TOOLCHAIN" -eq 1 ]; then
         record "| Test targets | FAIL - $reason |"
         die "$reason (install qt6-base-dev / set CANOPY_QT6_PREFIX)"
@@ -261,17 +261,18 @@ fi
 if [ "$DO_BUILD" -eq 1 ]; then
     # Named targets, not "build everything": an unknown target fails the run, so
     # a Qt6Test-less configure cannot masquerade as a build with no tests.
-    note "BUILD: canopy-safe-uri-open-test canopy-single-instance-test canopy-dock-refusal-text-test canopy-file-manager-backend-test canopy-classic-spike ${RUST_BUILD_TARGETS}"
+    note "BUILD: canopy-safe-uri-open-test canopy-single-instance-test canopy-terminal-backend-test canopy-dock-refusal-text-test canopy-file-manager-backend-test canopy-classic-spike ${RUST_BUILD_TARGETS}"
     cmake --build "$CMAKE_BUILD" --target canopy-safe-uri-open-test \
-        canopy-single-instance-test canopy-dock-refusal-text-test \
-        canopy-file-manager-backend-test $RUST_BUILD_TARGETS \
-        canopy-classic-spike --parallel "$JOBS"
+        canopy-single-instance-test canopy-terminal-backend-test \
+        canopy-dock-refusal-text-test canopy-file-manager-backend-test \
+        $RUST_BUILD_TARGETS canopy-classic-spike --parallel "$JOBS"
 else
     note "BUILD: skipped (--no-build), verifying the existing binaries are not stale"
 fi
 
 QTESTS=(canopy-safe-uri-open-test canopy-single-instance-test \
-        canopy-dock-refusal-text-test canopy-file-manager-backend-test)
+        canopy-terminal-backend-test canopy-dock-refusal-text-test \
+        canopy-file-manager-backend-test)
 # The Rust probes are binaries too, so --no-build must not hide a stale one.
 for test_name in "${QTESTS[@]}" $RUST_BIN_TESTS; do
     exe="$BUILD_DIR/$test_name"
@@ -286,6 +287,12 @@ for test_name in "${QTESTS[@]}" $RUST_BIN_TESTS; do
         "$SOURCE_ROOT/prototype/classic/SafeUriOpenTest.cpp" \
         "$SOURCE_ROOT/prototype/classic/SystemAppLauncher.cpp" \
         "$SOURCE_ROOT/prototype/classic/SystemAppLauncher.h" \
+        "$SOURCE_ROOT/prototype/classic/LaunchOutcome.h" \
+        "$SOURCE_ROOT/prototype/classic/LaunchObservation.cpp" \
+        "$SOURCE_ROOT/prototype/classic/LaunchObservation.h" \
+        "$SOURCE_ROOT/prototype/classic/TerminalBackend.cpp" \
+        "$SOURCE_ROOT/prototype/classic/TerminalBackend.h" \
+        "$SOURCE_ROOT/prototype/classic/tests/TerminalBackendTest.cpp" \
         "$SOURCE_ROOT/prototype/classic/DockRefusalText.cpp" \
         "$SOURCE_ROOT/prototype/classic/DockRefusalText.h" \
         "$SOURCE_ROOT/prototype/classic/tests/DockRefusalTextTest.cpp" \
@@ -323,7 +330,7 @@ CTEST_JUNIT="$ARTIFACTS/ctest-junit.xml"
 JUNIT_ARG=$(to_native "$CTEST_JUNIT")
 rm -f "$CTEST_JUNIT"
 
-CTEST_PATTERN="^(canopy-safe-uri-open-test|canopy_single_instance_guard|canopy-dock-refusal-text-test|canopy-file-manager-backend-test"
+CTEST_PATTERN="^(canopy-safe-uri-open-test|canopy_single_instance_guard|canopy-terminal-backend-test|canopy-dock-refusal-text-test|canopy-file-manager-backend-test"
 if [ -n "$RUST_CTEST_NAMES" ]; then
     CTEST_PATTERN="$CTEST_PATTERN|$(printf '%s' "$RUST_CTEST_NAMES" | tr ' ' '|')"
 fi
@@ -343,8 +350,8 @@ fi
 
 # ctest names, not binary names: the guard is that every registered test ran.
 CTEST_NAMES=(canopy-safe-uri-open-test canopy_single_instance_guard \
-             canopy-dock-refusal-text-test canopy-file-manager-backend-test \
-             $RUST_CTEST_NAMES)
+             canopy-terminal-backend-test canopy-dock-refusal-text-test \
+             canopy-file-manager-backend-test $RUST_CTEST_NAMES)
 python3 - "$JUNIT_ARG" "${CTEST_NAMES[@]}" \
     <<'PY' || die "ctest results did not satisfy the gate (see $CTEST_LOG)"
 import sys

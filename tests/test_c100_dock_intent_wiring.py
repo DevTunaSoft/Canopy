@@ -226,6 +226,11 @@ UNGATED_BRIDGES = {
 # refresh is one command in its own commit:
 #
 #     python tools/qa/pin_refresh.py refresh --reason "<what moved, why>"
+# Old (HEAD dock-launch line): the launch detail reports launch_window=pending
+# (with its bound) or launch_window=unattributable instead of claiming
+# not_found; superseded by trunk's found/late/not_found vocabulary above.
+# The 2026-12-11 carry keeps trunk's path-keyed tables; pin_refresh recomputes
+# the digests from the merged bytes in its own commit.
 MAIN_CPP_SHA256 = {
     # Pin refreshed by tools/qa/pin_refresh.py: the integration head rewrote
     # the launch-window resolution in main.cpp, so both main.cpp pins describe
@@ -341,8 +346,11 @@ MAIN_CPP_SHA256 = {
     # (launcher lifecycle in main.cpp) with branch size-gate refusal split;
     # main.cpp pins recomputed for merged bytes, no accept/refuse change
     # beyond split messages.
+    # Pin refreshed by tools/qa/pin_refresh.py: Carry T-CARRY1137: main.cpp
+    # carries trunk window layer plus launch-observation gate; digests
+    # recomputed from merged bytes
     "prototype/classic/main.cpp":
-        "5036e33c53de3279cdc6861ec43427881be6d5d54273c7bdf6397976502cce50",
+        "060fbf4e574c9f52d4387faf62463f846de962bc7c8a9b497306e26f1a6fa40a",
 }
 MAIN_CPP_GIT_BLOB_SHA1 = {
     # Pin refreshed by tools/qa/pin_refresh.py: the integration head rewrote
@@ -459,7 +467,10 @@ MAIN_CPP_GIT_BLOB_SHA1 = {
     # (launcher lifecycle in main.cpp) with branch size-gate refusal split;
     # main.cpp pins recomputed for merged bytes, no accept/refuse change
     # beyond split messages.
-    "prototype/classic/main.cpp": "536f794ad167de75612608549eee5f32173e148a",
+    # Pin refreshed by tools/qa/pin_refresh.py: Carry T-CARRY1137: main.cpp
+    # carries trunk window layer plus launch-observation gate; digests
+    # recomputed from merged bytes
+    "prototype/classic/main.cpp": "4e878f22259aba8bd5d854afa465937f18c98950",
 }
 
 

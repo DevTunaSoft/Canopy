@@ -60,8 +60,11 @@ SOURCE_SHA256 = {
     # of them is usable, so the six mapping cases and their call counts are
     # unchanged and three new cases describe the fallback. Both copies of this
     # pin move with the bytes.
+    # Recomputed for the 2026-12-11 carry: the merged launcher names the
+    # plan entry and observes that same entry by process name; neither
+    # side's digest describes the merged bytes.
     "SystemAppLauncher.cpp": (
-        "de12a9b957137ca17dffa9a38a6c187131c48647b325fb9ec0e7755acfc38e47"
+        "6501ebfa6780dcb6d71d32bd99cf34459e4c7ac634333a332b89bd4985f9e82c"
     ),
     # The header gained one inline Q_INVOKABLE delegate (refusal(name) ->
     # refusalToken(refusalFor(name))) so QML can read the launcher's own answer
@@ -73,7 +76,7 @@ SOURCE_SHA256 = {
     # path still matches the hash above, so the fixture's launch path is the
     # source it proved.
     "SystemAppLauncher.h": (
-        "5fa9d8e0be5ca07132b366ac2e569608eaf420e6d7ead53501eac670317f9b29"
+        "5420f7ed4b376047133a32c680172221e41e383fd08096b8fe0f7f168724b425"
     ),
 }
 
@@ -92,6 +95,10 @@ EXPECTED_MAPPING_CALLS = {
         "should_show " + desktop_id,
         "new " + desktop_id,
         "should_show " + desktop_id,
+        # The launcher resolves the process name from the same entry before it
+        # launches it; both are reads, and neither starts anything.
+        "executable " + desktop_id,
+        "id " + desktop_id,
         "launch " + desktop_id,
     ]
     for label, desktop_id in _MAPPING_CALLS.items()
@@ -103,6 +110,8 @@ EXPECTED_MAPPING_CALLS["mapping:Browser-fallback-order"] = [
     "new firefox.desktop",
     "new org.mozilla.firefox.desktop",
     "should_show org.mozilla.firefox.desktop",
+    "executable org.mozilla.firefox.desktop",
+    "id org.mozilla.firefox.desktop",
     "launch org.mozilla.firefox.desktop",
 ]
 
@@ -148,6 +157,8 @@ EXPECTED_FINAL_CALL_LOG = [
     "should_show gnome-terminal.desktop",
     "new gnome-terminal.desktop",
     "should_show gnome-terminal.desktop",
+    "executable gnome-terminal.desktop",
+    "id gnome-terminal.desktop",
     "launch gnome-terminal.desktop",
 ]
 

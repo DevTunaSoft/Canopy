@@ -104,7 +104,7 @@ class ClassicDesktopIntegrationTests(unittest.TestCase):
         self.assertIn("SIGNAL(activated(QString))", cpp)
         self.assertIn("SLOT(activate(QString))", cpp)
         self.assertIn('if (name != QStringLiteral("Files"))', cpp)
-        self.assertIn("m_launcher.launch(name)", cpp)
+        self.assertIn("m_launcher.launchOutcome(name)", cpp)
         self.assertIn('setProperty("selectionMessage"', cpp)
         self.assertIn('"openLauncher"', cpp)
         # One child exists in the shell, and it is the argv-only status probe

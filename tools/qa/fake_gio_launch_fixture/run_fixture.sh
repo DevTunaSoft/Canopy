@@ -89,6 +89,30 @@ if [ ! -f "$SRC/SafeUriOpen.h" ] && grep -q 'SafeUriOpen.h' "$SRC/SystemAppLaunc
   echo "FAIL: SystemAppLauncher.cpp includes SafeUriOpen.h but $TIP does not provide it" >&2
   exit 1
 fi
+# LaunchOutcome.h is the launcher's outcome type, included by the launcher since
+# that change. Older TIPs return a bool and have no such header, so the export
+# is conditional; a TIP that includes it without providing it fails closed.
+if git -C "$REPO" cat-file -e "$TIP:prototype/classic/LaunchOutcome.h" 2>/dev/null; then
+  git -C "$REPO" show "$TIP:prototype/classic/LaunchOutcome.h" > "$SRC/LaunchOutcome.h"
+  (cd "$SRC" && sha256sum LaunchOutcome.h) \
+    | tee "$OUTPUT_DIR/source-sha256-launchoutcome.txt"
+elif grep -q 'LaunchOutcome.h' "$SRC/SystemAppLauncher.h" "$SRC/SystemAppLauncher.cpp"; then
+  echo "FAIL: the launcher includes LaunchOutcome.h but $TIP does not provide it" >&2
+  exit 1
+fi
+# LaunchObservation.h/.cpp are the shared process observation (the pid survival
+# probe and the GIO entry's name-based start). Conditional like LaunchOutcome:
+# an older TIP has no such header, and a TIP that includes it without providing
+# it fails closed rather than compiling against a guess.
+if git -C "$REPO" cat-file -e "$TIP:prototype/classic/LaunchObservation.h" 2>/dev/null; then
+  git -C "$REPO" show "$TIP:prototype/classic/LaunchObservation.h" > "$SRC/LaunchObservation.h"
+  git -C "$REPO" show "$TIP:prototype/classic/LaunchObservation.cpp" > "$SRC/LaunchObservation.cpp"
+  (cd "$SRC" && sha256sum LaunchObservation.cpp LaunchObservation.h) \
+    | tee "$OUTPUT_DIR/source-sha256-launchobservation.txt"
+elif grep -q 'LaunchObservation.h' "$SRC/SystemAppLauncher.h" "$SRC/SystemAppLauncher.cpp"; then
+  echo "FAIL: the launcher includes LaunchObservation.h but $TIP does not provide it" >&2
+  exit 1
+fi
 # The refusal boundary is optional per TIP for the same reason: the PR head has
 # it, the integration base predates it. Exported as a unit because
 # DockLaunchRefusal.cpp includes the mirror header, and hashed for the record
@@ -117,6 +141,13 @@ fi
 PIN_OK=1
 (cd "$SRC" && sha256sum -c "$FIXTURE_DIR/expected-source-sha256.txt") \
   | tee "$OUTPUT_DIR/source-sha256-verify.txt" || PIN_OK=0
+# The shared observation the launcher now reports from is pinned the same way,
+# but only when the TIP provides it (older bases have no such file, and their
+# launcher cannot include it -- that case fails closed above).
+if [ -f "$SRC/LaunchObservation.cpp" ]; then
+  (cd "$SRC" && sha256sum -c "$FIXTURE_DIR/expected-observation-sha256.txt") \
+    | tee "$OUTPUT_DIR/source-sha256-observation-verify.txt" || PIN_OK=0
+fi
 if [ "$PIN_OK" -eq 0 ]; then
   echo "PIN_VERIFY: FAIL exported sources do not match expected-source-sha256.txt at $TIP (owner decision required)"
   if [ "$PIN_MODE" = enforce ]; then

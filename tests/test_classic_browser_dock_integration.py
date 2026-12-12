@@ -31,7 +31,7 @@ class ClassicBrowserDockIntegrationTests(unittest.TestCase):
         cpp = self.cpp
         self.assertIn("class BrowserDockLaunchBridge final : public QObject", cpp)
         self.assertIn('if (name != QStringLiteral("Browser"))', cpp)
-        self.assertIn("m_launcher.launch(name)", cpp)
+        self.assertIn("m_launcher.launchOutcome(name)", cpp)
         self.assertIn(
             "QObject::connect(browserLaunchTile, SIGNAL(activated(QString)),",
             cpp,

@@ -80,12 +80,15 @@ bool positiveMapping(const Target &target, const QString &logPath) {
     const bool canLaunch = launcher.canLaunch(QString::fromLatin1(target.label));
     const bool launched = launcher.launch(QString::fromLatin1(target.label));
     const QString id = QString::fromLatin1(target.firstId);
-    // canLaunch() -> new+should_show; launch() -> new+should_show+launch.
+    // canLaunch() -> new+should_show; launch() -> new+should_show, the entry's
+    // own program name (read, never executed), its id, then launch.
     const QStringList expected = {
         QStringLiteral("new ") + id,
         QStringLiteral("should_show ") + id,
         QStringLiteral("new ") + id,
         QStringLiteral("should_show ") + id,
+        QStringLiteral("executable ") + id,
+        QStringLiteral("id ") + id,
         QStringLiteral("launch ") + id,
     };
     const QStringList actual = readLog(logPath);
@@ -119,6 +122,8 @@ bool fallbackOrder(const QString &logPath) {
         QStringLiteral("new firefox.desktop"),
         QStringLiteral("new org.mozilla.firefox.desktop"),
         QStringLiteral("should_show org.mozilla.firefox.desktop"),
+        QStringLiteral("executable org.mozilla.firefox.desktop"),
+        QStringLiteral("id org.mozilla.firefox.desktop"),
         QStringLiteral("launch org.mozilla.firefox.desktop"),
     };
     const QStringList actual = readLog(logPath);

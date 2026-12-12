@@ -10,7 +10,7 @@ if(PkgConfig_FOUND)
     pkg_check_modules(GIO_UNIX QUIET IMPORTED_TARGET gio-unix-2.0)
 endif()
 qt_standard_project_setup()
-qt_add_executable(canopy-classic-spike main.cpp LauncherModel.cpp LauncherModel.h WindowActivationState.cpp WindowActivationState.h RoundedDockIconProvider.cpp RoundedDockIconProvider.h SystemAppLauncher.cpp SystemAppLauncher.h SafeUriOpen.cpp SafeUriOpen.h DockActivation.cpp DockActivation.h)
+qt_add_executable(canopy-classic-spike main.cpp LauncherModel.cpp LauncherModel.h WindowActivationState.cpp WindowActivationState.h RoundedDockIconProvider.cpp RoundedDockIconProvider.h SystemAppLauncher.cpp SystemAppLauncher.h LaunchOutcome.h SafeUriOpen.cpp SafeUriOpen.h DockActivation.cpp DockActivation.h)
 qt_add_qml_module(canopy-classic-spike
     URI Canopy.Classic
     VERSION 1.0
@@ -61,6 +61,8 @@ target_sources(canopy-classic-spike PRIVATE
 target_sources(canopy-classic-spike PRIVATE
     TerminalBackend.cpp
     TerminalBackend.h
+    LaunchObservation.cpp
+    LaunchObservation.h
 )
 # Opt-in native host-event source: compiled observer of real platform/GIO/GDBus
 # signals. It is wired only by --native-host-events; no QML/asset input changes.
@@ -117,9 +119,17 @@ install(TARGETS canopy-classic-spike RUNTIME DESTINATION bin)
 # Offscreen unit test for the SafeUriOpen gate. Separate target: it links only
 # SafeUriOpen and SystemAppLauncher, so it does not need the QML module or the
 # main.cpp entry point. Run with QT_QPA_PLATFORM=offscreen.
+#
+# It compiles the launcher itself, so it must also compile everything the
+# launcher's own translation unit needs: LaunchOutcome.h is the outcome type it
+# returns, and LaunchObservation.cpp is the process observation it calls under
+# CANOPY_HAVE_GIO. Omitting them still links on a host with no gio-unix-2.0 dev
+# package (that build compiles those calls out) and fails only on the
+# GIO-enabled CI job with undefined LaunchObservation symbols, so the membership
+# is pinned by tests/test_launch_outcome_target_membership.py.
 find_package(Qt6 QUIET COMPONENTS Test)
 if(Qt6Test_FOUND)
-    qt_add_executable(canopy-safe-uri-open-test SafeUriOpenTest.cpp SafeUriOpen.cpp SafeUriOpen.h SystemAppLauncher.cpp SystemAppLauncher.h DockLaunchRefusal.cpp DockLaunchRefusal.h SystemAppLauncherRefusalMirror.cpp SystemAppLauncherRefusalMirror.h DockRefusalText.cpp DockRefusalText.h)
+    qt_add_executable(canopy-safe-uri-open-test SafeUriOpenTest.cpp SafeUriOpen.cpp SafeUriOpen.h SystemAppLauncher.cpp SystemAppLauncher.h LaunchOutcome.h LaunchObservation.cpp LaunchObservation.h DockLaunchRefusal.cpp DockLaunchRefusal.h SystemAppLauncherRefusalMirror.cpp SystemAppLauncherRefusalMirror.h DockRefusalText.cpp DockRefusalText.h)
     target_link_libraries(canopy-safe-uri-open-test PRIVATE Qt6::Core Qt6::Test)
     set_target_properties(canopy-safe-uri-open-test PROPERTIES WIN32_EXECUTABLE OFF)
     if(TARGET PkgConfig::GIO_UNIX)
@@ -150,6 +160,36 @@ if(Qt6Test_FOUND)
     set_tests_properties(canopy-file-manager-backend-test PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endif()
 
+# Offline QTest for both launch observations the dock uses. Same
+# throwaway-PATH pattern as the file-manager probe, plus the cases the dock
+# depends on: a child that exits inside the observation window is Accepted
+# (never Started), one that survives it is Started with its pid, and the GIO
+# route's name-based observation (a process named like the launched entry that
+# is still there when the window closes) is Started, while one that already
+# exited or predates the request is not. No terminal, display, desktop entry or
+# application is involved.
+if(Qt6Test_FOUND)
+    qt_add_executable(canopy-terminal-backend-test
+        tests/TerminalBackendTest.cpp
+        TerminalBackend.cpp
+        TerminalBackend.h
+        LaunchObservation.cpp
+        LaunchObservation.h
+        LaunchOutcome.h
+    )
+    target_include_directories(canopy-terminal-backend-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(canopy-terminal-backend-test PRIVATE Qt6::Core Qt6::Test)
+    set_target_properties(canopy-terminal-backend-test PROPERTIES WIN32_EXECUTABLE OFF)
+    add_test(NAME canopy-terminal-backend-test COMMAND canopy-terminal-backend-test)
+    set_tests_properties(canopy-terminal-backend-test PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+endif()
+
+# Opt-in Rust launch-allowlist boundary. DEFAULT OFF, and that is the point:
+# with the option off this block emits nothing at all - no cargo process, no
+# imported target, no link flags, no artifact - so the default build is the
+# build it was before this block existed. Nothing in the click path calls Rust;
+# the staticlib is linked only into the probe binary below, and
+# canopy-classic-spike does not link it.
 # The real-registry witness for the capability fallback, and the click that
 # proves it. The offline refusal probe compares two folds over synthetic
 # sheets; this one asks the shipped SystemAppLauncher against the desktop
@@ -163,6 +203,7 @@ endif()
 qt_add_executable(canopy-capability-registry-probe
     tests/CapabilityRegistryProbe.cpp
     SystemAppLauncher.cpp SystemAppLauncher.h
+    LaunchOutcome.h LaunchObservation.cpp LaunchObservation.h
     DockLaunchRefusal.cpp DockLaunchRefusal.h
     DockRefusalText.cpp DockRefusalText.h
     SafeUriOpen.cpp SafeUriOpen.h
@@ -331,6 +372,7 @@ if(CANOPY_RUST_LAUNCH)
     add_executable(canopy-rust-launch-table-probe
         tests/RustLaunchTableProbe.cpp
         SystemAppLauncher.cpp SystemAppLauncher.h
+        LaunchOutcome.h LaunchObservation.cpp LaunchObservation.h
         DockLaunchRefusal.cpp DockLaunchRefusal.h
         DockRefusalText.cpp DockRefusalText.h
         SafeUriOpen.cpp SafeUriOpen.h)

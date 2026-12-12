@@ -800,7 +800,7 @@ class SafeUriOpenSourceContractTests(unittest.TestCase):
         self.assertNotIn("uri.toUtf8()", body)
 
     def test_app_launch_has_no_uri_payload_and_is_dock_label_allowlisted(self):
-        body = _function_body(LAUNCHER_CPP, "bool SystemAppLauncher::launch(")
+        body = _function_body(LAUNCHER_CPP, "LaunchOutcome SystemAppLauncher::launchOutcome(")
         self.assertLess(body.index("candidatesFor(dockName)"), body.index("g_app_info_launch("))
         pattern = re.compile(r"g_app_info_launch\(\s*G_APP_INFO\(info\),\s*nullptr,"
                              r"\s*nullptr,\s*&error\)")

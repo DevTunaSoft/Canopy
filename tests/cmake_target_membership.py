@@ -216,3 +216,66 @@ def classic_target_membership(cmake_dir: Path = CLASSIC_DIR,
             commands.append(command)
             members.update(sources)
     return members, commands
+
+
+def cmake_target_names(cmake_dir: Path = CLASSIC_DIR) -> list[str]:
+    """Every target named by a source-adding command, in first-seen order.
+
+    Discovery is done by parsing, so a target added later is checked without
+    editing any expected list.
+    """
+    names: list[str] = []
+    for path in cmake_files(cmake_dir):
+        for command, args in parse_cmake_commands(path.read_text(encoding="utf-8")):
+            if command in SOURCE_COMMANDS and args and args[0] not in names:
+                names.append(args[0])
+    return names
+
+
+# The launch outcome the dock reports from. Any target that compiles a launch
+# route must compile these too: LaunchOutcome.h is the type the route returns
+# and LaunchObservation.cpp is the process observation it calls under
+# CANOPY_HAVE_GIO. A build without the gio-unix-2.0 dev package compiles those
+# calls out and links, so a missing member is invisible on a Windows host and
+# becomes an undefined-symbol link failure only on the GIO-enabled CI job.
+REQUIRED_LAUNCH_OUTCOME_SOURCES = (
+    "LaunchOutcome.h",
+    "LaunchObservation.cpp",
+    "LaunchObservation.h",
+)
+
+# A source whose presence means "this target can start or reach a dock action".
+LAUNCH_ROUTE_SOURCES = (
+    "main.cpp",
+    "SystemAppLauncher.cpp",
+    "TerminalBackend.cpp",
+)
+
+# Executables known to compile a launch route. Kept only as a floor: discovery
+# decides which targets are checked; this list fails the test if discovery
+# silently stops finding them.
+EXPECTED_LAUNCH_ROUTE_TARGETS = (
+    "canopy-classic-spike",
+    "canopy-safe-uri-open-test",
+    "canopy-terminal-backend-test",
+)
+
+
+def launch_route_membership(cmake_dir: Path = CLASSIC_DIR
+                            ) -> tuple[list[str], dict[str, list[str]]]:
+    """Return (targets that compile a launch route, {target: missing sources}).
+
+    The map holds an entry only for a target that is short of a required
+    launch-outcome source, so an empty map means every member is present.
+    """
+    routes: list[str] = []
+    missing: dict[str, list[str]] = {}
+    for target in cmake_target_names(cmake_dir):
+        members, _commands = classic_target_membership(cmake_dir, target)
+        if not set(LAUNCH_ROUTE_SOURCES).intersection(members):
+            continue
+        routes.append(target)
+        short: list[str] = sorted(set(REQUIRED_LAUNCH_OUTCOME_SOURCES) - members)
+        if short:
+            missing[target] = short
+    return routes, missing

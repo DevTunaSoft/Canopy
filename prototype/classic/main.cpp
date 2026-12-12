@@ -415,6 +415,41 @@ static void logDockActivated(const QString &tile, const QString &outcome,
     qInfo().noquote() << line;
 }
 
+// The one sentence an observed non-start earns.
+//
+// It is used only where this process watched the outcome happen: a pid it was
+// handed existed and was then gone inside the observation window
+// (LaunchOutcome::Ended). It states what was measured -- the process was
+// started and did not survive -- instead of claiming a window either way.
+// `launched` would be the old lie (a token for a spawn nobody watched);
+// "could not be launched" would be a new one whenever the application did
+// open and the wrapper that matched was simply a short-lived launcher.
+static QString launchUnverifiedText(const QString &tile)
+{
+    return tile + QStringLiteral(" — the launch could not be verified");
+}
+
+// The third answer, and the reason it has no card.
+//
+// A click can leave this process and still be unknowable in two ways:
+//
+//   * the desktop entry named no program at all (no Exec, no desktop id), so
+//     there is nothing to scan for (LaunchOutcome::Requested);
+//   * the entry named a program, the scan ran, and no live process carried
+//     that name with a start time inside the window
+//     (LaunchOutcome::Accepted).
+//
+// Neither may raise a card. The application may well be on screen in both
+// cases: GIO's hand-off runs outside this process, a single-instance app hands
+// the request to an instance that started before it, and a launcher can fork
+// the real application and exit. Showing "the launch could not be verified"
+// on every accepted GIO click -- which is what this tree did -- was a failure
+// claim about a launch nobody had actually seen fail.
+//
+// So the click logs `requested`, shows nothing, and says only that the request
+// left this process. Every bridge writes this branch before any card branch, so
+// an unconfirmed launch can never fall through into one.
+
 // Non-visual status announcement bridge. QML keeps the exact rendered status
 // text; this class only forwards a new non-empty status to the platform
 // accessibility API. Qt 6.8+ exposes Accessible.announce to QML directly and
@@ -1238,9 +1273,20 @@ public slots:
         // recognise the one that appeared.
         const QSet<quint32> before = m_windows ? m_windows->windowIds()
                                                : QSet<quint32>();
-        if (m_launcher.launch(name)) {
+        const LaunchOutcome launch = m_launcher.launchOutcome(name);
+        if (launch.started()) {
             qInfo() << "CANOPY_FILES_DOCK_LAUNCH_REQUESTED";
             finishDockLaunch(name, m_raiser, m_windows, m_disclosure, before);
+            return;
+        }
+        if (launch.unconfirmed()) {
+            // Requested or Accepted: the request left this process and nothing
+            // was observed either way, so the click claims `requested` and shows
+            // no card. The policy note at the top of this file says why.
+            if (launch.unmatched())
+                qWarning() << "CANOPY_FILES_DOCK_LAUNCH_UNVERIFIED";
+            qInfo() << "CANOPY_FILES_DOCK_LAUNCH_REQUESTED";
+            logDockActivated(name, QStringLiteral("requested"));
             return;
         }
         qWarning() << "CANOPY_FILES_DOCK_LAUNCH_REFUSED";
@@ -1356,9 +1402,20 @@ public slots:
         // recognise the one that appeared.
         const QSet<quint32> before = m_windows ? m_windows->windowIds()
                                                : QSet<quint32>();
-        if (m_launcher.launch(name)) {
+        const LaunchOutcome launch = m_launcher.launchOutcome(name);
+        if (launch.started()) {
             qInfo() << "CANOPY_BROWSER_DOCK_LAUNCH_REQUESTED";
             finishDockLaunch(name, m_raiser, m_windows, m_disclosure, before);
+            return;
+        }
+        if (launch.unconfirmed()) {
+            // Requested or Accepted: the request left this process and nothing
+            // was observed either way, so the click claims `requested` and shows
+            // no card. The policy note at the top of this file says why.
+            if (launch.unmatched())
+                qWarning() << "CANOPY_BROWSER_DOCK_LAUNCH_UNVERIFIED";
+            qInfo() << "CANOPY_BROWSER_DOCK_LAUNCH_REQUESTED";
+            logDockActivated(name, QStringLiteral("requested"));
             return;
         }
         qWarning() << "CANOPY_BROWSER_DOCK_LAUNCH_REFUSED";
@@ -1457,9 +1514,20 @@ public slots:
         // recognise the one that appeared.
         const QSet<quint32> before = m_windows ? m_windows->windowIds()
                                                : QSet<quint32>();
-        if (m_launcher.launch(name)) {
+        const LaunchOutcome launch = m_launcher.launchOutcome(name);
+        if (launch.started()) {
             qInfo() << "CANOPY_MAIL_DOCK_LAUNCH_REQUESTED";
             finishDockLaunch(name, m_raiser, m_windows, m_disclosure, before);
+            return;
+        }
+        if (launch.unconfirmed()) {
+            // Requested or Accepted: the request left this process and nothing
+            // was observed either way, so the click claims `requested` and shows
+            // no card. The policy note at the top of this file says why.
+            if (launch.unmatched())
+                qWarning() << "CANOPY_MAIL_DOCK_LAUNCH_UNVERIFIED";
+            qInfo() << "CANOPY_MAIL_DOCK_LAUNCH_REQUESTED";
+            logDockActivated(name, QStringLiteral("requested"));
             return;
         }
         qWarning() << "CANOPY_MAIL_DOCK_LAUNCH_REFUSED";
@@ -2119,7 +2187,7 @@ public:
                                        QObject *parent = nullptr)
         : QObject(parent), m_launcher(launcher) {}
 
-    bool activate() { return m_launcher.launch(QStringLiteral("Settings")); }
+    LaunchOutcome activate() { return m_launcher.launchOutcome(QStringLiteral("Settings")); }
 
 private:
     SystemAppLauncher &m_launcher;
@@ -2178,10 +2246,24 @@ public slots:
         }
         qWarning() << "CANOPY_SETTINGS_DOCK_STATUS_UNAVAILABLE";
         // No usable in-process target: the same click becomes the application
-        // launch #1063 allows, and only a second failure is a refusal.
-        if (m_fallback && m_fallback->activate()) {
-            logDockActivated(name, QStringLiteral("launched"));
-            return;
+        // launch #1063 allows, and only an outcome that proves nothing is a
+        // refusal.
+        if (m_fallback) {
+            const LaunchOutcome fallback = m_fallback->activate();
+            if (fallback.started()) {
+                logDockActivated(name, QStringLiteral("launched"));
+                return;
+            }
+            if (fallback.unconfirmed()) {
+                // The request left this process and nothing was observed
+                // either way. `requested` and no card: an accepted launch
+                // that matched no process is not evidence that Settings
+                // failed to open.
+                if (fallback.unmatched())
+                    qWarning() << "CANOPY_SETTINGS_DOCK_LAUNCH_UNVERIFIED";
+                logDockActivated(name, QStringLiteral("requested"));
+                return;
+            }
         }
         logDockActivated(name, QStringLiteral("refused:no_target"));
         if (m_disclosure)
@@ -2360,23 +2442,78 @@ public slots:
                 reportRunningDockRefusal(m_state, m_launcher, m_disclosure, name, intent);
             return;
         }
-        // 1. A desktop entry that can start is preferred: it carries the
-        //    session's own terminal configuration. Only the fixed "Terminal"
-        //    id is ever asked for, and the launcher never spawns a process.
+        // 1. Ordering AFTER liveness, and what each route can and cannot prove.
+        //
+        //  * TerminalBackend resolves a real binary and spawns it itself, so
+        //    the OS reports a pid and the child can be watched for one short
+        //    bounded window. It is the cheapest observed route: one pid, no
+        //    process-table scan. It passes no argument and no caller text.
+        //  * The GIO desktop entry carries the session's own terminal
+        //    configuration, but the GIO launcher returns TRUE when the request
+        //    was ACCEPTED and reports no pid. On the guest at 4eaf1fba that
+        //    accepted request reached nothing while this bridge logged
+        //    `launched`. GIO is now observed by name instead (the entry's own
+        //    executable, one bounded scan), so it can earn `launched` -- but
+        //    only when a matching live process is actually there.
+        //
+        // The probe therefore still goes first: it is not a preference between
+        // two terminals, it is the order in which the cheapest observation
+        // answers first. The GIO entry stays as the fallback for a session
+        // whose terminal is installed through a desktop entry but absent from
+        // PATH. Either route's start still reaches the window layer below.
+        // Snapshot the windows before either route runs so the poll can
+        // recognise the one that appeared.
         const QSet<quint32> before = m_windows ? m_windows->windowIds()
                                                : QSet<quint32>();
-        if (m_launcher.canLaunch(name) && m_launcher.launch(name)) {
+        const LaunchOutcome probed = m_backend.open();
+        if (probed.started()) {
             qInfo() << "CANOPY_TERMINAL_DOCK_LAUNCH_REQUESTED";
             finishDockLaunch(name, m_raiser, m_windows, m_disclosure, before);
             return;
         }
-        // 2. Otherwise resolve a real terminal binary from the fixed table.
-        if (m_backend.open()) {
-            qInfo() << "CANOPY_TERMINAL_DOCK_LAUNCH_REQUESTED";
-            finishDockLaunch(name, m_raiser, m_windows, m_disclosure, before);
+        if (probed.ended()) {
+            // A pid this process was handed existed and was then gone inside
+            // the window. That IS an observation, so of every route here it
+            // is the only one that owes the unverified card: the terminal was
+            // started and did not survive. Do not chain a second route:
+            // another spawn we cannot observe would earn the same token and
+            // add a second unexplained window.
+            qWarning() << "CANOPY_TERMINAL_DOCK_LAUNCH_UNVERIFIED";
+            logDockActivated(name, QStringLiteral("refused:launch_unverified"));
+            if (m_disclosure)
+                m_disclosure->show(launchUnverifiedText(name));
             return;
         }
-        // 3. Neither route worked: say so here, never in the launcher.
+        if (probed.accepted()) {
+            // The spawn was accepted and no pid came back, so nothing was
+            // observed at all. `requested`, no card: this tree cannot say the
+            // terminal failed.
+            qWarning() << "CANOPY_TERMINAL_DOCK_LAUNCH_UNVERIFIED";
+            logDockActivated(name, QStringLiteral("requested"));
+            return;
+        }
+        // No terminal binary on PATH: the desktop entry is the only route
+        // left, and its launch is observed by process name, not by pid.
+        if (m_launcher.canLaunch(name)) {
+            const LaunchOutcome gio = m_launcher.launchOutcome(name);
+            if (gio.started()) {
+                qInfo() << "CANOPY_TERMINAL_DOCK_LAUNCH_REQUESTED";
+                finishDockLaunch(name, m_raiser, m_windows, m_disclosure, before);
+                return;
+            }
+            if (gio.unconfirmed()) {
+                // The desktop entry took the request and no live process
+                // matched it: nothing here may be called a failure, so it is
+                // `requested` with no card. The GIO hand-off happens outside
+                // this process; a miss is not a refusal.
+                if (gio.unmatched())
+                    qWarning() << "CANOPY_TERMINAL_DOCK_LAUNCH_UNVERIFIED";
+                qInfo() << "CANOPY_TERMINAL_DOCK_LAUNCH_REQUESTED";
+                logDockActivated(name, QStringLiteral("requested"));
+                return;
+            }
+        }
+        // No route worked: say so here, never in the launcher.
         const QString reason = m_backend.reason();
         qWarning() << "CANOPY_TERMINAL_DOCK_UNAVAILABLE:" << reason;
         logDockActivated(name, QStringLiteral("refused:no_terminal"));
@@ -2435,13 +2572,27 @@ public slots:
             return;
         }
         // Only the host-owned launcher may actuate. It accepts fixed desktop
-        // IDs only; a failed or unavailable launch is never reported as a
-        // success and is disclosed on the dock's own status card.
+        // IDs only; an accepted-but-unobserved launch is never reported as a
+        // start, and every refusal is disclosed on the dock card.
         const QSet<quint32> before = m_windows ? m_windows->windowIds()
                                                : QSet<quint32>();
-        if (m_launcher.launch(name)) {
+        const LaunchOutcome launch = m_launcher.launchOutcome(name);
+        if (launch.started()) {
             qInfo() << "CANOPY_REMAINING_DOCK_LAUNCH_REQUESTED" << name;
             finishDockLaunch(name, m_raiser, m_windows, m_disclosure, before);
+            return;
+        }
+        if (launch.unconfirmed()) {
+            // The request left this process and nothing was observed either
+            // way: no program to watch (Requested), or a program that matched
+            // no live process inside the window (Accepted). Both mean "cannot
+            // say", so the click logs `requested` and raises no card. The
+            // unverified card used to fire here on every GIO click, including
+            // the ones that did open the application.
+            if (launch.unmatched())
+                qWarning() << "CANOPY_REMAINING_DOCK_LAUNCH_UNVERIFIED" << name;
+            qInfo() << "CANOPY_REMAINING_DOCK_LAUNCH_REQUESTED" << name;
+            logDockActivated(name, QStringLiteral("requested"));
             return;
         }
         qWarning() << "CANOPY_REMAINING_DOCK_LAUNCH_REFUSED" << name;
@@ -3823,11 +3974,23 @@ public slots:
         const QString intent = m_state.resolveActivation(
             name, QStringLiteral("Canopy"));
         if (intent == QStringLiteral("LAUNCH")) {
+            // Snapshot the windows before the launcher runs so the poll can
+            // recognise the one that appeared.
             const QSet<quint32> before = m_windows ? m_windows->windowIds()
                                                    : QSet<quint32>();
-            if (m_launcher.launch(name)) {
+            const LaunchOutcome launch = m_launcher.launchOutcome(name);
+            if (launch.started()) {
                 qInfo() << "CANOPY_INTENT_DOCK_LAUNCH_REQUESTED" << name;
                 finishDockLaunch(name, m_raiser, m_windows, m_disclosure, before);
+            } else if (launch.unconfirmed()) {
+                // The request left this process and nothing was observed
+                // either way: never `launched`, and no card either. The card
+                // used to fire on every accepted GIO click, including the
+                // ones that did open the application.
+                if (launch.unmatched())
+                    qWarning() << "CANOPY_INTENT_DOCK_LAUNCH_UNVERIFIED" << name;
+                qInfo() << "CANOPY_INTENT_DOCK_LAUNCH_REQUESTED" << name;
+                logDockActivated(name, QStringLiteral("requested"));
             } else {
                 logDockActivated(name, QStringLiteral("refused:unavailable"));
                 // The intent was LAUNCH and the launcher itself said no: its
@@ -4778,12 +4941,17 @@ static bool runDockActivationFixture(QQuickWindow *window,
             // application reports the raise attempt in the same one-line
             // vocabulary (#1121). Liveness is tested before launch, so this
             // token can only appear where a window already existed.
+            // `requested` is the launch whose entry named no program to watch:
+            // a request that may well have opened, so it is allowed wherever a
+            // launch is, and it is never a refusal.
             familyMatches = outcome == QStringLiteral("launched")
                     || outcome == QStringLiteral("focused")
+                    || outcome == QStringLiteral("requested")
                     || outcome.startsWith(QStringLiteral("refused:"));
         else if (family == QStringLiteral("browser"))
             familyMatches = outcome == QStringLiteral("launched")
                     || outcome == QStringLiteral("preview")
+                    || outcome == QStringLiteral("requested")
                     || outcome.startsWith(QStringLiteral("refused:"));
         else if (family == QStringLiteral("location"))
             familyMatches = outcome == QStringLiteral("preview")
@@ -4807,6 +4975,24 @@ static bool runDockActivationFixture(QQuickWindow *window,
             if (!catalogue || !catalogue->property("opened").toBool()) {
                 qCritical()
                     << "DOCK_ACTIVATION_FIXTURE_FAIL: catalogue did not open";
+                ok = false;
+                continue;
+            }
+        }
+        // `requested` is neither a start nor a failure: the request left the
+        // process and the entry named no program to watch. A card here would
+        // tell the person their launch failed while it may well be on screen,
+        // so the fixture rejects any surface for it.
+        if (outcome == QStringLiteral("requested")) {
+            QObject *overlay = findVisualItem(
+                window->contentItem(),
+                QStringLiteral("canopyApplicationLauncher"));
+            const bool launcherOpened = overlay
+                    && overlay->property("opened").toBool();
+            if (launcherOpened || (disclosure && disclosure->isOpen())) {
+                qCritical().noquote()
+                    << "DOCK_ACTIVATION_FIXTURE_FAIL: an unobservable request"
+                    << "showed a surface for" << name;
                 ok = false;
                 continue;
             }
@@ -5056,6 +5242,23 @@ static bool runRemainingDockFixture(QQuickWindow *window,
     return true;
 }
 
+static QStringList *g_terminalOutcomeMessages = nullptr;
+
+static void captureTerminalOutcome(QtMsgType type,
+                                   const QMessageLogContext &context,
+                                   const QString &message)
+{
+    Q_UNUSED(type);
+    if (g_terminalOutcomeMessages)
+        g_terminalOutcomeMessages->append(message);
+    // Host lines are forwarded, not only the warnings: the CI step greps the
+    // activation line out of this stream and that line is qInfo. Qt's own QML
+    // chatter is dropped, it carries no outcome and is not this fixture's
+    // evidence.
+    if (message.startsWith(QStringLiteral("CANOPY_")))
+        fprintf(stderr, "%s\n", qPrintable(message));
+}
+
 // Compiled fixture for the Terminal dock tile. It proves the two things the
 // old launcher-footer path could not:
 //
@@ -5067,6 +5270,12 @@ static bool runRemainingDockFixture(QQuickWindow *window,
 //
 // PATH is isolated inside the fixture, so the outcome is a property of this
 // code rather than of whatever the build host happens to have installed.
+#ifdef Q_OS_WIN
+// Batch files are parsed line by line and need CR LF; keeping the pair in one
+// constant avoids an escape sequence in each write().
+static const QByteArray kBatchLineEnd(QByteArrayLiteral("\r\n"));
+#endif
+
 static bool runTerminalDockFixture(QQuickWindow *window,
                                    SystemAppLauncher &launcher,
                                    TerminalBackend &backend,
@@ -5098,30 +5307,66 @@ static bool runTerminalDockFixture(QQuickWindow *window,
         return false;
     }
     if (!statusCase) {
-        // GIO desktop entry present (CI supplies one); it must launch and it
-        // must not touch the launcher overlay.
+        // GIO fallback case. PATH is isolated first so the probe cannot win by
+        // accident on a host that happens to install a terminal: this case is
+        // about what the *GIO* route can prove. The CI desktop entry's Exec is
+        // a wrapper that touches a marker and exits, so the program it names
+        // is gone when the observation window closes: the route may not call
+        // that `launched`, and the click must carry the unverified card
+        // instead. A GIO launch whose process IS still there earns `launched`
+        // and no card -- that is the same window, with a different outcome.
+        const QString isolated = QDir::temp().filePath(
+            QStringLiteral("canopy-terminal-probe-none"));
+        QDir().mkpath(isolated);
+        qputenv("PATH", isolated.toLocal8Bit());
         if (!launcher.canLaunch(name)) {
             qCritical() << "TERMINAL_DOCK_FIXTURE_FAIL: no GIO terminal entry";
             return false;
         }
-        if (!QMetaObject::invokeMethod(tile, "activated", Qt::DirectConnection,
-                                       Q_ARG(QString, name))) {
+        QStringList messages;
+        g_terminalOutcomeMessages = &messages;
+        QtMessageHandler previous = qInstallMessageHandler(captureTerminalOutcome);
+        disclosure->dismiss();
+        const bool clicked = QMetaObject::invokeMethod(
+            tile, "activated", Qt::DirectConnection, Q_ARG(QString, name));
+        QCoreApplication::processEvents();
+        g_terminalOutcomeMessages = nullptr;
+        qInstallMessageHandler(previous);
+        if (!clicked) {
             qCritical() << "TERMINAL_DOCK_FIXTURE_FAIL: dock activation failed";
             return false;
         }
-        QCoreApplication::processEvents();
         if (overlay->property("opened").toBool()
                 || status->property("text").toString() != initialStatus) {
             qCritical() << "TERMINAL_DOCK_FIXTURE_FAIL: launcher used as error surface";
             return false;
         }
-        // A route that worked must not also show the failure card.
+        // The GIO route reports acceptance and no pid. Whether a live process
+        // matched the entry's own name is a property of the host, so this case
+        // does not pin `requested` against `launched`: it pins the one thing
+        // that must never happen. An accepted launch shows NO failure card,
+        // because the application may well be on screen -- the card here was
+        // the defect this case exists to keep closed.
         if (disclosure && disclosure->isOpen()) {
-            qCritical() << "TERMINAL_DOCK_FIXTURE_FAIL: success path showed a failure card";
+            qCritical().noquote()
+                << "TERMINAL_DOCK_FIXTURE_FAIL: an accepted GIO launch showed a card:"
+                << disclosure->message();
             return false;
         }
-        qInfo() << "TERMINAL_DOCK_LAUNCH_FIXTURE_PASS: desktop entry accepted, no error surface";
-        return true;
+        QString activationLine;
+        for (const QString &message : messages) {
+            if (message.startsWith(QStringLiteral("CANOPY_DOCK_ACTIVATED")))
+                activationLine = message;
+        }
+        if (!activationLine.endsWith(QStringLiteral("requested"))
+                && !activationLine.endsWith(QStringLiteral("launched"))) {
+            qCritical().noquote()
+                << "TERMINAL_DOCK_FIXTURE_FAIL: an accepted GIO launch claimed"
+                << activationLine;
+            return false;
+        }
+        qInfo().noquote()
+            << "TERMINAL_DOCK_GIO_NO_CARD_FIXTURE_PASS:" << activationLine;
     }
 
     const QString emptyPath = QDir::temp().filePath(
@@ -5186,10 +5431,15 @@ static bool runTerminalDockFixture(QQuickWindow *window,
         return false;
     }
 #ifdef Q_OS_WIN
-    script.write("@echo off\r\n");
+    script.write("@echo off");
+    script.write(kBatchLineEnd);
     script.write("type nul > \"");
     script.write(marker.toLocal8Bit());
-    script.write("\"\r\n");
+    script.write("\"");
+    script.write(kBatchLineEnd);
+    // Outlive the observation window so this case proves `started`.
+    script.write("ping -n 3 127.0.0.1 >nul");
+    script.write(kBatchLineEnd);
 #else
     // No external command: `touch` would itself need PATH, and PATH here is the
     // isolated fixture directory. `: > file` is a shell redirection.
@@ -5197,6 +5447,8 @@ static bool runTerminalDockFixture(QQuickWindow *window,
     script.write(": > \"");
     script.write(marker.toLocal8Bit());
     script.write("\"\n");
+    // Outlive the observation window so this case proves `started`.
+    script.write("sleep 2\n");
 #endif
     script.close();
     QFile::setPermissions(scriptPath,
@@ -5210,8 +5462,9 @@ static bool runTerminalDockFixture(QQuickWindow *window,
         qCritical() << "TERMINAL_DOCK_FIXTURE_FAIL: probe missed a present terminal";
         return false;
     }
-    if (!backend.open()) {
-        qCritical() << "TERMINAL_DOCK_FIXTURE_FAIL: present terminal not started";
+    const LaunchOutcome observed = backend.open();
+    if (!observed.started() || observed.pid <= 0) {
+        qCritical() << "TERMINAL_DOCK_FIXTURE_FAIL: present terminal not observed alive";
         return false;
     }
     for (int attempt = 0; attempt < 40 && !QFile::exists(marker); ++attempt) {
@@ -5226,6 +5479,170 @@ static bool runTerminalDockFixture(QQuickWindow *window,
     QFile::remove(scriptPath);
     QDir().rmdir(scriptDir);
     qInfo() << "TERMINAL_DOCK_PROBE_FIXTURE_PASS: present terminal resolved and started";
+    return true;
+}
+
+// Compiled fixture for the one thing the old bool could not tell apart: a
+// spawned child that is still there versus one that was gone before the click
+// finished. It drives the REAL tile signal and reads the REAL activation line.
+//
+//   * exit-now child  -> `refused:launch_unverified` AND the dock card naming
+//                        Terminal, never `launched`;
+//   * surviving child -> `launched` and no card.
+//
+// The child is a throwaway `konsole` script on an isolated PATH: no real
+// terminal, no desktop entry and no display is involved, so the outcome is a
+// property of this code rather than of the build host.
+// The throwaway terminal's file name, with the suffix this host's probe will
+// try: `konsole` on a POSIX host, `konsole.bat` on Windows.
+static QString fakeTerminalPath(const QString &directory)
+{
+#ifdef Q_OS_WIN
+    return directory + QStringLiteral("/konsole.bat");
+#else
+    return directory + QStringLiteral("/konsole");
+#endif
+}
+
+static bool writeFakeTerminalScript(const QString &directory, bool survive)
+{
+    QDir().mkpath(directory);
+    const QString path = fakeTerminalPath(directory);
+#ifdef Q_OS_WIN
+    QByteArray body("@echo off");
+    body += kBatchLineEnd;
+    if (survive) {
+        // PATH is the throwaway directory, so the delay must be an absolute
+        // system binary; `ping` alone would not resolve and the child would
+        // exit at once, which is the other fixture.
+        QString systemRoot = qEnvironmentVariable("SystemRoot");
+        if (systemRoot.isEmpty())
+            systemRoot = QStringLiteral("C:/Windows");
+        body += "\"";
+        body += QDir::toNativeSeparators(
+                    systemRoot + QStringLiteral("/System32/ping.exe"))
+                    .toLocal8Bit();
+        body += "\" -n 3 127.0.0.1 >nul";
+        body += kBatchLineEnd;
+    }
+#else
+    QByteArray body("#!/bin/sh\n");
+    if (survive)
+        body += "sleep 2\n";
+#endif
+    // Reuse an identical script rather than rewriting it, so a rerun does not
+    // depend on how long this host takes to start a freshly written file. What
+    // the case needs is a child that does no work and exits at once; anything
+    // that delays its *start* would make it look alive at the check and turn a
+    // product bug into a host artefact.
+    QFile existing(path);
+    if (existing.open(QIODevice::ReadOnly) && existing.readAll() == body) {
+        existing.close();
+        return true;
+    }
+    existing.close();
+    QFile script(path);
+    if (!script.open(QIODevice::WriteOnly | QIODevice::Truncate))
+        return false;
+    script.write(body);
+    script.close();
+#ifndef Q_OS_WIN
+    QFile::setPermissions(path,
+                          QFileDevice::ReadOwner | QFileDevice::WriteOwner
+                          | QFileDevice::ExeOwner | QFileDevice::ReadGroup
+                          | QFileDevice::ExeGroup | QFileDevice::ReadOther
+                          | QFileDevice::ExeOther);
+#endif
+    return true;
+}
+
+static bool runTerminalDockOutcomeFixture(QQuickWindow *window,
+                                          DockDisclosure *disclosure,
+                                          bool survive)
+{
+    if (!window || !disclosure)
+        return false;
+    const QString name = QStringLiteral("Terminal");
+    auto *tile = findDockTile(window->contentItem(), name);
+    if (!tile) {
+        qCritical() << "TERMINAL_DOCK_OUTCOME_FIXTURE_FAIL: no Terminal tile";
+        return false;
+    }
+    const QString directory = QDir::temp().filePath(
+        survive ? QStringLiteral("canopy-terminal-survive-bin")
+                : QStringLiteral("canopy-terminal-exit-bin"));
+    if (!writeFakeTerminalScript(directory, survive)) {
+        qCritical() << "TERMINAL_DOCK_OUTCOME_FIXTURE_FAIL: cannot write fake terminal";
+        return false;
+    }
+    // Only the throwaway directory is searched, so the case is a property of
+    // this code and not of whatever the build host has installed.
+    qputenv("PATH", directory.toLocal8Bit());
+    if (!TerminalBackend(true).available()) {
+        qCritical() << "TERMINAL_DOCK_OUTCOME_FIXTURE_FAIL: probe missed the fixture";
+        return false;
+    }
+
+    QStringList messages;
+    g_terminalOutcomeMessages = &messages;
+    QtMessageHandler previous = qInstallMessageHandler(captureTerminalOutcome);
+    disclosure->dismiss();
+    const bool clicked = QMetaObject::invokeMethod(
+        tile, "activated", Qt::DirectConnection, Q_ARG(QString, name));
+    QCoreApplication::processEvents();
+    g_terminalOutcomeMessages = nullptr;
+    qInstallMessageHandler(previous);
+    QDir(directory).removeRecursively();
+
+    if (!clicked) {
+        qCritical() << "TERMINAL_DOCK_OUTCOME_FIXTURE_FAIL: dock activation failed";
+        return false;
+    }
+    QStringList dockLines;
+    for (const QString &message : messages) {
+        if (message.startsWith(QStringLiteral("CANOPY_DOCK_ACTIVATED")))
+            dockLines.append(message);
+    }
+    if (dockLines.size() != 1) {
+        qCritical().noquote()
+            << "TERMINAL_DOCK_OUTCOME_FIXTURE_FAIL: expected one activation line, got"
+            << dockLines.size();
+        return false;
+    }
+    const QString expected = survive ? QStringLiteral("launched")
+                                     : QStringLiteral("refused:launch_unverified");
+    const QString line = QStringLiteral("CANOPY_DOCK_ACTIVATED \"Terminal\" ") + expected;
+    if (dockLines.first() != line) {
+        qCritical().noquote() << "TERMINAL_DOCK_OUTCOME_FIXTURE_FAIL: got"
+                              << dockLines.first() << "expected" << line;
+        return false;
+    }
+    // The dock token must be backed by the backend's own observation, not by a
+    // second, independent guess.
+    const QString backendToken = survive
+        ? QStringLiteral("CANOPY_TERMINAL_LAUNCH_OBSERVED")
+        : QStringLiteral("CANOPY_TERMINAL_LAUNCH_UNVERIFIED");
+    bool sawBackendToken = false;
+    for (const QString &message : messages) {
+        if (message.startsWith(backendToken))
+            sawBackendToken = true;
+    }
+    if (!sawBackendToken) {
+        qCritical().noquote()
+            << "TERMINAL_DOCK_OUTCOME_FIXTURE_FAIL: backend never logged"
+            << backendToken;
+        return false;
+    }
+    if (survive) {
+        if (disclosure->isOpen()) {
+            qCritical() << "TERMINAL_DOCK_OUTCOME_FIXTURE_FAIL: an observed start showed a card";
+            return false;
+        }
+    } else if (!disclosure->isOpen() || !disclosure->message().contains(name)) {
+        qCritical() << "TERMINAL_DOCK_OUTCOME_FIXTURE_FAIL: unverified launch said nothing";
+        return false;
+    }
+    qInfo().noquote() << "TERMINAL_DOCK_OUTCOME_FIXTURE_PASS" << expected;
     return true;
 }
 
@@ -9061,7 +9478,7 @@ int main(int argc, char *argv[]) {
         // Exec touches a marker. This exercises the real GIO launch path and
         // never opens any of the current user's applications.
         if (!enableSystemApps || !systemLauncher.canLaunch(QStringLiteral("Files"))
-            || !systemLauncher.launch(QStringLiteral("Files"))) {
+            || !systemLauncher.launchOutcome(QStringLiteral("Files")).accepted()) {
             qCritical() << "SYSTEM_APP_LAUNCH_FIXTURE_FAIL: GIO desktop launch unsuccessful";
             return 1;
         }
@@ -9080,13 +9497,15 @@ int main(int argc, char *argv[]) {
             QStringLiteral("Unknown")
         };
         for (const QString &value : denied) {
-            if (systemLauncher.canLaunch(value) || systemLauncher.launch(value)) {
+            if (systemLauncher.canLaunch(value)
+                    || systemLauncher.launchOutcome(value).accepted()) {
                 qCritical() << "SYSTEM_APP_LAUNCH_TEST_FAIL: arbitrary launch accepted";
                 return 1;
             }
         }
         if (!enableSystemApps && (systemLauncher.canLaunch(QStringLiteral("Browser"))
-                                  || systemLauncher.launch(QStringLiteral("Browser")))) {
+                                  || systemLauncher.launchOutcome(
+                                         QStringLiteral("Browser")).accepted())) {
             qCritical() << "SYSTEM_APP_LAUNCH_TEST_FAIL: launch not opt-in";
             return 1;
         }
@@ -11791,9 +12210,17 @@ int main(int argc, char *argv[]) {
         QStringLiteral("--self-test-terminal-dock-status"));
     const bool terminalDockLaunchFixture = args.contains(
         QStringLiteral("--self-test-terminal-dock-fixture"));
+    // The two observation cases: a child that exits inside the window and one
+    // that survives it. They are the only fixtures that can tell `launched`
+    // apart from `refused:launch_unverified` at the dock level.
+    const bool terminalDockExitFixture = args.contains(
+        QStringLiteral("--self-test-terminal-dock-exit"));
+    const bool terminalDockSurviveFixture = args.contains(
+        QStringLiteral("--self-test-terminal-dock-survive"));
     if (calendarDockStatusFixture || calendarDockLaunchFixture
             || photosDockStatusFixture || photosDockLaunchFixture
-            || terminalDockStatusFixture || terminalDockLaunchFixture) {
+            || terminalDockStatusFixture || terminalDockLaunchFixture
+            || terminalDockExitFixture || terminalDockSurviveFixture) {
         if (!enableSystemApps || !approvedMode) {
             qCritical() << "REMAINING_DOCK_FIXTURE_FAIL: native launch and approved dock required";
             return 1;
@@ -11844,6 +12271,13 @@ int main(int argc, char *argv[]) {
             return 1;
         if (terminalDockStatusFixture || terminalDockLaunchFixture) {
             if (!runTerminal(terminalDockStatusFixture))
+                return 1;
+            QTimer::singleShot(0, QCoreApplication::instance(),
+                               &QCoreApplication::quit);
+        }
+        if (terminalDockExitFixture || terminalDockSurviveFixture) {
+            if (!runTerminalDockOutcomeFixture(window, &dockDisclosure,
+                                               terminalDockSurviveFixture))
                 return 1;
             QTimer::singleShot(0, QCoreApplication::instance(),
                                &QCoreApplication::quit);

@@ -129,8 +129,17 @@ STATE_TABLE = (
      lambda: facts("Photos", installed=True, hidden=True),
      "REJECT", "refused:hidden"),
     ("installed, stopped",
-     lambda: facts("Mail", launch_accepted=True),
+     lambda: facts("Mail", launch_accepted=True, launch_observed=True),
      "LAUNCH", "launched"),
+    ("installed, accepted but unobservable",
+     lambda: facts("Mail", launch_accepted=True, launch_unobservable=True),
+     "LAUNCH", "requested"),
+    ("installed, accepted but unobserved",
+     lambda: facts("Mail", launch_accepted=True),
+     "LAUNCH", "requested"),
+    ("installed, accepted and watched to end",
+     lambda: facts("Mail", launch_accepted=True, launch_ended=True),
+     "LAUNCH", "refused:launch_unverified"),
     ("installed, launch refused",
      lambda: facts("Mail", launch_accepted=False),
      "LAUNCH", "refused:unavailable"),
@@ -159,15 +168,17 @@ STATE_TABLE = (
 
 
 class VocabularyTests(unittest.TestCase):
-    """#1114's grammar, with exactly one token added: focused."""
+    """#1114's grammar, with exactly two tokens added: focused and requested."""
 
-    def test_the_bare_tokens_are_1114_vocabulary_plus_exactly_focused(self):
+    def test_the_bare_tokens_are_1114_vocabulary_plus_focused_and_requested(self):
         self.assertEqual(set(table.BARE_OUTCOMES),
-                         {"launched", "preview", "panel", "focused"})
-        # The three #1114 produced are untouched; focused is the only addition.
-        self.assertEqual(set(table.BARE_OUTCOMES) - {"focused"},
+                         {"launched", "preview", "panel", "focused",
+                          "requested"})
+        # The three #1114 produced are untouched; the two additions are the
+        # focus token and the launch whose program could not be named.
+        self.assertEqual(set(table.BARE_OUTCOMES) - {"focused", "requested"},
                          {"launched", "preview", "panel"})
-        self.assertEqual(len(table.BARE_OUTCOMES), 4)
+        self.assertEqual(len(table.BARE_OUTCOMES), 5)
 
     def test_focused_is_now_produced_and_not_only_documented(self):
         outcome = table.decide(attributed("Browser"))
@@ -203,6 +214,72 @@ class VocabularyTests(unittest.TestCase):
                 outcome = table.decide(make())
                 self.assertIn(outcome.reason, table.REASONS)
                 self.assertEqual(outcome.reason, token.split(":", 1)[1])
+
+    def test_an_accepted_launch_that_was_not_observed_is_requested_with_no_card(self):
+        # The measured guest defect: GIO accepted the request, nothing was
+        # spawned or seen, and the tile said `launched`. The other half of the
+        # same defect was the over-correction: carding every accepted click as
+        # `refused:launch_unverified` when the application had in fact opened.
+        # An accepted request that matched nothing is neither.
+        for observed in (None, False):
+            with self.subTest(observed=observed):
+                outcome = table.decide(facts("Mail", launch_accepted=True,
+                                             launch_observed=observed))
+                self.assertEqual(outcome.token, "requested")
+                self.assertFalse(outcome.refused)
+                self.assertEqual(outcome.reason, "")
+                self.assertEqual(outcome.message, "")
+                self.assertEqual(outcome.line,
+                                 'CANOPY_DOCK_ACTIVATED "Mail" requested')
+
+    def test_only_a_watched_death_earns_the_unverified_card(self):
+        # A pid this tree was handed, that was alive and then was not: the
+        # launch was watched and did not survive, so the card is owed.
+        outcome = table.decide(facts("Mail", launch_accepted=True,
+                                     launch_ended=True))
+        self.assertEqual(outcome.token, "refused:launch_unverified")
+        self.assertEqual(outcome.reason, "launch_unverified")
+        self.assertTrue(outcome.message.startswith("Mail "))
+        self.assertIn("could not be verified", outcome.message)
+        # The two observations are mutually exclusive, and both need a launch.
+        with self.assertRaises(table.OutcomeError):
+            facts("Mail", launch_accepted=True, launch_ended=True,
+                  launch_observed=True)
+        with self.assertRaises(table.OutcomeError):
+            facts("Mail", launch_accepted=False, launch_ended=True)
+        with self.assertRaises(table.OutcomeError):
+            facts("Mail", launch_ended=True)
+
+    def test_only_an_observed_process_earns_launched(self):
+        for observed in (True,):
+            with self.subTest(observed=observed):
+                self.assertEqual(
+                    table.decide(facts("Mail", launch_accepted=True,
+                                       launch_observed=observed)).token,
+                    "launched")
+        # A launch refused outright keeps its existing reason and text.
+        refused = table.decide(facts("Mail", launch_accepted=False))
+        self.assertEqual(refused.token, "refused:unavailable")
+        self.assertEqual(refused.message, "Mail could not be launched")
+
+    def test_an_unobservable_launch_is_requested_and_shows_no_card(self):
+        # Accepted, but the entry named no program to watch. Neither `launched`
+        # (nothing was observed) nor a refusal (nothing failed) is true: the
+        # click claims the request and nothing else.
+        outcome = table.decide(facts("Mail", launch_accepted=True,
+                                     launch_unobservable=True))
+        self.assertEqual(outcome.token, "requested")
+        self.assertFalse(outcome.refused)
+        self.assertEqual(outcome.message, "", "an unobservable request shows no card")
+        self.assertEqual(outcome.reason, "")
+        self.assertEqual(outcome.verification, table.VERIFICATION_NONE)
+        self.assertEqual(outcome.line, 'CANOPY_DOCK_ACTIVATED "Mail" requested')
+        # The fact is only meaningful for an accepted launch: the fold refuses
+        # to pair it with a launch that never happened.
+        with self.assertRaises(table.OutcomeError):
+            facts("Mail", launch_accepted=False, launch_unobservable=True)
+        with self.assertRaises(table.OutcomeError):
+            facts("Mail", launch_unobservable=True)
 
     def test_the_table_is_total(self):
         # Every row resolves, and every row resolves to the token it documents.
@@ -252,7 +329,8 @@ class StateTests(unittest.TestCase):
             facts("Photos", installed=False, hidden=True)
 
     def test_installed_and_stopped_launches(self):
-        outcome = table.decide(facts("Mail", launch_accepted=True))
+        outcome = table.decide(facts("Mail", launch_accepted=True,
+                                     launch_observed=True))
         assert_rows(self, (
             ("outcome.intent", self.assertEqual, lambda: outcome.intent, lambda: "LAUNCH"),
             ("outcome.token", self.assertEqual, lambda: outcome.token, lambda: "launched"),
@@ -727,12 +805,19 @@ class MergedSurfaceTests(unittest.TestCase):
     def test_liveness_is_tested_before_launch_in_every_app_bridge(self):
         # #1121's binding rule: live evidence means FOCUS, never LAUNCH, so a
         # running app is never started twice and a stopped app never focuses.
+        # The attempt is `launchOutcome()` -- it replaced the bool that could
+        # not tell an accepted request from a started process -- and, for the
+        # Terminal tile, the probe that spawns the process itself.
         for bridge in APP_BRIDGES:
             with self.subTest(bridge=bridge):
                 body = class_body(self.cpp, bridge)
                 liveness = min(body.index("isRunning(name)"),
                                body.index("resolveActivation("))
-                self.assertLess(liveness, body.index("m_launcher.launch(name)"))
+                attempts = [body.index(anchor) for anchor in
+                            ("launchOutcome(name)", "m_backend.open()")
+                            if anchor in body]
+                self.assertTrue(attempts, "bridge has no launch attempt")
+                self.assertLess(liveness, min(attempts))
 
     def test_the_raise_never_claims_observed_focus(self):
         # `focused` is the request basis the table records, not a read-back.

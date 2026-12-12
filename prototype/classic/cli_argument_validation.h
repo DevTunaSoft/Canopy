@@ -79,6 +79,8 @@ inline constexpr std::array<std::string_view, 49> kFlagOptions = {
     "--self-test-photos-dock-fixture",
     "--self-test-terminal-dock-status",
     "--self-test-terminal-dock-fixture",
+    "--self-test-terminal-dock-exit",
+    "--self-test-terminal-dock-survive",
     "--self-test-dock-activation",
     "--self-test-dock-disclosure-queue",
     "--self-test-files-trash-row",

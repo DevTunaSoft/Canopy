@@ -56,12 +56,12 @@ jobs:
           python3 tools/qa/fake_gio_evidence_gate.py \
             --log-dir "$OUTPUT_DIR" \
             --output test-artifacts/fake-gio-launch-evidence.json
-          grep -q 'SUMMARY: cases=11 result=ALL_PASS' "$OUTPUT_DIR/gio-fixture.log"
+          grep -q 'SUMMARY: cases=12 result=ALL_PASS' "$OUTPUT_DIR/gio-fixture.log"
           grep -q 'SUMMARY: cases=1 result=ALL_PASS' "$OUTPUT_DIR/gio-fallback.log"
           for name in Browser Terminal Calendar Photos Mail Files; do
             grep -q "CASE_PASS: mapping:$name |" "$OUTPUT_DIR/gio-fixture.log"
           done
-          for name in opt-in-disabled unknown-action unavailable launch-failure-no-fallback; do
+          for name in opt-in-disabled unknown-action unavailable hidden-entry launch-failure-no-fallback; do
             grep -q "CASE_PASS: refusal:$name |" "$OUTPUT_DIR/gio-fixture.log"
           done
           grep -q 'CASE_PASS: refusal:no-gio-fallback-build |' "$OUTPUT_DIR/gio-fallback.log"
@@ -75,7 +75,7 @@ jobs:
           echo 'CLASSIFICATION: SYNTHETIC (fake GIO shim, Qt6::Core only, no real GLib/GIO)'
           echo 'NOT_MINT: no Linux Mint guest, desktop session or application launch'
           echo 'REAL_GIO: NOT_RUN | MINT_ACCEPTANCE: NOT_RUN | VISUAL_APPROVAL: NOT_RUN | SCREEN_READER: NOT_RUN'
-          echo 'FAKE_GIO_LAUNCH_FIXTURE_CI_PASS: six dock mappings plus refusal paths'
+          echo 'FAKE_GIO_LAUNCH_FIXTURE_CI_PASS: six dock mappings plus refusal paths (including Hidden=true)'
 
       - name: Upload synthetic fixture evidence
         if: always()

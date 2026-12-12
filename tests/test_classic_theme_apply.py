@@ -43,6 +43,10 @@ ANIMATION_RE = re.compile(
 # Baseline re-taken on trunk e4a3e273 when this branch was rebased: the
 # components below moved in later trunk work, so their literals are the
 # trunk set. SettingsPanel.qml stays absent on purpose: it is token-only.
+# Re-taken for the carry merge into trunk d68483a8: Main.qml capsule/focus
+# work on trunk added six literals this branch never wrote (the branch does
+# not touch Main.qml), so the Main.qml set below is the current trunk set.
+# No literal was added or removed by this branch in any component.
 FROZEN_COMPONENT_HEX = {
     "ClockLabel.qml": ["#f7f5eb"],
     "DockTile.qml": [
@@ -54,9 +58,10 @@ FROZEN_COMPONENT_HEX = {
         "#cad7e2", "#dceaf5", "#f3f8fc", "#ffffff",
     ],
     "Main.qml": [
-        "#2f4f69", "#31475e", "#38ffffff", "#44565d5a", "#995e89a9",
-        "#b0d6e8f6", "#c8323c", "#c9d1da", "#e1faffff", "#eef2f8", "#f7f5eb",
-        "#fff6f6", "#ffffff",
+        "#273345", "#2f4f69", "#31475e", "#38ffffff", "#44565d5a", "#496b82",
+        "#995e89a9", "#9fb3c8", "#aac9f2ff", "#b0d6e8f6", "#c8323c", "#c9d1da",
+        "#e1faffff", "#e8eef5", "#eef2f8", "#f2f6fb", "#f7f5eb", "#fff6f6",
+        "#ffffff",
     ],
     "NotificationCenter.qml": [
         "#2b3e52", "#546b80", "#5687b3", "#690d1a2b", "#69798b", "#8a4a32",

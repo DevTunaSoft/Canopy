@@ -4,7 +4,6 @@ Both public boundaries document :class:`UnsafeXdgPath` as their error type.
 An unhashable ``kind`` (base_dir) or a non-path ``target`` (validate) must not
 leak a built-in ``TypeError`` past that boundary.
 """
-import os
 from pathlib import Path
 import tempfile
 import unittest

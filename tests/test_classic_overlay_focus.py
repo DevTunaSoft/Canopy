@@ -18,7 +18,6 @@ the same `focusCycle` rule and the keyboard sweep in
 """
 from __future__ import annotations
 
-from pathlib import Path
 import re
 import unittest
 from tests.qml_source_support import (

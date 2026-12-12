@@ -19,6 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from tools import doctor  # noqa: E402  # type: ignore[import-not-found]
+from tests.subtest_tables_support import forbid_each, require_each  # noqa: E402
 
 ARCHITECTURE, PIN_WORKFLOW, KINOITE_README = (
     ROOT / "docs" / "ARCHITECTURE.md",
@@ -37,11 +38,10 @@ def inventory():
 
 def caller_class(entry) -> str:
     """The caller class doctor reports, in the table's own vocabulary."""
-    if entry.foundation: return "foundation"
-    if entry.workflow: return "job: %s" % Path(entry.workflow[0]).stem
-    if entry.tools: return "tool: %s" % entry.tools[0]
-    if entry.tests: return "test"
-    return "none"
+    return ("foundation" if entry.foundation else
+            "job: %s" % Path(entry.workflow[0]).stem if entry.workflow else
+            "tool: %s" % entry.tools[0] if entry.tools else
+            "test" if entry.tests else "none")
 
 
 def normalise(cell: str) -> str:
@@ -75,29 +75,25 @@ def table_rows(text):
 def check_document(text, inventory, exists, retired=RETIRED):
     """Return every way a document disagrees with the instrumented tree."""
     rows, problems = table_rows(text)
-    for path in retired:
-        if path not in rows:
-            problems.append("%s is retired (#%s) but the table does not record it"
-                            % (path, retired[path]))
+    problems += ["%s is retired (#%s) but the table does not record it"
+                 % (path, retired[path]) for path in retired if path not in rows]
     for path, (_proof, caller, verdict) in rows.items():
         entry = inventory.get(path)
-        if path in retired:
-            want = ("retired (#%s)" % retired[path], "retired")
-            if (caller, verdict) != want:
-                problems.append("%s must be %r/%r, not %r/%r%s" % (
+        want = (("retired (#%s)" % retired[path], "retired") if path in retired
+                else (caller_class(entry), entry.status) if entry else None)
+        if want is not None and (caller, verdict) != want:
+            problems.append(
+                ("%s must be %r/%r, not %r/%r%s" % (
                     path, want[0], want[1], caller, verdict,
-                    "; doctor still reports it as %s" % caller_class(entry) if entry else ""))
-        elif entry is not None:
-            want = (caller_class(entry), entry.status)
-            if (caller, verdict) != want:
-                problems.append("%s claims %r/%r; doctor reports %r/%r"
-                                % (path, caller, verdict, want[0], want[1]))
-        elif not exists(path):
+                    "; doctor still reports it as %s" % caller_class(entry) if entry else "")
+                 if path in retired else
+                 "%s claims %r/%r; doctor reports %r/%r"
+                 % (path, caller, verdict, want[0], want[1])))
+        elif want is None and not exists(path):
             problems.append("%s is named as a gate but no such file exists and it "
                             "is not in the retirement registry" % path)
-    for path in inventory:
-        if path not in rows:
-            problems.append("%s exists and doctor lists it, but the table does not" % path)
+    problems += ["%s exists and doctor lists it, but the table does not" % path
+                 for path in inventory if path not in rows]
     return problems
 
 
@@ -148,21 +144,21 @@ class RealDocumentTests(unittest.TestCase):
 
     def test_pin_workflow_names_the_refresh_flow_and_the_one_commit_rule(self):
         text = " ".join(PIN_WORKFLOW.read_text(encoding="utf-8").split())
-        for command in ("python tools/qa/pin_refresh.py check",
-                        "python tools/qa/pin_refresh.py explain",
-                        "python tools/qa/pin_refresh.py refresh --reason",
-                        "A pin moves in its own commit"):
-            self.assertIn(command, text, command)
+        require_each(self, text, (
+            "python tools/qa/pin_refresh.py check",
+            "python tools/qa/pin_refresh.py explain",
+            "python tools/qa/pin_refresh.py refresh --reason",
+            "A pin moves in its own commit"))
         self.assertIn("commit the change", text.lower())
 
     def test_kinoite_readme_is_a_retirement_notice(self):
         text = " ".join(KINOITE_README.read_text(encoding="utf-8").split())
-        for needle in ("validate_evidence.py", "sources.json",
-                       "test_mint_install_recovery_plan.py"):
-            self.assertIn(needle, text, needle)
+        require_each(self, text, (
+            "validate_evidence.py", "sources.json",
+            "test_mint_install_recovery_plan.py"))
         self.assertIn("retired", text.lower())
-        self.assertNotIn("validate_evidence.py --worktree", text)
-        self.assertNotIn("A `PASS` from this gate", text)
+        forbid_each(self, text, (
+            "validate_evidence.py --worktree", "A `PASS` from this gate"))
 
 
 class NegativeControlTests(unittest.TestCase):

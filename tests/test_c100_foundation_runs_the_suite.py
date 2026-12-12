@@ -109,7 +109,7 @@ def _steps(*names: str) -> tuple[cf.Step, ...]:
     return tuple(cf.Step(name, (sys.executable, "--version"), kinds.get(name, "cli")) for name in names)
 
 
-from tests.subtest_tables_support import require_each
+from tests.subtest_tables_support import forbid_each, require_each
 
 
 class FakeRunner:
@@ -502,9 +502,9 @@ class WiredGateTests(unittest.TestCase):
         # so both could only ever be False. Trunk kept BASE_SHA as a
         # provenance label and names the removed checks in a comment, so
         # pin the live wiring: no diff-scope function, no git-diff argv.
-        for dead in ("def _owned_paths", "checks[\"owned_paths_only\"]",
-                     "checks[\"no_test_tree_modification\"]"):
-            self.assertNotIn(dead, source, dead)
+        forbid_each(self, source, (
+            "def _owned_paths", 'checks["owned_paths_only"]',
+            'checks["no_test_tree_modification"]'))
         result = run_required(
             [sys.executable, str(cf.ROOT / "tools/lacos_app_isolation/run_contract_checks.py")],
             180, cwd=str(cf.ROOT), label="app-isolation gate")
@@ -514,10 +514,9 @@ class WiredGateTests(unittest.TestCase):
     def test_retired_gate_planner_claim_is_covered_elsewhere(self):
         # The only user-visible claim the retired kinoite gate made about
         # Canopy itself: the install plan is a dry run needing no privilege.
-        source = (cf.ROOT / "tests/test_mint_install_recovery_plan.py").read_text(
-            encoding="utf-8")
-        for needle in ('plan["performs_changes"], False', 'plan["privileged"], False'):
-            self.assertIn(needle, source, needle)
+        require_each(self, (cf.ROOT / "tests/test_mint_install_recovery_plan.py").read_text(
+            encoding="utf-8"), ('plan["performs_changes"], False',
+                                 'plan["privileged"], False'))
 
     def test_runner_reports_a_failing_gate_and_a_missing_script(self):
         # Trunk runs each wired gate as its own foundation step, so a

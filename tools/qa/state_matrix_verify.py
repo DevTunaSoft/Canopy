@@ -83,14 +83,6 @@ DEMOTIONS: Tuple[Tuple[str, str, str], ...] = (
         "(emptyMessage() is non-empty on a closed centre)",
         "PR #1009 demotion, explained by PR #1015",
     ),
-    (
-        "quick-controls/none/idle/overlays/unlocked/none",
-        "PR #1009's claim cites tests/test_c100_state_claims_quick_controls.py "
-        "against a QuickControlsBridge class that this trunk's main.cpp no "
-        "longer declares; the test does not exist here, so the state is "
-        "missing rather than covered",
-        "rebase finding 2026-12-04; #1066 measured 2 on its older base",
-    ),
 )
 
 

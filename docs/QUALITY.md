@@ -208,13 +208,14 @@ the table below disagrees with the tool.
 
 | total | reachable | impossible | covered | missing | command |
 |---:|---:|---:|---:|---:|---|
-| 1280 | 524 | 756 | 1 | 523 | `python tools/qa/state_matrix_verify.py --claims tools/qa/state_claims.json` |
+| 1280 | 524 | 756 | 2 | 522 | `python tools/qa/state_matrix_verify.py --claims tools/qa/state_claims.json` |
 
-The one covered state is `settings/none/idle/overlays/unlocked/none`. The
-quick-controls state `quick-controls/none/idle/overlays/unlocked/none` is **not**
-covered at this tip: #1009's claim cites a test against a `QuickControlsBridge`
-class that `prototype/classic/main.cpp` no longer declares, so the claim is
-rejected and the state stays missing.
+The two covered states are `settings/none/idle/overlays/unlocked/none` and
+`quick-controls/none/idle/overlays/unlocked/none`. The quick-controls claim was
+missing before #1009 because no test drove the transition; the claim now cites
+`tests/test_c100_state_claims_quick_controls.py::QuickControlsBridgeCompiledTests::test_bridge_open_transitions_the_real_overlay`,
+which extracts the real `QuickControlsBridge` from `prototype/classic/main.cpp`,
+loads the real `QuickControlsOverlay.qml` offscreen and reads `BRIDGE_OPENED`.
 
 The cited test needs a compiled artifact; `--execute` reports `SKIP` with the
 missing artifact named and never reports `PASS` for a skipped run.

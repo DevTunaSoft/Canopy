@@ -149,14 +149,14 @@ class ClassicWindowActivationHostTests(unittest.TestCase):
             "static void updateDockActivationProperties"):]
         block = block[:block.index("\n}\n")]
         self.assertIn(
-            'QStringLiteral(" preview only; launching is off in this session")',
+            'QStringLiteral("; launching is off in this session")',
             block)
         self.assertIn(
-            'QStringLiteral(" preview only; not installed in this session")',
+            'QStringLiteral("; no launcher entry in this session")',
             block)
         off_branch = block.index("!state.launcherEnabled()")
         not_installed = block.index(
-            "preview only; not installed in this session")
+            "no launcher entry in this session")
         self.assertLess(off_branch, not_installed,
                         "the not-installed sentence must sit behind the "
                         "launcher opt-in check")
@@ -215,7 +215,7 @@ class ClassicWindowActivationHostTests(unittest.TestCase):
         tile_blob = DOCK.read_text(encoding="utf-8").encode("utf-8")
         blob_sha = hashlib.sha1(b"blob " + str(len(tile_blob)).encode() +
                                 b"\0" + tile_blob).hexdigest()
-        self.assertEqual(blob_sha, "55018f6423408a92ddc5b6b3bde9eae70d16e702")
+        self.assertEqual(blob_sha, "5c27e21caafaa1738a7b8ad3bbe4553eb48614e6")
         cpp = self.cpp
         for marker in (
                 "static void updateDockActivationProperties(",
@@ -236,7 +236,8 @@ class ClassicWindowActivationHostTests(unittest.TestCase):
         self.assertNotIn("windowRunning", self.dock)
         self.assertIn(
             'ToolTip.text: iconName === "Files" ? "Toggle Files preview" '
-            ': iconName + " — preview only"', self.dock)
+            ': iconName === "Settings" ? "Open Settings panel" '
+            ': "Open " + iconName', self.dock)
 
 
 if __name__ == "__main__":

@@ -73,18 +73,7 @@ def probe_order_from_cpp(source: str = BACKEND_CPP) -> list[str]:
     return re.findall(r'\{\s*QStringLiteral\("([^"]+)"\)', table)
 
 
-def require_each(case, container, needles):
-    """Assert every needle appears in ``container`` (one subTest row each)."""
-    for needle in needles:
-        with case.subTest(needle=needle):
-            case.assertIn(needle, container)
-
-
-def forbid_each(case, container, needles):
-    """Assert no needle appears in ``container`` (one subTest row each)."""
-    for needle in needles:
-        with case.subTest(needle=needle):
-            case.assertNotIn(needle, container)
+from tests.subtest_tables_support import forbid_each, require_each
 
 
 class OrderedProbeTests(unittest.TestCase):

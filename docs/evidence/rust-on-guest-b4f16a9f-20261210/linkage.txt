@@ -1,0 +1,72 @@
+== does the ON artifact really contain Rust? asked four ways
+
+The task asked for `strings -a` to find canopy_launch_activation_plan and for
+`ldd` to show the CAPI library as a runtime dependency. The first is true and is
+shown below. The second cannot be true for this tree, and the reason is in the
+CMakeLists rather than in the build: the archive is a STATIC library.
+
+  prototype/classic/CMakeLists.txt:211
+      add_library(canopy_rust_launch STATIC IMPORTED GLOBAL)
+  prototype/classic/CMakeLists.txt:204
+      cargo build --release --locked --manifest-path rust/canopy-launch-capi/Cargo.toml
+
+so there is no libcanopy_launch*.so and no runtime dependency to find. What the
+link line names, what the archive is, and what the executable exports are shown
+instead; they are the instruments that answer the question ldd was meant to
+answer.
+
+== 1. strings -a | grep -c  (ON build / OFF build)
+
+  canopy_launch_activation_plan        1 / 0
+  canopy_launch_activation_reads       1 / 0
+  canopy_launch_candidates             2 / 0
+  canopy_launch_last_error             1 / 0
+  DockActivationMirror                 0 / 1
+  mirrorDecide                         0 / 2
+
+The six numbers are the whole argument in one table. The four Rust entry points
+exist only in the ON artifact; the mirror exists only in the OFF one. Neither
+artifact contains the other's owner. The task's target — `strings -a` finding
+canopy_launch_activation_plan where the OFF artifact found zero — is met, and
+the same command also shows the mirror leaving the ship.
+
+== 2. nm: the entry points are defined IN the executable, not imported
+
+ON:
+  00000000001cf6f0 T canopy_launch_activation_plan
+  00000000001cfd90 T canopy_launch_activation_reads
+  0000000000142370 T canopy::dock::decide(...)
+  (no mirrorDecide)
+
+OFF:
+  00000000001c2970 T canopy::dock::mirrorDecide(...)
+  00000000001347f0 T canopy::dock::decide(...)
+  (no canopy_launch_* at all)
+
+`T` is a definition in this object, not a `U` undefined reference to a shared
+library. That is what static linkage looks like, and it is why ldd cannot show
+it.
+
+== 3. the link line and the archive
+
+$ ninja -t commands canopy-classic-spike | tail -1 | grep -o '[^ ]*libcanopy_launch_capi\.a'
+rust-launch/release/libcanopy_launch_capi.a
+
+$ file rust-launch/release/libcanopy_launch_capi.a
+rust-launch/release/libcanopy_launch_capi.a: current ar archive
+
+$ ls -l rust-launch/release/libcanopy_launch_capi.a
+-rw-rw-r-- 1 canopy canopy 23723956 Dec 10 15:31 rust-launch/release/libcanopy_launch_capi.a
+
+== 4. ldd, and why it says nothing about Rust
+
+ON   84 shared objects
+OFF  84 shared objects
+     sorted, the two lists are identical: the ON artifact links the same
+     shared objects as the OFF one, in a slightly different order. No
+     libcanopy_launch*.so appears in either, because none is built.
+
+The honest reading: `ldd` cannot be the instrument for this tree's CAPI, and a
+reviewer should not read its silence as a missing link. The dependency of the ON
+ship on rust/canopy-launch is *static* and is proved by (1) and (2): the symbol
+is in the binary, and the mirror that would have answered instead is not.

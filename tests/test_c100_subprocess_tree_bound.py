@@ -350,6 +350,26 @@ def _directive_for(blocks, lineno):
     return None
 
 
+#: Memoised scan results, keyed by file stamp.  The scan is read-only and
+#: deterministic for a given repo state: one timed-site pass per file per
+#: process is enough for every test in this module, and any rewrite changes
+#: ``st_mtime_ns``/``st_size`` and so invalidates the entry.  The scan-level
+#: key adds the root and the stamps of every globbed module.
+_TIMED_SITES_CACHE = {}
+_SCAN_CACHE = {}
+_STRAY_CACHE = {}
+
+
+def _file_stamp(path):
+    """``(st_mtime_ns, st_size)`` for *path* -- the cache stamp for one file."""
+    stat = path.stat()
+    return (stat.st_mtime_ns, stat.st_size)
+
+
+def _file_cache_key(path):
+    return (str(path),) + _file_stamp(path)
+
+
 def timed_direct_sites(path: pathlib.Path):
     """Every direct, timed ``subprocess`` call in *path*, with its verdict.
 
@@ -358,6 +378,10 @@ def timed_direct_sites(path: pathlib.Path):
     is one whose child is a single image, either a known leaf program or a
     child declared with ``# bounds: leaf`` and a reason.
     """
+    key = _file_cache_key(path)
+    cached = _TIMED_SITES_CACHE.get(key)
+    if cached is not None:
+        return list(cached)
     source = path.read_text(encoding="utf-8-sig")
     try:
         tree = ast.parse(source, filename=str(path))
@@ -403,14 +427,21 @@ def timed_direct_sites(path: pathlib.Path):
         if directive is not None and verdict == "undeclared":
             verdict = "declared-leaf"
         sites.append(TimedSite(path.name, node.lineno, name, token, verdict, directive))
+    _TIMED_SITES_CACHE[key] = tuple(sites)
     return sites
 
 
 def scan_timed_sites(root=None):
     """Map every ``test_*.py`` module to its direct, timed subprocess calls."""
     root = pathlib.Path(root or TESTS_DIR)
-    return {path.name: timed_direct_sites(path)
-            for path in sorted(root.glob(TEST_MODULES_GLOB))}
+    paths = sorted(root.glob(TEST_MODULES_GLOB))
+    key = (str(root), tuple((path.name,) + _file_stamp(path) for path in paths))
+    cached = _SCAN_CACHE.get(key)
+    if cached is not None:
+        return {name: list(sites) for name, sites in cached.items()}
+    scanned = {path.name: timed_direct_sites(path) for path in paths}
+    _SCAN_CACHE[key] = {name: list(sites) for name, sites in scanned.items()}
+    return scanned
 
 
 def tree_bound_offenders(sites_by_module):
@@ -467,15 +498,21 @@ def leaf_directive_problems(sites_by_module):
     return problems
 
 
-def stray_directives(path: pathlib.Path):
+def stray_directives(path: pathlib.Path, sites=None):
     """Line numbers of ``# bounds: leaf`` markers that excuse no timed call.
 
     A marker is attached when its comment block ends on the line of a timed
     call, so a declaration left behind by a deleted call is reported instead of
     silently excusing the next site.
     """
+    key = _file_cache_key(path)
+    cached = _STRAY_CACHE.get(key)
+    if cached is not None:
+        return list(cached)
     source = path.read_text(encoding="utf-8-sig")
-    call_lines = {site.line for site in timed_direct_sites(path)}
+    if sites is None:
+        sites = timed_direct_sites(path)
+    call_lines = {site.line for site in sites}
     stray = []
     for block in _comment_blocks(source):
         marker = [line for line, text in block if LEAF_DIRECTIVE in text]
@@ -485,6 +522,7 @@ def stray_directives(path: pathlib.Path):
         if last in call_lines or last + 1 in call_lines:
             continue
         stray.append(marker[0])
+    _STRAY_CACHE[key] = tuple(stray)
     return stray
 
 
@@ -703,8 +741,9 @@ class TreeSpawningContractTests(unittest.TestCase):
 
     def test_no_leaf_declaration_is_stray(self):
         stray = {}
+        scanned = scan_timed_sites()
         for path in sorted(TESTS_DIR.glob(TEST_MODULES_GLOB)):
-            lines = stray_directives(path)
+            lines = stray_directives(path, scanned.get(path.name))
             if lines:
                 stray[path.name] = lines
         self.assertEqual(stray, {},
@@ -889,9 +928,53 @@ class ProcessTreeControlTests(unittest.TestCase):
             return None
         return int(text) if text.isdigit() else None
 
-    def grandchild_pid(self):
-        """The pid recorded on attempt 0's path; other tests use that path."""
-        return self._pid_from(self.pid_file)
+    def wait_for_grandchild_pid(self, pid_file=None, deadline_seconds=10.0):
+        """The pid the grandchild recorded, waited for as an event, or ``None``.
+
+        The pid file is written by the grandchild's interpreter, not by the
+        bound that killed the child: on a saturated host that interpreter
+        starts after the bound expired, so reading the file the instant a call
+        returns asserts that the host scheduled the fork inside the bound.
+        Wait for the event, with a hang ceiling for a writer already running;
+        a kill that landed before the writer started leaves no pid to claim.
+        """
+        pid_file = self.pid_file if pid_file is None else pid_file
+        deadline = time.time() + deadline_seconds
+        while time.time() < deadline:
+            pid = self._pid_from(pid_file)
+            if pid is not None:
+                return pid
+            time.sleep(0.05)
+        return None
+
+    def run_until_the_grandchild_records_itself(self, run, attempts=3):
+        """Return ``(pid, beat)`` the call *run* bounded over, or fail.
+
+        *run* is called with ``(beat, pid_file)`` and must hit its own bound.
+        The pid file is an event produced by the grandchild's interpreter, so
+        on a saturated host the bound can expire before that fork is
+        scheduled: there is no pid to claim, but the experiment also never
+        ran, so the assertion would fail on a run where nothing was wrong.
+        Re-run the same experiment with the same bound and the same
+        assertions -- never a longer bound, which would change the claim.
+
+        Each attempt writes to its own files, so a grandchild from an
+        abandoned attempt (a late pid write) cannot be read as this
+        attempt's; every attempt's pid file is reaped at cleanup.
+        """
+        for number in range(attempts):
+            if number == 0:
+                beat, pid_file = self.beat, self.pid_file
+            else:
+                beat = self.work / ("heartbeat.attempt-%d.txt" % number)
+                pid_file = self.work / ("grandchild.attempt-%d.pid" % number)
+                self._attempt_pid_files.append(pid_file)
+            run(beat, pid_file)
+            pid = self.wait_for_grandchild_pid(pid_file)
+            if pid is not None:
+                return pid, beat
+        self.fail("the bound left no grandchild in %d attempts: it expired "
+                  "before the host forked one in every one" % attempts)
 
     def run_old_bound_until_a_leak_exists(self, attempts=3):
         """Return the ``(pid, beat)`` the old bound leaked, or fail.
@@ -977,7 +1060,7 @@ class ProcessTreeControlTests(unittest.TestCase):
 
     def test_the_child_really_spawns_a_grandchild(self):
         proc = self.start_child()
-        pid = self.grandchild_pid()
+        pid = self.wait_for_grandchild_pid()
         self.assertIsNotNone(pid, "the grandchild never recorded its pid")
         self.assertNotEqual(pid, proc.pid, "the pid is the child, not a grandchild")
         first = read_beat(self.beat)
@@ -1053,17 +1136,18 @@ class ProcessTreeControlTests(unittest.TestCase):
         self.assertEqual(result.returncode, -9)
 
     def test_new_bound_kills_the_tree_the_old_bound_leaked(self):
-        result = run_bounded([BASH, "-c", self.command],
-                             timeout=TREE_BOUND_SECONDS,
-                             label="bash spawning a grandchild that holds stdout")
-        self.assertEqual(result.returncode, -9)
-        pid = self.grandchild_pid()
-        self.assertIsNotNone(pid, "the grandchild never recorded its pid")
+        def killed(beat, pid_file):
+            result = run_bounded([BASH, "-c", self._leak_command(beat, pid_file)],
+                                 timeout=TREE_BOUND_SECONDS,
+                                 label="bash spawning a grandchild that holds stdout")
+            self.assertEqual(result.returncode, -9)
+
+        pid, beat = self.run_until_the_grandchild_records_itself(killed)
         self.assertTrue(wait_for_exit(pid),
                         "the grandchild outlived the bound that killed its tree")
-        before = read_beat(self.beat)
+        before = read_beat(beat)
         time.sleep(0.6)
-        self.assertEqual(before, read_beat(self.beat),
+        self.assertEqual(before, read_beat(beat),
                          "the heartbeat still advances: the tree is alive")
 
     def test_new_bound_reports_the_kill_with_a_marker(self):
@@ -1074,14 +1158,15 @@ class ProcessTreeControlTests(unittest.TestCase):
         self.assertIn("killed after %gs" % TREE_BOUND_SECONDS, result.stderr)
 
     def test_run_required_names_the_timeout_instead_of_hanging(self):
-        with self.assertRaises(BoundedCommandTimeout) as caught:
-            run_required([BASH, "-c", self.command], timeout=TREE_BOUND_SECONDS,
-                         label="the tree control")
-        message = str(caught.exception)
-        self.assertIn("the tree control", message)
-        self.assertIn("did not finish", message)
-        pid = self.grandchild_pid()
-        self.assertIsNotNone(pid)
+        def hanging(beat, pid_file):
+            with self.assertRaises(BoundedCommandTimeout) as caught:
+                run_required([BASH, "-c", self._leak_command(beat, pid_file)],
+                             timeout=TREE_BOUND_SECONDS, label="the tree control")
+            message = str(caught.exception)
+            self.assertIn("the tree control", message)
+            self.assertIn("did not finish", message)
+
+        pid, _beat = self.run_until_the_grandchild_records_itself(hanging)
         self.assertTrue(wait_for_exit(pid), "run_required left the tree behind")
 
 

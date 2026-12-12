@@ -233,6 +233,66 @@ MERGED_SHA256 = {
     # readBounded->readDeviceBounded delegation and carries the
     # truncated-but-usable policy into readDeviceBounded; digests recomputed
     # from the merged bytes, not chosen.
+    # Pin refreshed by tools/qa/pin_refresh.py: Rebase of the dock
+    # accessible-name pass onto e4a3e273: main.cpp announces each tile's
+    # action (dockTileAction) while keeping trunk's launcher-opt-in two-fact
+    # branch, and DockTile.qml carries #1184's focus ring beside the new tile
+    # text; digests recomputed from the merged bytes
+    # Pin refreshed by tools/qa/pin_refresh.py: rebased 1180: main.cpp keeps
+    # the launcher-opt-in branch explicit (!state.launcherEnabled() first) and
+    # the digests follow the merged bytes
+    # Pin refreshed by tools/qa/pin_refresh.py: Rebased #1213 (Quick Controls
+    # first-open instrument) onto trunk f7812aeb: the union keeps #1180's
+    # named-action/launcher-opt-in behaviour and adds the opt-in open-panel
+    # probe plus four build marks to main.cpp, and two clock marks to
+    # QuickControlsOverlay.qml above visible: opened; the scalar MAIN_CPP
+    # constants are replaced by the trunk path-keyed tables. Digests
+    # recomputed from the merged bytes, not chosen.
+    # Pin refreshed by tools/qa/pin_refresh.py: main.cpp asks the launcher's
+    # capability map after its compiled tables miss, so a window a capability
+    # entry opens is attributed to its tile
+    # Pin refreshed by tools/qa/pin_refresh.py: dock population filter:
+    # main.cpp states each withheld tile and its count, Main.qml draws the
+    # offered composition, the fake-GIO capability group gains tile-offered
+    # Pin refreshed by tools/qa/pin_refresh.py: dock population bridge and
+    # withheld-tile log: main.cpp publishes canopyDockPopulation and states
+    # each withheld tile; Main.qml asks that bridge instead of the launcher
+    # Pin refreshed by tools/qa/pin_refresh.py: dock status fixtures accept a
+    # withheld tile only when the dock capsule states the launcher sentence;
+    # main.cpp changes, digest and blob id re-measured
+    # Pin refreshed by tools/qa/pin_refresh.py: withheld status marker is
+    # composed as one token in main.cpp; digest and blob id re-measured
+    # Pin refreshed by tools/qa/pin_refresh.py: A refused settings target must
+    # publish no argv: the panel reads one element as the control-centre home,
+    # so an unknown row opened the home page instead of refusing. Only
+    # toVariantMap's argv shaping changed; no display, QML or approved-art
+    # byte.
+    # Pin refreshed by tools/qa/pin_refresh.py: the settings Power row now
+    # names the missing battery and session facts instead of rendering a blank
+    # row, and one visible line replaces one blank line
+    # Pin refreshed by tools/qa/pin_refresh.py: a quick-control row's Open
+    # Settings now resolves and launches the row's own page through the argv
+    # entry, so main.cpp and QuickControlsOverlay.qml gained the resolver slot
+    # and the routing; no pixel, geometry, colour or font moved below the
+    # panels' visual boundaries
+    # Pin refreshed by tools/qa/pin_refresh.py: the quick-controls Open
+    # Settings button now routes through the resolved settings target instead
+    # of the desktop-entry list, so the overlay and main.cpp pins moved and
+    # nothing below the opened row changed
+    # Pin refreshed by tools/qa/pin_refresh.py: main.cpp installs one
+    # EnterActivation filter after the window is up, so Enter activates a
+    # focused Classic control as Space does (audit finding 1); no visual or
+    # layout input moved
+    # Pin refreshed by tools/qa/pin_refresh.py: capability-token work and
+    # opener handback moved guarded regions of QuickControlsOverlay.qml and
+    # main.cpp while their behaviour contracts were re-proven by parity and
+    # structure tests
+    # Pin refreshed by tools/qa/pin_refresh.py: main.cpp gains the launcher
+    # lifecycle self-test; no visual, dock geometry or QML byte changed
+    # Pin refreshed by tools/qa/pin_refresh.py: Merged trunk be34694d
+    # (launcher lifecycle in main.cpp) with branch size-gate refusal split;
+    # main.cpp pins recomputed for merged bytes, no accept/refuse change
+    # beyond split messages.
     "prototype/classic/main.cpp":
         # Pin refreshed for the host row self-test fix: both fixtures now derive
         # their verdict from the fact a row reports (a shared fact-derived
@@ -384,6 +444,9 @@ MERGED_SHA256 = {
         # Old pin: 090110359cba7348576e4143a950465919ed86babaeda810c210fc78af717426
         # Old pin (HEAD): c15716b88beab11bc2f0bcfac00deb926fb27bf46fc0d7db93eaaf48b960503f
         # Old pin (origin/integration/canopy-plasma6-20261127): d1b85676576ca09741ec9e66686d685cd130c93c2b1aed91e7157e71c8d25e74
+# Rebased 2026-12-09: dock accessible-name pass kept beside the window-token
+# fix; digest recomputed from the merged bytes by tools/qa/pin_refresh.py.
+# Old pin (dock accessible-name pass): 4d5c717f9d0aa426714d578add7fd0a17d5ad6f4106fac645549e2436d3bd6a9
         # Old pin (window-token fix): e644a4b5df699697c48283b0c5dcf2ecc2870e40a200da64ee80dcec45f6b3b2
         # The window-token fix adds derived WM_CLASS/executable tokens and an
         # Elisa window to the compiled observer fixture; the settings-target
@@ -394,7 +457,14 @@ MERGED_SHA256 = {
         # Old pin (trunk a6e2e1d6): 3d396b7bd82e64b56a5272a5879aaea702fc35a9c3e1933c7cf5c504e6a0962b
         # Old pin (HEAD): 06688619899de0e09a0831862760e21447601c6c3ce77efc894ca09ed0a80717
         # Old pin (origin/integration/canopy-plasma6-20261127): e7129673d1c58718024299da5e19b3092befc157193a15751507c28245cafffa
-        "93b722a1c07b201f0b150ce40efc8645189192c19d0d2a3c1540c78572df0b0d",
+        # Old pin (before the activation fold moved to canopy::dock::decide):
+        # 0ee9fa1a23c96ae04ef1ff2b27e2981ef5218985cd0319441b6a3041c9eeb0d8
+        # Old pin (before the launch refusal moved to canopy_launch_plan):
+        # a95737e8c6aedb0ed868e1d8e435d7d345a2410d37db55e906f4a6705cfe54be
+        # The launch-refusal decision left SystemAppLauncher.cpp for
+        # rust/canopy-launch; main.cpp now asks the launcher for the sentence
+        # instead of composing it, which is the whole of this digest's change.
+        "5036e33c53de3279cdc6861ec43427881be6d5d54273c7bdf6397976502cce50",
     "tests/test_native_display_contract.py":
         "440118874a8c53a8817d2f161101b97d5e717b1eb1a1e9b6c0f4cd3e15e24432",
     "scratch/native_host_wiring/canonical_vectors.json":

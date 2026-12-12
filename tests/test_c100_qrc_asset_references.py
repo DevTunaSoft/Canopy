@@ -290,17 +290,23 @@ def _catalogue_titles(text: str, drop_approved: bool) -> list[str]:
     """Every ``{ title: "..." }`` literal, optionally without approved arms."""
     approved_only: list[tuple[int, int]] = []
     if drop_approved:
-        for match in re.finditer(r"(?:canopy)?[Aa]pprovedMode\s*\n?\s*\?\s*\[",
-                                 text):
-            depth = 0
-            for index in range(text.index("[", match.start()), len(text)):
-                if text[index] == "[":
-                    depth += 1
-                elif text[index] == "]":
-                    depth -= 1
-                    if depth == 0:
-                        approved_only.append((match.start(), index))
-                        break
+        # The approved titles are either the true arm of the dock's mode
+        # ternary or, since the population filter landed, the declared
+        # approvedDockCandidates list. Both are approved-mode-only: the
+        # qrc SVG branch is the non-approved dock.
+        for pattern in (
+                r"(?:canopy)?[Aa]pprovedMode\s*\n?\s*\?\s*\[",
+                r"readonly\s+property\s+var\s+approvedDockCandidates\s*:\s*\["):
+            for match in re.finditer(pattern, text):
+                depth = 0
+                for index in range(text.index("[", match.start()), len(text)):
+                    if text[index] == "[":
+                        depth += 1
+                    elif text[index] == "]":
+                        depth -= 1
+                        if depth == 0:
+                            approved_only.append((match.start(), index))
+                            break
     titles = []
     for match in re.finditer(r'\{\s*title:\s*"([^"\r\n]+)"\s*\}', text):
         if any(start <= match.start() <= end for start, end in approved_only):

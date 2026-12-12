@@ -20,11 +20,16 @@ CMAKE = (CLASSIC / "CMakeLists.txt").read_text(encoding="utf-8")
 MAIN_CPP = (CLASSIC / "main.cpp").read_text(encoding="utf-8")
 
 
-def require_each(case, container, needles):
-    """Assert every needle appears in ``container`` (one subTest row each)."""
-    for needle in needles:
-        with case.subTest(needle=needle):
-            case.assertIn(needle, container)
+from tests.qml_source_support import strip_comments
+from tests.subtest_tables_support import require_each
+
+# The forbidden-token guards below are about what the QML *does*.  A comment
+# may name the Qt API the code must never call -- the live-update wiring has to
+# say why the session bus cannot deliver on Qt 6, and that sentence names
+# QDBusConnection::installEventFilter.  Scanning the comment-free source keeps
+# the guard honest (a real call still trips it) without forbidding an
+# explanation of the limitation.
+QML_CODE = strip_comments(QML)
 
 
 class EventContractTests(unittest.TestCase):
@@ -41,7 +46,7 @@ class EventContractTests(unittest.TestCase):
                           "notification.received", "notification.changed",
                           "Qt.createComponent", "WebSockets", "DBus"):
             with self.subTest(forbidden=forbidden):
-                self.assertNotIn(forbidden, QML)
+                self.assertNotIn(forbidden, QML_CODE)
 
     def test_host_bridge_must_match_the_contract_before_any_read(self):
         require_each(self, QML, (
@@ -106,7 +111,7 @@ class FailClosedPresentationTests(unittest.TestCase):
         for forbidden in ("suspend", "lock", "toggle_wifi", "toggle_mute",
                           "QProcess", "launch("):
             with self.subTest(forbidden=forbidden):
-                self.assertNotIn(forbidden, QML)
+                self.assertNotIn(forbidden, QML_CODE)
 
 
 class CompiledShellWiringTests(unittest.TestCase):

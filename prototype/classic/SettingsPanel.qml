@@ -200,60 +200,6 @@ FocusScope {
         }
     }
 
-    // The same read-only host-status probe Quick Controls reads. It is the
-    // compiled mirror of canopy_features/quick_controls/host_status_provider.py,
-    // registered on the engine root context before this panel is created (see
-    // main.cpp), so no second probe, timer or injected property is needed.
-    // Absent is absent: the row keeps its honest "no information" line.
-    function hostStatusAdapter() {
-        if (typeof canopyHostStatus === "undefined" || canopyHostStatus === null)
-            return null
-        return typeof canopyHostStatus.view === "function"
-                ? canopyHostStatus : null
-    }
-
-    // One bounded power sentence, or "" when the host reported nothing (or
-    // when the key is not the Power row). The token and the label it published
-    // must agree with the shared vocabulary, so a hostile probe cannot rename
-    // a state. The percentage is quoted only when it is an exact integer in
-    // 0..100; no zero is ever synthesised.
-    function hostStateSentence(key) {
-        if (key !== "power")
-            return ""
-        var adapter = hostStatusAdapter()
-        if (adapter === null)
-            return ""
-        var view = null
-        try {
-            view = adapter.view("power")
-        } catch (error) {
-            return ""
-        }
-        if (!view || typeof view !== "object" || view.domain !== "power")
-            return ""
-        var label = powerStatusLabel(view.status)
-        if (label === "" || view.status_label !== label)
-            return ""
-        var value = view.detail_value
-        if (view.detail_kind === "battery" && typeof value === "number"
-                && value >= 0 && value <= 100 && Math.floor(value) === value)
-            return label + " · " + value + "%"
-        return label
-    }
-
-    // The badge names what the row is, not what the panel failed to do. A row
-    // carrying a real host observation is read-only; every other word comes
-    // from rowBadgeText(), the one vocabulary the row's announcement also
-    // quotes, so the badge beside the row and the word a screen reader hears
-    // can never disagree. readonlyMarker is that vocabulary's spelling of the
-    // read-only word.
-    readonly property string readonlyMarker: "Read-only"
-    function rowBadgeFor(key) {
-        if (viewFor(key).readOnly === true)
-            return readonlyMarker
-        return rowBadgeText(key)
-    }
-
     function allowedValues(key) {
         if (key === "reduced_motion")
             return ["unset", "full", "reduce"]
@@ -325,6 +271,347 @@ FocusScope {
         return settable
     }
 
+    // ---- Read-only host status -------------------------------------------
+    // The compiled shell registers the bounded host-status probe as
+    // `canopyHostStatus`. It answers one read-only view() per domain and is
+    // shared with the quick-controls overlay. This panel reads it only to
+    // describe the host: no row gains a control, and a view that offers one is
+    // refused outright, so a read-only row can never become an action.
+    readonly property var statusDomains: [
+        "network", "audio", "power", "session"
+    ]
+    readonly property string readonlyMarker: "Read-only"
+    // Two different failures, two different sentences: nothing is registered
+    // (absent) versus a registered probe that threw or answered out of bounds
+    // (unreadable). Neither is ever dressed up as a state.
+    readonly property string hostStatusAbsent:
+        "Unavailable — no host status source is connected"
+    readonly property string hostStatusUnreadable:
+        "Unavailable — host status could not be read"
+
+    readonly property string hostStateObserved: "observed"
+    readonly property string hostStateAbsent: "absent"
+    readonly property string hostStateUnreadable: "unreadable"
+    readonly property string hostStateUnreported: "unreported"
+
+    function isStatusDomain(key) {
+        return statusDomains.indexOf(key) >= 0
+    }
+
+    function hostStatusAdapter() {
+        if (typeof canopyHostStatus === "undefined" || canopyHostStatus === null)
+            return null
+        return typeof canopyHostStatus.view === "function"
+                ? canopyHostStatus : null
+    }
+
+    function hostStatusLabel(status) {
+        switch (status) {
+        case "connected": return "Connected"
+        case "disconnected": return "Not connected"
+        case "muted": return "Muted"
+        case "unmuted": return "Sound on"
+        case "charging": return "Charging"
+        case "discharging": return "On battery"
+        case "active": return "Active"
+        case "locked": return "Locked"
+        case "suspended": return "Suspended"
+        default: return "Unknown — no host status"
+        }
+    }
+
+    function knownStatus(domain, status) {
+        if (typeof status !== "string")
+            return false
+        if (status === "unknown")
+            return true
+        if (hostStatusLabel(status) === "Unknown — no host status")
+            return false
+        switch (domain) {
+        case "network":
+            return status === "connected" || status === "disconnected"
+        case "audio":
+            return status === "muted" || status === "unmuted"
+        case "power":
+            return status === "charging" || status === "discharging"
+        case "session":
+            return status === "active" || status === "locked"
+                    || status === "suspended"
+        default:
+            return false
+        }
+    }
+
+    // Optional fields are accepted only inside the bound the compiled probe
+    // and canopy_features/quick_controls/host_status_provider.py publish. A
+    // value outside its own bound drops the whole view rather than rendering
+    // text the host did not bound.
+    function boundedDetail(kind, value) {
+        if (kind === undefined || kind === null || kind === "")
+            return value === undefined || value === null || value === ""
+        if (kind === "interface")
+            return typeof value === "string"
+                    && /^[A-Za-z0-9_.:-]{1,15}$/.test(value)
+        if (kind === "audio_card")
+            return typeof value === "string"
+                    && /^[\x20-\x7e]{1,64}$/.test(value)
+        if (kind === "battery")
+            return typeof value === "number" && value >= 0 && value <= 100
+                    && Math.floor(value) === value
+        if (kind === "desktop")
+            return typeof value === "string"
+                    && /^[A-Za-z0-9_.-]{1,32}$/.test(value)
+        if (kind === "session_type")
+            return typeof value === "string"
+                    && /^[A-Za-z0-9_.:-]{1,16}$/.test(value)
+        if (kind === "volume" || kind === "brightness")
+            return typeof value === "number" && value >= 0 && value <= 100
+                    && Math.floor(value) === value
+        return false
+    }
+
+    function boundedDecision(decision) {
+        return !!decision && typeof decision === "object"
+                && typeof decision.allowed === "boolean"
+                && typeof decision.reason === "string"
+                && decision.reason.length <= 32
+                && typeof decision.disclosure === "string"
+                && decision.disclosure.length <= 128
+    }
+
+    // Reading is not changing. A host view is accepted only when its control
+    // decision is present and explicitly denies every action; the settings
+    // decision is shape-checked but never rendered, because this panel owns no
+    // per-domain settings action either.
+    function trustedHostView(key, adapter) {
+        var supplied = null
+        try {
+            supplied = adapter.view(key)
+        } catch (error) {
+            return null
+        }
+        if (!supplied || typeof supplied !== "object"
+                || supplied.domain !== key
+                || !knownStatus(key, supplied.status)
+                || typeof supplied.status_label !== "string"
+                || supplied.status_label !== hostStatusLabel(supplied.status)
+                || typeof supplied.source !== "string"
+                || supplied.source.length > 64
+                || !/^[a-z0-9_.:-]*$/.test(supplied.source)
+                || typeof supplied.observed !== "boolean"
+                || (supplied.availability !== "AVAILABLE"
+                    && supplied.availability !== "UNAVAILABLE")
+                || !boundedDecision(supplied.control)
+                || supplied.control.allowed !== false
+                || !boundedDecision(supplied.settings)
+                || !boundedDetail(supplied.detail_kind, supplied.detail_value)
+                || (supplied.detail !== undefined
+                    && (typeof supplied.detail !== "string"
+                        || supplied.detail.length > 32
+                        || !/^[\x20-\x7e]*$/.test(supplied.detail))))
+            return null
+        return supplied
+    }
+
+    function hostReading(key) {
+        var adapter = hostStatusAdapter()
+        if (adapter === null)
+            return { state: hostStateAbsent }
+        var supplied = trustedHostView(key, adapter)
+        if (supplied === null)
+            return { state: hostStateUnreadable }
+        if (supplied.observed !== true)
+            return { state: hostStateUnreported }
+        return { state: hostStateObserved, view: supplied }
+    }
+
+    function boundedPercent(value) {
+        return typeof value === "number" && value >= 0 && value <= 100
+                && Math.floor(value) === value
+    }
+
+    // The probe publishes volume as ``detail_kind``/``detail_value`` for the
+    // audio domain exactly as it does for battery and interface. Quick
+    // controls already reads it; this panel must quote the same detail or the
+    // two rows disagree about one muted device ("Muted · Volume 42%" against
+    // "Muted"). The value is bounded here, never rendered raw.
+    function audioStatusLabel(view) {
+        var volume = ""
+        if (view.detail_kind === "volume" && boundedPercent(view.detail_value))
+            volume = " · Volume " + view.detail_value + "%"
+        if (view.status === "muted")
+            return "Muted" + volume
+        if (view.status === "unmuted")
+            return "Sound on" + volume
+        if (view.detail_kind === "audio_card"
+                && typeof view.detail_value === "string")
+            return "Sound card present · " + view.detail_value
+        return "Sound card present"
+    }
+
+    // The session row states its three facts as three separate statements, in
+    // the same words and the same order as QuickControlsOverlay.qml. A legacy
+    // "label · value" sentence is what let an X11 session display "Active ·
+    // tty" — one fact read as another — so a desktop name is no longer accepted
+    // as a session type and no statement borrows another field's value. Only
+    // fixed labels and bounded tokens contribute; an unlisted token is the
+    // honest "unspecified" and a field the view does not carry stays "unknown".
+    function sessionTypeStatementFor(token) {
+        switch (token) {
+        case "x11": return "X11 session"
+        case "wayland": return "Wayland session"
+        case "tty": return "tty session"
+        case "mir": return "Mir session"
+        case "unspecified": return "Session type unspecified"
+        default: return ""
+        }
+    }
+
+    function sessionTypeToken(view) {
+        if (typeof view.session_type === "string"
+                && sessionTypeStatementFor(view.session_type) !== "")
+            return view.session_type
+        if (view.detail_kind === "session_type"
+                && typeof view.detail_value === "string"
+                && sessionTypeStatementFor(view.detail_value) !== "")
+            return view.detail_value
+        return ""
+    }
+
+    function sessionTypeStatement(view) {
+        var statement = sessionTypeStatementFor(sessionTypeToken(view))
+        return statement === "" ? "Session type unknown" : statement
+    }
+
+    function sessionSeatStatement(view) {
+        if (typeof view.seat === "string"
+                && /^[A-Za-z0-9_.:-]{1,64}$/.test(view.seat))
+            return "Seat " + view.seat
+        return "Seat unknown"
+    }
+
+    function sessionLockStatement(view) {
+        if (view.locked === true)
+            return "Locked"
+        if (view.locked === false)
+            return "Unlocked"
+        return "Lock state unknown"
+    }
+
+    function sessionStatement(view) {
+        return sessionTypeStatement(view) + " · " + sessionSeatStatement(view)
+                + " · " + sessionLockStatement(view)
+    }
+
+    function sessionStatusLabel(view) {
+        // Same split the quick controls shipped: the two legacy session detail
+        // kinds describe the session, not a merged status line.
+        if (view.detail_kind === "desktop" || view.detail_kind === "session_type")
+            return sessionStatement(view)
+        return hostStatusLabel(view.status)
+    }
+
+    // The probe answered, but it observed nothing for this domain. Naming the
+    // domain is the honest sentence: "could not be read" would blame the read,
+    // and "not connected" would invent a state from an empty reading.
+    function hostUnreportedSentence(key) {
+        switch (key) {
+        case "network":
+            return "Unavailable — no network status was observed"
+        case "audio":
+            return "Unavailable — no sound device was observed"
+        case "power":
+            return "Unavailable — no battery was observed"
+        case "session":
+            return "Unavailable — no session status was observed"
+        default:
+            return hostStatusUnreadable
+        }
+    }
+
+    // The row's status line is the observation, not the badge: a read-only row
+    // already prints "Read-only" in its own badge, so repeating it here would
+    // say it twice. Quick controls keeps the badge and the sentence apart and
+    // this panel now quotes the same sentence verbatim.
+    function hostStateSentence(key) {
+        if (key === "power") {
+            // The Power row is the one row whose words are a closed vocabulary:
+            // the token and the label the probe published must agree, so a
+            // hostile or stale probe cannot rename a state. An observed row
+            // never borrows another word, and an unknown battery stays unknown.
+            var adapter = hostStatusAdapter()
+            if (adapter !== null) {
+                var view = null
+                try {
+                    view = adapter.view("power")
+                } catch (error) {
+                    return ""
+                }
+                if (view && typeof view === "object"
+                        && view.domain === "power") {
+                    // The probe answered that it carries no power observation
+                    // (a desktop, a VM, a container -- any host without a
+                    // battery). Say which fact is missing, exactly as the
+                    // other three domains do, instead of rendering a row with
+                    // no sentence at all.
+                    if (view.observed === false)
+                        return hostUnreportedSentence("power")
+                    var label = powerStatusLabel(view.status)
+                    if (label === "" || view.status_label !== label)
+                        return ""
+                    var value = view.detail_value
+                    if (view.detail_kind === "battery"
+                            && typeof value === "number"
+                            && value >= 0 && value <= 100
+                            && Math.floor(value) === value)
+                        return label + " · " + value + "%"
+                    return label
+                }
+            }
+        }
+        var reading = hostReading(key)
+        if (reading.state === hostStateAbsent)
+            return hostStatusAbsent
+        // A registered probe that answered with nothing usable is not reported
+        // as a different state here: the row names the observation that is
+        // missing, which is the same sentence quick controls builds for the
+        // same reading. hostStatusUnreadable stays the vocabulary's name for
+        // the no-usable-reading case (and the unreported fallback).
+        if (reading.state !== hostStateObserved)
+            return hostUnreportedSentence(key)
+        var view = reading.view
+        var state = ""
+        if (key === "network") {
+            state = hostStatusLabel(view.status)
+            if (view.status === "connected"
+                    && view.detail_kind === "interface")
+                state += " · " + view.detail_value
+        } else if (key === "audio") {
+            state = audioStatusLabel(view)
+        } else if (key === "power") {
+            state = hostStatusLabel(view.status)
+            if (boundedPercent(view.detail_value))
+                state += " · " + view.detail_value + "%"
+        } else if (key === "session") {
+            state = sessionStatusLabel(view)
+        }
+        return state
+    }
+
+    // One bounded read-only pass per open, exactly like the quick-controls
+    // overlay: no timer, no poll, no socket, no privileged call. refresh()
+    // re-reads the declared kernel files and never changes host state.
+    function refreshHostStatus() {
+        var adapter = hostStatusAdapter()
+        if (adapter && typeof adapter.refresh === "function") {
+            try {
+                adapter.refresh()
+            } catch (error) {
+                selectionMessage = hostStatusUnreadable
+            }
+        }
+    }
+
     // Stable fallback used when no trusted model is registered. It describes
     // absence instead of inventing state or writing any durable value. The
     // caller passes the condition it actually observed: "no store" and "a
@@ -346,13 +633,11 @@ FocusScope {
     function viewFor(key) {
         // Deliberate dependency on storeRevision: after a save (or a refused
         // save) every row re-reads the adapter, so the check mark reflects the
-        // durable value rather than the last click.
+        // durable value rather than the last click. refreshStore() bumps it
+        // after refreshHostStatus(), so the four read-only rows re-read the
+        // one bounded probe pass too.
         if (storeRevision < 0)
             return fallbackView(key)
-        // Power is an observation, not a preference: the host-status probe has
-        // the battery fact, and the vocabulary names it. A row that shows a
-        // real state carries readOnly, so its badge says "Read-only" instead
-        // of "Unavailable" — the row has no control to be unavailable for.
         if (key === "power") {
             var power = hostStateSentence("power")
             if (power !== "")
@@ -366,6 +651,36 @@ FocusScope {
                     source: "host-status"
                 }
         }
+        if (isStatusDomain(key))
+            return hostStatusRow(key)
+        return preferenceViewFor(key)
+    }
+
+    // A read-only row. The host's observation replaces the preferences
+    // disclosure, and the row still carries no value and offers no control.
+    // `readOnly` is this panel's own marker: the badge reads it, so a row that
+    // shows a real host state can never be painted "Unavailable".
+    function hostStatusRow(key) {
+        var reading = hostReading(key)
+        return {
+            key: key,
+            title: titleFor(key),
+            value: "",
+            available: false,
+            disclosure: hostStateSentence(key),
+            readOnly: reading.state === hostStateObserved,
+            source: reading.state === hostStateObserved
+                    ? "host-status" : "none"
+        }
+    }
+
+    function rowBadgeFor(key) {
+        var badge = viewFor(key).readOnly === true ? readonlyMarker
+                : rowBadgeText(key)
+        return badge
+    }
+
+    function preferenceViewFor(key) {
         var adapter = preferencesController()
         if (adapter) {
             let supplied = null
@@ -551,6 +866,8 @@ FocusScope {
         // loads openPanel() outside a QML scene and has no Theme instance.
         if (typeof focusTheme !== "undefined")
             focusTheme.reloadPreferences()
+        // Read first, then bump the revision: one bounded probe pass, no timer.
+        refreshHostStatus()
         refreshStore()
         settingsPanel.claimOverlayFocus()
     }
@@ -777,10 +1094,13 @@ FocusScope {
     // ---- One announcement per row ----------------------------------------
     // A row is one announced node, not three: the domain, the badge and the
     // status sentence are composed here so a screen reader hears
-    // "Network, Read-only, Connected · eth0" from the row itself instead of
+    // "Network — Read-only — Connected · eth0" from the row itself instead of
     // having to visit the title, the badge and the disclosure separately.
     // The badge and the sentence are read from the row's own bounded view, so
-    // this adds no second state source and no second preference store.
+    // this adds no second state source and no second preference store. The
+    // ordering (title, badge, sentence) and the single em-dash separator are
+    // the shape QuickControlsOverlay.qml also uses, so one row is announced
+    // one way in both panels.
     function rowBadgeText(key) {
         var view = viewFor(key)
         // A read-only host-status row says so; a row the adapter may write is
@@ -803,7 +1123,7 @@ FocusScope {
         var sentence = rowSentence(key)
         if (sentence.length > 0)
             parts.push(sentence)
-        return parts.join(", ")
+        return parts.join(" — ")
     }
 
     function claimOverlayFocus() {
@@ -1042,6 +1362,8 @@ FocusScope {
             font.pixelSize: 11
             wrapMode: Text.WordWrap
             horizontalAlignment: Text.AlignHCenter
+            Accessible.name: text
+            Accessible.description: "Only contract-backed preferences can be saved"
         }
 
         Flickable {
@@ -1103,6 +1425,9 @@ FocusScope {
                                     font.pixelSize: 12
                                     font.weight: Font.DemiBold
                                     elide: Text.ElideRight
+                                    // The row already announces the domain in
+                                    // its composed name.
+                                    Accessible.ignored: true
                                 }
                                 Label {
                                     id: disclosureLabel
@@ -1195,6 +1520,7 @@ FocusScope {
                                         font.pixelSize: 10
                                         verticalAlignment: Text.AlignVCenter
                                         horizontalAlignment: Text.AlignHCenter
+                                        Accessible.name: text
                                     }
                                 }
                             }
@@ -1223,6 +1549,7 @@ FocusScope {
                                     font.pixelSize: 10
                                     verticalAlignment: Text.AlignVCenter
                                     horizontalAlignment: Text.AlignHCenter
+                                    Accessible.name: text
                                 }
                             }
                         }
@@ -1322,6 +1649,7 @@ FocusScope {
                 font.pixelSize: 11
                 verticalAlignment: Text.AlignVCenter
                 horizontalAlignment: Text.AlignHCenter
+                Accessible.name: text
             }
         }
     }

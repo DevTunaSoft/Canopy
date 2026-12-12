@@ -77,6 +77,7 @@ try:  # direct execution: tests/ is sys.path[0], tests is not importable
     from tests.test_c100_subprocess_bounds import run_required
 except ImportError:  # pragma: no cover - only the direct-script path
     from test_c100_subprocess_bounds import run_required
+from tests.compiled_probe_cache import cached_build
 from tests.qt_toolchain_support import build_failure_report
 from tests.qt_toolchain_support import qt_toolchain as _toolchain
 from tests.qt_toolchain_support import undefined_references
@@ -342,8 +343,12 @@ def compile_probe(folder: Path) -> Path:
         "-L" + libs, "-lQt6Quick", "-lQt6Qml", "-lQt6Gui", "-lQt6Core",
         "-o", str(binary),
     ]
-    built = run_required(command, 300, cwd=str(folder), env=_tool_env(gpp),
-                         text=False, label="g++ notification state probe")
+    built = cached_build(
+        command, cwd=str(folder), env=_tool_env(gpp),
+        label="g++ notification state probe",
+        run=lambda argv: run_required(argv, 300, cwd=str(folder),
+                                      env=_tool_env(gpp), text=False,
+                                      label="g++ notification state probe"))
     output = ((built.stdout or b"") + (built.stderr or b"")).decode(
         "utf-8", "replace")
     if built.returncode != 0:

@@ -30,6 +30,7 @@ try:  # direct execution: tests/ is sys.path[0], tests is not importable
     from tests.test_c100_subprocess_bounds import run_required
 except ImportError:  # pragma: no cover - only the direct-script path
     from test_c100_subprocess_bounds import run_required
+from tools.qa.import_surface import assert_imports_equal
 
 MODULE_PATH = Path(__file__).resolve().parents[1] / "canopy_features" / "windows" / "native_window_management.py"
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -506,14 +507,8 @@ class PurityTests(unittest.TestCase):
         cls.tree = ast.parse(cls.source)
 
     def test_source_imports_only_pure_standard_library(self):
-        allowed = {"collections", "dataclasses", "types", "re", "unicodedata"}
-        imported = set()
-        for node in ast.walk(self.tree):
-            if isinstance(node, ast.Import):
-                imported.update(alias.name.split(".")[0] for alias in node.names)
-            elif isinstance(node, ast.ImportFrom):
-                imported.add((node.module or "").split(".")[0])
-        self.assertEqual(imported, allowed)
+        assert_imports_equal(self, MODULE_PATH, {
+            "collections", "dataclasses", "types", "re", "unicodedata"})
 
     def test_source_has_no_execution_or_io_calls(self):
         forbidden_calls = {"open", "eval", "exec", "compile", "__import__", "input"}
@@ -537,6 +532,17 @@ class PurityTests(unittest.TestCase):
                 self.fail("module uses a global/nonlocal statement")
 
     def test_import_graph_loads_no_forbidden_module(self):
+        # 'io' stays FORBIDDEN here and in the direct-import/source scans
+        # above (assert_imports_equal + test_source_has_no_execution_or_io_calls,
+        # which assert the module's own imports are io-free). On bare
+        # python3 (3.14) 'io' is not preloaded at startup and arrives only
+        # via this proven stdlib-transitive chain: native_window_management
+        # imports dataclasses, dataclasses imports inspect, inspect imports
+        # tokenize (and its stdlib deps pull in io). On python 3.12 'io' is
+        # preloaded at startup so this delta is vacuous for io. Exempt io
+        # ONLY when the full proven chain is present in the same delta;
+        # io appearing without dataclasses/inspect/tokenize still fails.
+        proven_stdlib_transitive_chain = {"dataclasses", "inspect", "tokenize"}
         forbidden = {
             "subprocess", "dbus", "dbus_next", "Xlib", "socket", "io", "os",
             "pathlib", "shutil", "tempfile", "asyncio", "multiprocessing",
@@ -553,7 +559,10 @@ class PurityTests(unittest.TestCase):
         self.assertEqual(completed.returncode, 0, completed.stderr)
         loaded = json.loads(completed.stdout.strip().splitlines()[-1])
         roots = {name.split(".")[0] for name in loaded}
-        self.assertEqual(roots & forbidden, set())
+        unexpected = roots & forbidden
+        if "io" in unexpected and proven_stdlib_transitive_chain <= roots:
+            unexpected.discard("io")
+        self.assertEqual(unexpected, set())
 
     def test_module_holds_no_mutable_global_state(self):
         for name, value in vars(contract).items():

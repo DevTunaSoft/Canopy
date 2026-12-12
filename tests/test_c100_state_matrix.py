@@ -14,6 +14,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from tests.subtest_tables_support import assert_rows
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from tools.qa import state_matrix as matrix_module  # noqa: E402
@@ -135,18 +136,22 @@ class DeclaredDimensionsTests(unittest.TestCase):
 class CoverageTests(unittest.TestCase):
     def test_empty_claims_reports_every_reachable_state_missing(self):
         matrix = build_matrix({})
-        self.assertEqual(matrix.total, 1280)
-        self.assertEqual(matrix.covered, 0)
-        self.assertEqual(matrix.missing, matrix.reachable)
-        self.assertEqual(matrix.covered + matrix.missing + matrix.impossible, matrix.total)
-        self.assertEqual(len(matrix.missing_ids()), matrix.missing)
+        assert_rows(self, (
+            ('matrix.total', self.assertEqual, lambda: matrix.total, lambda: 1280),
+            ('matrix.covered', self.assertEqual, lambda: matrix.covered, lambda: 0),
+            ('matrix.missing', self.assertEqual, lambda: matrix.missing, lambda: matrix.reachable),
+            ('matrix.covered + matrix.missing + matrix.impossible', self.assertEqual, lambda: matrix.covered + matrix.missing + matrix.impossible, lambda: matrix.total),
+            ('len(matrix.missing_ids())', self.assertEqual, lambda: len(matrix.missing_ids()), lambda: matrix.missing),
+        ))
 
     def test_fully_covered_matrix_has_no_missing_cells(self):
         claims = full_claims()
         matrix = build_matrix(claims)
-        self.assertEqual(matrix.covered, matrix.reachable)
-        self.assertEqual(matrix.missing, 0)
-        self.assertEqual(matrix.missing_ids(), ())
+        assert_rows(self, (
+            ('matrix.covered', self.assertEqual, lambda: matrix.covered, lambda: matrix.reachable),
+            ('matrix.missing', self.assertEqual, lambda: matrix.missing, lambda: 0),
+            ('matrix.missing_ids()', self.assertEqual, lambda: matrix.missing_ids(), lambda: ()),
+        ))
         statuses = {cell.status for cell in matrix.cells}
         self.assertEqual(statuses, {COVERED, IMPOSSIBLE})
         for cell in matrix.cells:
@@ -167,9 +172,11 @@ class CoverageTests(unittest.TestCase):
         state_id = "launcher/none/idle/overlays/unlocked/none"
         matrix = build_matrix({state_id: "tests/test_c100_launcher_open.py::test_launcher_opens"})
         cell = matrix.cell(state_id)
-        self.assertEqual(cell.status, COVERED)
-        self.assertEqual(cell.claim, "tests/test_c100_launcher_open.py::test_launcher_opens")
-        self.assertIn("tests/test_c100_launcher_open.py::test_launcher_opens", render_summary(matrix))
+        assert_rows(self, (
+            ('cell.status', self.assertEqual, lambda: cell.status, lambda: COVERED),
+            ('cell.claim', self.assertEqual, lambda: cell.claim, lambda: "tests/test_c100_launcher_open.py::test_launcher_opens"),
+            ('"tests/test_c100_launcher_open.py::test_launcher_opens"', self.assertIn, lambda: "tests/test_c100_launcher_open.py::test_launcher_opens", lambda: render_summary(matrix)),
+        ))
 
     def test_missing_cell_is_named_and_not_counted_as_covered(self):
         state_id = "closed/none/idle/none/unlocked/none"
@@ -188,13 +195,12 @@ class CoverageTests(unittest.TestCase):
         state_id = "launcher/open-focused/idle/overlays/locked/none"
         matrix = build_matrix({})
         cell = matrix.cell(state_id)
-        self.assertEqual(cell.status, IMPOSSIBLE)
-        self.assertEqual(cell.rule_id, "LOCK_PANEL")
-        self.assertEqual(
-            cell.reason,
-            "the lock screen covers every shell surface; no panel flyout can be presented behind it",
-        )
-        self.assertIn(cell.reason, render_summary(matrix))
+        assert_rows(self, (
+            ('cell.status', self.assertEqual, lambda: cell.status, lambda: IMPOSSIBLE),
+            ('cell.rule_id', self.assertEqual, lambda: cell.rule_id, lambda: "LOCK_PANEL"),
+            ('cell.reason', self.assertEqual, lambda: cell.reason, lambda: "the lock screen covers every shell surface; no panel flyout can be presented behind it"),
+            ('cell.reason #2', self.assertIn, lambda: cell.reason, lambda: render_summary(matrix)),
+        ))
 
     def test_every_impossible_cell_has_a_declared_rule_and_reason(self):
         rules = {rule.rule_id: rule for rule in matrix_module.RULES}
@@ -233,9 +239,11 @@ class CoverageTests(unittest.TestCase):
     def test_locked_menu_is_impossible_with_the_declared_reason(self):
         matrix = build_matrix({})
         cell = matrix.cell("closed/open-unfocused/idle/none/locked/none")
-        self.assertEqual(cell.status, IMPOSSIBLE)
-        self.assertIn(cell.rule_id, ("LOCK_MENU", "MENU_FOCUS"))
-        self.assertIn("menu", "{} {}".format(cell.rule_id, cell.reason).lower())
+        assert_rows(self, (
+            ('cell.status', self.assertEqual, lambda: cell.status, lambda: IMPOSSIBLE),
+            ('cell.rule_id', self.assertIn, lambda: cell.rule_id, lambda: ("LOCK_MENU", "MENU_FOCUS")),
+            ('"menu"', self.assertIn, lambda: "menu", lambda: "{} {}".format(cell.rule_id, cell.reason).lower()),
+        ))
 
 
 class SmallMatrixTests(unittest.TestCase):
@@ -256,12 +264,11 @@ class SmallMatrixTests(unittest.TestCase):
             dimensions=SMALL,
             rules=SMALL_RULES,
         )
-        self.assertEqual(matrix.missing_ids(), ("locked/none", "unlocked/open"))
-        self.assertEqual(matrix.impossible_by_rule, {"SMALL_LOCK_MENU": 1})
-        self.assertEqual(
-            matrix.reasons["SMALL_LOCK_MENU"],
-            "a menu cannot be open while the session is locked",
-        )
+        assert_rows(self, (
+            ('matrix.missing_ids()', self.assertEqual, lambda: matrix.missing_ids(), lambda: ("locked/none", "unlocked/open")),
+            ('matrix.impossible_by_rule', self.assertEqual, lambda: matrix.impossible_by_rule, lambda: {"SMALL_LOCK_MENU": 1}),
+            ('matrix.reasons["SMALL_LOCK_MENU"]', self.assertEqual, lambda: matrix.reasons["SMALL_LOCK_MENU"], lambda: "a menu cannot be open while the session is locked"),
+        ))
 
     def test_small_matrix_ids_follow_the_declared_order(self):
         matrix = build_matrix({}, dimensions=SMALL, rules=SMALL_RULES)
@@ -282,9 +289,11 @@ class ClaimsFileTests(unittest.TestCase):
         path = self.ledger.write({"schema": 1, "claims": {"closed/none/idle": "tests/x.py::test"}})
         claims = load_claims(path)
         matrix = build_matrix(claims)
-        self.assertEqual(matrix.unknown_claim_ids, ("closed/none/idle",))
-        self.assertEqual(matrix.covered, 0)
-        self.assertIn("UNKNOWN closed/none/idle", render_summary(matrix))
+        assert_rows(self, (
+            ('matrix.unknown_claim_ids', self.assertEqual, lambda: matrix.unknown_claim_ids, lambda: ("closed/none/idle",)),
+            ('matrix.covered', self.assertEqual, lambda: matrix.covered, lambda: 0),
+            ('"UNKNOWN closed/none/idle"', self.assertIn, lambda: "UNKNOWN closed/none/idle", lambda: render_summary(matrix)),
+        ))
 
     def test_duplicate_state_in_json_claims_is_rejected(self):
         path = self.ledger.write(
@@ -370,34 +379,32 @@ class RenderingTests(unittest.TestCase):
         # separate renders must both match it; comparing a render to itself
         # could not detect a changed count, claim or status.
         summary = render_summary(build_matrix(claims)).splitlines()
-        self.assertEqual(
-            summary[0],
-            "state matrix: 1280 combinations, 524 reachable, 756 impossible")
-        self.assertEqual(
-            summary[2],
-            "COVERED 1  MISSING 523  IMPOSSIBLE 756")
-        self.assertEqual(
-            [line for line in summary
-             if line.startswith("  launcher/none/idle/overlays/unlocked/none ->")],
-            ["  launcher/none/idle/overlays/unlocked/none -> tests/a.py::test"])
+        assert_rows(self, (
+            ('summary[0]', self.assertEqual, lambda: summary[0], lambda: "state matrix: 1280 combinations, 524 reachable, 756 impossible"),
+            ('summary[2]', self.assertEqual, lambda: summary[2], lambda: "COVERED 1  MISSING 523  IMPOSSIBLE 756"),
+            ('[line for line in summary\n             if line.startswith("  launcher/none/idle/overlays/unlocked/none ->")]', self.assertEqual, lambda: [line for line in summary
+             if line.startswith("  launcher/none/idle/overlays/unlocked/none ->")], lambda: ["  launcher/none/idle/overlays/unlocked/none -> tests/a.py::test"]),
+        ))
         document = json.loads(render_json(build_matrix(claims)))
-        self.assertEqual(document["counts"], {
+        assert_rows(self, (
+            ('document["counts"]', self.assertEqual, lambda: document["counts"], lambda: {
             "total": 1280, "reachable": 524, "covered": 1,
-            "missing": 523, "impossible": 756})
-        self.assertEqual(document["unknown_claims"], [])
-        self.assertEqual(
-            [cell for cell in document["cells"] if cell["status"] == COVERED],
-            [{"id": "launcher/none/idle/overlays/unlocked/none",
+            "missing": 523, "impossible": 756}),
+            ('document["unknown_claims"]', self.assertEqual, lambda: document["unknown_claims"], lambda: []),
+            ('[cell for cell in document["cells"] if cell["status"] == COVERED]', self.assertEqual, lambda: [cell for cell in document["cells"] if cell["status"] == COVERED], lambda: [{"id": "launcher/none/idle/overlays/unlocked/none",
               "status": COVERED, "claim": "tests/a.py::test",
-              "rule": None, "reason": None}])
+              "rule": None, "reason": None}]),
+        ))
 
     def test_matrix_rendering_has_a_row_per_state_by_default(self):
         text = render_matrix(build_matrix({}))
         self.assertIn("id order: panel | menu | pointer | focus | session | input-method", text)
         rows = self.rendered_rows(text)
-        self.assertEqual(len(rows), 1280)
-        self.assertEqual(sum(1 for row in rows if row.rstrip().endswith("MISSING")), 524)
-        self.assertEqual(sum(1 for row in rows if "IMPOSSIBLE (" in row), 756)
+        assert_rows(self, (
+            ('len(rows)', self.assertEqual, lambda: len(rows), lambda: 1280),
+            ('sum(1 for row in rows if row.rstrip().endswith("MISSING"))', self.assertEqual, lambda: sum(1 for row in rows if row.rstrip().endswith("MISSING")), lambda: 524),
+            ('sum(1 for row in rows if "IMPOSSIBLE (" in row)', self.assertEqual, lambda: sum(1 for row in rows if "IMPOSSIBLE (" in row), lambda: 756),
+        ))
 
     def test_matrix_only_missing_lists_only_missing_rows(self):
         text = render_matrix(build_matrix({}), only="missing")
@@ -409,10 +416,12 @@ class RenderingTests(unittest.TestCase):
     def test_json_report_carries_counts_and_missing_ids(self):
         matrix = build_matrix({})
         document = json.loads(render_json(matrix))
-        self.assertEqual(document["counts"], matrix.counts())
-        self.assertEqual(document["missing_ids"], list(matrix.missing_ids()))
-        self.assertEqual(len(document["cells"]), 1280)
-        self.assertEqual(document["id_order"], [d.name for d in matrix_module.DIMENSIONS])
+        assert_rows(self, (
+            ('document["counts"]', self.assertEqual, lambda: document["counts"], lambda: matrix.counts()),
+            ('document["missing_ids"]', self.assertEqual, lambda: document["missing_ids"], lambda: list(matrix.missing_ids())),
+            ('len(document["cells"])', self.assertEqual, lambda: len(document["cells"]), lambda: 1280),
+            ('document["id_order"]', self.assertEqual, lambda: document["id_order"], lambda: [d.name for d in matrix_module.DIMENSIONS]),
+        ))
 
 
 class CliTests(unittest.TestCase):

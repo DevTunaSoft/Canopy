@@ -470,6 +470,40 @@ class ExecutionTests(RunnerTestCase):
         self.assertIn("output truncated", text)
         self.assertLessEqual(shard["output_bytes"], 4096)
 
+    def test_pump_accounts_written_and_dropped_bytes_exactly(self):
+        # Direct unit for the drain loop behind the test above: the cap
+        # keeps the head verbatim, dropped counts every byte past the cap,
+        # and the appended note names both numbers exactly.
+        import io
+
+        cap = 1000
+        payload = b"A" * 2500 + b"B" * 500
+        with tempfile.TemporaryDirectory() as directory:
+            log_path = Path(directory) / "shard.log"
+            outcome = {}
+            RUNNER._pump(io.BytesIO(payload), log_path, cap, outcome)
+            self.assertEqual(outcome, {"written": cap, "dropped": 2000})
+            data = log_path.read_bytes()
+            self.assertEqual(data[:cap], payload[:cap])
+            self.assertNotIn(b"B", data[:cap])
+            note = (b"\n[run_tests_sharded] output truncated: 2000 bytes "
+                    b"beyond the 1000-byte per-shard cap were dropped\n")
+            self.assertTrue(data.endswith(note))
+            self.assertEqual(len(data), cap + len(note))
+
+    def test_pump_under_and_at_cap_writes_verbatim_without_a_note(self):
+        import io
+
+        for payload, cap in ((b"hello\n", 1000), (b"A" * 1000, 1000)):
+            with self.subTest(size=len(payload), cap=cap):
+                with tempfile.TemporaryDirectory() as directory:
+                    log_path = Path(directory) / "shard.log"
+                    outcome = {}
+                    RUNNER._pump(io.BytesIO(payload), log_path, cap, outcome)
+                    self.assertEqual(
+                        outcome, {"written": len(payload), "dropped": 0})
+                    self.assertEqual(log_path.read_bytes(), payload)
+
     def test_uneven_distribution_stays_balanced(self):
         repo, names = self.repo(), []
         for index in range(16):

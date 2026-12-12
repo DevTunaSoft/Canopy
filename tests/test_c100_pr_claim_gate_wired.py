@@ -12,6 +12,7 @@ from pathlib import Path
 from tests.fixture_files_support import write_shape_files
 import tools.check_foundation as cf
 from tools.qa import pr_claim_check as pcc
+from tests.subtest_tables_support import assert_one_rows, assert_rows
 
 HEAD = "a" * 40
 OTHER = "b" * 40
@@ -180,13 +181,17 @@ class ClaimGateTests(_EventRoot):
             "UNVERIFIABLE: pr-claim-check: claims=1 checked=0 unverifiable=1; "
             "claim 1 CHECK_GREEN claimed='all checks green' unobserved: no "
             "checks recorded at the head commit")
-        self.assertFalse(result["line"].startswith(PASS_PREFIX))
-        self.assertFalse(result["line"].startswith(SKIP_PREFIX))
-        self.assertTrue(result["line"].startswith(UNVERIFIABLE_PREFIX))
+        assert_one_rows(self, (
+            ('result["line"].startswith(PASS_PREFIX)', self.assertFalse, lambda: result["line"].startswith(PASS_PREFIX)),
+            ('result["line"].startswith(SKIP_PREFIX)', self.assertFalse, lambda: result["line"].startswith(SKIP_PREFIX)),
+            ('result["line"].startswith(UNVERIFIABLE_PREFIX)', self.assertTrue, lambda: result["line"].startswith(UNVERIFIABLE_PREFIX)),
+        ))
         # Actionable: the hint names the two ways to make the claim observable.
-        self.assertIn("Commit tested", result["hint"])
-        self.assertIn("tools/qa/pr_claim_check.py", result["hint"])
-        self.assertIn(str(PR_NUMBER), result["hint"])
+        assert_rows(self, (
+            ('"Commit tested"', self.assertIn, lambda: "Commit tested", lambda: result["hint"]),
+            ('"tools/qa/pr_claim_check.py"', self.assertIn, lambda: "tools/qa/pr_claim_check.py", lambda: result["hint"]),
+            ('str(PR_NUMBER)', self.assertIn, lambda: str(PR_NUMBER), lambda: result["hint"]),
+        ))
 
     def test_unverifiable_claims_are_listed_bounded(self):
         result = self.assert_outcome(
@@ -294,9 +299,11 @@ class GateHostTests(_EventRoot):
             "PR_CLAIM_CHECK_PR": str(PR_NUMBER),
             "PR_CLAIM_CHECK_HEAD_SHA": HEAD,
         })
-        self.assertEqual(result["outcome"], "FAIL")
-        self.assertIn("absent.md", result["line"])
-        self.assertIn("unreadable", result["line"])
+        assert_rows(self, (
+            ('result["outcome"]', self.assertEqual, lambda: result["outcome"], lambda: "FAIL"),
+            ('"absent.md"', self.assertIn, lambda: "absent.md", lambda: result["line"]),
+            ('"unreadable"', self.assertIn, lambda: "unreadable", lambda: result["line"]),
+        ))
 
     def test_a_push_build_skips_instead_of_failing(self):
         # A push build has no pull request; failing there would red every push
@@ -341,24 +348,30 @@ class GateHostTests(_EventRoot):
         result = cf.check_pr_claims(environ=environ)
         self.assertEqual(result["outcome"], "FAIL")
         self.assertTrue(result["line"].startswith(FAIL_PREFIX))
-        self.assertIn("checked=0", result["line"])
-        self.assertIn(cf.CLAIM_REQUIRE_OBSERVABLE_ENV + "=1", result["line"])
-        self.assertNotIn("contradicted=1", result["line"])
+        assert_rows(self, (
+            ('"checked=0"', self.assertIn, lambda: "checked=0", lambda: result["line"]),
+            ('cf.CLAIM_REQUIRE_OBSERVABLE_ENV + "=1"', self.assertIn, lambda: cf.CLAIM_REQUIRE_OBSERVABLE_ENV + "=1", lambda: result["line"]),
+            ('"contradicted=1"', self.assertNotIn, lambda: "contradicted=1", lambda: result["line"]),
+        ))
 
     def test_the_demand_for_an_observable_claim_is_off_by_default(self):
-        self.assertFalse(cf.claim_observable_required({}))
-        self.assertFalse(cf.claim_observable_required(dict(GATE_HOST)))
-        self.assertTrue(cf.claim_observable_required(
-            {cf.CLAIM_REQUIRE_OBSERVABLE_ENV: "1"}))
-        self.assertFalse(cf.claim_observable_required(
-            {cf.CLAIM_REQUIRE_OBSERVABLE_ENV: "yes"}))
+        assert_one_rows(self, (
+            ('cf.claim_observable_required({})', self.assertFalse, lambda: cf.claim_observable_required({})),
+            ('cf.claim_observable_required(dict(GATE_HOST))', self.assertFalse, lambda: cf.claim_observable_required(dict(GATE_HOST))),
+            ('cf.claim_observable_required(\n            {cf.CLAIM_REQUIRE_OBSERVABLE_ENV: "1"})', self.assertTrue, lambda: cf.claim_observable_required(
+            {cf.CLAIM_REQUIRE_OBSERVABLE_ENV: "1"})),
+            ('cf.claim_observable_required(\n            {cf.CLAIM_REQUIRE_OBSERVABLE_ENV: "yes"})', self.assertFalse, lambda: cf.claim_observable_required(
+            {cf.CLAIM_REQUIRE_OBSERVABLE_ENV: "yes"})),
+        ))
 
     def test_a_developer_host_still_skips(self):
         self.assertEqual(cf.check_pr_claims(environ={})["outcome"], "SKIP")
-        self.assertFalse(cf.claim_required({}))
-        self.assertTrue(cf.claim_required(dict(GATE_HOST)))
-        self.assertTrue(cf.claim_required({"CANOPY_REQUIRE_PR_CLAIM": "1"}))
-        self.assertFalse(cf.claim_required({"GITHUB_ACTIONS": "true"}))
+        assert_one_rows(self, (
+            ('cf.claim_required({})', self.assertFalse, lambda: cf.claim_required({})),
+            ('cf.claim_required(dict(GATE_HOST))', self.assertTrue, lambda: cf.claim_required(dict(GATE_HOST))),
+            ('cf.claim_required({"CANOPY_REQUIRE_PR_CLAIM": "1"})', self.assertTrue, lambda: cf.claim_required({"CANOPY_REQUIRE_PR_CLAIM": "1"})),
+            ('cf.claim_required({"GITHUB_ACTIONS": "true"})', self.assertFalse, lambda: cf.claim_required({"GITHUB_ACTIONS": "true"})),
+        ))
 
 
 class GateWiringTests(unittest.TestCase):
@@ -399,24 +412,29 @@ class GateWiringTests(unittest.TestCase):
     def test_local_run_prints_skip_and_still_passes(self):
         code, text, runner = self._run({})
         self.assertEqual(code, 0, text)
-        self.assertIn(SKIP_PREFIX, text)
-        self.assertNotIn(PASS_PREFIX, text)
-        self.assertIn("PASS: foundation files", text)
-        self.assertEqual(runner.calls, [cf.SUITE_STEP])
+        assert_rows(self, (
+            ('SKIP_PREFIX', self.assertIn, lambda: SKIP_PREFIX, lambda: text),
+            ('PASS_PREFIX', self.assertNotIn, lambda: PASS_PREFIX, lambda: text),
+            ('"PASS: foundation files"', self.assertIn, lambda: "PASS: foundation files", lambda: text),
+            ('runner.calls', self.assertEqual, lambda: runner.calls, lambda: [cf.SUITE_STEP]),
+        ))
 
     def test_an_unverifiable_claim_is_loud_and_the_suite_still_runs(self):
         code, text, runner = self._run(self._event("All checks pass."))
         self.assertEqual(code, 0, text)
-        self.assertIn(UNVERIFIABLE_PREFIX + "claims=1 checked=0 unverifiable=1",
-                      text)
-        self.assertNotIn(PASS_PREFIX, text)
-        self.assertNotIn(SKIP_PREFIX, text)
+        assert_rows(self, (
+            ('UNVERIFIABLE_PREFIX + "claims=1 checked=0 unverifiable=1"', self.assertIn, lambda: UNVERIFIABLE_PREFIX + "claims=1 checked=0 unverifiable=1", lambda: text),
+            ('PASS_PREFIX', self.assertNotIn, lambda: PASS_PREFIX, lambda: text),
+            ('SKIP_PREFIX', self.assertNotIn, lambda: SKIP_PREFIX, lambda: text),
+        ))
         # The last line -- what `tail` and a reviewer see -- carries the fact
         # that this green run checked none of the body's claims.
         tail = text.strip().splitlines()[-1]
-        self.assertIn("PASS: foundation files", tail)
-        self.assertIn("pr-claim-check UNVERIFIABLE: none of the 1 claim(s)", tail)
-        self.assertEqual(runner.calls, [cf.SUITE_STEP])
+        assert_rows(self, (
+            ('"PASS: foundation files"', self.assertIn, lambda: "PASS: foundation files", lambda: tail),
+            ('"pr-claim-check UNVERIFIABLE: none of the 1 claim(s)"', self.assertIn, lambda: "pr-claim-check UNVERIFIABLE: none of the 1 claim(s)", lambda: tail),
+            ('runner.calls', self.assertEqual, lambda: runner.calls, lambda: [cf.SUITE_STEP]),
+        ))
 
     def test_the_unverifiable_claim_reaches_the_run_page_and_the_record(self):
         record = self.root / "out" / "pr-claim-report.json"
@@ -431,13 +449,14 @@ class GateWiringTests(unittest.TestCase):
         self.assertIn("::warning title=pr-claim-check: no claim was checked::",
                       text)
         payload = json.loads(record.read_text(encoding="utf-8"))
-        self.assertEqual(payload["outcome"], "UNVERIFIABLE")
-        self.assertEqual(payload["counts"]["checked"], 0)
-        self.assertEqual(payload["counts"]["unverifiable"], 1)
-        self.assertEqual(payload["claims"][0]["verdict"], "UNVERIFIABLE")
-        self.assertEqual(payload["head_sha"], HEAD)
-        self.assertIn("pr-claim-check: UNVERIFIABLE",
-                      summary.read_text(encoding="utf-8"))
+        assert_rows(self, (
+            ('payload["outcome"]', self.assertEqual, lambda: payload["outcome"], lambda: "UNVERIFIABLE"),
+            ('payload["counts"]["checked"]', self.assertEqual, lambda: payload["counts"]["checked"], lambda: 0),
+            ('payload["counts"]["unverifiable"]', self.assertEqual, lambda: payload["counts"]["unverifiable"], lambda: 1),
+            ('payload["claims"][0]["verdict"]', self.assertEqual, lambda: payload["claims"][0]["verdict"], lambda: "UNVERIFIABLE"),
+            ('payload["head_sha"]', self.assertEqual, lambda: payload["head_sha"], lambda: HEAD),
+            ('"pr-claim-check: UNVERIFIABLE"', self.assertIn, lambda: "pr-claim-check: UNVERIFIABLE", lambda: summary.read_text(encoding="utf-8")),
+        ))
 
     def test_the_record_defaults_to_the_runner_temp_directory(self):
         environ = self._event("All checks pass.")
@@ -451,9 +470,11 @@ class GateWiringTests(unittest.TestCase):
         code, text, runner = self._run(
             self._event("Renames a constant. No behaviour change."))
         self.assertEqual(code, 0, text)
-        self.assertIn("NO_CLAIMS", text)
-        self.assertNotIn("UNVERIFIABLE", text)
-        self.assertEqual(runner.calls, [cf.SUITE_STEP])
+        assert_rows(self, (
+            ('"NO_CLAIMS"', self.assertIn, lambda: "NO_CLAIMS", lambda: text),
+            ('"UNVERIFIABLE"', self.assertNotIn, lambda: "UNVERIFIABLE", lambda: text),
+            ('runner.calls', self.assertEqual, lambda: runner.calls, lambda: [cf.SUITE_STEP]),
+        ))
 
     def test_a_truthful_claim_prints_pass_and_runs_the_suite(self):
         code, text, runner = self._run(
@@ -466,17 +487,21 @@ class GateWiringTests(unittest.TestCase):
         runner = FakeShardedRunner(self._report())
         code, text, _ = self._run(
             self._event("Commit tested: `%s`" % OTHER), runner)
-        self.assertEqual(code, 1)
-        self.assertIn(FAIL_PREFIX + "claims=1 contradicted=1", text)
-        self.assertIn("FAIL: foundation gate is RED", text)
+        assert_rows(self, (
+            ('code', self.assertEqual, lambda: code, lambda: 1),
+            ('FAIL_PREFIX + "claims=1 contradicted=1"', self.assertIn, lambda: FAIL_PREFIX + "claims=1 contradicted=1", lambda: text),
+            ('"FAIL: foundation gate is RED"', self.assertIn, lambda: "FAIL: foundation gate is RED", lambda: text),
+        ))
         self.assertEqual(runner.calls, [], "no step may run when the claim fails")
 
     def test_a_gate_host_without_a_body_fails_before_any_step(self):
         runner = FakeShardedRunner(self._report())
         code, text, _ = self._run(dict(GATE_HOST), runner)
-        self.assertEqual(code, 1)
-        self.assertIn(INPUT_FAIL, text)
-        self.assertEqual(runner.calls, [])
+        assert_rows(self, (
+            ('code', self.assertEqual, lambda: code, lambda: 1),
+            ('INPUT_FAIL', self.assertIn, lambda: INPUT_FAIL, lambda: text),
+            ('runner.calls', self.assertEqual, lambda: runner.calls, lambda: []),
+        ))
 
     def test_a_push_build_without_a_body_still_runs_the_suite(self):
         runner = FakeShardedRunner(self._report())
@@ -596,12 +621,13 @@ class ObservedInCiTests(unittest.TestCase):
                   check_run("qt-evidence", status="in_progress",
                             conclusion=None)])
         result = cf.check_pr_claims(environ=self.ci_env("All checks pass."))
-        self.assertEqual(result["outcome"], "UNVERIFIABLE")
-        self.assertIn("1 of 2 check(s) at the head had not finished",
-                      result["line"])
-        self.assertNotIn("CONTRADICTED", result["line"])
-        self.assertIn("GH_TOKEN read 2 check run(s)", result["hint"])
-        self.assertIn("unfinished check is not a failed one", result["hint"])
+        assert_rows(self, (
+            ('result["outcome"]', self.assertEqual, lambda: result["outcome"], lambda: "UNVERIFIABLE"),
+            ('"1 of 2 check(s) at the head had not finished"', self.assertIn, lambda: "1 of 2 check(s) at the head had not finished", lambda: result["line"]),
+            ('"CONTRADICTED"', self.assertNotIn, lambda: "CONTRADICTED", lambda: result["line"]),
+            ('"GH_TOKEN read 2 check run(s)"', self.assertIn, lambda: "GH_TOKEN read 2 check run(s)", lambda: result["hint"]),
+            ('"unfinished check is not a failed one"', self.assertIn, lambda: "unfinished check is not a failed one", lambda: result["hint"]),
+        ))
 
     def test_a_suite_total_is_not_refuted_by_another_jobs_module_count(self):
         # Measured on this pull request: the pins job's check summary carries
@@ -632,11 +658,12 @@ class ObservedInCiTests(unittest.TestCase):
         environ = dict(GATE_HOST)
         environ.update(self.event_env("All checks pass."))
         result = cf.check_pr_claims(environ=environ)
-        self.assertEqual(result["outcome"], "UNVERIFIABLE")
-        self.assertIn("no API token is in this job", result["line"])
-        self.assertIn("no API token is in this job", result["hint"])
-        self.assertNotIn("no checks recorded at the head commit",
-                         result["line"])
+        assert_rows(self, (
+            ('result["outcome"]', self.assertEqual, lambda: result["outcome"], lambda: "UNVERIFIABLE"),
+            ('"no API token is in this job"', self.assertIn, lambda: "no API token is in this job", lambda: result["line"]),
+            ('"no API token is in this job" #2', self.assertIn, lambda: "no API token is in this job", lambda: result["hint"]),
+            ('"no checks recorded at the head commit"', self.assertNotIn, lambda: "no checks recorded at the head commit", lambda: result["line"]),
+        ))
         self.assertFalse(result["line"].startswith(PASS_PREFIX))
 
     def test_a_refused_read_names_the_status_and_never_passes(self):
@@ -648,9 +675,11 @@ class ObservedInCiTests(unittest.TestCase):
 
         cf._claim_client = lambda _pcc, _repo, _timeout: Refused()
         result = cf.check_pr_claims(environ=self.ci_env("All checks pass."))
-        self.assertEqual(result["outcome"], "UNVERIFIABLE")
-        self.assertIn("could not be read", result["line"])
-        self.assertIn("HTTP 403", result["hint"])
+        assert_rows(self, (
+            ('result["outcome"]', self.assertEqual, lambda: result["outcome"], lambda: "UNVERIFIABLE"),
+            ('"could not be read"', self.assertIn, lambda: "could not be read", lambda: result["line"]),
+            ('"HTTP 403"', self.assertIn, lambda: "HTTP 403", lambda: result["hint"]),
+        ))
         self.assertFalse(result["outcome"] == "PASS")
 
     def test_a_pass_says_why_the_remaining_claims_are_open(self):
@@ -692,9 +721,11 @@ class ObservedInCiTests(unittest.TestCase):
                            environ=self.ci_env("All checks pass."))
         text = buffer.getvalue()
         self.assertEqual(code, 0, text)
-        self.assertIn(UNVERIFIABLE_PREFIX, text)
-        self.assertIn("CLAIMS-ONLY: no step was run", text)
-        self.assertNotIn("PASS: foundation", text)
+        assert_rows(self, (
+            ('UNVERIFIABLE_PREFIX', self.assertIn, lambda: UNVERIFIABLE_PREFIX, lambda: text),
+            ('"CLAIMS-ONLY: no step was run"', self.assertIn, lambda: "CLAIMS-ONLY: no step was run", lambda: text),
+            ('"PASS: foundation"', self.assertNotIn, lambda: "PASS: foundation", lambda: text),
+        ))
 
 
 if __name__ == "__main__":

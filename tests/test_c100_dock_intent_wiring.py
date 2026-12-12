@@ -347,8 +347,11 @@ MAIN_CPP_SHA256 = {
     # (launcher lifecycle in main.cpp) with branch size-gate refusal split;
     # main.cpp pins recomputed for merged bytes, no accept/refuse change
     # beyond split messages.
+    # Pin refreshed by tools/qa/pin_refresh.py: Carry T-CARRY1137: main.cpp
+    # carries trunk window layer plus launch-observation gate; digests
+    # recomputed from merged bytes
     "prototype/classic/main.cpp":
-        "5036e33c53de3279cdc6861ec43427881be6d5d54273c7bdf6397976502cce50",
+        "060fbf4e574c9f52d4387faf62463f846de962bc7c8a9b497306e26f1a6fa40a",
 }
 MAIN_CPP_GIT_BLOB_SHA1 = {
     # Pin refreshed by tools/qa/pin_refresh.py: the integration head rewrote
@@ -465,7 +468,10 @@ MAIN_CPP_GIT_BLOB_SHA1 = {
     # (launcher lifecycle in main.cpp) with branch size-gate refusal split;
     # main.cpp pins recomputed for merged bytes, no accept/refuse change
     # beyond split messages.
-    "prototype/classic/main.cpp": "536f794ad167de75612608549eee5f32173e148a",
+    # Pin refreshed by tools/qa/pin_refresh.py: Carry T-CARRY1137: main.cpp
+    # carries trunk window layer plus launch-observation gate; digests
+    # recomputed from merged bytes
+    "prototype/classic/main.cpp": "4e878f22259aba8bd5d854afa465937f18c98950",
 }
 
 

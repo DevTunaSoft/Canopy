@@ -460,7 +460,7 @@ class HostStatusProviderHappyPathTests(_ProviderFixture):
              lambda: 'wayland'),
             ('status.session.value.desktop', self.assertEqual, lambda: status.session.value.desktop, lambda: 'KDE'),
             ('status.session.value.locked', self.assertIs, lambda: status.session.value.locked, lambda: False),
-            ('status.session.notes', self.assertEqual, lambda: status.session.notes, lambda: ()),
+            ('status.session.notes', self.assertEqual, lambda: status.session.notes, lambda: ('seat-unset', 'scope-unset')),
         ))
 
     def test_network_falls_back_to_operstate_without_a_route_table(self):
@@ -624,13 +624,15 @@ class HostStatusProviderSessionTests(_ProviderFixture):
                 status = provider.probe(
                     environ={"XDG_SESSION_TYPE": "x11"}, paths=paths)
                 self.assertIs(status.session.value.locked, expected)
-                self.assertEqual(status.session.notes, ())
+                self.assertEqual(status.session.notes,
+                                 ("seat-unset", "scope-unset"))
 
     def test_no_lock_signal_is_reported_as_a_note(self):
         status = provider.probe(
             environ={"XDG_SESSION_TYPE": "x11"}, paths=self.paths())
         self.assertIsNone(status.session.value.locked)
-        self.assertEqual(status.session.notes, ("no-lock-signal",))
+        self.assertEqual(status.session.notes,
+                         ("seat-unset", "scope-unset", "no-lock-signal"))
 
     def test_hostile_session_value_degrades_to_a_note(self):
         status = provider.probe(
@@ -646,7 +648,8 @@ class HostStatusProviderSessionTests(_ProviderFixture):
             ('status.session.value.desktop', self.assertEqual, lambda: status.session.value.desktop, lambda: 'KDE'),
             ('status.session.notes', self.assertEqual,
              lambda: status.session.notes,
-             lambda: ('malformed-content', 'no-lock-signal')),
+             lambda: ('control-characters', 'seat-unset', 'scope-unset',
+                      'no-lock-signal')),
         ))
 
     def test_non_string_session_value_cannot_claim_a_session(self):
@@ -1427,11 +1430,13 @@ class SessionRowTotalityTests(_ProviderRowFixture):
         session = self.session_of(
             {"XDG_SESSION_TYPE": "x11", "XDG_SEAT": "seat0"},
             lock_signal=self.write("lock", "locked\n"))
+        # No display or SSH variable was supplied, so the scope is not known
+        # and says so instead of claiming local.
         assert_rows(self, (
             ('session.value.session_type', self.assertEqual, lambda: session.value.session_type, lambda: 'x11'),
             ('session.value.seat', self.assertEqual, lambda: session.value.seat, lambda: 'seat0'),
             ('session.value.locked', self.assertIs, lambda: session.value.locked, lambda: True),
-            ('session.notes', self.assertEqual, lambda: session.notes, lambda: ()),
+            ('session.notes', self.assertEqual, lambda: session.notes, lambda: ('scope-unset',)),
         ))
 
     def test_unknown_or_absent_type_says_unspecified_with_a_note(self):

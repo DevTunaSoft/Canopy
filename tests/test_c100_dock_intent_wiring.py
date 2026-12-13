@@ -474,6 +474,9 @@ MAIN_CPP_GIT_BLOB_SHA1 = {
 }
 
 
+from tests.subtest_tables_support import assert_one_rows, assert_rows
+
+
 @dataclass(frozen=True)
 class ShellState:
     """The facts ``WindowActivationState::applySnapshot`` accepts."""
@@ -548,8 +551,10 @@ DEFAULT_INTENTS = {
 
 class IntentTableTests(unittest.TestCase):
     def test_every_dock_tile_has_a_recorded_intent(self):
-        self.assertEqual(tuple(sorted(_activated_titles())), tuple(sorted(DOCK_TILES)))
-        self.assertEqual(set(DEFAULT_INTENTS), set(DOCK_TILES))
+        assert_rows(self, (
+            ("line 551", self.assertEqual, lambda: tuple(sorted(_activated_titles())), lambda: tuple(sorted(DOCK_TILES))),
+            ("line 552", self.assertEqual, lambda: set(DEFAULT_INTENTS), lambda: set(DOCK_TILES)),
+        ))
 
     def test_each_tile_resolves_to_its_recorded_intent(self):
         state = ShellState()
@@ -567,19 +572,22 @@ class IntentTableTests(unittest.TestCase):
         # Trash is a dock tile and is deliberately outside the GIO allowlist;
         # it reaches SystemAppLauncher through a direct connection. Wiring a
         # mapper with this allowlist would have rejected the tile outright.
-        self.assertIn("Trash", DOCK_TILES)
-        self.assertNotIn("Trash", APPROVED_DOCK_NAMES)
-        self.assertEqual(shell_intent(ShellState(), "Trash"), "REJECT")
-        self.assertIn("if (name != QStringLiteral(\"Trash\"))", MAIN_CPP_TEXT)
+        assert_rows(self, (
+            ("line 570", self.assertIn, lambda: 'Trash', lambda: DOCK_TILES),
+            ("line 571", self.assertNotIn, lambda: 'Trash', lambda: APPROVED_DOCK_NAMES),
+            ("line 572", self.assertEqual, lambda: shell_intent(ShellState(), 'Trash'), lambda: 'REJECT'),
+            ("line 573", self.assertIn, lambda: 'if (name != QStringLiteral("Trash"))', lambda: MAIN_CPP_TEXT),
+        ))
 
     def test_settings_is_the_panel_not_the_launcher(self):
         # Settings is approved but is never launched as a GIO app; main.cpp
         # routes the tile to SettingsDockLaunchBridge and skips the gate.
         self.assertIn("Settings", APPROVED_DOCK_NAMES)
         block = _class_block("SettingsDockLaunchBridge")
-        self.assertEqual(_resolve_calls(block), 0)
-        self.assertIn("Settings is the in-process panel, not a GIO app",
-                      MAIN_CPP_TEXT)
+        assert_rows(self, (
+            ("line 580", self.assertEqual, lambda: _resolve_calls(block), lambda: 0),
+            ("line 581", self.assertIn, lambda: 'Settings is the in-process panel, not a GIO app', lambda: MAIN_CPP_TEXT),
+        ))
 
     def test_missing_app_is_rejected(self):
         state = ShellState(installed=frozenset({"Files"}))
@@ -614,8 +622,10 @@ class RunningStateTests(unittest.TestCase):
         state = ShellState(running=frozenset({"Files"}), grants=frozenset({"Files"}),
                            launcher_enabled=False)
         intent = shell_intent(state, "Files")
-        self.assertEqual(intent, "IGNORE")
-        self.assertNotIn(intent, ("LAUNCH", "FOCUS"))
+        assert_rows(self, (
+            ("line 617", self.assertEqual, lambda: intent, lambda: 'IGNORE'),
+            ("line 618", self.assertNotIn, lambda: intent, lambda: ('LAUNCH', 'FOCUS')),
+        ))
 
     def test_untrusted_snapshot_rejects_every_tile(self):
         # The deleted mapper had no trust concept and answered LAUNCH here.
@@ -681,10 +691,10 @@ class ModifierTests(unittest.TestCase):
 
 class SingleConsultTests(unittest.TestCase):
     def test_shell_has_exactly_one_intent_resolver(self):
-        self.assertEqual(
-            ACTIVATION_TEXT.count("QString WindowActivationState::resolveActivation("),
-            1)
-        self.assertEqual(ACTIVATION_TEXT.count("::resolveActivation("), 1)
+        assert_rows(self, (
+            ("line 684", self.assertEqual, lambda: ACTIVATION_TEXT.count('QString WindowActivationState::resolveActivation('), lambda: 1),
+            ("line 687", self.assertEqual, lambda: ACTIVATION_TEXT.count('::resolveActivation('), lambda: 1),
+        ))
 
     def test_each_gated_bridge_consults_the_resolver_exactly_once(self):
         for bridge, tile in GATED_BRIDGES.items():
@@ -764,8 +774,10 @@ class UnchangedBehaviourTests(unittest.TestCase):
         # The tables are keyed by the path the audit recomputes, so this module
         # and ``tools/qa/pin_audit.py`` read one recorded value, not two.
         relative = MAIN_CPP.relative_to(ROOT).as_posix()
-        self.assertIn(relative, MAIN_CPP_SHA256)
-        self.assertIn(relative, MAIN_CPP_GIT_BLOB_SHA1)
+        assert_rows(self, (
+            ("line 767", self.assertIn, lambda: relative, lambda: MAIN_CPP_SHA256),
+            ("line 768", self.assertIn, lambda: relative, lambda: MAIN_CPP_GIT_BLOB_SHA1),
+        ))
         payload = MAIN_CPP.read_bytes()
         self.assertEqual(_hashlib.sha256(payload).hexdigest(),
                          MAIN_CPP_SHA256[relative])
@@ -835,8 +847,10 @@ class SourceMarkerTests(unittest.TestCase):
         # runs the same resolver against a synthetic snapshot. The bridge count
         # is asserted against GATED_BRIDGES above, so this is the arithmetic
         # that ties the two together.
-        self.assertEqual(len(re.findall(r"m_state\.resolveActivation\(", MAIN_CPP_TEXT)), 6)
-        self.assertEqual(len(re.findall(r"resolveActivation\(", MAIN_CPP_TEXT)), 10)
+        assert_rows(self, (
+            ("line 838", self.assertEqual, lambda: len(re.findall('m_state\\.resolveActivation\\(', MAIN_CPP_TEXT)), lambda: 6),
+            ("line 839", self.assertEqual, lambda: len(re.findall('resolveActivation\\(', MAIN_CPP_TEXT)), lambda: 10),
+        ))
 
 
 # ---------------------------------------------------------------------------
@@ -846,8 +860,10 @@ class SourceMarkerTests(unittest.TestCase):
 
 class RetiredMapperTests(unittest.TestCase):
     def test_the_mapper_class_is_gone(self):
-        self.assertFalse(hasattr(click_intents, "DockClickMapper"))
-        self.assertFalse(hasattr(click_intents, "_approved_subset"))
+        assert_one_rows(self, (
+            ("line 849", self.assertFalse, lambda: hasattr(click_intents, 'DockClickMapper')),
+            ("line 850", self.assertFalse, lambda: hasattr(click_intents, '_approved_subset')),
+        ))
 
     def test_no_second_decider_survives_in_the_module(self):
         source = (ROOT / "canopy_features" / "dock" / "click_intents.py").read_text(

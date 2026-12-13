@@ -80,6 +80,7 @@ LAUNCH_ATTEMPT_ANCHORS = (
 )
 
 
+from tests.subtest_tables_support import assert_rows
 def first_launch_attempt(body: str) -> int:
     """Offset of the first launch attempt in a bridge body; fails closed."""
     found = [body.index(anchor) for anchor in LAUNCH_ATTEMPT_ANCHORS
@@ -153,15 +154,17 @@ class DockFocusActuationTests(unittest.TestCase):
                 self.assertIn(marker, self.raiser)
 
     def test_raise_is_gated_on_the_x11_backend(self):
-        self.assertIn('QStringLiteral("xcb")', self.raiser)
-        self.assertIn("QGuiApplication::platformName()", self.raiser)
         # Wayland has no client-addressable foreign surface; refusing is the
         # honest answer rather than a silent no-op.
-        self.assertIn("org.freedesktop.portal.Activation", self.raiser)
         # The gate is a capability the caller can ask about, so the refusal is
         # named "unsupported" instead of being reported as a failed raise.
-        self.assertIn("bool supported() const override", self.raiser)
-        self.assertIn("bool supported() const", self.base_raiser)
+        assert_rows(self, (
+            ("line 156", self.assertIn, lambda: 'QStringLiteral("xcb")', lambda: self.raiser),
+            ("line 157", self.assertIn, lambda: 'QGuiApplication::platformName()', lambda: self.raiser),
+            ("line 160", self.assertIn, lambda: 'org.freedesktop.portal.Activation', lambda: self.raiser),
+            ("line 163", self.assertIn, lambda: 'bool supported() const override', lambda: self.raiser),
+            ("line 164", self.assertIn, lambda: 'bool supported() const', lambda: self.base_raiser),
+        ))
 
     def test_raise_never_invents_a_window_id(self):
         gate = self.raiser.index("if (windowId < 1")
@@ -171,8 +174,10 @@ class DockFocusActuationTests(unittest.TestCase):
     def test_raise_reports_a_refused_wrapper_as_failure(self):
         # fromWinId returns null with no display; that must be a failure, not
         # a success path that claims the window was raised.
-        self.assertIn("if (!foreign)", self.raiser)
-        self.assertIn("return false;  // no display", self.raiser)
+        assert_rows(self, (
+            ("line 174", self.assertIn, lambda: 'if (!foreign)', lambda: self.raiser),
+            ("line 175", self.assertIn, lambda: 'return false;  // no display', lambda: self.raiser),
+        ))
 
     def test_the_activation_request_is_pager_sourced(self):
         # Qt's requestActivate() sends _NET_ACTIVE_WINDOW with source
@@ -185,14 +190,16 @@ class DockFocusActuationTests(unittest.TestCase):
             "static bool canopyActivateWindowPaged(quint32 windowId)\n{",
             self.cpp.index("}  // namespace canopy_x11"))
         body = self.cpp[start:self.cpp.index("\n}\n", start)]
-        self.assertIn('"_NET_ACTIVE_WINDOW"', body)
-        self.assertIn("event.data32[0] = 2;", body)
-        self.assertIn("canopy_x11::kClientMessage", body)
-        self.assertIn("xcb_send_event", body)
         # The send is a request on Qt's own connection: no second X
         # connection and no helper process is opened for it.
-        self.assertIn("QX11Application", body)
-        self.assertNotIn("QProcess", body)
+        assert_rows(self, (
+            ("line 188", self.assertIn, lambda: '"_NET_ACTIVE_WINDOW"', lambda: body),
+            ("line 189", self.assertIn, lambda: 'event.data32[0] = 2;', lambda: body),
+            ("line 190", self.assertIn, lambda: 'canopy_x11::kClientMessage', lambda: body),
+            ("line 191", self.assertIn, lambda: 'xcb_send_event', lambda: body),
+            ("line 194", self.assertIn, lambda: 'QX11Application', lambda: body),
+            ("line 195", self.assertNotIn, lambda: 'QProcess', lambda: body),
+        ))
 
     def test_success_is_logged_as_requested_never_observed(self):
         # The companion line is the fold's, and the bridge only gives it a
@@ -209,16 +216,20 @@ class DockFocusActuationTests(unittest.TestCase):
         backend = self.report.index("raiser->supported()")
         lookup = self.report.index("state.liveWindowFor(name)")
         raise_call = self.report.index("raiser->requestRaise(windowId)")
-        self.assertLess(focus, backend)
-        self.assertLess(backend, lookup)
-        self.assertLess(lookup, raise_call)
+        assert_rows(self, (
+            ("line 212", self.assertLess, lambda: focus, lambda: backend),
+            ("line 213", self.assertLess, lambda: backend, lambda: lookup),
+            ("line 214", self.assertLess, lambda: lookup, lambda: raise_call),
+        ))
 
     def test_focused_is_logged_only_after_an_accepted_raise(self):
         raise_call = self.report.index("raiser->requestRaise(windowId)")
         focused = self.report.index("logDockDecision(decision)")
-        self.assertLess(raise_call, focused)
         # The raise path never produces the launch token; the two are exclusive.
-        self.assertNotIn('QStringLiteral("launched")', self.report)
+        assert_rows(self, (
+            ("line 219", self.assertLess, lambda: raise_call, lambda: focused),
+            ("line 221", self.assertNotIn, lambda: 'QStringLiteral("launched")', lambda: self.report),
+        ))
 
     def test_the_order_of_the_gates_is_the_documented_one(self):
         # backend -> address -> request result, in the fold the bridge asks. A
@@ -241,15 +252,19 @@ class DockFocusActuationTests(unittest.TestCase):
         running_guard = resolve.index("if (isRunning(appId))")
         focus_return = resolve.index('return authorized(originApp, appId) ? QStringLiteral("FOCUS")')
         launch_guard = resolve.index("if (m_installed.contains(appId) && m_launcherEnabled)")
-        self.assertLess(running_guard, focus_return)
-        self.assertLess(focus_return, launch_guard)
+        assert_rows(self, (
+            ("line 244", self.assertLess, lambda: running_guard, lambda: focus_return),
+            ("line 245", self.assertLess, lambda: focus_return, lambda: launch_guard),
+        ))
 
     def test_no_raise_for_an_untrusted_snapshot(self):
         resolve = method_body(
             self.state_cpp,
             "QString WindowActivationState::resolveActivation(")
-        self.assertIn("if (!m_trusted || !isApprovedDockName(appId)", resolve)
-        self.assertIn('return QStringLiteral("REJECT");', resolve)
+        assert_rows(self, (
+            ("line 251", self.assertIn, lambda: 'if (!m_trusted || !isApprovedDockName(appId)', lambda: resolve),
+            ("line 252", self.assertIn, lambda: 'return QStringLiteral("REJECT");', lambda: resolve),
+        ))
         # And the raise lives behind the FOCUS check inside reportDockFocus:
         # no caller can reach requestRaise with another intent.
         focus = self.report.index('if (intent != QStringLiteral("FOCUS"))')
@@ -332,10 +347,10 @@ class DockFocusActuationTests(unittest.TestCase):
                 self.assertIn('return "%s";' % cause,
                               (CLASSIC / "DockActivationMirror.cpp").read_text(
                                   encoding="utf-8"))
-        self.assertIn(
-            "disclosure->show(QString::fromStdString(decision.sentence))",
-            self.report)
-        self.assertEqual(self.report.count("disclosure->show("), 1)
+        assert_rows(self, (
+            ("line 335", self.assertIn, lambda: 'disclosure->show(QString::fromStdString(decision.sentence))', lambda: self.report),
+            ("line 338", self.assertEqual, lambda: self.report.count('disclosure->show('), lambda: 1),
+        ))
 
     def test_a_sent_request_opens_no_card(self):
         # The one branch that does not disclose is the accepted raise.
@@ -357,9 +372,10 @@ class DockFocusActuationTests(unittest.TestCase):
     def test_live_window_requires_a_trusted_registry(self):
         body = method_body(
             self.state_cpp, "int WindowActivationState::liveWindowFor(")
-        self.assertIn("if (!m_trusted || !m_hasRegistry || !isApprovedDockName(appId))",
-                      body)
-        self.assertIn("return 0;", body)
+        assert_rows(self, (
+            ("line 360", self.assertIn, lambda: 'if (!m_trusted || !m_hasRegistry || !isApprovedDockName(appId))', lambda: body),
+            ("line 362", self.assertIn, lambda: 'return 0;', lambda: body),
+        ))
 
     def test_live_window_requires_the_owner_to_match(self):
         body = method_body(
@@ -380,14 +396,17 @@ class DockFocusActuationTests(unittest.TestCase):
 
     def test_ownership_evidence_is_the_gio_launch(self):
         # The app is a separate process, which is why its window is foreign.
-        self.assertIn("g_app_info_launch(", self.launcher)
-        self.assertIn("g_app_info_launch_uris(", self.launcher)
+        assert_rows(self, (
+            ("line 383", self.assertIn, lambda: 'g_app_info_launch(', lambda: self.launcher),
+            ("line 384", self.assertIn, lambda: 'g_app_info_launch_uris(', lambda: self.launcher),
+        ))
 
     def test_shell_owns_only_its_own_root_window(self):
-        self.assertIn("QQmlApplicationEngine engine;", self.cpp)
-        self.assertEqual(self.cpp.count("qobject_cast<QQuickWindow *>(engine.rootObjects()"),
-                         1)
-        self.assertNotIn("QQuickWindow(", self.cpp)
+        assert_rows(self, (
+            ("line 387", self.assertIn, lambda: 'QQmlApplicationEngine engine;', lambda: self.cpp),
+            ("line 388", self.assertEqual, lambda: self.cpp.count('qobject_cast<QQuickWindow *>(engine.rootObjects()'), lambda: 1),
+            ("line 390", self.assertNotIn, lambda: 'QQuickWindow(', lambda: self.cpp),
+        ))
 
     # -- no new helper process, no new dependency --------------------------
 
@@ -446,22 +465,23 @@ class DockFocusActuationTests(unittest.TestCase):
 
     def test_compiled_fixture_keeps_the_disclosure_for_an_unaddressable_window(self):
         fixture = self.fixture
-        self.assertIn("SELF_TEST_PASS: no live window keeps the focus disclosure",
-                      fixture)
         # A successful raise must NOT open the card (the window moving forward
         # is the feedback), and the card is read through DockDisclosure.
-        self.assertIn("DOCK_FOCUS_FIXTURE_FAIL: successful raise disclosed",
-                      fixture)
-        self.assertIn("dockDisclosure.isOpen()", fixture)
-        self.assertNotIn('status->property("text")', fixture)
+        assert_rows(self, (
+            ("line 449", self.assertIn, lambda: 'SELF_TEST_PASS: no live window keeps the focus disclosure', lambda: fixture),
+            ("line 453", self.assertIn, lambda: 'DOCK_FOCUS_FIXTURE_FAIL: successful raise disclosed', lambda: fixture),
+            ("line 455", self.assertIn, lambda: 'dockDisclosure.isOpen()', lambda: fixture),
+            ("line 456", self.assertNotIn, lambda: 'status->property("text")', lambda: fixture),
+        ))
 
     def test_old_focus_disclosure_assertion_is_preserved(self):
         # The pre-existing fixture case (running, active, no registry) still
         # demands the disclosure; it was not silently deleted to make the new
         # path pass.
-        self.assertIn('WINDOW_ACTIVATION_HOST_FIXTURE_FAIL: focus disclosed',
-                      self.cpp)
-        self.assertIn("focus=raised no_window=disclosed", self.cpp)
+        assert_rows(self, (
+            ("line 462", self.assertIn, lambda: 'WINDOW_ACTIVATION_HOST_FIXTURE_FAIL: focus disclosed', lambda: self.cpp),
+            ("line 464", self.assertIn, lambda: 'focus=raised no_window=disclosed', lambda: self.cpp),
+        ))
 
 
 if __name__ == "__main__":

@@ -17,6 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "prototype" / "classic"
 
 
+from tests.subtest_tables_support import assert_rows
 class ClassicDesktopIntegrationTests(unittest.TestCase):
     def test_host_launcher_files_exist(self):
         for name in ("SystemAppLauncher.h", "SystemAppLauncher.cpp"):
@@ -26,11 +27,13 @@ class ClassicDesktopIntegrationTests(unittest.TestCase):
     def test_launcher_is_gio_based_opt_in_and_shell_free(self):
         header = (SOURCE / "SystemAppLauncher.h").read_text(encoding="utf-8")
         cpp = (SOURCE / "SystemAppLauncher.cpp").read_text(encoding="utf-8")
-        self.assertIn("g_desktop_app_info_new", cpp)
-        self.assertIn("g_app_info_should_show", cpp)
-        self.assertIn("g_app_info_launch", cpp)
-        self.assertIn("m_enabled", header)
-        self.assertNotIn("QProcess", header + cpp)
+        assert_rows(self, (
+            ("line 29", self.assertIn, lambda: 'g_desktop_app_info_new', lambda: cpp),
+            ("line 30", self.assertIn, lambda: 'g_app_info_should_show', lambda: cpp),
+            ("line 31", self.assertIn, lambda: 'g_app_info_launch', lambda: cpp),
+            ("line 32", self.assertIn, lambda: 'm_enabled', lambda: header),
+            ("line 33", self.assertNotIn, lambda: 'QProcess', lambda: header + cpp),
+        ))
         # One child exists in the shell, and it is the argv-only status probe
         # (tests/test_c100_probe_consumption.py): no dock launch spawns.
         main_cpp = (SOURCE / "main.cpp").read_text(encoding="utf-8")
@@ -48,12 +51,14 @@ class ClassicDesktopIntegrationTests(unittest.TestCase):
 
     def test_cmake_builds_and_links_gio(self):
         text = (SOURCE / "CMakeLists.txt").read_text(encoding="utf-8")
-        self.assertIn("find_package(PkgConfig QUIET)", text)
-        self.assertIn("gio-unix-2.0", text)
-        self.assertIn("SystemAppLauncher.cpp SystemAppLauncher.h", text)
-        self.assertIn("PkgConfig::GIO_UNIX", text)
-        self.assertIn("CANOPY_HAVE_GIO", text)
-        self.assertIn("disabled fallback", text)
+        assert_rows(self, (
+            ("line 51", self.assertIn, lambda: 'find_package(PkgConfig QUIET)', lambda: text),
+            ("line 52", self.assertIn, lambda: 'gio-unix-2.0', lambda: text),
+            ("line 53", self.assertIn, lambda: 'SystemAppLauncher.cpp SystemAppLauncher.h', lambda: text),
+            ("line 54", self.assertIn, lambda: 'PkgConfig::GIO_UNIX', lambda: text),
+            ("line 55", self.assertIn, lambda: 'CANOPY_HAVE_GIO', lambda: text),
+            ("line 56", self.assertIn, lambda: 'disabled fallback', lambda: text),
+        ))
 
     def test_main_exposes_flag_selftests_and_bridge(self):
         cpp = (SOURCE / "main.cpp").read_text(encoding="utf-8")
@@ -80,12 +85,14 @@ class ClassicDesktopIntegrationTests(unittest.TestCase):
 
     def test_launcher_overlay_uses_host_launcher_first(self):
         overlay = (SOURCE / "LauncherOverlay.qml").read_text(encoding="utf-8")
-        self.assertIn("canopySystemLaunchEnabled && canopySystemLauncher.launch(name)", overlay)
-        self.assertIn("applicationSelected(name)", overlay)
         # The no-bridge sentence is one arm of the derived line, not a constant
         # printed after a failed canLaunch() lookup.
-        self.assertIn("return name + \" is not connected in this preview\"", overlay)
-        self.assertIn("selectionMessage = launchRefusalLine(name)", overlay)
+        assert_rows(self, (
+            ("line 83", self.assertIn, lambda: 'canopySystemLaunchEnabled && canopySystemLauncher.launch(name)', lambda: overlay),
+            ("line 84", self.assertIn, lambda: 'applicationSelected(name)', lambda: overlay),
+            ("line 87", self.assertIn, lambda: 'return name + " is not connected in this preview"', lambda: overlay),
+            ("line 88", self.assertIn, lambda: 'selectionMessage = launchRefusalLine(name)', lambda: overlay),
+        ))
 
     def test_frozen_visual_dock_unchanged(self):
         # read_text() uses universal newlines, so this holds on both LF CI and
@@ -100,24 +107,30 @@ class ClassicDesktopIntegrationTests(unittest.TestCase):
         # One frozen dock interaction is adapted in C++ only: no QML,
         # icon, wallpaper, geometry, font or colour is touched.
         cpp = (SOURCE / "main.cpp").read_text(encoding="utf-8")
-        self.assertIn("class FilesDockLaunchBridge final : public QObject", cpp)
-        self.assertIn("SIGNAL(activated(QString))", cpp)
-        self.assertIn("SLOT(activate(QString))", cpp)
-        self.assertIn('if (name != QStringLiteral("Files"))', cpp)
-        self.assertIn("m_launcher.launchOutcome(name)", cpp)
-        self.assertIn('setProperty("selectionMessage"', cpp)
-        self.assertIn('"openLauncher"', cpp)
         # One child exists in the shell, and it is the argv-only status probe
         # (tests/test_c100_probe_consumption.py): the Files dock calls the host
         # launcher in process and still has no argv builder or GIO of its own.
-        self.assertEqual(cpp.count("QProcess probe;"), 1)
+        assert_rows(self, (
+            ("line 103", self.assertIn, lambda: 'class FilesDockLaunchBridge final : public QObject', lambda: cpp),
+            ("line 104", self.assertIn, lambda: 'SIGNAL(activated(QString))', lambda: cpp),
+            ("line 105", self.assertIn, lambda: 'SLOT(activate(QString))', lambda: cpp),
+            ("line 106", self.assertIn, lambda: 'if (name != QStringLiteral("Files"))', lambda: cpp),
+            ("line 107", self.assertIn, lambda: 'm_launcher.launchOutcome(name)', lambda: cpp),
+            ("line 108", self.assertIn, lambda: 'setProperty("selectionMessage"', lambda: cpp),
+            ("line 109", self.assertIn, lambda: '"openLauncher"', lambda: cpp),
+            ("line 113", self.assertEqual, lambda: cpp.count('QProcess probe;'), lambda: 1),
+        ))
         self.assertNotIn("startDetached", cpp,
                          "the one probe child is never detached")
-        self.assertNotIn("build_launch_argv", cpp)
-        self.assertNotIn("gio launch", cpp)
+        assert_rows(self, (
+            ("line 116", self.assertNotIn, lambda: 'build_launch_argv', lambda: cpp),
+            ("line 117", self.assertNotIn, lambda: 'gio launch', lambda: cpp),
+        ))
         overlay = (SOURCE / "LauncherOverlay.qml").read_text(encoding="utf-8")
-        self.assertIn('objectName: "canopyLauncherStatus"', overlay)
-        self.assertIn("launcher.selectionMessage", overlay)
+        assert_rows(self, (
+            ("line 119", self.assertIn, lambda: 'objectName: "canopyLauncherStatus"', lambda: overlay),
+            ("line 120", self.assertIn, lambda: 'launcher.selectionMessage', lambda: overlay),
+        ))
 
 
 if __name__ == "__main__":

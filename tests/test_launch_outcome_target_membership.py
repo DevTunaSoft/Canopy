@@ -38,33 +38,38 @@ CLASSIC = ROOT / "prototype" / "classic"
 CMAKE = CLASSIC / "CMakeLists.txt"
 
 
+from tests.subtest_tables_support import assert_rows
+from tests.launch_obs_assert_support import assert_rows3
 class LaunchOutcomeTargetMembershipTests(unittest.TestCase):
     def test_every_target_that_compiles_a_launch_route_compiles_the_outcome(self):
         routes, missing = launch_route_membership()
         # Fail closed: an empty discovery means the parser stopped seeing the
         # tree, which must not read as "nothing to check".
         self.assertTrue(routes, "no target in %s compiles a launch route" % CMAKE)
-        self.assertEqual(missing, {},
-                         "target(s) link the launcher/terminal code without the "
-                         "sources that code needs")
-        self.assertEqual(sorted(set(EXPECTED_LAUNCH_ROUTE_TARGETS) - set(routes)), [],
-                         "discovery lost a target known to compile a launch route")
+        assert_rows3(self, (
+            ("line 47", self.assertEqual, lambda: missing, lambda: {}, 'target(s) link the launcher/terminal code without the sources that code needs'),
+            ("line 50", self.assertEqual, lambda: sorted(set(EXPECTED_LAUNCH_ROUTE_TARGETS) - set(routes)), lambda: [], 'discovery lost a target known to compile a launch route'),
+        ))
 
     def test_the_safe_uri_target_is_one_of_them(self):
         # This is the target the CI link failure named. Asserted separately so a
         # change that quietly stops compiling SystemAppLauncher.cpp into it
         # (and therefore empties its requirements) cannot pass unnoticed.
         members, commands = classic_target_membership(target="canopy-safe-uri-open-test")
-        self.assertIn("qt_add_executable", commands)
-        self.assertIn("SystemAppLauncher.cpp", members)
-        self.assertIn("SafeUriOpenTest.cpp", members)
-        self.assertEqual(sorted(set(REQUIRED_LAUNCH_OUTCOME_SOURCES) - members), [])
+        assert_rows(self, (
+            ("line 58", self.assertIn, lambda: 'qt_add_executable', lambda: commands),
+            ("line 59", self.assertIn, lambda: 'SystemAppLauncher.cpp', lambda: members),
+            ("line 60", self.assertIn, lambda: 'SafeUriOpenTest.cpp', lambda: members),
+            ("line 61", self.assertEqual, lambda: sorted(set(REQUIRED_LAUNCH_OUTCOME_SOURCES) - members), lambda: []),
+        ))
 
     def test_terminal_backend_target_compiles_the_outcome(self):
         members, commands = classic_target_membership(
             target="canopy-terminal-backend-test")
-        self.assertIn("qt_add_executable", commands)
-        self.assertEqual(sorted(set(REQUIRED_LAUNCH_OUTCOME_SOURCES) - members), [])
+        assert_rows(self, (
+            ("line 66", self.assertIn, lambda: 'qt_add_executable', lambda: commands),
+            ("line 67", self.assertEqual, lambda: sorted(set(REQUIRED_LAUNCH_OUTCOME_SOURCES) - members), lambda: []),
+        ))
 
     def test_every_member_exists_on_disk(self):
         for target in cmake_target_names():

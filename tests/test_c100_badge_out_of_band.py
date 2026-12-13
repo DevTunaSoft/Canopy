@@ -180,19 +180,15 @@ class MissingFileTests(OutOfBandTestCase):
 
         eqs(self, (lambda: self.read_bytes(), lambda: document_bytes(self.writer.calls[0][0])), (lambda: self.service.last_digest, lambda: first.digest))
 
-    def test_a_repair_keeps_the_same_digest(self):
+    def test_a_repair_keeps_the_same_digest_and_counts_as_one_write(self):
         first = self.publish(); os.unlink(self.path)
 
         result = self.publish()
 
-        self.assertEqual(result.digest, first.digest)
-
-    def test_a_repair_counts_as_one_write_and_no_skip(self):
-        self.publish(); os.unlink(self.path)
-
-        result = self.publish()
-
-        eqs(self, (lambda: counts(result), lambda: (1, 1, 0, 0, 0)), (lambda: result.outcome, lambda: "written"), (lambda: result.contended, lambda: 0))
+        with self.subTest(case="test_a_repair_keeps_the_same_digest"):
+            self.assertEqual(result.digest, first.digest)
+        with self.subTest(case="test_a_repair_counts_as_one_write_and_no_skip"):
+            eqs(self, (lambda: counts(result), lambda: (1, 1, 0, 0, 0)), (lambda: result.outcome, lambda: "written"), (lambda: result.contended, lambda: 0))
 
     def test_a_missing_file_is_named_in_the_log_line(self):
         self.publish(); os.unlink(self.path)

@@ -5,6 +5,8 @@
 #include <QFileInfo>
 #include <QProcess>
 
+#include "LaunchObservation.h"
+
 namespace {
 
 // Fixed standard locations, consulted only when PATH is unusable. Never the
@@ -187,32 +189,59 @@ QString TerminalBackend::statusReason() const
     return reason;
 }
 
-bool TerminalBackend::open()
+LaunchOutcome TerminalBackend::open()
 {
     m_lastFailure.clear();
     if (!m_enabled) {
         qWarning() << "CANOPY_TERMINAL_DISABLED";
         m_lastFailure = QStringLiteral(
             "Terminal launching is disabled; restart with --enable-system-apps");
-        return false;
+        return LaunchOutcome::refusal(QStringLiteral("disabled"));
     }
     const Probe found = probeFirst();
     if (found.path.isEmpty()) {
         qWarning() << "CANOPY_TERMINAL_UNAVAILABLE";
         m_lastFailure = statusReason();
-        return false;
+        return LaunchOutcome::refusal(QStringLiteral("unavailable"));
     }
     // Absolute resolved program + empty argv list + no shell. Detached so the
-    // desktop never waits on the terminal.
-    const bool started = QProcess::startDetached(found.path, QStringList());
+    // desktop never waits on the terminal; the pid out-parameter is the only
+    // handle this tree can observe.
+    qint64 pid = 0;
+    const bool started = QProcess::startDetached(found.path, QStringList(),
+                                                 QString(), &pid);
     if (!started) {
         qWarning() << "CANOPY_TERMINAL_LAUNCH_FAILED";
         // The probe *found* a real executable; what failed is the spawn. Say
         // that, never "no terminal program found".
         m_lastFailure = QStringLiteral(
             "%1 is installed but could not be started").arg(found.program);
-        return false;
+        return LaunchOutcome::refusal(QStringLiteral("failed"));
     }
     qInfo() << "CANOPY_TERMINAL_LAUNCH_REQUESTED" << found.program;
-    return true;
+    // Accepted is not started. Watch the child for one short bounded window:
+    // a terminal that exits immediately (no display, a broken wrapper, an
+    // instance that handed the request to a running process and quit) must
+    // not be called `launched`.
+    //
+    // Three outcomes, and they are not interchangeable:
+    //   * no pid at all -- nothing was handed to us, so nothing is observed.
+    //     Accepted, which the dock renders as `requested`: no card, because
+    //     this tree cannot say the terminal failed;
+    //   * a pid that is gone inside the window -- Ended. The process existed
+    //     and then did not, and that is a real observation, so the dock may
+    //     report a launch that did not survive;
+    //   * a pid still alive at the end -- Started, never a window.
+    if (pid <= 0) {
+        qWarning() << "CANOPY_TERMINAL_LAUNCH_UNVERIFIED" << found.program;
+        return LaunchOutcome::acceptedUnverified();
+    }
+    if (!LaunchObservation::observeSurvival(pid)) {
+        qWarning() << "CANOPY_TERMINAL_LAUNCH_UNVERIFIED" << found.program << pid;
+        return LaunchOutcome::observedEnd(pid);
+    }
+    // Still alive after the window. This is the strongest claim available
+    // here and it is NOT a window: see LaunchOutcome::Started.
+    qInfo() << "CANOPY_TERMINAL_LAUNCH_OBSERVED" << found.program << pid;
+    return LaunchOutcome::observedStart(pid);
 }

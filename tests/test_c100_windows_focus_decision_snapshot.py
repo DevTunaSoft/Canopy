@@ -1,7 +1,6 @@
 """Tests for the bounded, immutable host-facing focus-decision snapshot."""
 
 from dataclasses import FrozenInstanceError
-import json
 import unittest
 
 from canopy_features.windows import focus_intents as focus

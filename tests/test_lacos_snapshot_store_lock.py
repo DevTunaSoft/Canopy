@@ -55,23 +55,11 @@ MUTATING = ("create", "restore", "prune", "abort_interrupted",
 
 class SnapshotStoreLockTests(unittest.TestCase):
     def _fixture(self):
-        temporary = tempfile.TemporaryDirectory(prefix="h6-snapshot-lock-")
-        self.addCleanup(temporary.cleanup)
-        root = Path(temporary.name)
-        source = root / "source"
-        store = root / "store"
-        source.mkdir()
-        store.mkdir()
-        (source / "notes.txt").write_bytes(b"owner notes, version 1\n")
-        (source / "settings.cfg").write_bytes(b"[main]\nmode=synthetic\n")
-        plan = build_plan("daily_set", DEPLOYMENT, (
+        temporary = tempfile.TemporaryDirectory(prefix="h6-snapshot-lock-"); self.addCleanup(temporary.cleanup); root = Path(temporary.name); source = root / "source"; store = root / "store"; source.mkdir(); store.mkdir(); (source / "notes.txt").write_bytes(b"owner notes, version 1\n"); (source / "settings.cfg").write_bytes(b"[main]\nmode=synthetic\n"); plan = build_plan("daily_set", DEPLOYMENT, (
             SourceSpec("notes", "notes.txt", "owner_data"),
             SourceSpec("settings", "settings.cfg", "versioned_state"),
-        ))
-        provenance = ProvenanceRecord(
-            "daily_set", DEPLOYMENT, "SYNTHETIC", CAPTURED, "synthetic fixture")
-        executor = SnapshotExecutor(store, source, max_snapshots=4)
-        return root, source, store, plan, provenance, executor
+        )); provenance = ProvenanceRecord(
+            "daily_set", DEPLOYMENT, "SYNTHETIC", CAPTURED, "synthetic fixture"); executor = SnapshotExecutor(store, source, max_snapshots=4); return root, source, store, plan, provenance, executor
 
     @staticmethod
     def _lock_doc(nonce, owner="snapshot-executor"):
@@ -151,12 +139,8 @@ class SnapshotStoreLockTests(unittest.TestCase):
             result = executor.abort_interrupted("snap001")
             return result.status, result.reasons, None
         if operation == "cli_create":
-            plan_path = root / "plan.json"
-            provenance_path = root / "provenance.json"
-            plan_path.write_text(json.dumps(plan.to_document()), encoding="utf-8")
-            provenance_path.write_text(
-                json.dumps(provenance.to_document()), encoding="utf-8")
-            return self._cli(
+            plan_path = root / "plan.json"; provenance_path = root / "provenance.json"; plan_path.write_text(json.dumps(plan.to_document()), encoding="utf-8"); provenance_path.write_text(
+                json.dumps(provenance.to_document()), encoding="utf-8"); return self._cli(
                 store, "create", "--source", str(source), "--snapshot-id",
                 "snap001", "--plan", str(plan_path), "--provenance",
                 str(provenance_path), "--deployment", DEPLOYMENT)
@@ -173,16 +157,8 @@ class SnapshotStoreLockTests(unittest.TestCase):
         for lock_bytes in (b"99999", self._lock_doc(FOREIGN_NONCE)):
             for operation in MUTATING:
                 with self.subTest(operation=operation, lock=lock_bytes):
-                    root, source, store, plan, provenance, executor = self._fixture()
-                    self._prepare(operation, executor, plan, provenance)
-                    (store / LOCK_NAME).write_bytes(lock_bytes)
-                    before = self._store_digest(store)
-
-                    status, reasons, code = self._invoke(
-                        operation, root, source, store, plan, provenance, executor)
-
-                    self.assertEqual(BLOCKED, status, reasons)
-                    self.assertIn(CONCURRENT_OWNER, reasons)
+                    root, source, store, plan, provenance, executor = self._fixture(); self._prepare(operation, executor, plan, provenance); (store / LOCK_NAME).write_bytes(lock_bytes); before = self._store_digest(store); status, reasons, code = self._invoke(
+                        operation, root, source, store, plan, provenance, executor); self.assertEqual(BLOCKED, status, reasons); self.assertIn(CONCURRENT_OWNER, reasons)
                     if code is not None:
                         self.assertEqual(1, code)
                     self.assertEqual(before, self._store_digest(store))
@@ -259,15 +235,7 @@ class SnapshotStoreLockTests(unittest.TestCase):
 
     # -- (3) read-only entry points do not take the lock --------------------
     def test_read_only_entry_points_work_while_the_lock_is_held(self):
-        root, source, store, plan, provenance, executor = self._fixture()
-        self._publish(executor, plan, provenance, "snap001")
-        lock_bytes = self._lock_doc(FOREIGN_NONCE)
-        (store / LOCK_NAME).write_bytes(lock_bytes)
-
-        self.assertEqual(("snap001",), executor.list())
-        self.assertTrue(executor.verify("snap001").verified)
-        self.assertEqual((), executor.in_progress())
-        self.assertEqual(lock_bytes, (store / LOCK_NAME).read_bytes())
+        root, source, store, plan, provenance, executor = self._fixture(); self._publish(executor, plan, provenance, "snap001"); lock_bytes = self._lock_doc(FOREIGN_NONCE); (store / LOCK_NAME).write_bytes(lock_bytes); self.assertEqual(("snap001",), executor.list()); self.assertTrue(executor.verify("snap001").verified); self.assertEqual((), executor.in_progress()); self.assertEqual(lock_bytes, (store / LOCK_NAME).read_bytes())
 
     # -- (4) a stale lock is cleared only by its exact owner nonce ----------
     def test_stale_lock_is_cleared_only_by_its_exact_owner_nonce(self):
@@ -294,17 +262,7 @@ class SnapshotStoreLockTests(unittest.TestCase):
                 self.assertIn(STALE_NONCE, refused.reasons)
                 self.assertEqual(other, lock.read_bytes())
 
-        lock.write_bytes(lock_bytes)
-        blocked = executor.create("snap001", plan, provenance, DEPLOYMENT)
-        self.assertEqual(BLOCKED, blocked.status, blocked)
-        self.assertIn(CONCURRENT_OWNER, blocked.reasons)
-
-        cleared = executor.recover_lock(OWNER_NONCE)
-        self.assertEqual(OK, cleared.status, cleared)
-        self.assertEqual((), cleared.reasons)
-        self.assertFalse(lock.exists())
-        self.assertEqual(OK, executor.recover_lock(OWNER_NONCE).status)
-        self.assertEqual(OK, executor.create("snap001", plan, provenance,
+        lock.write_bytes(lock_bytes); blocked = executor.create("snap001", plan, provenance, DEPLOYMENT); self.assertEqual(BLOCKED, blocked.status, blocked); self.assertIn(CONCURRENT_OWNER, blocked.reasons); cleared = executor.recover_lock(OWNER_NONCE); self.assertEqual(OK, cleared.status, cleared); self.assertEqual((), cleared.reasons); self.assertFalse(lock.exists()); self.assertEqual(OK, executor.recover_lock(OWNER_NONCE).status); self.assertEqual(OK, executor.create("snap001", plan, provenance,
                                              DEPLOYMENT).status)
 
     # -- (4b) release never deletes a lock another owner has taken over ----
@@ -327,21 +285,9 @@ class SnapshotStoreLockTests(unittest.TestCase):
 
     # -- (4c) the CLI recovery path requires the exact nonce ----------------
     def test_cli_recover_lock_requires_the_exact_owner_nonce(self):
-        root, source, store, plan, provenance, executor = self._fixture()
-        lock = store / LOCK_NAME
-        lock.write_bytes(self._lock_doc(OWNER_NONCE))
-
-        status, reasons, code = self._cli(
-            store, "recover-lock", "--owner-nonce", "nonce-" + "0" * 32)
-        self.assertEqual((BLOCKED, 1), (status, code))
-        self.assertIn(STALE_NONCE, reasons)
-        self.assertTrue(lock.exists())
-
-        status, reasons, code = self._cli(
-            store, "recover-lock", "--owner-nonce", OWNER_NONCE)
-        self.assertEqual((OK, 0), (status, code))
-        self.assertEqual((), reasons)
-        self.assertFalse(lock.exists())
+        root, source, store, plan, provenance, executor = self._fixture(); lock = store / LOCK_NAME; lock.write_bytes(self._lock_doc(OWNER_NONCE)); status, reasons, code = self._cli(
+            store, "recover-lock", "--owner-nonce", "nonce-" + "0" * 32); self.assertEqual((BLOCKED, 1), (status, code)); self.assertIn(STALE_NONCE, reasons); self.assertTrue(lock.exists()); status, reasons, code = self._cli(
+            store, "recover-lock", "--owner-nonce", OWNER_NONCE); self.assertEqual((OK, 0), (status, code)); self.assertEqual((), reasons); self.assertFalse(lock.exists())
 
 
 if __name__ == "__main__":

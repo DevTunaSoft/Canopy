@@ -2,11 +2,20 @@
 // pinned integration tip against the fake GIO shim (or with GIO compiled out).
 // It prints one CASE_PASS/CASE_FAIL line per assertion and exits non-zero on
 // any failure. Visual assets, QML and production sources are never written.
+//
+// The shim is file-backed: each case writes the `.desktop` entry it describes
+// into a throwaway XDG data home, so the launcher reads a real file's
+// `[Desktop Entry]` group and GIO's own NULL-for-Hidden=true is modelled. A
+// case cannot pass by agreeing with a CSV that never had a Hidden key. The
+// capability cases write their registry entries as files too, and script the
+// registry with fake_gio_configure_type(), so the launcher's observeCapability
+// re-probe (g_desktop_app_info_new on the offered id) resolves against a file.
 #include "SystemAppLauncher.h"
 #include <fake_gio_test_api.h>
 
 #include <QCoreApplication>
 #include <QDebug>
+#include <QDir>
 #include <QFile>
 #include <QStringList>
 #include <QTextStream>
@@ -16,6 +25,7 @@
 namespace {
 
 QStringList capturedMessages;
+QString dataHome;
 
 void captureMessages(QtMsgType type, const QMessageLogContext &context,
                      const QString &message) {
@@ -71,9 +81,31 @@ struct Target {
     const char *firstId;
 };
 
+// One throwaway XDG data home per case, so a file written by one case cannot
+// answer for another.
+void resetDesktopEntries() {
+    QDir(dataHome).removeRecursively();
+    QDir().mkpath(dataHome + QStringLiteral("/applications"));
+}
+
+QString desktopEntry(const char *name, const char *extraKeys) {
+    return QStringLiteral("[Desktop Entry]\nType=Application\nName=%1\n"
+                          "Exec=%2\n%3")
+        .arg(QString::fromLatin1(name), QString::fromLatin1(name),
+             QString::fromLatin1(extraKeys ? extraKeys : ""));
+}
+
+void writeDesktopEntry(const char *id, const QString &body) {
+    QFile file(dataHome + QStringLiteral("/applications/")
+               + QString::fromLatin1(id));
+    if (file.open(QIODevice::WriteOnly | QIODevice::Truncate))
+        file.write(body.toUtf8());
+}
+
 bool positiveMapping(const Target &target, const QString &logPath) {
-    fake_gio_reset_log();
-    fake_gio_configure(target.firstId, "", qPrintable(logPath));
+    resetDesktopEntries();
+    writeDesktopEntry(target.firstId, desktopEntry(target.label, ""));
+    fake_gio_configure(qPrintable(dataHome), "", qPrintable(logPath));
     capturedMessages.clear();
 
     SystemAppLauncher launcher(true);
@@ -103,15 +135,18 @@ bool positiveMapping(const Target &target, const QString &logPath) {
 }
 
 bool fallbackOrder(const QString &logPath) {
-    const char *first = "firefox.desktop";
     const char *second = "org.mozilla.firefox.desktop";
-    fake_gio_reset_log();
-    fake_gio_configure(second, "", qPrintable(logPath));
+    resetDesktopEntries();
+    writeDesktopEntry(second, desktopEntry("Firefox", ""));
+    fake_gio_configure(qPrintable(dataHome), "", qPrintable(logPath));
     capturedMessages.clear();
 
     SystemAppLauncher launcher(true);
     const bool canLaunch = launcher.canLaunch(QStringLiteral("Browser"));
     const bool launched = launcher.launch(QStringLiteral("Browser"));
+    // Each phase probes in table order: firefox.desktop has no file, so GIO
+    // answers NULL and the file probe states nothing (absent); the mozilla id
+    // resolves and is asked should_show. launch() repeats the same sheet.
     const QStringList expected = {
         QStringLiteral("new firefox.desktop"),
         QStringLiteral("new org.mozilla.firefox.desktop"),
@@ -131,8 +166,9 @@ bool fallbackOrder(const QString &logPath) {
 }
 
 bool disabledRefusal(const QString &logPath) {
-    fake_gio_reset_log();
-    fake_gio_configure("firefox.desktop", "", qPrintable(logPath));
+    resetDesktopEntries();
+    writeDesktopEntry("firefox.desktop", desktopEntry("Firefox", ""));
+    fake_gio_configure(qPrintable(dataHome), "", qPrintable(logPath));
     capturedMessages.clear();
 
     SystemAppLauncher launcher(false);
@@ -146,9 +182,11 @@ bool disabledRefusal(const QString &logPath) {
 }
 
 bool unknownActionRefusal(const QString &logPath) {
-    fake_gio_reset_log();
-    fake_gio_configure("firefox.desktop,gnome-terminal.desktop,nemo.desktop",
-                       "", qPrintable(logPath));
+    resetDesktopEntries();
+    writeDesktopEntry("firefox.desktop", desktopEntry("Firefox", ""));
+    writeDesktopEntry("gnome-terminal.desktop", desktopEntry("Terminal", ""));
+    writeDesktopEntry("nemo.desktop", desktopEntry("Files", ""));
+    fake_gio_configure(qPrintable(dataHome), "", qPrintable(logPath));
     capturedMessages.clear();
 
     SystemAppLauncher launcher(true);
@@ -167,16 +205,21 @@ bool unknownActionRefusal(const QString &logPath) {
 }
 
 bool unavailableRefusal(const QString &logPath) {
-    fake_gio_reset_log();
-    fake_gio_configure("", "", qPrintable(logPath));
+    resetDesktopEntries();
+    fake_gio_configure(qPrintable(dataHome), "", qPrintable(logPath));
     capturedMessages.clear();
 
     SystemAppLauncher launcher(true);
     const bool canLaunch = launcher.canLaunch(QStringLiteral("Terminal"));
+    // The detail counts the launch attempt's probes: one GIO `new` per
+    // approved id (six Terminal ids), each answered NULL because no file
+    // exists. canLaunch() probed the same six ids and stated nothing; the
+    // log is truncated here so the count below is the launch phase alone.
+    fake_gio_reset_log();
     const bool launched = launcher.launch(QStringLiteral("Terminal"));
     const QStringList actual = readLog(logPath);
     const bool passed = !canLaunch && !launched
-        && countPrefix(actual, QStringLiteral("new ")) == 12
+        && countPrefix(actual, QStringLiteral("new ")) == 6
         && countPrefix(actual, QStringLiteral("should_show ")) == 0
         && countPrefix(actual, QStringLiteral("launch ")) == 0
         && hasMessage(QStringLiteral("CANOPY_APP_LAUNCH_UNAVAILABLE: \"Terminal\""));
@@ -187,9 +230,40 @@ bool unavailableRefusal(const QString &logPath) {
     return passed;
 }
 
+// The case this fixture was missing: a `.desktop` file that exists with
+// `Hidden=true`. GLib's g_desktop_app_info_new() returns NULL for it (real GIO
+// unrefs the object), so a launcher that reads only that NULL cannot tell it
+// from a machine with no entry at all and says "not installed". The file is the
+// evidence, and the answer must be the hidden token on every surface.
+bool hiddenEntryRefusal(const QString &logPath) {
+    resetDesktopEntries();
+    writeDesktopEntry("pix.desktop", desktopEntry("Photos", "Hidden=true\n"));
+    fake_gio_configure(qPrintable(dataHome), "", qPrintable(logPath));
+    capturedMessages.clear();
+
+    SystemAppLauncher launcher(true);
+    const bool canLaunch = launcher.canLaunch(QStringLiteral("Photos"));
+    const QString refusal = launcher.refusal(QStringLiteral("Photos"));
+    const bool launched = launcher.launch(QStringLiteral("Photos"));
+    const QStringList actual = readLog(logPath);
+    const bool passed = !canLaunch
+        && refusal == QStringLiteral("hidden")
+        && !launched
+        // A hidden entry is never asked "should the session show you": its
+        // presence is decided from the file, and GIO would only say NULL.
+        && countPrefix(actual, QStringLiteral("should_show ")) == 0
+        && countPrefix(actual, QStringLiteral("launch ")) == 0
+        && hasMessage(QStringLiteral("CANOPY_APP_LAUNCH_UNAVAILABLE: \"Photos\""));
+    report(QStringLiteral("refusal:hidden-entry"), passed,
+           QStringLiteral("can=%1 refusal=%2 launch=%3")
+               .arg(canLaunch).arg(refusal).arg(launched));
+    return passed;
+}
+
 bool launchFailureNoFallback(const QString &logPath) {
-    fake_gio_reset_log();
-    fake_gio_configure("gnome-terminal.desktop", "gnome-terminal.desktop",
+    resetDesktopEntries();
+    writeDesktopEntry("gnome-terminal.desktop", desktopEntry("Terminal", ""));
+    fake_gio_configure(qPrintable(dataHome), "gnome-terminal.desktop",
                        qPrintable(logPath));
     capturedMessages.clear();
 
@@ -213,9 +287,12 @@ bool launchFailureNoFallback(const QString &logPath) {
 // next to a KDE calendar, the dock starts the GNOME one and never asks the
 // registry what else could open a calendar.
 bool capabilityOrder(const QString &logPath) {
-    fake_gio_reset_log();
-    fake_gio_configure("org.gnome.Calendar.desktop,org.kde.korganizer.desktop",
-                       "", qPrintable(logPath));
+    resetDesktopEntries();
+    writeDesktopEntry("org.gnome.Calendar.desktop",
+                      desktopEntry("Calendar", "Categories=Office;Calendar;\n"));
+    writeDesktopEntry("org.kde.korganizer.desktop",
+                      desktopEntry("KOrganizer", "Categories=Office;Calendar;\n"));
+    fake_gio_configure(qPrintable(dataHome), "", qPrintable(logPath));
     fake_gio_configure_type(
         "text/calendar", "*org.kde.korganizer.desktop|Office;Calendar;|korganizer");
     capturedMessages.clear();
@@ -241,8 +318,10 @@ bool capabilityOrder(const QString &logPath) {
 // attributable to the Calendar tile, or the tile would launch an app it could
 // never raise.
 bool capabilityFallback(const QString &logPath) {
-    fake_gio_reset_log();
-    fake_gio_configure("org.kde.korganizer.desktop", "", qPrintable(logPath));
+    resetDesktopEntries();
+    writeDesktopEntry("org.kde.korganizer.desktop",
+                      desktopEntry("KOrganizer", "Categories=Office;Calendar;\n"));
+    fake_gio_configure(qPrintable(dataHome), "", qPrintable(logPath));
     fake_gio_configure_type(
         "text/calendar", "*org.kde.korganizer.desktop|Office;Calendar;|korganizer");
     capturedMessages.clear();
@@ -273,8 +352,10 @@ bool capabilityFallback(const QString &logPath) {
 // default handler for text/calendar (it writes .ics files) and is not a
 // calendar. The tile must refuse rather than open the mail client.
 bool capabilityRejectsMailClient(const QString &logPath) {
-    fake_gio_reset_log();
-    fake_gio_configure("thunderbird.desktop", "", qPrintable(logPath));
+    resetDesktopEntries();
+    writeDesktopEntry("thunderbird.desktop",
+                      desktopEntry("Thunderbird", "Categories=Network;Email;\n"));
+    fake_gio_configure(qPrintable(dataHome), "", qPrintable(logPath));
     fake_gio_configure_type(
         "text/calendar", "*thunderbird.desktop|Network;Email;|thunderbird");
     capturedMessages.clear();
@@ -317,8 +398,8 @@ bool gioLessFallback() {
 }  // namespace
 
 #ifndef NO_GIO_BUILD
-// The eleven cases the fixture has always carried: six dock mappings, the
-// Browser fallback order and the four GIO refusals. launchFailureNoFallback()
+// The twelve core cases: six dock mappings, the Browser fallback order
+// and the five GIO refusals (including the present-but-hidden entry). launchFailureNoFallback()
 // runs last on purpose -- every case truncates the shared fake-GIO call log, so
 // the bytes left behind are the ones the evidence gate reads back verbatim.
 bool runCoreCases(const QString &logPath, int &cases) {
@@ -343,6 +424,8 @@ bool runCoreCases(const QString &logPath, int &cases) {
     ++cases;
     allPassed = unavailableRefusal(logPath) && allPassed;
     ++cases;
+    allPassed = hiddenEntryRefusal(logPath) && allPassed;
+    ++cases;
     allPassed = launchFailureNoFallback(logPath) && allPassed;
     ++cases;
     return allPassed;
@@ -353,15 +436,19 @@ bool runCoreCases(const QString &logPath, int &cases) {
 // merely registers the type does not; a session that has not opted in keeps
 // the approved composition even though nothing can start.
 bool capabilityTileOffered(const QString &logPath) {
-    fake_gio_reset_log();
-    fake_gio_configure("org.kde.korganizer.desktop", "", qPrintable(logPath));
+    resetDesktopEntries();
+    writeDesktopEntry("org.kde.korganizer.desktop",
+                      desktopEntry("KOrganizer", "Categories=Office;Calendar;\n"));
+    fake_gio_configure(qPrintable(dataHome), "", qPrintable(logPath));
     fake_gio_configure_type(
         "text/calendar", "*org.kde.korganizer.desktop|Office;Calendar;|korganizer");
     const bool offeredWithCalendar =
         SystemAppLauncher(true).tileOffered(QStringLiteral("Calendar"));
 
-    fake_gio_reset_log();
-    fake_gio_configure("thunderbird.desktop", "", qPrintable(logPath));
+    resetDesktopEntries();
+    writeDesktopEntry("thunderbird.desktop",
+                      desktopEntry("Thunderbird", "Categories=Network;Email;\n"));
+    fake_gio_configure(qPrintable(dataHome), "", qPrintable(logPath));
     fake_gio_configure_type(
         "text/calendar", "*thunderbird.desktop|Network;Email;|thunderbird");
     const bool offeredWithMailOnly =
@@ -405,6 +492,10 @@ int main(int argc, char **argv) {
         return 2;
     }
     const QString logPath = QString::fromLocal8Bit(argv[1]);
+    dataHome = logPath + QStringLiteral(".xdg-data");
+    // OnlyShowIn/NotShowIn are matched against this session's desktop names.
+    // Pinned so the fixture cannot depend on whatever the host runs.
+    qputenv("XDG_CURRENT_DESKTOP", QByteArrayLiteral("KDE"));
     bool allPassed = true;
     int cases = 0;
 

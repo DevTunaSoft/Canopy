@@ -17,6 +17,7 @@ import unittest
 from unittest.mock import patch
 
 from canopy_features.quick_controls import host_status_provider as provider
+from tests.subtest_tables_support import assert_rows, assert_one_rows
 
 UNKNOWN_TYPE = "Unknown session type"
 
@@ -99,28 +100,34 @@ class SessionDomainProbeTests(unittest.TestCase):
                 self.setUp()
                 reading = self.reading(case_env, lock_signal=self.lock(lock_content) if lock_content is not None else None)
                 if case_name == 'test_x11_local_seat0_sentence':
-                    self.assertTrue(reading.available)
-                    self.assertEqual(reading.value.session_type, "x11")
-                    self.assertEqual(reading.value.seat, "seat0")
-                    self.assertIs(reading.value.remote, False)
-                    self.assertIs(reading.value.locked, False)
-                    self.assertEqual(reading.notes, ())
-                    self.assertEqual(
-                        provider.describe_session(reading),
-                        "X11 on seat0, local, unlocked")
+                    assert_one_rows(self, (
+                        ('assertTrue#1', self.assertTrue, lambda: reading.available),
+                    ))
+                    assert_rows(self, (
+                        ('assertEqual#1', self.assertEqual, lambda: reading.value.session_type, lambda: 'x11'),
+                        ('assertEqual#2', self.assertEqual, lambda: reading.value.seat, lambda: 'seat0'),
+                        ('assertIs#3', self.assertIs, lambda: reading.value.remote, lambda: False),
+                        ('assertIs#4', self.assertIs, lambda: reading.value.locked, lambda: False),
+                        ('assertEqual#5', self.assertEqual, lambda: reading.notes, lambda: ()),
+                        ('assertEqual#6', self.assertEqual, lambda: provider.describe_session(reading), lambda: 'X11 on seat0, local, unlocked'),
+                    ))
                 elif case_name == 'test_wayland_local_seat0_sentence':
-                    self.assertEqual(reading.value.session_type, "wayland")
-                    self.assertIs(reading.value.remote, False)
-                    self.assertEqual(
-                        provider.describe_session(reading),
-                        "Wayland on seat0, local, locked")
+                    assert_rows(self, (
+                        ('assertEqual#1', self.assertEqual, lambda: reading.value.session_type, lambda: 'wayland'),
+                        ('assertIs#2', self.assertIs, lambda: reading.value.remote, lambda: False),
+                        ('assertEqual#3', self.assertEqual, lambda: provider.describe_session(reading), lambda: 'Wayland on seat0, local, locked'),
+                    ))
                 elif case_name == 'test_tty_without_display_is_scope_unknown':
-                    self.assertEqual(reading.value.session_type, "tty")
-                    self.assertIsNone(reading.value.remote)
-                    self.assertIn("scope-unset", reading.notes)
-                    self.assertEqual(
-                        provider.describe_session(reading),
-                        "Text console on seat1, remote state unknown, lock state unknown")
+                    assert_rows(self, (
+                        ('assertEqual#1', self.assertEqual, lambda: reading.value.session_type, lambda: 'tty'),
+                    ))
+                    assert_one_rows(self, (
+                        ('assertIsNone#1', self.assertIsNone, lambda: reading.value.remote),
+                    ))
+                    assert_rows(self, (
+                        ('assertIn#1', self.assertIn, lambda: 'scope-unset', lambda: reading.notes),
+                        ('assertEqual#2', self.assertEqual, lambda: provider.describe_session(reading), lambda: 'Text console on seat1, remote state unknown, lock state unknown'),
+                    ))
                 elif case_name == 'test_unspecified_type_sentence':
                     self.assertEqual(
                         provider.describe_session(reading),
@@ -149,22 +156,28 @@ class SessionDomainProbeTests(unittest.TestCase):
                 self.setUp()
                 reading = self.reading(case_env, lock_signal=self.lock(lock_content) if lock_content is not None else None)
                 if case_name == 'test_remote_over_ssh_sentence':
-                    self.assertIs(reading.value.remote, True)
-                    self.assertEqual(
-                        provider.describe_session(reading),
-                        "X11 on seat0, remote over SSH, locked")
+                    assert_rows(self, (
+                        ('assertIs#1', self.assertIs, lambda: reading.value.remote, lambda: True),
+                        ('assertEqual#2', self.assertEqual, lambda: provider.describe_session(reading), lambda: 'X11 on seat0, remote over SSH, locked'),
+                    ))
                 elif case_name == 'test_remote_over_ssh_with_wayland_display':
                     self.assertIs(reading.value.remote, True)
                 elif case_name == 'test_ssh_without_any_display_is_remote_not_unknown':
-                    self.assertIs(reading.value.remote, True)
-                    self.assertNotIn("scope-unset", reading.notes)
+                    assert_rows(self, (
+                        ('assertIs#1', self.assertIs, lambda: reading.value.remote, lambda: True),
+                        ('assertNotIn#2', self.assertNotIn, lambda: 'scope-unset', lambda: reading.notes),
+                    ))
                 elif case_name == 'test_display_without_ssh_is_local':
                     self.assertIs(reading.value.remote, False)
                 elif case_name == 'test_wayland_display_without_ssh_is_local':
                     self.assertIs(reading.value.remote, False)
                 elif case_name == 'test_no_display_variables_has_a_named_scope_gap':
-                    self.assertIsNone(reading.value.remote)
-                    self.assertIn("scope-unset", reading.notes)
+                    assert_one_rows(self, (
+                        ('assertIsNone#1', self.assertIsNone, lambda: reading.value.remote),
+                    ))
+                    assert_rows(self, (
+                        ('assertIn#1', self.assertIn, lambda: 'scope-unset', lambda: reading.notes),
+                    ))
                 elif case_name == 'test_ssh_wins_over_a_forwarded_display':
                     self.assertIs(reading.value.remote, True)
                 else:
@@ -188,62 +201,78 @@ class SessionDomainProbeTests(unittest.TestCase):
                 self.setUp()
                 reading = self.reading(case_env, lock_signal=self.lock(lock_content) if lock_content is not None else None)
                 if case_name == 'test_no_session_variable_is_a_named_reason_and_sentence':
-                    self.assertFalse(reading.available)
-                    self.assertEqual(reading.reason, "session-unset")
-                    self.assertIsNone(reading.value)
-                    self.assertEqual(
-                        provider.describe_session(reading),
-                        "Session unavailable — no session variable")
+                    assert_one_rows(self, (
+                        ('assertFalse#1', self.assertFalse, lambda: reading.available),
+                    ))
+                    assert_rows(self, (
+                        ('assertEqual#1', self.assertEqual, lambda: reading.reason, lambda: 'session-unset'),
+                    ))
+                    assert_one_rows(self, (
+                        ('assertIsNone#1', self.assertIsNone, lambda: reading.value),
+                    ))
+                    assert_rows(self, (
+                        ('assertEqual#1', self.assertEqual, lambda: provider.describe_session(reading), lambda: 'Session unavailable — no session variable'),
+                    ))
                 elif case_name == 'test_oversized_session_type_is_value_too_long':
-                    self.assertFalse(reading.available)
-                    self.assertEqual(reading.reason, "value-too-long")
-                    self.assertEqual(
-                        provider.describe_session(reading),
-                        "Session unavailable — a session value is longer than 64 bytes")
+                    assert_one_rows(self, (
+                        ('assertFalse#1', self.assertFalse, lambda: reading.available),
+                    ))
+                    assert_rows(self, (
+                        ('assertEqual#1', self.assertEqual, lambda: reading.reason, lambda: 'value-too-long'),
+                        ('assertEqual#2', self.assertEqual, lambda: provider.describe_session(reading), lambda: 'Session unavailable — a session value is longer than 64 bytes'),
+                    ))
                 elif case_name == 'test_control_characters_in_type_are_named_on_an_available_row':
-                    self.assertTrue(reading.available)
-                    # Trunk never reports an empty type: an unrecognised value is the
-                    # explicit ``unspecified`` token so a consumer cannot fall back to tty.
-                    self.assertEqual(reading.value.session_type, "unspecified")
-                    self.assertIn("control-characters", reading.notes)
-                    self.assertEqual(
-                        provider.describe_session(reading),
-                        "%s on an unknown seat, remote state unknown, lock state unknown"
-                        % UNKNOWN_TYPE)
+                    assert_one_rows(self, (
+                        ('assertTrue#1', self.assertTrue, lambda: reading.available),
+                    ))
+                    assert_rows(self, (
+                        ('assertEqual#1', self.assertEqual, lambda: reading.value.session_type, lambda: 'unspecified'),
+                        ('assertIn#2', self.assertIn, lambda: 'control-characters', lambda: reading.notes),
+                        ('assertEqual#3', self.assertEqual, lambda: provider.describe_session(reading), lambda: '%s on an unknown seat, remote state unknown, lock state unknown' % UNKNOWN_TYPE),
+                    ))
                 elif case_name == 'test_control_characters_alone_are_a_named_unavailable_reason':
-                    self.assertFalse(reading.available)
-                    self.assertEqual(reading.reason, "control-characters")
-                    self.assertEqual(
-                        provider.describe_session(reading),
-                        "Session unavailable — a session value contains control characters")
+                    assert_one_rows(self, (
+                        ('assertFalse#1', self.assertFalse, lambda: reading.available),
+                    ))
+                    assert_rows(self, (
+                        ('assertEqual#1', self.assertEqual, lambda: reading.reason, lambda: 'control-characters'),
+                        ('assertEqual#2', self.assertEqual, lambda: provider.describe_session(reading), lambda: 'Session unavailable — a session value contains control characters'),
+                    ))
                 elif case_name == 'test_non_ascii_type_is_named_and_never_echoed':
-                    self.assertTrue(reading.available)
-                    # Trunk never reports an empty type: an unrecognised value is the
-                    # explicit ``unspecified`` token so a consumer cannot fall back to tty.
-                    self.assertEqual(reading.value.session_type, "unspecified")
-                    self.assertIn("non-ascii", reading.notes)
-                    self.assertNotIn("w\u00e4yland",
-                                     provider.describe_session(reading))
+                    assert_one_rows(self, (
+                        ('assertTrue#1', self.assertTrue, lambda: reading.available),
+                    ))
+                    assert_rows(self, (
+                        ('assertEqual#1', self.assertEqual, lambda: reading.value.session_type, lambda: 'unspecified'),
+                        ('assertIn#2', self.assertIn, lambda: 'non-ascii', lambda: reading.notes),
+                        ('assertNotIn#3', self.assertNotIn, lambda: 'wäyland', lambda: provider.describe_session(reading)),
+                    ))
                 elif case_name == 'test_non_ascii_alone_is_a_named_unavailable_reason':
-                    self.assertFalse(reading.available)
-                    self.assertEqual(reading.reason, "non-ascii")
-                    self.assertEqual(
-                        provider.describe_session(reading),
-                        "Session unavailable — a session value is not ASCII")
+                    assert_one_rows(self, (
+                        ('assertFalse#1', self.assertFalse, lambda: reading.available),
+                    ))
+                    assert_rows(self, (
+                        ('assertEqual#1', self.assertEqual, lambda: reading.reason, lambda: 'non-ascii'),
+                        ('assertEqual#2', self.assertEqual, lambda: provider.describe_session(reading), lambda: 'Session unavailable — a session value is not ASCII'),
+                    ))
                 elif case_name == 'test_malformed_type_token_is_named_not_coerced':
-                    self.assertTrue(reading.available)
-                    # Trunk never reports an empty type: an unrecognised value is the
-                    # explicit ``unspecified`` token so a consumer cannot fall back to tty.
-                    self.assertEqual(reading.value.session_type, "unspecified")
-                    self.assertIn("malformed-content", reading.notes)
+                    assert_one_rows(self, (
+                        ('assertTrue#1', self.assertTrue, lambda: reading.available),
+                    ))
+                    assert_rows(self, (
+                        ('assertEqual#1', self.assertEqual, lambda: reading.value.session_type, lambda: 'unspecified'),
+                        ('assertIn#2', self.assertIn, lambda: 'malformed-content', lambda: reading.notes),
+                    ))
                 elif case_name == 'test_empty_variable_counts_as_absent':
-                    self.assertTrue(reading.available)
-                    # Trunk never reports an empty type: an unrecognised value is the
-                    # explicit ``unspecified`` token so a consumer cannot fall back to tty.
-                    self.assertEqual(reading.value.session_type, "unspecified")
-                    self.assertEqual(reading.value.seat, "")
-                    self.assertIn("session-unset", reading.notes)
-                    self.assertIn("seat-unset", reading.notes)
+                    assert_one_rows(self, (
+                        ('assertTrue#1', self.assertTrue, lambda: reading.available),
+                    ))
+                    assert_rows(self, (
+                        ('assertEqual#1', self.assertEqual, lambda: reading.value.session_type, lambda: 'unspecified'),
+                        ('assertEqual#2', self.assertEqual, lambda: reading.value.seat, lambda: ''),
+                        ('assertIn#3', self.assertIn, lambda: 'session-unset', lambda: reading.notes),
+                        ('assertIn#4', self.assertIn, lambda: 'seat-unset', lambda: reading.notes),
+                    ))
                 else:
                     self.fail('unknown case %r' % (case_name,))
 
@@ -262,27 +291,37 @@ class SessionDomainProbeTests(unittest.TestCase):
                 self.setUp()
                 reading = self.reading(case_env, lock_signal=self.lock(lock_content) if lock_content is not None else None)
                 if case_name == 'test_missing_seat_has_a_named_seat_gap':
-                    self.assertIn("seat-unset", reading.notes)
-                    self.assertEqual(reading.value.detail, "unknown, local, unknown")
+                    assert_rows(self, (
+                        ('assertIn#1', self.assertIn, lambda: 'seat-unset', lambda: reading.notes),
+                        ('assertEqual#2', self.assertEqual, lambda: reading.value.detail, lambda: 'unknown, local, unknown'),
+                    ))
                 elif case_name == 'test_oversized_seat_is_dropped_with_a_named_reason':
-                    self.assertTrue(reading.available)
-                    self.assertEqual(reading.value.seat, "")
-                    self.assertIn("value-too-long", reading.notes)
-                    self.assertEqual(
-                        provider.describe_session(reading),
-                        "Wayland on an unknown seat, local, lock state unknown")
+                    assert_one_rows(self, (
+                        ('assertTrue#1', self.assertTrue, lambda: reading.available),
+                    ))
+                    assert_rows(self, (
+                        ('assertEqual#1', self.assertEqual, lambda: reading.value.seat, lambda: ''),
+                        ('assertIn#2', self.assertIn, lambda: 'value-too-long', lambda: reading.notes),
+                        ('assertEqual#3', self.assertEqual, lambda: provider.describe_session(reading), lambda: 'Wayland on an unknown seat, local, lock state unknown'),
+                    ))
                 elif case_name == 'test_control_characters_in_seat_are_named':
-                    self.assertEqual(reading.value.seat, "")
-                    self.assertIn("control-characters", reading.notes)
+                    assert_rows(self, (
+                        ('assertEqual#1', self.assertEqual, lambda: reading.value.seat, lambda: ''),
+                        ('assertIn#2', self.assertIn, lambda: 'control-characters', lambda: reading.notes),
+                    ))
                 elif case_name == 'test_seat_at_the_exact_bound_is_accepted':
                     seat = "a" * 64
-                    self.assertEqual(reading.value.seat, seat)
-                    self.assertLessEqual(
-                        len(reading.value.detail.encode("ascii")),
-                        provider.MAX_SESSION_VALUE_BYTES)
+                    assert_rows(self, (
+                        ('assertEqual#1', self.assertEqual, lambda: reading.value.seat, lambda: seat),
+                        ('assertLessEqual#2', self.assertLessEqual, lambda: len(reading.value.detail.encode('ascii')), lambda: provider.MAX_SESSION_VALUE_BYTES),
+                    ))
                 elif case_name == 'test_seat_only_still_answers_with_a_local_scope':
-                    self.assertTrue(reading.available)
-                    self.assertIn("session-unset", reading.notes)
+                    assert_one_rows(self, (
+                        ('assertTrue#1', self.assertTrue, lambda: reading.available),
+                    ))
+                    assert_rows(self, (
+                        ('assertIn#1', self.assertIn, lambda: 'session-unset', lambda: reading.notes),
+                    ))
                 else:
                     self.fail('unknown case %r' % (case_name,))
 
@@ -317,8 +356,10 @@ class SessionDomainProbeTests(unittest.TestCase):
                 else:
                     reading = self.reading(case_env, lock_signal=lock_signal)
                 if case_name == 'test_declared_locked_signal':
-                    self.assertIs(reading.value.locked, True)
-                    self.assertEqual(reading.notes, ())
+                    assert_rows(self, (
+                        ('assertIs#1', self.assertIs, lambda: reading.value.locked, lambda: True),
+                        ('assertEqual#2', self.assertEqual, lambda: reading.notes, lambda: ()),
+                    ))
                 elif case_name == 'test_declared_unlocked_signal':
                     self.assertIs(reading.value.locked, False)
                 else:
@@ -343,8 +384,12 @@ class SessionDomainProbeTests(unittest.TestCase):
             {"XDG_SESSION_TYPE": "wayland", "XDG_SEAT": "seat0",
              "DISPLAY": ":0"},
             lock_signal=str(directory))
-        self.assertIn("not-regular-file", reading.notes)
-        self.assertIsNone(reading.value.locked)
+        assert_rows(self, (
+            ('assertIn#1', self.assertIn, lambda: 'not-regular-file', lambda: reading.notes),
+        ))
+        assert_one_rows(self, (
+            ('assertIsNone#1', self.assertIsNone, lambda: reading.value.locked),
+        ))
 
     # -- bounds and isolation --------------------------------------------
     def test_only_the_eight_declared_environment_keys_are_read(self):
@@ -357,17 +402,21 @@ class SessionDomainProbeTests(unittest.TestCase):
             "SSH_AUTH_SOCK": "/run/user/1000/keyring/ssh",
         })
         self.reading(environ)
-        self.assertLessEqual(len(environ.looked_up),
-                             len(provider.SESSION_ENV_KEYS))
-        self.assertEqual(set(environ.looked_up),
-                         set(provider.SESSION_ENV_KEYS))
+        assert_rows(self, (
+            ('assertLessEqual#1', self.assertLessEqual, lambda: len(environ.looked_up), lambda: len(provider.SESSION_ENV_KEYS)),
+            ('assertEqual#2', self.assertEqual, lambda: set(environ.looked_up), lambda: set(provider.SESSION_ENV_KEYS)),
+        ))
         for key in ("HOME", "XDG_RUNTIME_DIR", "SSH_AUTH_SOCK"):
             self.assertNotIn(key, environ.looked_up)
 
     def test_a_hostile_mapping_degrades_to_a_named_reason(self):
         reading = self.reading(_BrokenEnviron())
-        self.assertFalse(reading.available)
-        self.assertEqual(reading.reason, "malformed-content")
+        assert_one_rows(self, (
+            ('assertFalse#1', self.assertFalse, lambda: reading.available),
+        ))
+        assert_rows(self, (
+            ('assertEqual#1', self.assertEqual, lambda: reading.reason, lambda: 'malformed-content'),
+        ))
 
     def test_no_file_outside_the_injected_fixture_root_is_touched(self):
         touched = []
@@ -406,9 +455,12 @@ class SessionDomainProbeTests(unittest.TestCase):
              "DISPLAY": ":0"},
             lock_signal=self.lock("unlocked\n"))
         detail = reading.value.detail
-        self.assertTrue(detail.isascii())
-        self.assertLessEqual(
-            len(detail.encode("ascii")), provider.MAX_SESSION_VALUE_BYTES)
+        assert_one_rows(self, (
+            ('assertTrue#1', self.assertTrue, lambda: detail.isascii()),
+        ))
+        assert_rows(self, (
+            ('assertLessEqual#1', self.assertLessEqual, lambda: len(detail.encode('ascii')), lambda: provider.MAX_SESSION_VALUE_BYTES),
+        ))
         for char in detail:
             self.assertTrue(char.isprintable())
 
@@ -419,12 +471,20 @@ class SessionDomainProbeTests(unittest.TestCase):
             paths=self.paths())
         payload = json.loads(status.to_json_bytes().decode("ascii"))
         session = payload["domains"]["session"]["value"]
-        self.assertEqual(session["session_type"], "wayland")
-        self.assertEqual(session["seat"], "seat0")
-        self.assertIs(session["remote"], False)
-        self.assertIsNone(session["locked"])
-        self.assertEqual(session["detail"], "seat0, local, unknown")
-        self.assertTrue(status.to_json_bytes().isascii())
+        assert_rows(self, (
+            ('assertEqual#1', self.assertEqual, lambda: session['session_type'], lambda: 'wayland'),
+            ('assertEqual#2', self.assertEqual, lambda: session['seat'], lambda: 'seat0'),
+            ('assertIs#3', self.assertIs, lambda: session['remote'], lambda: False),
+        ))
+        assert_one_rows(self, (
+            ('assertIsNone#1', self.assertIsNone, lambda: session['locked']),
+        ))
+        assert_rows(self, (
+            ('assertEqual#1', self.assertEqual, lambda: session['detail'], lambda: 'seat0, local, unknown'),
+        ))
+        assert_one_rows(self, (
+            ('assertTrue#1', self.assertTrue, lambda: status.to_json_bytes().isascii()),
+        ))
 
     # -- construction and API guards -------------------------------------
     def test_describe_session_rejects_a_non_session_reading(self):

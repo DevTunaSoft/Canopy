@@ -40,7 +40,7 @@ from types import MappingProxyType
 import unittest
 
 from canopy_features.quick_controls import host_status_provider as provider
-from tests.subtest_tables_support import assert_rows
+from tests.subtest_tables_support import assert_rows, assert_one_rows
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -506,8 +506,10 @@ class PrecedenceRuleTests(unittest.TestCase):
         ))
 
     def test_precedence_is_a_total_order_with_one_winner_per_position(self):
-        self.assertEqual(PRECEDENCE, (SOURCE_RUST, SOURCE_PROVIDER))
-        self.assertEqual(len(set(PRECEDENCE)), len(PRECEDENCE))
+        assert_rows(self, (
+            ('assertEqual#1', self.assertEqual, lambda: PRECEDENCE, lambda: (SOURCE_RUST, SOURCE_PROVIDER)),
+            ('assertEqual#2', self.assertEqual, lambda: len(set(PRECEDENCE)), lambda: len(PRECEDENCE)),
+        ))
 
     def test_authority_is_never_split_between_sources(self):
         self.assertEqual(set(AUTHORITY.values()), {SOURCE_RUST})
@@ -517,8 +519,10 @@ class PrecedenceRuleTests(unittest.TestCase):
 
     def test_document_names_exactly_one_source(self):
         good = rust_document()
-        self.assertEqual(good.source, SOURCE_RUST)
-        self.assertEqual(good.to_dict()["source"], SOURCE_RUST)
+        assert_rows(self, (
+            ('assertEqual#1', self.assertEqual, lambda: good.source, lambda: SOURCE_RUST),
+            ('assertEqual#2', self.assertEqual, lambda: good.to_dict()['source'], lambda: SOURCE_RUST),
+        ))
         with self.assertRaises(ContractError) as caught:
             Document([SOURCE_RUST], SCHEMA_V2, v2_domains())
         self.assertEqual(caught.exception.args[0].split(":")[0],
@@ -550,10 +554,10 @@ class PrecedenceRuleTests(unittest.TestCase):
         del domains["session"]
         with self.assertRaises(ContractError) as caught:
             document(SOURCE_RUST, domains)
-        self.assertEqual(caught.exception.args[0].split(":")[0],
-                         "domain-set-mismatch")
-        self.assertEqual(caught.exception.args[0],
-                         "domain-set-mismatch:unknown=[] missing=['session']")
+        assert_rows(self, (
+            ('assertEqual#1', self.assertEqual, lambda: caught.exception.args[0].split(':')[0], lambda: 'domain-set-mismatch'),
+            ('assertEqual#2', self.assertEqual, lambda: caught.exception.args[0], lambda: "domain-set-mismatch:unknown=[] missing=['session']"),
+        ))
 
 
 class AgreementTests(_ProviderFixture):
@@ -570,20 +574,19 @@ class AgreementTests(_ProviderFixture):
     def test_both_documents_share_one_closed_state_vocabulary(self):
         v1 = provider_document(self.status())
         v2 = rust_document()
-        self.assertLessEqual({v1.state(d) for d in CONTRACT_DOMAINS},
-                             set(STATES))
-        self.assertLessEqual({v2.state(d) for d in CONTRACT_DOMAINS},
-                             set(STATES))
+        assert_rows(self, (
+            ('assertLessEqual#1', self.assertLessEqual, lambda: {v1.state(d) for d in CONTRACT_DOMAINS}, lambda: set(STATES)),
+            ('assertLessEqual#2', self.assertLessEqual, lambda: {v2.state(d) for d in CONTRACT_DOMAINS}, lambda: set(STATES)),
+        ))
         # Every v1 reason maps into the same state vocabulary.
         reachable = {state for reason in (provider.REASONS | {"ok"})
                      for state in V1_REASON_STATES[reason]}
-        self.assertEqual(reachable, set(STATES))
-        self.assertLessEqual(provider.REASONS - V1_ONLY_REASONS, REASONS)
-        # The only additions are v2's seat-unset and unrecognised-status
-        # reasons; the seat fact itself exists in both documents.
-        self.assertEqual(REASONS - (provider.REASONS | {"ok"}),
-                         V2_ONLY_REASONS)
-        self.assertEqual(provider.REASONS - REASONS, set(V1_ONLY_REASONS))
+        assert_rows(self, (
+            ('assertEqual#1', self.assertEqual, lambda: reachable, lambda: set(STATES)),
+            ('assertLessEqual#2', self.assertLessEqual, lambda: provider.REASONS - V1_ONLY_REASONS, lambda: REASONS),
+            ('assertEqual#3', self.assertEqual, lambda: REASONS - (provider.REASONS | {'ok'}), lambda: V2_ONLY_REASONS),
+            ('assertEqual#4', self.assertEqual, lambda: provider.REASONS - REASONS, lambda: set(V1_ONLY_REASONS)),
+        ))
 
     def test_both_documents_use_null_and_never_an_empty_string(self):
         v1 = provider_document(self.status())
@@ -600,9 +603,10 @@ class AgreementTests(_ProviderFixture):
         domains = copy.deepcopy(raw["domains"])
         with self.assertRaises(ContractError) as caught:
             document(SOURCE_PROVIDER, domains)
-        self.assertIn("empty-string:domains.session.seat",
-                      caught.exception.args[0])
-        self.assertEqual(v1.fact("session", "session_type"), "unspecified")
+        assert_rows(self, (
+            ('assertIn#1', self.assertIn, lambda: 'empty-string:domains.session.seat', lambda: caught.exception.args[0]),
+            ('assertEqual#2', self.assertEqual, lambda: v1.fact('session', 'session_type'), lambda: 'unspecified'),
+        ))
 
     def test_truncated_is_stated_in_both_documents_not_accidental(self):
         # v1 carries truncation only as an unavailable reason...
@@ -610,8 +614,10 @@ class AgreementTests(_ProviderFixture):
             (self.root / "sys" / "power_supply" / ("dev%02d" % index)).mkdir(
                 parents=True, exist_ok=True)
         v1 = provider_document(self.status(power=False))
-        self.assertEqual(v1.state("power"), TRUNCATED)
-        self.assertEqual(v1.domains["power"]["reason"], "file-too-large")
+        assert_rows(self, (
+            ('assertEqual#1', self.assertEqual, lambda: v1.state('power'), lambda: TRUNCATED),
+            ('assertEqual#2', self.assertEqual, lambda: v1.domains['power']['reason'], lambda: 'file-too-large'),
+        ))
         # ...while v2 has a first-class state for the same fact.
         v2 = rust_document(power={
             "state": TRUNCATED, "reason": "file-too-large",
@@ -678,8 +684,12 @@ class DisagreementTests(_ProviderFixture):
         raw = raw_provider_document(status)
         v1_raw = raw["domains"]["session"]["session_type"]
         v2_value = rust_document().fact("session", "session_type")
-        self.assertEqual(v1_raw, "unspecified")
-        self.assertIsNone(v2_value)
+        assert_rows(self, (
+            ('assertEqual#1', self.assertEqual, lambda: v1_raw, lambda: 'unspecified'),
+        ))
+        assert_one_rows(self, (
+            ('assertIsNone#1', self.assertIsNone, lambda: v2_value),
+        ))
         assert_rows(self, (
             ('repr(v1_raw)', self.assertEqual, lambda: repr(v1_raw), lambda: "'unspecified'"),
             ('repr(v2_value)', self.assertEqual, lambda: repr(v2_value), lambda: "None"),
@@ -697,18 +707,30 @@ class DisagreementTests(_ProviderFixture):
             ('v1.fact("network", "interface")', self.assertEqual, lambda: v1.fact("network", "interface"), lambda: None),
         ))
         raw = raw_provider_document(self.status(route=ROUTE_NO_DEFAULT))
-        self.assertEqual(raw["domains"]["network"]["interface"], "")
-        self.assertIsNone(v2.fact("network", "interface"))
-        self.assertEqual(AUTHORITY["network.interface"], SOURCE_RUST)
+        assert_rows(self, (
+            ('assertEqual#1', self.assertEqual, lambda: raw['domains']['network']['interface'], lambda: ''),
+        ))
+        assert_one_rows(self, (
+            ('assertIsNone#1', self.assertIsNone, lambda: v2.fact('network', 'interface')),
+        ))
+        assert_rows(self, (
+            ('assertEqual#1', self.assertEqual, lambda: AUTHORITY['network.interface'], lambda: SOURCE_RUST),
+        ))
 
     def test_seat_is_empty_in_v1_and_named_in_v2(self):
         status = self.status()
         raw = raw_provider_document(status)
-        self.assertEqual(raw["domains"]["session"]["seat"], "")
-        self.assertEqual(rust_document().fact("session", "seat"), "seat0")
-        self.assertIsNone(provider_document(status).fact("session", "seat"))
-        self.assertEqual(AUTHORITY["session.seat"], SOURCE_RUST)
-        self.assertIn("empty string", AUTHORITY_REASONS["session.seat"])
+        assert_rows(self, (
+            ('assertEqual#1', self.assertEqual, lambda: raw['domains']['session']['seat'], lambda: ''),
+            ('assertEqual#2', self.assertEqual, lambda: rust_document().fact('session', 'seat'), lambda: 'seat0'),
+        ))
+        assert_one_rows(self, (
+            ('assertIsNone#1', self.assertIsNone, lambda: provider_document(status).fact('session', 'seat')),
+        ))
+        assert_rows(self, (
+            ('assertEqual#1', self.assertEqual, lambda: AUTHORITY['session.seat'], lambda: SOURCE_RUST),
+            ('assertIn#2', self.assertIn, lambda: 'empty string', lambda: AUTHORITY_REASONS['session.seat']),
+        ))
 
 
 class SelectionTests(_ProviderFixture):
@@ -716,8 +738,10 @@ class SelectionTests(_ProviderFixture):
         v1 = provider_document(self.status())
         v2 = rust_document()
         winner = select_document([v1, None, v2])
-        self.assertIs(winner, v2)
-        self.assertEqual(winner.source, SOURCE_RUST)
+        assert_rows(self, (
+            ('assertIs#1', self.assertIs, lambda: winner, lambda: v2),
+            ('assertEqual#2', self.assertEqual, lambda: winner.source, lambda: SOURCE_RUST),
+        ))
         for domain in CONTRACT_DOMAINS:
             self.assertDictEqual(dict(winner.domains[domain]),
                                  dict(v2.domains[domain]))
@@ -736,8 +760,10 @@ class SelectionTests(_ProviderFixture):
     def test_document_selection_is_independent_of_candidate_order(self):
         v1 = provider_document(self.status())
         v2 = rust_document()
-        self.assertIs(select_document([v1, v2]), v2)
-        self.assertIs(select_document([v2, v1]), v2)
+        assert_rows(self, (
+            ('assertIs#1', self.assertIs, lambda: select_document([v1, v2]), lambda: v2),
+            ('assertIs#2', self.assertIs, lambda: select_document([v2, v1]), lambda: v2),
+        ))
 
     def test_a_missing_domain_in_the_winner_is_not_filled_from_the_loser(self):
         v2 = rust_document(power={
@@ -746,10 +772,16 @@ class SelectionTests(_ProviderFixture):
         })
         v1 = provider_document(self.status())
         winner = select_document([v1, v2])
-        self.assertEqual(winner.state("power"), ABSENT)
-        self.assertIsNone(winner.fact("power", "percent"))
-        self.assertEqual(v1.state("power"), PRESENT)
-        self.assertEqual(v1.fact("power", "percent"), 100)
+        assert_rows(self, (
+            ('assertEqual#1', self.assertEqual, lambda: winner.state('power'), lambda: ABSENT),
+        ))
+        assert_one_rows(self, (
+            ('assertIsNone#1', self.assertIsNone, lambda: winner.fact('power', 'percent')),
+        ))
+        assert_rows(self, (
+            ('assertEqual#1', self.assertEqual, lambda: v1.state('power'), lambda: PRESENT),
+            ('assertEqual#2', self.assertEqual, lambda: v1.fact('power', 'percent'), lambda: 100),
+        ))
 
 
 class FabricatedThirdSourceTests(_ProviderFixture):
@@ -836,10 +868,10 @@ class ProducerInventoryTests(unittest.TestCase):
         return None
 
     def test_the_provider_declares_exactly_the_contract_domains(self):
-        self.assertEqual(provider.DOMAINS, CONTRACT_DOMAINS)
-        self.assertEqual(
-            self._declared_domains(Path(provider.__file__)),
-            CONTRACT_DOMAINS)
+        assert_rows(self, (
+            ('assertEqual#1', self.assertEqual, lambda: provider.DOMAINS, lambda: CONTRACT_DOMAINS),
+            ('assertEqual#2', self.assertEqual, lambda: self._declared_domains(Path(provider.__file__)), lambda: CONTRACT_DOMAINS),
+        ))
 
     def test_no_producer_declares_a_domain_the_contract_does_not_list(self):
         discovered = set()
@@ -895,15 +927,23 @@ class EngineeringTests(_ProviderFixture):
         for domain in CONTRACT_DOMAINS:
             self.assertEqual(doc.state(domain), PRESENT)
         payload = json.loads(doc.to_json_bytes().decode("ascii"))
-        self.assertEqual(set(payload), {"source", "schema", "domains"})
-        self.assertEqual(payload["source"], SOURCE_PROVIDER)
+        assert_rows(self, (
+            ('assertEqual#1', self.assertEqual, lambda: set(payload), lambda: {'source', 'schema', 'domains'}),
+            ('assertEqual#2', self.assertEqual, lambda: payload['source'], lambda: SOURCE_PROVIDER),
+        ))
 
     def test_the_v2_fixture_validates_against_the_same_contract(self):
         doc = rust_document()
-        self.assertEqual(doc.schema, SCHEMA_V2)
-        self.assertEqual(doc.fact("power", "status"), "full")
-        self.assertIsNone(doc.fact("session", "session_type"))
-        self.assertEqual(doc.fact("session", "seat"), "seat0")
+        assert_rows(self, (
+            ('assertEqual#1', self.assertEqual, lambda: doc.schema, lambda: SCHEMA_V2),
+            ('assertEqual#2', self.assertEqual, lambda: doc.fact('power', 'status'), lambda: 'full'),
+        ))
+        assert_one_rows(self, (
+            ('assertIsNone#1', self.assertIsNone, lambda: doc.fact('session', 'session_type')),
+        ))
+        assert_rows(self, (
+            ('assertEqual#1', self.assertEqual, lambda: doc.fact('session', 'seat'), lambda: 'seat0'),
+        ))
 
     def test_a_domain_without_a_legal_state_reason_pair_is_refused(self):
         with self.assertRaises(ContractError) as caught:

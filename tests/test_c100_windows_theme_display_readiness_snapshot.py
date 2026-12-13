@@ -1,7 +1,6 @@
 """Tests for the bounded, immutable theme/portal/display readiness snapshot."""
 
 from dataclasses import FrozenInstanceError
-import json
 import unittest
 
 from canopy_features.reliability import screen_topology_change as topology

@@ -31,8 +31,6 @@ the PR body; the assertions here are geometry, text and elide state.
 """
 from __future__ import annotations
 
-import json
-import os
 from pathlib import Path
 import tempfile
 import unittest

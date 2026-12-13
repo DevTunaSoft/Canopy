@@ -22,11 +22,6 @@ from canopy_features.apps.desktop_action_launch_preview import (
     DesktopActionLaunchPreview,
     compose_desktop_action_launch_preview,
 )
-from canopy_features.apps.desktop_actions import (
-    ActionProblem,
-    DesktopAction,
-    DesktopActionScan,
-)
 from tools.qa.preview_contracts import (assert_fixed_negative_claims,
                                        assert_terse_denial)
 

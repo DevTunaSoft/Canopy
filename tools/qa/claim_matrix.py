@@ -493,56 +493,12 @@ SEED_REGISTER_JSON = r"""{
     "docs/QUALITY.md": {
       "claim_spans": [
         [
-          51,
-          51
+          124,
+          124
         ],
         [
-          52,
-          52
-        ],
-        [
-          53,
-          53
-        ],
-        [
-          55,
-          55
-        ],
-        [
-          56,
-          56
-        ],
-        [
-          57,
-          57
-        ],
-        [
-          58,
-          58
-        ],
-        [
-          59,
-          59
-        ],
-        [
-          60,
-          60
-        ],
-        [
-          61,
-          61
-        ],
-        [
-          64,
-          64
-        ],
-        [
-          71,
-          71
-        ],
-        [
-          84,
-          84
+          125,
+          125
         ],
         [
           126,
@@ -551,6 +507,50 @@ SEED_REGISTER_JSON = r"""{
         [
           128,
           128
+        ],
+        [
+          129,
+          129
+        ],
+        [
+          130,
+          130
+        ],
+        [
+          131,
+          131
+        ],
+        [
+          132,
+          132
+        ],
+        [
+          133,
+          133
+        ],
+        [
+          134,
+          134
+        ],
+        [
+          137,
+          137
+        ],
+        [
+          144,
+          144
+        ],
+        [
+          157,
+          157
+        ],
+        [
+          199,
+          199
+        ],
+        [
+          201,
+          201
         ]
       ]
     },
@@ -593,8 +593,8 @@ SEED_REGISTER_JSON = r"""{
       "claim": "an edited licence text passing as the real one, a missing NOTICE/SBOM, an SBOM entry marked known without a verified licence",
       "document": "docs/QUALITY.md",
       "lines": [
-        51,
-        51
+        124,
+        124
       ],
       "test": "tests/test_foss_evidence.py"
     },
@@ -603,8 +603,8 @@ SEED_REGISTER_JSON = r"""{
       "claim": "a tracked tool that does not compile (Python) or parse (shell), a CRLF shell script, a tool with neither a `__main__` guard nor a test",
       "document": "docs/QUALITY.md",
       "lines": [
-        52,
-        52
+        125,
+        125
       ],
       "test": "tests/test_c100_tools_smoke.py"
     },
@@ -613,8 +613,8 @@ SEED_REGISTER_JSON = r"""{
       "claim": "a tracked file left behind as an unresolved merge document, including a workflow GitHub cannot parse at all",
       "document": "docs/QUALITY.md",
       "lines": [
-        53,
-        53
+        126,
+        126
       ],
       "test": "tests/test_c100_no_conflict_markers.py"
     },
@@ -623,8 +623,8 @@ SEED_REGISTER_JSON = r"""{
       "claim": "a digest pasted into a table that computes a different kind, and two tables disagreeing about one file",
       "document": "docs/QUALITY.md",
       "lines": [
-        55,
-        55
+        128,
+        128
       ],
       "test": "tests/test_c100_pin_kind_contract.py"
     },
@@ -633,8 +633,8 @@ SEED_REGISTER_JSON = r"""{
       "claim": "replaced, shortened or symlinked owner artwork, or an unexpected file added to a protected directory",
       "document": "docs/QUALITY.md",
       "lines": [
-        56,
-        56
+        129,
+        129
       ],
       "test": "tests/test_protected_asset_guard.py"
     },
@@ -643,8 +643,8 @@ SEED_REGISTER_JSON = r"""{
       "claim": "a committed blob changed for the approved manifest, eight approved PNGs, three wallpaper copies or `DockTile.qml`",
       "document": "docs/QUALITY.md",
       "lines": [
-        57,
-        57
+        130,
+        130
       ],
       "test": "tests/test_classic_qt_source.py"
     },
@@ -653,8 +653,8 @@ SEED_REGISTER_JSON = r"""{
       "claim": "a rendered byte moving in five Classic QML panels",
       "document": "docs/QUALITY.md",
       "lines": [
-        58,
-        58
+        131,
+        131
       ],
       "test": "tests/test_classic_status_a11y.py"
     },
@@ -663,8 +663,8 @@ SEED_REGISTER_JSON = r"""{
       "claim": "geometry, colour, label or order moving below the first `visible: opened` line in the two status panels",
       "document": "docs/QUALITY.md",
       "lines": [
-        59,
-        59
+        132,
+        132
       ],
       "test": "tests/test_nd041_native_settings_controls_wiring.py"
     },
@@ -673,8 +673,8 @@ SEED_REGISTER_JSON = r"""{
       "claim": "a second stacking authority: a tie, a per-file `z`, a competing rank, a third QML file with a literal rank, or an id that names no QML item",
       "document": "docs/QUALITY.md",
       "lines": [
-        60,
-        60
+        133,
+        133
       ],
       "test": "tests/test_c100_overlay_order_source.py"
     },
@@ -683,8 +683,8 @@ SEED_REGISTER_JSON = r"""{
       "claim": "a fifth overlay, or a second declaration of stacking, outside `classicOverlayOrder()`",
       "document": "docs/QUALITY.md",
       "lines": [
-        61,
-        61
+        134,
+        134
       ],
       "test": "tests/test_c100_overlay_registry_gate.py"
     },
@@ -693,8 +693,8 @@ SEED_REGISTER_JSON = r"""{
       "claim": "a test assertion that requires the current implementation line, so the correct fix turns the suite red",
       "document": "docs/QUALITY.md",
       "lines": [
-        64,
-        64
+        137,
+        137
       ],
       "test": "tests/test_c100_bug_pinning_audit.py"
     },
@@ -703,8 +703,8 @@ SEED_REGISTER_JSON = r"""{
       "claim": "a manifest of the wrong shape, a path escaping the pack, a symlink, a digest or mode mismatch, an executable untrusted QML, a rollback that would delete unowned content",
       "document": "docs/QUALITY.md",
       "lines": [
-        71,
-        71
+        144,
+        144
       ],
       "test": "tests/test_check_shell_pack.py"
     },
@@ -713,8 +713,8 @@ SEED_REGISTER_JSON = r"""{
       "claim": "a desktop-id mapping or a GIO refusal changing silently, the no-GIO build launching, or the tested production source not being the pinned source",
       "document": "docs/QUALITY.md",
       "lines": [
-        84,
-        84
+        157,
+        157
       ],
       "test": null,
       "unproven_reason": "the fixture is run by the classic-launch-fixture workflow and a shell script; no unittest module in this tree binds the sentence"
@@ -724,8 +724,8 @@ SEED_REGISTER_JSON = r"""{
       "claim": "a registered ctest name that never ran, a skipped test, or the SafeUriOpen behaviour matrix skipping because the toolchain was absent",
       "document": "docs/QUALITY.md",
       "lines": [
-        126,
-        126
+        199,
+        199
       ],
       "test": null,
       "unproven_reason": "the Qt toolchain runs it; tools/ci/run_qt_tests.sh is a gate script, not a unittest module this checker can bind"
@@ -735,8 +735,8 @@ SEED_REGISTER_JSON = r"""{
       "claim": "compiler drift from `rust/rust-toolchain.toml`, a third-party dependency, a fmt or clippy failure, a failing test",
       "document": "docs/QUALITY.md",
       "lines": [
-        128,
-        128
+        201,
+        201
       ],
       "test": null,
       "unproven_reason": "the pin lives in rust/rust-toolchain.toml and is enforced by the rust.yml workflow, not by a unittest module"

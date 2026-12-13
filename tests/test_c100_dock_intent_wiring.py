@@ -112,6 +112,7 @@ from canopy_features.dock.click_intents import (
     ClickIntent,
     IntentKind,
 )
+from tests.subtest_tables_support import assert_one_rows, assert_rows
 
 ROOT = Path(__file__).resolve().parents[1]
 MAIN_CPP = ROOT / "prototype" / "classic" / "main.cpp"
@@ -543,8 +544,10 @@ DEFAULT_INTENTS = {
 
 class IntentTableTests(unittest.TestCase):
     def test_every_dock_tile_has_a_recorded_intent(self):
-        self.assertEqual(tuple(sorted(_activated_titles())), tuple(sorted(DOCK_TILES)))
-        self.assertEqual(set(DEFAULT_INTENTS), set(DOCK_TILES))
+        assert_rows(self, (
+            ('assertEqual', self.assertEqual, lambda: tuple(sorted(_activated_titles())), lambda: tuple(sorted(DOCK_TILES))),
+            ('assertEqual', self.assertEqual, lambda: set(DEFAULT_INTENTS), lambda: set(DOCK_TILES)),
+        ))
 
     def test_each_tile_resolves_to_its_recorded_intent(self):
         state = ShellState()
@@ -562,26 +565,20 @@ class IntentTableTests(unittest.TestCase):
         # Trash is a dock tile and is deliberately outside the GIO allowlist;
         # it reaches SystemAppLauncher through a direct connection. Wiring a
         # mapper with this allowlist would have rejected the tile outright.
-        self.assertIn("Trash", DOCK_TILES)
-        self.assertNotIn("Trash", APPROVED_DOCK_NAMES)
-        self.assertEqual(shell_intent(ShellState(), "Trash"), "REJECT")
-        self.assertIn("if (name != QStringLiteral(\"Trash\"))", MAIN_CPP_TEXT)
+        assert_rows(self, (
+            ('assertIn', self.assertIn, lambda: 'Trash', lambda: DOCK_TILES),
+            ('assertNotIn', self.assertNotIn, lambda: 'Trash', lambda: APPROVED_DOCK_NAMES),
+            ('assertEqual', self.assertEqual, lambda: shell_intent(ShellState(), 'Trash'), lambda: 'REJECT'),
+            ('assertIn', self.assertIn, lambda: 'if (name != QStringLiteral("Trash"))', lambda: MAIN_CPP_TEXT),
+        ))
 
     def test_settings_is_the_panel_not_the_launcher(self):
         # Settings is approved but is never launched as a GIO app; main.cpp
         # routes the tile to SettingsDockLaunchBridge and skips the gate.
-        self.assertIn("Settings", APPROVED_DOCK_NAMES)
-        block = _class_block("SettingsDockLaunchBridge")
-        self.assertEqual(_resolve_calls(block), 0)
-        self.assertIn("Settings is the in-process panel, not a GIO app",
-                      MAIN_CPP_TEXT)
+        self.assertIn('Settings', APPROVED_DOCK_NAMES); block = _class_block('SettingsDockLaunchBridge'); assert_rows(self, (('assertEqual', self.assertEqual, lambda: _resolve_calls(block), lambda: 0), ('assertIn', self.assertIn, lambda: 'Settings is the in-process panel, not a GIO app', lambda: MAIN_CPP_TEXT)))
 
     def test_missing_app_is_rejected(self):
-        state = ShellState(installed=frozenset({"Files"}))
-        for tile in ("Browser", "Mail", "Calendar", "Photos", "Music", "Terminal"):
-            with self.subTest(tile=tile):
-                self.assertEqual(shell_intent(state, tile), "REJECT")
-        self.assertEqual(shell_intent(state, "Files"), "LAUNCH")
+        state = ShellState(installed=frozenset({'Files'})); assert_rows(self, (('tile[0]', self.assertEqual, lambda: shell_intent(state, 'Browser'), lambda: 'REJECT'), ('tile[1]', self.assertEqual, lambda: shell_intent(state, 'Mail'), lambda: 'REJECT'), ('tile[2]', self.assertEqual, lambda: shell_intent(state, 'Calendar'), lambda: 'REJECT'), ('tile[3]', self.assertEqual, lambda: shell_intent(state, 'Photos'), lambda: 'REJECT'), ('tile[4]', self.assertEqual, lambda: shell_intent(state, 'Music'), lambda: 'REJECT'), ('tile[5]', self.assertEqual, lambda: shell_intent(state, 'Terminal'), lambda: 'REJECT'), ('assertEqual', self.assertEqual, lambda: shell_intent(state, 'Files'), lambda: 'LAUNCH')))
 
     def test_launcher_disabled_refuses_a_launch(self):
         state = ShellState(launcher_enabled=False)
@@ -594,23 +591,17 @@ class RunningStateTests(unittest.TestCase):
     """The states the deleted mapper answered differently from the shell."""
 
     def test_running_app_focuses_when_a_grant_exists(self):
-        state = ShellState(running=frozenset({"Files"}), grants=frozenset({"Files"}))
-        self.assertEqual(shell_intent(state, "Files"), "FOCUS")
+        state = ShellState(running=frozenset({'Files'}), grants=frozenset({'Files'})); self.assertEqual(shell_intent(state, 'Files'), 'FOCUS')
 
     def test_running_app_without_a_grant_is_rejected(self):
         # The deleted mapper returned FOCUS here. The shell refuses: no grant,
         # no focus. This is the rule the mapper could not express.
-        state = ShellState(running=frozenset({"Files"}))
-        self.assertEqual(shell_intent(state, "Files"), "REJECT")
+        state = ShellState(running=frozenset({'Files'})); self.assertEqual(shell_intent(state, 'Files'), 'REJECT')
 
     def test_running_app_with_disabled_launcher_is_ignored(self):
         # Carried from the retired enabled/actionable contradiction suite: a
         # running tile under a disabled launcher must never be actionable.
-        state = ShellState(running=frozenset({"Files"}), grants=frozenset({"Files"}),
-                           launcher_enabled=False)
-        intent = shell_intent(state, "Files")
-        self.assertEqual(intent, "IGNORE")
-        self.assertNotIn(intent, ("LAUNCH", "FOCUS"))
+        state = ShellState(running=frozenset({'Files'}), grants=frozenset({'Files'}), launcher_enabled=False); intent = shell_intent(state, 'Files'); assert_rows(self, (('assertEqual', self.assertEqual, lambda: intent, lambda: 'IGNORE'), ('assertNotIn', self.assertNotIn, lambda: intent, lambda: ('LAUNCH', 'FOCUS'))))
 
     def test_untrusted_snapshot_rejects_every_tile(self):
         # The deleted mapper had no trust concept and answered LAUNCH here.
@@ -620,13 +611,10 @@ class RunningStateTests(unittest.TestCase):
                 self.assertEqual(shell_intent(state, tile), "REJECT")
 
     def test_unapproved_origin_is_rejected(self):
-        state = ShellState(running=frozenset({"Files"}), grants=frozenset({"Files"}),
-                           origin="somewhere-else")
-        self.assertEqual(shell_intent(state, "Files"), "REJECT")
+        state = ShellState(running=frozenset({'Files'}), grants=frozenset({'Files'}), origin='somewhere-else'); self.assertEqual(shell_intent(state, 'Files'), 'REJECT')
 
     def test_running_target_is_never_launched(self):
-        state = ShellState(running=frozenset({"Mail"}), grants=frozenset({"Mail"}))
-        self.assertNotEqual(shell_intent(state, "Mail"), "LAUNCH")
+        state = ShellState(running=frozenset({'Mail'}), grants=frozenset({'Mail'})); self.assertNotEqual(shell_intent(state, 'Mail'), 'LAUNCH')
 
 
 # ---------------------------------------------------------------------------
@@ -640,27 +628,19 @@ class ModifierTests(unittest.TestCase):
     def test_no_dock_tile_title_carries_a_modifier(self):
         for title in _activated_titles():
             with self.subTest(title=title):
-                self.assertNotIn("+", title)
-                self.assertEqual(title, title.strip())
+                self.assertNotIn('+', title); self.assertEqual(title, title.strip())
 
     def test_modifier_qualified_labels_are_rejected_by_the_gate(self):
-        hostile = ("Files+Ctrl", "Ctrl+Files", "Ctrl+Shift+Files", "Files ",
-                   " Files", "files", "FILES", "Files\n", "Files;rm -rf /")
-        state = ShellState()
+        hostile = ('Files+Ctrl', 'Ctrl+Files', 'Ctrl+Shift+Files', 'Files ', ' Files', 'files', 'FILES', 'Files\n', 'Files;rm -rf /'); state = ShellState()
         for label in hostile:
             with self.subTest(label=label):
                 self.assertEqual(shell_intent(state, label), "REJECT")
 
     def test_shortcut_sequences_are_a_separate_surface(self):
-        sequences = set(re.findall(r'sequence:\s*"([^"]+)"', MAIN_QML_TEXT))
-        sequences.update(re.findall(
-            r'QKeySequence\(QStringLiteral\("([^"]+)"\)\)', MAIN_CPP_TEXT))
-        self.assertIn("Ctrl+Shift+F", sequences)
-        self.assertTrue(sequences)
+        sequences = set(re.findall('sequence:\\s*"([^"]+)"', MAIN_QML_TEXT)); sequences.update(re.findall('QKeySequence\\(QStringLiteral\\("([^"]+)"\\)\\)', MAIN_CPP_TEXT)); assert_rows(self, (('assertIn', self.assertIn, lambda: 'Ctrl+Shift+F', lambda: sequences),)); assert_one_rows(self, (('assertTrue', self.assertTrue, lambda: sequences),))
         for sequence in sequences:
             with self.subTest(sequence=sequence):
-                self.assertNotIn(sequence, APPROVED_DOCK_NAMES)
-                self.assertEqual(shell_intent(ShellState(), sequence), "REJECT")
+                self.assertNotIn(sequence, APPROVED_DOCK_NAMES); self.assertEqual(shell_intent(ShellState(), sequence), 'REJECT')
 
     def test_shortcut_modifiers_never_reach_a_dock_tile_title(self):
         for sequence in re.findall(r'sequence:\s*"([^"]+)"', MAIN_QML_TEXT):
@@ -676,22 +656,18 @@ class ModifierTests(unittest.TestCase):
 
 class SingleConsultTests(unittest.TestCase):
     def test_shell_has_exactly_one_intent_resolver(self):
-        self.assertEqual(
-            ACTIVATION_TEXT.count("QString WindowActivationState::resolveActivation("),
-            1)
-        self.assertEqual(ACTIVATION_TEXT.count("::resolveActivation("), 1)
+        assert_rows(self, (
+            ('assertEqual', self.assertEqual, lambda: ACTIVATION_TEXT.count('QString WindowActivationState::resolveActivation('), lambda: 1),
+            ('assertEqual', self.assertEqual, lambda: ACTIVATION_TEXT.count('::resolveActivation('), lambda: 1),
+        ))
 
     def test_each_gated_bridge_consults_the_resolver_exactly_once(self):
         for bridge, tile in GATED_BRIDGES.items():
             with self.subTest(bridge=bridge):
-                block = _class_block(bridge)
-                self.assertIn("void activate(const QString &name)", block)
-                self.assertEqual(_resolve_calls(block), 1, bridge)
+                block = _class_block(bridge); self.assertIn('void activate(const QString &name)', block); self.assertEqual(_resolve_calls(block), 1, bridge)
 
     def test_no_bridge_consults_the_resolver_twice(self):
-        counts = {name: _resolve_calls(_class_block(name))
-                  for name in list(GATED_BRIDGES) + list(UNGATED_BRIDGES)}
-        self.assertEqual(max(counts.values()), 1, counts)
+        counts = {name: _resolve_calls(_class_block(name)) for name in list(GATED_BRIDGES) + list(UNGATED_BRIDGES)}; self.assertEqual(max(counts.values()), 1, counts)
 
     def test_ungated_tiles_are_recorded_not_silent(self):
         # The honest gap: Settings has no intent decision, and Trash is the
@@ -700,8 +676,7 @@ class SingleConsultTests(unittest.TestCase):
         # than drift.
         for bridge, tiles in UNGATED_BRIDGES.items():
             with self.subTest(bridge=bridge):
-                self.assertEqual(_resolve_calls(_class_block(bridge)), 0)
-                self.assertTrue(tiles)
+                self.assertEqual(_resolve_calls(_class_block(bridge)), 0); self.assertTrue(tiles)
         gated = set()
         for value in GATED_BRIDGES.values():
             gated.update((value,) if isinstance(value, str) else value)
@@ -710,12 +685,7 @@ class SingleConsultTests(unittest.TestCase):
             set().union(*UNGATED_BRIDGES.values()))
 
     def test_every_dock_tile_is_connected_exactly_once(self):
-        connects = re.findall(
-            r'QObject::connect\(tile, SIGNAL\(activated\(QString\)\),\s*\n?\s*'
-            r'(&?[A-Za-z]+),', MAIN_CPP_TEXT)
-        self.assertTrue(connects)
-        # The direct Trash connection plus one bridge per named tile.
-        self.assertIn("&systemLauncher", connects)
+        connects = re.findall('QObject::connect\\(tile, SIGNAL\\(activated\\(QString\\)\\),\\s*\\n?\\s*(&?[A-Za-z]+),', MAIN_CPP_TEXT); assert_rows(self, (('assertIn', self.assertIn, lambda: '&systemLauncher', lambda: connects),)); assert_one_rows(self, (('assertTrue', self.assertTrue, lambda: connects),))
 
     def test_no_second_dispatch_table_in_main_cpp(self):
         # An intent literal may only be compared against a resolved intent (or
@@ -728,13 +698,7 @@ class SingleConsultTests(unittest.TestCase):
         for match in re.finditer(r'QStringLiteral\("(LAUNCH|FOCUS|REJECT|IGNORE)"\)',
                                  MAIN_CPP_TEXT):
             with self.subTest(offset=match.start()):
-                window = MAIN_CPP_TEXT[max(0, match.start() - 160):match.start()]
-                compared = re.search(r"(!=|==)\s*$", window.rstrip()[-2:].rjust(2))
-                self.assertTrue(
-                    "intent" in window.lower()
-                    or "activationRefusal(" in window
-                    or compared is not None,
-                    "intent literal outside a comparison: %r" % window)
+                window = MAIN_CPP_TEXT[max(0, match.start() - 160):match.start()]; compared = re.search('(!=|==)\\s*$', window.rstrip()[-2:].rjust(2)); self.assertTrue('intent' in window.lower() or 'activationRefusal(' in window or compared is not None, 'intent literal outside a comparison: %r' % window)
         for tile in list(APPROVED_DOCK_NAMES) + ["Trash"]:
             for kind in ("LAUNCH", "FOCUS", "IGNORE", "REJECT"):
                 with self.subTest(tile=tile, kind=kind):
@@ -743,9 +707,7 @@ class SingleConsultTests(unittest.TestCase):
                             r'QStringLiteral\("%s"\)'
                             % (re.escape(tile), re.escape(kind)),
                             MAIN_CPP_TEXT):
-                        ahead = MAIN_CPP_TEXT[max(0, match.start() - 60):match.start()]
-                        self.assertIn("resolveActivation", ahead,
-                                      "label->intent record at %d" % match.start())
+                        ahead = MAIN_CPP_TEXT[max(0, match.start() - 60):match.start()]; self.assertIn('resolveActivation', ahead, 'label->intent record at %d' % match.start())
 
 
 # ---------------------------------------------------------------------------
@@ -758,16 +720,9 @@ class UnchangedBehaviourTests(unittest.TestCase):
         import hashlib as _hashlib
         # The tables are keyed by the path the audit recomputes, so this module
         # and ``tools/qa/pin_audit.py`` read one recorded value, not two.
-        relative = MAIN_CPP.relative_to(ROOT).as_posix()
-        self.assertIn(relative, MAIN_CPP_SHA256)
-        self.assertIn(relative, MAIN_CPP_GIT_BLOB_SHA1)
-        payload = MAIN_CPP.read_bytes()
-        self.assertEqual(_hashlib.sha256(payload).hexdigest(),
-                         MAIN_CPP_SHA256[relative])
+        relative = MAIN_CPP.relative_to(ROOT).as_posix(); assert_rows(self, (('assertIn', self.assertIn, lambda: relative, lambda: MAIN_CPP_SHA256), ('assertIn', self.assertIn, lambda: relative, lambda: MAIN_CPP_GIT_BLOB_SHA1))); payload = MAIN_CPP.read_bytes(); self.assertEqual(_hashlib.sha256(payload).hexdigest(), MAIN_CPP_SHA256[relative])
         # git blob id: sha1("blob <len>\\0" + bytes)
-        header = b"blob %d\0" % len(payload)
-        self.assertEqual(_hashlib.sha1(header + payload).hexdigest(),
-                         MAIN_CPP_GIT_BLOB_SHA1[relative])
+        header = b'blob %d\x00' % len(payload); self.assertEqual(_hashlib.sha1(header + payload).hexdigest(), MAIN_CPP_GIT_BLOB_SHA1[relative])
 
     def test_the_five_production_tiles_resolve_as_before(self):
         state = ShellState()
@@ -778,17 +733,14 @@ class UnchangedBehaviourTests(unittest.TestCase):
     def test_no_tile_gained_or_lost_a_handler(self):
         for tile in DOCK_TILES:
             with self.subTest(tile=tile):
-                self.assertIn(tile, MAIN_QML_TEXT)
-                self.assertIn('QStringLiteral("%s")' % tile, MAIN_CPP_TEXT)
+                self.assertIn(tile, MAIN_QML_TEXT); self.assertIn('QStringLiteral("%s")' % tile, MAIN_CPP_TEXT)
 
     def test_default_table_matches_the_deleted_mapper_where_it_was_defined(self):
         # The deleted class answered LAUNCH for every approved label on the
         # default snapshot, and could not answer for Trash at all.
         for tile in DOCK_TILES:
             with self.subTest(tile=tile):
-                expected = "LAUNCH" if tile in APPROVED_DOCK_NAMES else "REJECT"
-                self.assertEqual(DEFAULT_INTENTS[tile], expected)
-                self.assertEqual(shell_intent(ShellState(), tile), expected)
+                expected = 'LAUNCH' if tile in APPROVED_DOCK_NAMES else 'REJECT'; self.assertEqual(DEFAULT_INTENTS[tile], expected); self.assertEqual(shell_intent(ShellState(), tile), expected)
 
 
 # ---------------------------------------------------------------------------
@@ -798,31 +750,13 @@ class UnchangedBehaviourTests(unittest.TestCase):
 
 class SourceMarkerTests(unittest.TestCase):
     def test_resolver_branches_are_still_present_in_order(self):
-        start = ACTIVATION_TEXT.index(
-            "QString WindowActivationState::resolveActivation(")
-        body = ACTIVATION_TEXT[start:ACTIVATION_TEXT.index("\n}", start)]
-        markers = [
-            "if (!m_trusted || !isApprovedDockName(appId)",
-            "if (isRunning(appId)) {",
-            "if (!m_launcherEnabled) {",
-            "return QStringLiteral(\"IGNORE\");",
-            "return authorized(originApp, appId) ? QStringLiteral(\"FOCUS\")",
-            "if (m_installed.contains(appId) && m_launcherEnabled) {",
-            "return QStringLiteral(\"LAUNCH\");",
-            "return QStringLiteral(\"REJECT\");",
-        ]
-        position = -1
+        start = ACTIVATION_TEXT.index('QString WindowActivationState::resolveActivation('); body = ACTIVATION_TEXT[start:ACTIVATION_TEXT.index('\n}', start)]; markers = ['if (!m_trusted || !isApprovedDockName(appId)', 'if (isRunning(appId)) {', 'if (!m_launcherEnabled) {', 'return QStringLiteral("IGNORE");', 'return authorized(originApp, appId) ? QStringLiteral("FOCUS")', 'if (m_installed.contains(appId) && m_launcherEnabled) {', 'return QStringLiteral("LAUNCH");', 'return QStringLiteral("REJECT");']; position = -1
         for marker in markers:
             with self.subTest(marker=marker):
-                found = body.index(marker, position + 1)
-                self.assertGreater(found, position, marker)
-                position = found
+                found = body.index(marker, position + 1); self.assertGreater(found, position, marker); position = found
 
     def test_allowlist_matches_the_python_allowlist(self):
-        start = ACTIVATION_TEXT.index("QStringList approvedDockNames()")
-        body = ACTIVATION_TEXT[start:ACTIVATION_TEXT.index("}", start)]
-        names = set(re.findall(r'QStringLiteral\("([^"]+)"\)', body))
-        self.assertEqual(names, set(APPROVED_DOCK_NAMES))
+        start = ACTIVATION_TEXT.index('QStringList approvedDockNames()'); body = ACTIVATION_TEXT[start:ACTIVATION_TEXT.index('}', start)]; names = set(re.findall('QStringLiteral\\("([^"]+)"\\)', body)); self.assertEqual(names, set(APPROVED_DOCK_NAMES))
 
     def test_resolver_is_reached_from_main_cpp_exactly_ten_times(self):
         # Six bridges (once per click), one read-only tile-property refresh, and
@@ -830,8 +764,10 @@ class SourceMarkerTests(unittest.TestCase):
         # runs the same resolver against a synthetic snapshot. The bridge count
         # is asserted against GATED_BRIDGES above, so this is the arithmetic
         # that ties the two together.
-        self.assertEqual(len(re.findall(r"m_state\.resolveActivation\(", MAIN_CPP_TEXT)), 6)
-        self.assertEqual(len(re.findall(r"resolveActivation\(", MAIN_CPP_TEXT)), 10)
+        assert_rows(self, (
+            ('assertEqual', self.assertEqual, lambda: len(re.findall('m_state\\.resolveActivation\\(', MAIN_CPP_TEXT)), lambda: 6),
+            ('assertEqual', self.assertEqual, lambda: len(re.findall('resolveActivation\\(', MAIN_CPP_TEXT)), lambda: 10),
+        ))
 
 
 # ---------------------------------------------------------------------------
@@ -841,16 +777,13 @@ class SourceMarkerTests(unittest.TestCase):
 
 class RetiredMapperTests(unittest.TestCase):
     def test_the_mapper_class_is_gone(self):
-        self.assertFalse(hasattr(click_intents, "DockClickMapper"))
-        self.assertFalse(hasattr(click_intents, "_approved_subset"))
+        assert_one_rows(self, (
+            ('assertFalse', self.assertFalse, lambda: hasattr(click_intents, 'DockClickMapper')),
+            ('assertFalse', self.assertFalse, lambda: hasattr(click_intents, '_approved_subset')),
+        ))
 
     def test_no_second_decider_survives_in_the_module(self):
-        source = (ROOT / "canopy_features" / "dock" / "click_intents.py").read_text(
-            encoding="utf-8")
-        for token in ("def resolve(", "launch-pending", "untrusted-id",
-                      "missing-target", "_pending"):
-            with self.subTest(token=token):
-                self.assertNotIn(token, source)
+        source = (ROOT / 'canopy_features' / 'dock' / 'click_intents.py').read_text(encoding='utf-8'); assert_rows(self, (('token[0]', self.assertNotIn, lambda: 'def resolve(', lambda: source), ('token[1]', self.assertNotIn, lambda: 'launch-pending', lambda: source), ('token[2]', self.assertNotIn, lambda: 'untrusted-id', lambda: source), ('token[3]', self.assertNotIn, lambda: 'missing-target', lambda: source), ('token[4]', self.assertNotIn, lambda: '_pending', lambda: source)))
 
     def test_the_surviving_payload_is_frozen(self):
         intent = ClickIntent(IntentKind.LAUNCH, "Files", "installed")
@@ -858,10 +791,12 @@ class RetiredMapperTests(unittest.TestCase):
             intent.kind = IntentKind.FOCUS
 
     def test_actionable_is_launch_or_focus_only(self):
-        for kind, expected in ((IntentKind.LAUNCH, True), (IntentKind.FOCUS, True),
-                               (IntentKind.REJECT, False), (IntentKind.IGNORE, False)):
-            with self.subTest(kind=kind):
-                self.assertIs(ClickIntent(kind, "Files", "r").actionable, expected)
+        assert_rows(self, (
+            ('kind[0]', self.assertIs, lambda: ClickIntent(IntentKind.LAUNCH, 'Files', 'r').actionable, lambda: True),
+            ('kind[1]', self.assertIs, lambda: ClickIntent(IntentKind.FOCUS, 'Files', 'r').actionable, lambda: True),
+            ('kind[2]', self.assertIs, lambda: ClickIntent(IntentKind.REJECT, 'Files', 'r').actionable, lambda: False),
+            ('kind[3]', self.assertIs, lambda: ClickIntent(IntentKind.IGNORE, 'Files', 'r').actionable, lambda: False),
+        ))
 
     def test_the_four_kinds_are_unchanged(self):
         self.assertEqual({kind.value for kind in IntentKind},
@@ -873,9 +808,7 @@ class RetiredMapperTests(unittest.TestCase):
         for relative in ("canopy_features/dock/dock_action_preview.py",
                          "canopy_features/dock/dock_presentation_intent.py"):
             with self.subTest(module=relative):
-                text = (ROOT / relative).read_text(encoding="utf-8")
-                self.assertIn("from canopy_features.dock.click_intents import (", text)
-                self.assertIn("ClickIntent", text)
+                text = (ROOT / relative).read_text(encoding='utf-8'); self.assertIn('from canopy_features.dock.click_intents import (', text); self.assertIn('ClickIntent', text)
 
 
 if __name__ == "__main__":

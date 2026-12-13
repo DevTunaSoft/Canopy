@@ -21,6 +21,7 @@ from canopy_features.dock.native_display_geometry_mirror import (
 from canopy_features.dock.native_display_response import (
     ALLOWED_SOURCES, NativeDisplayResponse,
 )
+from tests.subtest_tables_support import assert_one_rows, assert_rows
 
 ROOT = Path(__file__).resolve().parents[1]
 MERGED_SHA256 = {
@@ -497,77 +498,25 @@ def _out(connector, width=1920, height=1080, scale=1.0, primary=False):
 
 class NativePayloadTests(unittest.TestCase):
     def test_kscreen_snapshot_is_relayout_resolution_changed(self):
-        adapter = NativeDisplayResponse()
-        plan = adapter.handle_native_change(_kscreen(_out("eDP-1", primary=True)))
-        self.assertEqual((plan.kind, plan.reason, plan.size),
-                         ("relayout", "resolution_changed", (1200, 750)))
-        self.assertEqual(adapter.last_changes, (("connect", "eDP-1"),))
-        self.assertIsInstance(adapter.response, DisplayChangeResponse)
+        adapter = NativeDisplayResponse(); plan = adapter.handle_native_change(_kscreen(_out('eDP-1', primary=True))); assert_rows(self, (('assertEqual', self.assertEqual, lambda: (plan.kind, plan.reason, plan.size), lambda: ('relayout', 'resolution_changed', (1200, 750))), ('assertEqual', self.assertEqual, lambda: adapter.last_changes, lambda: (('connect', 'eDP-1'),)), ('assertIsInstance', self.assertIsInstance, lambda: adapter.response, lambda: DisplayChangeResponse)))
 
     def test_duplicate_snapshot_is_no_op_unchanged(self):
-        adapter = NativeDisplayResponse()
-        payload = _kscreen(_out("eDP-1", primary=True))
-        self.assertEqual(adapter.handle_native_change(payload).kind, "relayout")
-        seen = []
-        adapter.response.subscribe(seen.append)
-        repeat = adapter.handle_native_change(payload)
-        self.assertEqual((repeat.kind, repeat.reason), ("no_op", "unchanged"))
-        self.assertEqual(seen, [])
-        self.assertEqual(adapter.last_changes, (("connect", "eDP-1"),))
+        adapter = NativeDisplayResponse(); payload = _kscreen(_out('eDP-1', primary=True)); self.assertEqual(adapter.handle_native_change(payload).kind, 'relayout'); seen = []; adapter.response.subscribe(seen.append); repeat = adapter.handle_native_change(payload); assert_rows(self, (('assertEqual', self.assertEqual, lambda: (repeat.kind, repeat.reason), lambda: ('no_op', 'unchanged')), ('assertEqual', self.assertEqual, lambda: seen, lambda: []), ('assertEqual', self.assertEqual, lambda: adapter.last_changes, lambda: (('connect', 'eDP-1'),))))
 
     def test_secondary_attach_and_detach_use_changes(self):
-        adapter = NativeDisplayResponse()
-        primary = _out("eDP-1", primary=True)
-        secondary = _out("HDMI-1")
-        adapter.handle_native_change(_kscreen(primary))
-        attached = adapter.handle_native_change(_kscreen(primary, secondary))
-        self.assertEqual((attached.kind, attached.reason), ("relayout", "connect"))
-        self.assertEqual(adapter.last_changes, (("connect", "HDMI-1"),))
-        detached = adapter.handle_native_change(_kscreen(primary))
-        self.assertEqual((detached.kind, detached.reason),
-                         ("relayout", "disconnect"))
-        self.assertEqual(adapter.last_changes, (("disconnect", "HDMI-1"),))
+        adapter = NativeDisplayResponse(); primary = _out('eDP-1', primary=True); secondary = _out('HDMI-1'); adapter.handle_native_change(_kscreen(primary)); attached = adapter.handle_native_change(_kscreen(primary, secondary)); assert_rows(self, (('assertEqual', self.assertEqual, lambda: (attached.kind, attached.reason), lambda: ('relayout', 'connect')), ('assertEqual', self.assertEqual, lambda: adapter.last_changes, lambda: (('connect', 'HDMI-1'),)))); detached = adapter.handle_native_change(_kscreen(primary)); assert_rows(self, (('assertEqual', self.assertEqual, lambda: (detached.kind, detached.reason), lambda: ('relayout', 'disconnect')), ('assertEqual', self.assertEqual, lambda: adapter.last_changes, lambda: (('disconnect', 'HDMI-1'),))))
 
     def test_primary_detach_with_survivor_is_relayout_disconnect(self):
-        adapter = NativeDisplayResponse()
-        adapter.handle_native_change(_kscreen(
-            _out("eDP-1", primary=True), _out("HDMI-1", 2560, 1440)))
-        plan = adapter.handle_native_change(_kscreen(
-            _out("HDMI-1", 2560, 1440, primary=True)))
-        self.assertEqual((plan.kind, plan.reason), ("relayout", "disconnect"))
-        self.assertEqual(adapter.last_changes, (
-            ("disconnect", "eDP-1"), ("primary_changed", "HDMI-1")))
-        self.assertEqual(plan.size, (1200, 750))
+        adapter = NativeDisplayResponse(); adapter.handle_native_change(_kscreen(_out('eDP-1', primary=True), _out('HDMI-1', 2560, 1440))); plan = adapter.handle_native_change(_kscreen(_out('HDMI-1', 2560, 1440, primary=True))); assert_rows(self, (('assertEqual', self.assertEqual, lambda: (plan.kind, plan.reason), lambda: ('relayout', 'disconnect')), ('assertEqual', self.assertEqual, lambda: adapter.last_changes, lambda: (('disconnect', 'eDP-1'), ('primary_changed', 'HDMI-1'))), ('assertEqual', self.assertEqual, lambda: plan.size, lambda: (1200, 750))))
 
     def test_last_monitor_removal_is_suspend_no_display(self):
-        adapter = NativeDisplayResponse()
-        adapter.handle_native_change(_kscreen(_out("eDP-1", primary=True)))
-        plan = adapter.handle_native_change(_kscreen())
-        self.assertEqual((plan.kind, plan.reason), ("suspend", "no_display"))
-        self.assertEqual(adapter.last_changes, (("disconnect", "eDP-1"),))
-        self.assertEqual(plan.size, (1200, 750))
+        adapter = NativeDisplayResponse(); adapter.handle_native_change(_kscreen(_out('eDP-1', primary=True))); plan = adapter.handle_native_change(_kscreen()); assert_rows(self, (('assertEqual', self.assertEqual, lambda: (plan.kind, plan.reason), lambda: ('suspend', 'no_display')), ('assertEqual', self.assertEqual, lambda: adapter.last_changes, lambda: (('disconnect', 'eDP-1'),)), ('assertEqual', self.assertEqual, lambda: plan.size, lambda: (1200, 750))))
 
     def test_qt_dpi_delegates_to_merged_dpi_handler(self):
-        adapter = NativeDisplayResponse()
-        payload = {"source": "qt.logicalDpiChanged", "connector": "eDP-1",
-                   "width": 1920, "height": 1080, "scale": 1.5}
-        plan = adapter.handle_native_change(payload)
-        self.assertEqual((plan.kind, plan.reason),
-                         ("relayout", "logical_dpi_changed"))
-        self.assertEqual(plan.size, (1200, 720))
-        self.assertEqual(adapter.last_changes, ())
-        repeat = adapter.handle_native_change(payload)
-        self.assertEqual((repeat.kind, repeat.reason), ("no_op", "unchanged"))
+        adapter = NativeDisplayResponse(); payload = {'source': 'qt.logicalDpiChanged', 'connector': 'eDP-1', 'width': 1920, 'height': 1080, 'scale': 1.5}; plan = adapter.handle_native_change(payload); assert_rows(self, (('assertEqual', self.assertEqual, lambda: (plan.kind, plan.reason), lambda: ('relayout', 'logical_dpi_changed')), ('assertEqual', self.assertEqual, lambda: plan.size, lambda: (1200, 720)), ('assertEqual', self.assertEqual, lambda: adapter.last_changes, lambda: ()))); repeat = adapter.handle_native_change(payload); self.assertEqual((repeat.kind, repeat.reason), ('no_op', 'unchanged'))
 
     def test_scale_only_change_stays_logical_size_unchanged(self):
-        adapter = NativeDisplayResponse()
-        adapter.handle_native_change(_kscreen(_out("eDP-1", primary=True)))
-        plan = adapter.handle_native_change(_kscreen(
-            _out("eDP-1", 3840, 2160, scale=2.0, primary=True)))
-        self.assertEqual((plan.kind, plan.reason),
-                         ("no_op", "logical_size_unchanged"))
-        self.assertEqual(plan.size, (1200, 750))
-        self.assertEqual(adapter.last_changes, ())
+        adapter = NativeDisplayResponse(); adapter.handle_native_change(_kscreen(_out('eDP-1', primary=True))); plan = adapter.handle_native_change(_kscreen(_out('eDP-1', 3840, 2160, scale=2.0, primary=True))); assert_rows(self, (('assertEqual', self.assertEqual, lambda: (plan.kind, plan.reason), lambda: ('no_op', 'logical_size_unchanged')), ('assertEqual', self.assertEqual, lambda: plan.size, lambda: (1200, 750)), ('assertEqual', self.assertEqual, lambda: adapter.last_changes, lambda: ())))
 
     def test_malformed_payloads_are_hold_invalid_event(self):
         hostile = (
@@ -589,63 +538,32 @@ class NativePayloadTests(unittest.TestCase):
         )
         for payload in hostile:
             with self.subTest(payload=repr(payload)[:70]):
-                adapter = NativeDisplayResponse()
-                adapter.handle_native_change(_kscreen(_out("eDP-1", primary=True)))
-                remembered = tuple(record.connector
-                                   for record in (adapter._previous or ()))
-                plan = adapter.handle_native_change(payload)
-                self.assertEqual((plan.kind, plan.reason),
-                                 ("hold", "invalid_event"))
-                self.assertEqual(plan.size, (1200, 750))
-                self.assertEqual(adapter.last_changes, ())
-                self.assertEqual(
-                    tuple(record.connector
-                          for record in (adapter._previous or ())),
-                    remembered)
+                adapter = NativeDisplayResponse(); adapter.handle_native_change(_kscreen(_out('eDP-1', primary=True))); remembered = tuple((record.connector for record in adapter._previous or ())); plan = adapter.handle_native_change(payload); self.assertEqual((plan.kind, plan.reason), ('hold', 'invalid_event')); self.assertEqual(plan.size, (1200, 750)); self.assertEqual(adapter.last_changes, ()); self.assertEqual(tuple((record.connector for record in adapter._previous or ())), remembered)
 
     def test_changes_bounded_to_sixteen_pairs(self):
-        adapter = NativeDisplayResponse()
-        outputs = [_out("DP-%d" % index, primary=(index == 1))
-                   for index in range(1, 17)]
-        plan = adapter.handle_native_change(_kscreen(*outputs))
-        self.assertEqual(plan.kind, "relayout")
-        self.assertEqual(len(adapter.last_changes), MAX_CHANGES)
-        oversized = outputs + [_out("DP-17")]
-        self.assertEqual(adapter.handle_native_change(
-            _kscreen(*oversized)).reason, "invalid_event")
-        merged = DisplayEvent("resolution_changed", changes=(
-            ("connect", "DP-%d" % index) for index in range(17)))
-        self.assertEqual(DisplayChangeResponse().handle(merged).reason,
-                         "invalid_event")
+        adapter = NativeDisplayResponse(); outputs = [_out('DP-%d' % index, primary=index == 1) for index in range(1, 17)]; plan = adapter.handle_native_change(_kscreen(*outputs)); assert_rows(self, (('assertEqual', self.assertEqual, lambda: plan.kind, lambda: 'relayout'), ('assertEqual', self.assertEqual, lambda: len(adapter.last_changes), lambda: MAX_CHANGES))); oversized = outputs + [_out('DP-17')]; self.assertEqual(adapter.handle_native_change(_kscreen(*oversized)).reason, 'invalid_event'); merged = DisplayEvent('resolution_changed', changes=(('connect', 'DP-%d' % index) for index in range(17))); self.assertEqual(DisplayChangeResponse().handle(merged).reason, 'invalid_event')
 
     def test_merged_display_modules_byte_identical_at_tip(self):
         for relative, digest in MERGED_SHA256.items():
             with self.subTest(path=relative):
-                actual = hashlib.sha256((ROOT / relative).read_bytes()).hexdigest()
-                self.assertEqual(actual, digest)
-        self.assertIs(display_change_response.DisplayEvent, DisplayEvent)
-        self.assertIs(display_change_response.DisplayChangeResponse,
-                      DisplayChangeResponse)
-        self.assertEqual(ALLOWED_SOURCES, frozenset({
-            "kscreen.configChanged", "kwin.screensChanged",
-            "qt.logicalDpiChanged"}))
+                actual = hashlib.sha256((ROOT / relative).read_bytes()).hexdigest(); self.assertEqual(actual, digest)
+        assert_rows(self, (
+            ('assertIs', self.assertIs, lambda: display_change_response.DisplayEvent, lambda: DisplayEvent),
+            ('assertIs', self.assertIs, lambda: display_change_response.DisplayChangeResponse, lambda: DisplayChangeResponse),
+            ('assertEqual', self.assertEqual, lambda: ALLOWED_SOURCES, lambda: frozenset({'kscreen.configChanged', 'kwin.screensChanged', 'qt.logicalDpiChanged'})),
+        ))
 
 
 class NativeGeometryMirrorTests(unittest.TestCase):
     def test_approved_fingerprint_is_stable(self):
-        self.assertEqual(APPROVED_DOCK_GEOMETRY, (32, 96, 14, 7))
-        self.assertEqual(APPROVED.fingerprint(),
-                         hashlib.sha256(b"32/96/14/7").hexdigest())
-        self.assertIs(assert_approved(APPROVED), APPROVED)
+        assert_rows(self, (
+            ('assertEqual', self.assertEqual, lambda: APPROVED_DOCK_GEOMETRY, lambda: (32, 96, 14, 7)),
+            ('assertEqual', self.assertEqual, lambda: APPROVED.fingerprint(), lambda: hashlib.sha256(b'32/96/14/7').hexdigest()),
+            ('assertIs', self.assertIs, lambda: assert_approved(APPROVED), lambda: APPROVED),
+        ))
 
     def test_strict_caller_qml_parsing_is_read_only(self):
-        status = geometry_status(APPROVED_QML)
-        self.assertTrue(status.matches_approved)
-        self.assertEqual(status.observed, (32, 96, 14, 7))
-        self.assertEqual(status.source_chars, len(APPROVED_QML))
-        divergent = APPROVED_QML.replace("dockSize: 96", "dockSize: 88")
-        self.assertFalse(geometry_status(divergent).matches_approved)
-        self.assertEqual(APPROVED_QML.count("dockSize: 96"), 1)
+        status = geometry_status(APPROVED_QML); assert_rows(self, (('assertEqual', self.assertEqual, lambda: status.observed, lambda: (32, 96, 14, 7)), ('assertEqual', self.assertEqual, lambda: status.source_chars, lambda: len(APPROVED_QML)))); assert_one_rows(self, (('assertTrue', self.assertTrue, lambda: status.matches_approved),)); divergent = APPROVED_QML.replace('dockSize: 96', 'dockSize: 88'); assert_rows(self, (('assertEqual', self.assertEqual, lambda: APPROVED_QML.count('dockSize: 96'), lambda: 1),)); assert_one_rows(self, (('assertFalse', self.assertFalse, lambda: geometry_status(divergent).matches_approved),))
         for text in (None, True, 42,
                      APPROVED_QML + "\nreadonly property int dockSize: 96\n",
                      APPROVED_QML.replace("dockSpacing: 7", "dockSpacing: -1"),
@@ -655,12 +573,7 @@ class NativeGeometryMirrorTests(unittest.TestCase):
                     parse_theme_geometry(text)
 
     def test_merged_dock_bounds_delegation(self):
-        self.assertTrue(merged_dock_bounds_ok(1200, 750))
-        self.assertFalse(merged_dock_bounds_ok(0, 0))
-        self.assertIs(
-            __import__("canopy_features.dock.native_display_geometry_mirror",
-                       fromlist=["validate_dock_bounds"]).validate_dock_bounds,
-            display_geometry_contract.validate_dock_bounds)
+        assert_rows(self, (('assertIs', self.assertIs, lambda: __import__('canopy_features.dock.native_display_geometry_mirror', fromlist=['validate_dock_bounds']).validate_dock_bounds, lambda: display_geometry_contract.validate_dock_bounds),)); assert_one_rows(self, (('assertTrue', self.assertTrue, lambda: merged_dock_bounds_ok(1200, 750)), ('assertFalse', self.assertFalse, lambda: merged_dock_bounds_ok(0, 0))))
 
 
 if __name__ == "__main__":

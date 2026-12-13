@@ -25,6 +25,7 @@ from tests.cmake_target_membership import (
     REQUIRED_CLASSIC_SOURCES,
     classic_target_membership,
 )
+from tests.subtest_tables_support import assert_one_rows, assert_rows
 
 ROOT = Path(__file__).resolve().parents[1]
 CLASSIC = ROOT / "prototype" / "classic"
@@ -52,56 +53,29 @@ def _body(text: str, signature: str) -> str:
 class ClassicPreferencesWiringTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.cpp = MAIN.read_text(encoding="utf-8")
-        cls.panel = PANEL.read_text(encoding="utf-8")
-        cls.cmake = CMAKE.read_text(encoding="utf-8")
-        cls.schema = store_module.SCHEMA
-        start = cls.cpp.index("class PreferencesStoreAdapter final")
-        end = cls.cpp.index("\n};", start)
-        cls.adapter = cls.cpp[start:end]
+        cls.cpp = MAIN.read_text(encoding='utf-8'); cls.panel = PANEL.read_text(encoding='utf-8'); cls.cmake = CMAKE.read_text(encoding='utf-8'); cls.schema = store_module.SCHEMA; start = cls.cpp.index('class PreferencesStoreAdapter final'); end = cls.cpp.index('\n};', start); cls.adapter = cls.cpp[start:end]
 
     # -- property name ---------------------------------------------------
     def test_panel_binds_the_context_property_this_host_registers(self):
-        self.assertIn('typeof canopyPreferencesStore !== "undefined"',
-                      self.panel)
-        self.assertIn("return trustedController(canopyPreferencesStore)",
-                      self.panel)
-        self.assertIn(
-            'engine.rootContext()->setContextProperty(\n'
-            '        QStringLiteral("canopyPreferencesStore"), &preferencesStore);',
-            self.cpp)
-        # Registered before the panel component is created, or the binding is
-        # resolved against nothing and the panel silently falls back.
-        self.assertLess(
-            self.cpp.index('QStringLiteral("canopyPreferencesStore")'),
-            self.cpp.index("qrc:/Canopy/Classic/SettingsPanel.qml"))
+        assert_rows(self, (
+            ('assertIn', self.assertIn, lambda: 'typeof canopyPreferencesStore !== "undefined"', lambda: self.panel),
+            ('assertIn', self.assertIn, lambda: 'return trustedController(canopyPreferencesStore)', lambda: self.panel),
+            ('assertIn', self.assertIn, lambda: 'engine.rootContext()->setContextProperty(\n        QStringLiteral("canopyPreferencesStore"), &preferencesStore);', lambda: self.cpp),
+            ('assertLess', self.assertLess, lambda: self.cpp.index('QStringLiteral("canopyPreferencesStore")'), lambda: self.cpp.index('qrc:/Canopy/Classic/SettingsPanel.qml')),
+        ))
 
     def test_panel_receives_the_store_as_its_injected_controller(self):
         # The panel prefers an explicitly injected `controller` over the
         # context property, so injecting the legacy QSettings bridge would keep
         # the registered store unreachable no matter what else is wired.
-        precedence = self.panel.index("var injected = trustedController(controller)")
-        store = self.panel.index('typeof canopyPreferencesStore !== "undefined"')
-        legacy = self.panel.index("typeof canopySettingsPreferences")
-        self.assertLess(precedence, store)
-        self.assertLess(store, legacy)
-        self.assertIn(
-            'initial.insert(QStringLiteral("controller"),\n'
-            '                       QVariant::fromValue<QObject *>'
-            '(&preferencesStore));',
-            self.cpp)
-        self.assertNotIn("QVariant::fromValue<QObject *>(&settingsPreferences)",
-                         self.cpp)
+        precedence = self.panel.index('var injected = trustedController(controller)'); store = self.panel.index('typeof canopyPreferencesStore !== "undefined"'); legacy = self.panel.index('typeof canopySettingsPreferences'); assert_rows(self, (('assertLess', self.assertLess, lambda: precedence, lambda: store), ('assertLess', self.assertLess, lambda: store, lambda: legacy), ('assertIn', self.assertIn, lambda: 'initial.insert(QStringLiteral("controller"),\n                       QVariant::fromValue<QObject *>(&preferencesStore));', lambda: self.cpp), ('assertNotIn', self.assertNotIn, lambda: 'QVariant::fromValue<QObject *>(&settingsPreferences)', lambda: self.cpp)))
 
     def test_registration_is_additive_and_keeps_the_legacy_fallback(self):
-        self.assertIn(
-            'QStringLiteral("canopySettingsPreferences"), &settingsPreferences)',
-            self.cpp)
-        self.assertIn(
-            'QStringLiteral("canopyPreferencesStore"), &preferencesStore)',
-            self.cpp)
-        self.assertEqual(
-            self.cpp.count('QStringLiteral("canopyPreferencesStore")'), 1)
+        assert_rows(self, (
+            ('assertIn', self.assertIn, lambda: 'QStringLiteral("canopySettingsPreferences"), &settingsPreferences)', lambda: self.cpp),
+            ('assertIn', self.assertIn, lambda: 'QStringLiteral("canopyPreferencesStore"), &preferencesStore)', lambda: self.cpp),
+            ('assertEqual', self.assertEqual, lambda: self.cpp.count('QStringLiteral("canopyPreferencesStore")'), lambda: 1),
+        ))
 
     # -- method names and arity ------------------------------------------
     def test_every_method_the_panel_calls_exists_with_the_same_arity(self):
@@ -111,9 +85,7 @@ class ClassicPreferencesWiringTests(unittest.TestCase):
         # only adapter calls inside a function that binds its adapter from
         # preferencesController() count here (preferenceViewFor, refreshStore,
         # failureReason's parameter, setPreference's caller).
-        lines = self.panel.splitlines()
-        store_bound = set()
-        admitting = False
+        lines = self.panel.splitlines(); store_bound = set(); admitting = False
         for index, line in enumerate(lines):
             # Reset before admitting: failureReason's own signature both
             # opens admission and contains "function ", so admitting first
@@ -139,12 +111,14 @@ class ClassicPreferencesWiringTests(unittest.TestCase):
             calls[name] = len(
                 [part for part in arguments.split(",") if part.strip()])
         # The panel's own trustedController() gate requires these two.
-        self.assertIn("view", calls)
-        self.assertIn("setPreference", calls)
-        self.assertEqual(calls["view"], 1)
-        self.assertEqual(calls["setPreference"], 2)
-        self.assertEqual(calls["reload"], 0)
-        self.assertEqual(calls["lastError"], 0)
+        assert_rows(self, (
+            ('assertIn', self.assertIn, lambda: 'view', lambda: calls),
+            ('assertIn', self.assertIn, lambda: 'setPreference', lambda: calls),
+            ('assertEqual', self.assertEqual, lambda: calls['view'], lambda: 1),
+            ('assertEqual', self.assertEqual, lambda: calls['setPreference'], lambda: 2),
+            ('assertEqual', self.assertEqual, lambda: calls['reload'], lambda: 0),
+            ('assertEqual', self.assertEqual, lambda: calls['lastError'], lambda: 0),
+        ))
 
         declarations = {}
         for _return, name, parameters in re.findall(
@@ -154,14 +128,13 @@ class ClassicPreferencesWiringTests(unittest.TestCase):
                 [part for part in parameters.split(",") if part.strip()])
         for name, arity in calls.items():
             with self.subTest(method=name):
-                self.assertIn(name, declarations,
-                              "panel calls %s() but the adapter lacks it" % name)
-                self.assertEqual(declarations[name], arity)
+                self.assertIn(name, declarations, 'panel calls %s() but the adapter lacks it' % name); self.assertEqual(declarations[name], arity)
 
     def test_adapter_is_a_qobject_so_qml_can_call_it(self):
-        self.assertIn("class PreferencesStoreAdapter final : public QObject",
-                      self.adapter)
-        self.assertIn("Q_OBJECT", self.adapter)
+        assert_rows(self, (
+            ('assertIn', self.assertIn, lambda: 'class PreferencesStoreAdapter final : public QObject', lambda: self.adapter),
+            ('assertIn', self.assertIn, lambda: 'Q_OBJECT', lambda: self.adapter),
+        ))
 
     # -- row shape -------------------------------------------------------
     def test_view_row_carries_every_field_the_panel_validates(self):
@@ -169,36 +142,22 @@ class ClassicPreferencesWiringTests(unittest.TestCase):
         for field in VIEW_FIELDS:
             with self.subTest(field=field):
                 self.assertIn('row.insert(QStringLiteral("%s")' % field, view)
-        self.assertIn('QStringLiteral("preferences_store")', view)
-        # A row the panel cannot validate is dropped back to its fail-closed
-        # fallback, so the literals must stay inside the panel's budgets.
-        self.assertLessEqual(len("preferences_store"), MAX_SOURCE)
-        self.assertRegex("preferences_store", r"^[\x20-\x7e]+$")
-        self.assertLessEqual(
-            max(len(text) for text in store_module.__dict__.values()
-                if isinstance(text, str) and text.startswith("Unavailable")),
-            MAX_DISCLOSURE)
+        assert_rows(self, (
+            ('assertIn', self.assertIn, lambda: 'QStringLiteral("preferences_store")', lambda: view),
+            ('assertLessEqual', self.assertLessEqual, lambda: len('preferences_store'), lambda: MAX_SOURCE),
+            ('assertRegex', self.assertRegex, lambda: 'preferences_store', lambda: '^[\\x20-\\x7e]+$'),
+            ('assertLessEqual', self.assertLessEqual, lambda: max((len(text) for text in store_module.__dict__.values() if isinstance(text, str) and text.startswith('Unavailable'))), lambda: MAX_DISCLOSURE),
+        ))
 
     def test_titles_match_the_panel_labels_for_the_same_keys(self):
-        block = self.panel[self.panel.index("function titleFor(key) {"):]
-        block = block[:block.index("\n    }")]
-        titles = dict(re.findall(
-            r'case "(\w+)":\s*\n?\s*return "([^"]+)"', block))
-        self.assertEqual(titles["reduced_motion"], "Reduced motion")
-        self.assertEqual(titles["theme"], "Appearance")
-        title_for = _body(self.adapter, "static QString titleFor(")
+        block = self.panel[self.panel.index('function titleFor(key) {'):]; block = block[:block.index('\n    }')]; titles = dict(re.findall('case "(\\w+)":\\s*\\n?\\s*return "([^"]+)"', block)); assert_rows(self, (('assertEqual', self.assertEqual, lambda: titles['reduced_motion'], lambda: 'Reduced motion'), ('assertEqual', self.assertEqual, lambda: titles['theme'], lambda: 'Appearance'))); title_for = _body(self.adapter, 'static QString titleFor(')
         for key, label in titles.items():
             with self.subTest(key=key):
-                self.assertIn(
-                    'key == QStringLiteral("%s"))\n            return '
-                    'QStringLiteral("%s");' % (key, label), title_for)
-                self.assertLessEqual(len(label), MAX_TITLE)
+                self.assertIn('key == QStringLiteral("%s"))\n            return QStringLiteral("%s");' % (key, label), title_for); self.assertLessEqual(len(label), MAX_TITLE)
 
     # -- schema parity ---------------------------------------------------
     def test_schema_keys_choices_and_defaults_match_the_shared_store(self):
-        schema_block = _body(self.adapter, "static QStringList schemaKeys(")
-        declared = set(re.findall(r'QStringLiteral\("(\w+)"\)', schema_block))
-        self.assertEqual(declared, set(self.schema))
+        schema_block = _body(self.adapter, 'static QStringList schemaKeys('); declared = set(re.findall('QStringLiteral\\("(\\w+)"\\)', schema_block)); self.assertEqual(declared, set(self.schema))
 
         choices = {}
         for key, block in re.findall(
@@ -206,23 +165,17 @@ class ClassicPreferencesWiringTests(unittest.TestCase):
                 r'return \{([^}]*)\};', self.adapter):
             choices[key] = tuple(re.findall(r'QStringLiteral\("([^"]*)"\)',
                                             block))
-        defaults_block = _body(self.adapter, "static QVariantMap defaultValues(")
-        defaults = dict(re.findall(
-            r'values.insert\(QStringLiteral\("(\w+)"\),\s*\n?\s*'
-            r'QStringLiteral\("([^"]*)"\)\);', defaults_block))
+        defaults_block = _body(self.adapter, 'static QVariantMap defaultValues('); defaults = dict(re.findall('values.insert\\(QStringLiteral\\("(\\w+)"\\),\\s*\\n?\\s*QStringLiteral\\("([^"]*)"\\)\\);', defaults_block))
         for key, field in self.schema.items():
             with self.subTest(key=key):
-                self.assertEqual(choices.get(key), tuple(field.choices))
-                self.assertEqual(defaults.get(key), field.default)
+                self.assertEqual(choices.get(key), tuple(field.choices)); self.assertEqual(defaults.get(key), field.default)
 
     def test_panel_choices_are_the_declared_choices(self):
         panel_choices = dict(re.findall(
             r'if \(key === "(\w+)"\)\s*\n\s*return \[([^\]]*)\]', self.panel))
         for key, field in self.schema.items():
             with self.subTest(key=key):
-                values = tuple(
-                    re.findall(r'"([^"]*)"', panel_choices.get(key, "")))
-                self.assertEqual(values, tuple(field.choices))
+                values = tuple(re.findall('"([^"]*)"', panel_choices.get(key, ''))); self.assertEqual(values, tuple(field.choices))
 
     def test_fixed_disclosures_are_the_shared_bounded_strings(self):
         shared = {
@@ -236,106 +189,59 @@ class ClassicPreferencesWiringTests(unittest.TestCase):
         }
         for name, text in shared.items():
             with self.subTest(disclosure=name):
-                body = _body(self.adapter, "static QString %s()" % name)
-                literal = "".join(re.findall(r'"([^"]*)"', body))
-                self.assertEqual(literal, text)
-                self.assertLessEqual(len(text), MAX_DISCLOSURE)
+                body = _body(self.adapter, 'static QString %s()' % name); literal = ''.join(re.findall('"([^"]*)"', body)); self.assertEqual(literal, text); self.assertLessEqual(len(text), MAX_DISCLOSURE)
 
     # -- I/O discipline --------------------------------------------------
     def test_document_is_read_once_and_only_reload_rereads_it(self):
-        constructor = _body(
-            self.adapter, "explicit PreferencesStoreAdapter(QObject *parent")
-        self.assertEqual(constructor.count("reload();"), 1)
-        reload_body = _body(self.adapter, "Q_INVOKABLE void reload()")
-        self.assertIn("QFile file(m_path);", reload_body)
-        self.assertIn("file.open(QIODevice::ReadOnly)", reload_body)
+        constructor = _body(self.adapter, 'explicit PreferencesStoreAdapter(QObject *parent'); self.assertEqual(constructor.count('reload();'), 1); reload_body = _body(self.adapter, 'Q_INVOKABLE void reload()'); assert_rows(self, (('assertIn', self.assertIn, lambda: 'QFile file(m_path);', lambda: reload_body), ('assertIn', self.assertIn, lambda: 'file.open(QIODevice::ReadOnly)', lambda: reload_body)))
         # No property access may touch the disk: view() is a pure read of the
         # values already in memory.
-        view = _body(self.adapter, "Q_INVOKABLE QVariantMap view(")
-        for forbidden in ("QFile", "QSaveFile", "open(", "read(", "QDir"):
-            with self.subTest(forbidden=forbidden):
-                self.assertNotIn(forbidden, view)
+        view = _body(self.adapter, 'Q_INVOKABLE QVariantMap view('); assert_rows(self, (('forbidden[0]', self.assertNotIn, lambda: 'QFile', lambda: view), ('forbidden[1]', self.assertNotIn, lambda: 'QSaveFile', lambda: view), ('forbidden[2]', self.assertNotIn, lambda: 'open(', lambda: view), ('forbidden[3]', self.assertNotIn, lambda: 'read(', lambda: view), ('forbidden[4]', self.assertNotIn, lambda: 'QDir', lambda: view)))
 
     def test_no_timer_thread_process_or_socket_drives_the_store(self):
-        for forbidden in ("QTimer", "singleShot", "startTimer", "QThread",
-                          "QProcess", "QSocket", "QDBus", "std::thread",
-                          "sleep(", "poll("):
-            with self.subTest(forbidden=forbidden):
-                self.assertNotIn(forbidden, self.adapter)
-        self.assertNotIn("Timer {", self.panel)
+        assert_rows(self, (
+            ('forbidden[0]', self.assertNotIn, lambda: 'QTimer', lambda: self.adapter),
+            ('forbidden[1]', self.assertNotIn, lambda: 'singleShot', lambda: self.adapter),
+            ('forbidden[2]', self.assertNotIn, lambda: 'startTimer', lambda: self.adapter),
+            ('forbidden[3]', self.assertNotIn, lambda: 'QThread', lambda: self.adapter),
+            ('forbidden[4]', self.assertNotIn, lambda: 'QProcess', lambda: self.adapter),
+            ('forbidden[5]', self.assertNotIn, lambda: 'QSocket', lambda: self.adapter),
+            ('forbidden[6]', self.assertNotIn, lambda: 'QDBus', lambda: self.adapter),
+            ('forbidden[7]', self.assertNotIn, lambda: 'std::thread', lambda: self.adapter),
+            ('forbidden[8]', self.assertNotIn, lambda: 'sleep(', lambda: self.adapter),
+            ('forbidden[9]', self.assertNotIn, lambda: 'poll(', lambda: self.adapter),
+            ('assertNotIn', self.assertNotIn, lambda: 'Timer {', lambda: self.panel),
+        ))
 
     def test_save_is_atomic_and_never_throws_into_qml(self):
-        self.assertIn("QSaveFile file(m_path);", self.adapter)
-        self.assertIn("file.commit()", self.adapter)
-        self.assertNotIn("throw ", self.adapter)
-        self.assertNotIn("std::system", self.adapter)
-        set_body = _body(self.adapter, "Q_INVOKABLE bool setPreference(")
-        self.assertIn("m_values.insert(key, previousValue);", set_body)
-        self.assertIn("return false;", set_body)
+        assert_rows(self, (('assertIn', self.assertIn, lambda: 'QSaveFile file(m_path);', lambda: self.adapter), ('assertIn', self.assertIn, lambda: 'file.commit()', lambda: self.adapter), ('assertNotIn', self.assertNotIn, lambda: 'throw ', lambda: self.adapter), ('assertNotIn', self.assertNotIn, lambda: 'std::system', lambda: self.adapter))); set_body = _body(self.adapter, 'Q_INVOKABLE bool setPreference('); assert_rows(self, (('assertIn', self.assertIn, lambda: 'm_values.insert(key, previousValue);', lambda: set_body), ('assertIn', self.assertIn, lambda: 'return false;', lambda: set_body)))
 
     # -- hostile and unusable locations ----------------------------------
     def test_hostile_config_path_is_refused_rather_than_returned(self):
-        resolver = _body(self.adapter, "static QString resolveStorePath(")
-        self.assertIn("!candidate.contains(QChar(0))", resolver)
-        self.assertIn("QDir::isAbsolutePath(candidate)", resolver)
-        self.assertIn("*refusal = unreadableDisclosure();", resolver)
-        self.assertIn("return QString();", resolver)
-        # A location that exists but is not a directory is refused, not
-        # repaired into a path below it.
-        self.assertIn("home.exists() && !home.isDir()", resolver)
-        self.assertIn("appDir.exists() && !appDir.isDir()", resolver)
+        resolver = _body(self.adapter, 'static QString resolveStorePath('); assert_rows(self, (('assertIn', self.assertIn, lambda: '!candidate.contains(QChar(0))', lambda: resolver), ('assertIn', self.assertIn, lambda: 'QDir::isAbsolutePath(candidate)', lambda: resolver), ('assertIn', self.assertIn, lambda: '*refusal = unreadableDisclosure();', lambda: resolver), ('assertIn', self.assertIn, lambda: 'return QString();', lambda: resolver), ('assertIn', self.assertIn, lambda: 'home.exists() && !home.isDir()', lambda: resolver), ('assertIn', self.assertIn, lambda: 'appDir.exists() && !appDir.isDir()', lambda: resolver)))
 
     def test_relative_or_nul_bearing_xdg_value_is_not_used_as_a_path(self):
         for value in ("relative/config", "", "C:/tmp\x00escape"):
             with self.subTest(value=value):
-                home = store_module.resolve_config_home(
-                    env={"XDG_CONFIG_HOME": value}, home="/home/tester")
-                self.assertEqual(Path(home), Path("/home/tester/.config"))
+                home = store_module.resolve_config_home(env={'XDG_CONFIG_HOME': value}, home='/home/tester'); self.assertEqual(Path(home), Path('/home/tester/.config'))
                 if value:
                     self.assertNotIn(value, str(home))
 
     def test_unwritable_config_tree_refuses_the_write_with_a_bounded_reason(self):
         with tempfile.TemporaryDirectory() as root:
-            hostile = Path(root) / "xdg"
-            hostile.write_text("not a directory", encoding="utf-8")
-            store = store_module.PreferencesStore(
-                path=hostile / "canopy" / store_module.FILE_NAME)
+            hostile = Path(root) / 'xdg'; hostile.write_text('not a directory', encoding='utf-8'); store = store_module.PreferencesStore(path=hostile / 'canopy' / store_module.FILE_NAME)
             # Whatever the loader concludes about readability, the write must
             # be refused through the bounded reason, never raised into the
             # panel, and the hostile file must stay exactly as it was.
-            self.assertFalse(store.setPreference("reduced_motion", "reduce"))
-            reason = store.lastError()
-            self.assertTrue(reason)
-            self.assertLessEqual(len(reason), MAX_LAST_ERROR)
-            self.assertTrue(all(0x20 <= ord(char) <= 0x7E for char in reason))
-            self.assertEqual(hostile.read_text(encoding="utf-8"),
-                             "not a directory")
-            self.assertTrue(store.view("theme")["disclosure"])
-            self.assertLessEqual(len(store.view("theme")["disclosure"]),
-                                 MAX_DISCLOSURE)
+            self.assertFalse(store.setPreference('reduced_motion', 'reduce')); reason = store.lastError(); self.assertTrue(reason); self.assertLessEqual(len(reason), MAX_LAST_ERROR); self.assertTrue(all((32 <= ord(char) <= 126 for char in reason))); self.assertEqual(hostile.read_text(encoding='utf-8'), 'not a directory'); self.assertTrue(store.view('theme')['disclosure']); self.assertLessEqual(len(store.view('theme')['disclosure']), MAX_DISCLOSURE)
 
     def test_unreadable_document_is_read_only_and_keeps_its_bytes(self):
         with tempfile.TemporaryDirectory() as root:
-            document = Path(root) / store_module.FILE_NAME
-            document.mkdir()  # a directory where the document belongs
-            store = store_module.PreferencesStore(path=document)
-            self.assertFalse(store.view("theme")["available"])
-            self.assertFalse(store.setPreference("theme", "dark"))
-            self.assertTrue(document.is_dir())
+            document = Path(root) / store_module.FILE_NAME; document.mkdir(); store = store_module.PreferencesStore(path=document); self.assertFalse(store.view('theme')['available']); self.assertFalse(store.setPreference('theme', 'dark')); self.assertTrue(document.is_dir())
 
     # -- build members ---------------------------------------------------
     def test_adapter_ships_inside_the_existing_classic_target(self):
-        members, commands = classic_target_membership()
-        self.assertIn("qt_add_executable", commands)
-        self.assertEqual(sorted(set(REQUIRED_CLASSIC_SOURCES) - members), [])
-        self.assertIn("main.cpp", members)
-        sources = [path.name for path in CLASSIC.glob("*.cpp")]
-        self.assertEqual(
-            [name for name in sources
-             if "PreferencesStoreAdapter" in (CLASSIC / name).read_text(
-                 encoding="utf-8")],
-            ["main.cpp"])
-        self.assertNotIn("PreferencesStoreAdapter", self.cmake)
+        members, commands = classic_target_membership(); assert_rows(self, (('assertIn', self.assertIn, lambda: 'qt_add_executable', lambda: commands), ('assertEqual', self.assertEqual, lambda: sorted(set(REQUIRED_CLASSIC_SOURCES) - members), lambda: []), ('assertIn', self.assertIn, lambda: 'main.cpp', lambda: members))); sources = [path.name for path in CLASSIC.glob('*.cpp')]; assert_rows(self, (('assertEqual', self.assertEqual, lambda: [name for name in sources if 'PreferencesStoreAdapter' in (CLASSIC / name).read_text(encoding='utf-8')], lambda: ['main.cpp']), ('assertNotIn', self.assertNotIn, lambda: 'PreferencesStoreAdapter', lambda: self.cmake)))
 
 
 if __name__ == "__main__":

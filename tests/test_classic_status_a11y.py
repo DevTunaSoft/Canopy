@@ -581,128 +581,179 @@ def announce_decision(previous: str, new: str, native_available: bool,
     return ["Accessible.announce" if native_available else "QAccessibleEvent"]
 
 
+def each_case(case, rows):
+    """One subTest per original test method; every assertion stays in a row."""
+    for label, checks in rows:
+        with case.subTest(label):
+            for check in checks:
+                check(case)
+
+
+def must_fail(case, check, *args):
+    """The negative controls' shared fail-closed shape."""
+    with case.assertRaises(AssertionError):
+        check(*args)
+
+
 class ClassicStatusAccessibilityTests(unittest.TestCase):
     def setUp(self) -> None:
         self.sources = {name: (CLASSIC / name).read_text(encoding="utf-8")
                         for name, _, _ in STATUS_LABELS}
         self.main_src = MAIN_CPP.read_text(encoding="utf-8")
 
-    def test_visual_inputs_are_byte_frozen(self):
-        for name, digest in BASE_VISUAL_PROJECTION_SHA256.items():
-            with self.subTest(file=name):
-                actual = hashlib.sha256(
-                    visual_projection(self.sources[name]).encode("utf-8")
-                ).hexdigest()
-                self.assertEqual(actual, digest, "visual/geometry input changed")
-
-    def test_dynamic_accessible_name_on_every_status_label(self):
-        for name, obj, label_id in STATUS_LABELS:
-            with self.subTest(label=obj):
-                self.assertNotIn(CONSTANT_NAME, self.sources[name])
-                check_label(self.sources[name], obj, label_id)
-
-    def test_role_enum_semantics_are_pinned(self):
-        self.assertEqual(ALERT_MESSAGE_ROLE_VALUE, 8)
-        self.assertEqual(ALERT_EVENT_VALUE, 2)
-        self.assertNotEqual(ALERT_MESSAGE_ROLE_VALUE, ALERT_EVENT_VALUE)
-        for name, obj, label_id in STATUS_LABELS:
-            with self.subTest(label=obj):
-                block = label_block(self.sources[name], obj)
-                self.assertEqual(block.count(ROLE_LINE), 1)
-                self.assertIsNone(
-                    re.search(r"Accessible\.role:\s*Accessible\.Alert\b", block))
-
-    def test_alertmessage_role_and_empty_ignored_on_every_label(self):
-        for name, obj, label_id in STATUS_LABELS:
-            with self.subTest(label=obj):
-                block = label_block(self.sources[name], obj)
-                self.assertIn(ROLE_LINE, block)
-                self.assertNotIn("Accessible.role: Accessible.Alert\n", block)
-                self.assertIn('Accessible.ignored: %s.text === ""' % label_id, block)
-
-    def test_guarded_announcement_on_every_label(self):
-        for name, obj, label_id in STATUS_LABELS:
-            with self.subTest(label=obj):
-                check_label(self.sources[name], obj, label_id)
-
-    def test_cpp_announce_bridge_is_qt_version_guarded(self):
-        check_main(self.main_src)
-        self.assertNotIn("#if QT_VERSION >= QT_VERSION_CHECK(6, 9, 0)", self.main_src)
-
-    def test_exactly_one_announcement_for_new_nonempty_status(self):
-        self.assertEqual(announce_decision("", "Launching Files", True),
-                         ["Accessible.announce"])
-        self.assertEqual(announce_decision("", "Launching Files", False),
-                         ["QAccessibleEvent"])
-        for native in (True, False):
-            with self.subTest(native=native):
-                self.assertEqual(announce_decision("", "", native), [])
-                self.assertEqual(announce_decision("Ready", "Ready", native), [])
-                self.assertEqual(announce_decision("Ready", "   ", native), [])
-                self.assertEqual(announce_decision("", "Ready", native,
-                                                  ready=False), [])
-        with self.assertRaises(AssertionError):
-            announce_decision(None, "Ready", True)
-
-    def test_negative_control_init_announce_fails(self):
-        raw = self.sources["NotificationCenter.qml"]
-        hostile = raw.replace('if (text === "" || !a11yAnnounceReady)',
-                              'if (text === "")', 1)
-        self.assertNotEqual(hostile, raw)
-        with self.assertRaises(AssertionError):
-            check_label(hostile, "canopyNotificationDisclosure", "disclosure")
-
-    def test_negative_control_constant_name_fails(self):
-        raw = self.sources["PreviewWindow.qml"]
-        hostile = raw.replace("Accessible.name: fileManagerStatusLabel.text",
-                              CONSTANT_NAME, 1)
-        self.assertNotEqual(hostile, raw)
-        with self.assertRaises(AssertionError):
-            check_label(hostile, "canopyFileManagerStatus", "fileManagerStatusLabel")
-
-    def test_negative_control_wrong_alert_enum_fails(self):
-        raw = self.sources["PreviewWindow.qml"]
-        hostile = raw.replace(ROLE_LINE, "Accessible.role: Accessible.Alert", 1)
-        self.assertNotEqual(hostile, raw)
-        self.assertEqual(hostile.count("Accessible.role: Accessible.Alert"), 1)
-        self.assertEqual(ALERT_MESSAGE_ROLE_VALUE, 8)   # AlertMessage role
-        self.assertEqual(ALERT_EVENT_VALUE, 2)          # Alert C++ event
-        with self.assertRaises(AssertionError):
-            check_label(hostile, "canopyFileManagerStatus", "fileManagerStatusLabel")
-
-    def test_negative_control_removed_announce_fails(self):
-        raw = self.sources["LauncherOverlay.qml"]
-        hostile = re.sub(ANNOUNCE_BEGIN + r".*?" + ANNOUNCE_END, "", raw,
-                         flags=re.DOTALL)
-        self.assertNotEqual(hostile, raw)
-        with self.assertRaises(AssertionError):
-            check_label(hostile, "canopyLauncherStatus", "footer")
-
-    def test_negative_control_visual_text_change_fails(self):
-        raw = self.sources["SettingsPanel.qml"]
-        hostile = raw.replace('color: "#31475e"', 'color: "#31475f"', 1)
-        self.assertNotEqual(hostile, raw)
-        self.assertNotEqual(
-            hashlib.sha256(visual_projection(hostile).encode("utf-8")).hexdigest(),
-            BASE_VISUAL_PROJECTION_SHA256["SettingsPanel.qml"],
-        )
-
-    def test_negative_control_unguarded_announce_fails(self):
-        raw = self.sources["QuickControlsOverlay.qml"]
-        hostile = raw.replace(NATIVE_GUARD, "true", 1)
-        self.assertNotEqual(hostile, raw)
-        with self.assertRaises(AssertionError):
-            check_label(hostile, "canopyQuickControlsMessage", "message")
-
-    def test_negative_control_cpp_guard_removal_fails(self):
-        guard = "#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)"
-        for hostile_guard in ("#if 1",
-                              "#if QT_VERSION >= QT_VERSION_CHECK(6, 9, 0)"):
-            with self.subTest(guard=hostile_guard):
-                hostile = self.main_src.replace(guard, hostile_guard, 1)
-                self.assertNotEqual(hostile, self.main_src)
-                with self.assertRaises(AssertionError):
-                    check_main(hostile)
+    def test_status_accessibility_contract(self):
+        # The 14 original test methods are rows below.  Each row carries the
+        # method's name and its assertions, so a failure still names the
+        # behaviour it broke.  setUp only reads sources; no row mutates them.
+        each_case(self, (
+            ("visual_inputs_are_byte_frozen", (
+                lambda c: [c.assertEqual(
+                    hashlib.sha256(
+                        visual_projection(c.sources[name]).encode("utf-8")
+                    ).hexdigest(), digest, "visual/geometry input changed")
+                    for name, digest in BASE_VISUAL_PROJECTION_SHA256.items()],)),
+            ("dynamic_accessible_name_on_every_status_label", (
+                lambda c: [(c.assertNotIn(CONSTANT_NAME, c.sources[name]),
+                            check_label(c.sources[name], obj, label_id))
+                           for name, obj, label_id in STATUS_LABELS],)),
+            ("role_enum_semantics_are_pinned", (
+                lambda c: c.assertEqual(ALERT_MESSAGE_ROLE_VALUE, 8),
+                lambda c: c.assertEqual(ALERT_EVENT_VALUE, 2),
+                lambda c: c.assertNotEqual(ALERT_MESSAGE_ROLE_VALUE,
+                                           ALERT_EVENT_VALUE),
+                lambda c: [c.assertEqual(
+                    label_block(c.sources[name], obj).count(ROLE_LINE), 1)
+                    for name, obj, _ in STATUS_LABELS],
+                lambda c: [c.assertIsNone(re.search(
+                    r"Accessible\.role:\s*Accessible\.Alert\b",
+                    label_block(c.sources[name], obj)))
+                    for name, obj, _ in STATUS_LABELS],)),
+            ("alertmessage_role_and_empty_ignored_on_every_label", (
+                lambda c: [c.assertIn(ROLE_LINE,
+                                      label_block(c.sources[name], obj))
+                           for name, obj, _ in STATUS_LABELS],
+                lambda c: [c.assertNotIn(
+                    "Accessible.role: Accessible.Alert\n",
+                    label_block(c.sources[name], obj))
+                    for name, obj, _ in STATUS_LABELS],
+                lambda c: [c.assertIn(
+                    'Accessible.ignored: %s.text === ""' % label_id,
+                    label_block(c.sources[name], obj))
+                    for name, obj, label_id in STATUS_LABELS],)),
+            ("guarded_announcement_on_every_label", (
+                lambda c: [check_label(c.sources[name], obj, label_id)
+                           for name, obj, label_id in STATUS_LABELS],)),
+            ("cpp_announce_bridge_is_qt_version_guarded", (
+                lambda c: check_main(c.main_src),
+                lambda c: c.assertNotIn(
+                    "#if QT_VERSION >= QT_VERSION_CHECK(6, 9, 0)", c.main_src),)),
+            ("exactly_one_announcement_for_new_nonempty_status", (
+                lambda c: c.assertEqual(
+                    announce_decision("", "Launching Files", True),
+                    ["Accessible.announce"]),
+                lambda c: c.assertEqual(
+                    announce_decision("", "Launching Files", False),
+                    ["QAccessibleEvent"]),
+                lambda c: [c.assertEqual(announce_decision("", "", native), [])
+                           for native in (True, False)],
+                lambda c: [c.assertEqual(
+                    announce_decision("Ready", "Ready", native), [])
+                    for native in (True, False)],
+                lambda c: [c.assertEqual(
+                    announce_decision("Ready", "   ", native), [])
+                    for native in (True, False)],
+                lambda c: [c.assertEqual(
+                    announce_decision("", "Ready", native, ready=False), [])
+                    for native in (True, False)],
+                lambda c: must_fail(c, announce_decision, None, "Ready", True),)),
+            ("negative_control_init_announce_fails", (
+                lambda c: c.assertNotEqual(
+                    c.sources["NotificationCenter.qml"].replace(
+                        'if (text === "" || !a11yAnnounceReady)',
+                        'if (text === "")', 1),
+                    c.sources["NotificationCenter.qml"]),
+                lambda c: must_fail(
+                    c, check_label,
+                    c.sources["NotificationCenter.qml"].replace(
+                        'if (text === "" || !a11yAnnounceReady)',
+                        'if (text === "")', 1),
+                    "canopyNotificationDisclosure", "disclosure"),)),
+            ("negative_control_constant_name_fails", (
+                lambda c: c.assertNotEqual(
+                    c.sources["PreviewWindow.qml"].replace(
+                        "Accessible.name: fileManagerStatusLabel.text",
+                        CONSTANT_NAME, 1),
+                    c.sources["PreviewWindow.qml"]),
+                lambda c: must_fail(
+                    c, check_label,
+                    c.sources["PreviewWindow.qml"].replace(
+                        "Accessible.name: fileManagerStatusLabel.text",
+                        CONSTANT_NAME, 1),
+                    "canopyFileManagerStatus", "fileManagerStatusLabel"),)),
+            ("negative_control_wrong_alert_enum_fails", (
+                lambda c: c.assertNotEqual(
+                    c.sources["PreviewWindow.qml"].replace(
+                        ROLE_LINE, "Accessible.role: Accessible.Alert", 1),
+                    c.sources["PreviewWindow.qml"]),
+                lambda c: c.assertEqual(
+                    c.sources["PreviewWindow.qml"].replace(
+                        ROLE_LINE, "Accessible.role: Accessible.Alert", 1)
+                    .count("Accessible.role: Accessible.Alert"), 1),
+                lambda c: c.assertEqual(ALERT_MESSAGE_ROLE_VALUE, 8),
+                lambda c: c.assertEqual(ALERT_EVENT_VALUE, 2),
+                lambda c: must_fail(
+                    c, check_label,
+                    c.sources["PreviewWindow.qml"].replace(
+                        ROLE_LINE, "Accessible.role: Accessible.Alert", 1),
+                    "canopyFileManagerStatus", "fileManagerStatusLabel"),)),
+            ("negative_control_removed_announce_fails", (
+                lambda c: c.assertNotEqual(
+                    re.sub(ANNOUNCE_BEGIN + r".*?" + ANNOUNCE_END, "",
+                           c.sources["LauncherOverlay.qml"], flags=re.DOTALL),
+                    c.sources["LauncherOverlay.qml"]),
+                lambda c: must_fail(
+                    c, check_label,
+                    re.sub(ANNOUNCE_BEGIN + r".*?" + ANNOUNCE_END, "",
+                           c.sources["LauncherOverlay.qml"], flags=re.DOTALL),
+                    "canopyLauncherStatus", "footer"),)),
+            ("negative_control_visual_text_change_fails", (
+                lambda c: c.assertNotEqual(
+                    c.sources["SettingsPanel.qml"].replace(
+                        'color: "#31475e"', 'color: "#31475f"', 1),
+                    c.sources["SettingsPanel.qml"]),
+                lambda c: c.assertNotEqual(
+                    hashlib.sha256(visual_projection(
+                        c.sources["SettingsPanel.qml"].replace(
+                            'color: "#31475e"', 'color: "#31475f"', 1)
+                    ).encode("utf-8")).hexdigest(),
+                    BASE_VISUAL_PROJECTION_SHA256["SettingsPanel.qml"]),)),
+            ("negative_control_unguarded_announce_fails", (
+                lambda c: c.assertNotEqual(
+                    c.sources["QuickControlsOverlay.qml"].replace(
+                        NATIVE_GUARD, "true", 1),
+                    c.sources["QuickControlsOverlay.qml"]),
+                lambda c: must_fail(
+                    c, check_label,
+                    c.sources["QuickControlsOverlay.qml"].replace(
+                        NATIVE_GUARD, "true", 1),
+                    "canopyQuickControlsMessage", "message"),)),
+            ("negative_control_cpp_guard_removal_fails", (
+                lambda c: [c.assertNotEqual(
+                    c.main_src.replace(
+                        "#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)",
+                        hostile_guard, 1), c.main_src)
+                    for hostile_guard in (
+                        "#if 1",
+                        "#if QT_VERSION >= QT_VERSION_CHECK(6, 9, 0)")],
+                lambda c: [must_fail(
+                    c, check_main,
+                    c.main_src.replace(
+                        "#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)",
+                        hostile_guard, 1))
+                    for hostile_guard in (
+                        "#if 1",
+                        "#if QT_VERSION >= QT_VERSION_CHECK(6, 9, 0)")],)),
+        ))
 
 
 if __name__ == "__main__":

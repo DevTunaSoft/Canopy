@@ -104,6 +104,25 @@ def _write_shape_files(root: Path) -> None:
     (root / "README.md").write_text(f"# Canopy\n{TAGLINE}\n", encoding="utf-8")
 
 
+def new_shape_root(case):
+    """Temp tree with the shape files; one helper for every in-process class."""
+    temp = tempfile.TemporaryDirectory()
+    case.addCleanup(temp.cleanup)
+    root = Path(temp.name)
+    _write_shape_files(root)
+    return root
+
+
+def run_suite_text(root, output, code=0):
+    """Run the fake suite step once; shared by the naming and not-green cases."""
+    buf = io.StringIO()
+    exit_code = cf.run_gate(
+        root, steps=_steps("suite"),
+        runner=FakeRunner({"suite": output}, {"suite": code}),
+        log_dir=root, out=buf, lock_path=root / "gate.lock")
+    return exit_code, buf.getvalue()
+
+
 def _steps(*names: str) -> tuple[cf.Step, ...]:
     kinds = {"suite": "unittest", "fault-injection": "unittest", "foss-evidence-tests": "unittest"}
     return tuple(cf.Step(name, (sys.executable, "--version"), kinds.get(name, "cli")) for name in names)
@@ -132,10 +151,7 @@ class GateAggregationTests(unittest.TestCase):
     """Shape and suite results combine: PASS only when both pass."""
 
     def setUp(self):
-        self.temp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.temp.cleanup)
-        self.root = Path(self.temp.name)
-        _write_shape_files(self.root)
+        self.root = new_shape_root(self)
 
     def _gate(self, outputs, codes=None, **kwargs):
         buf, runner = io.StringIO(), FakeRunner(outputs, codes)
@@ -196,25 +212,11 @@ class FailureNamingTests(unittest.TestCase):
     """A suite failure names the test and shows the assertion, not a summary."""
 
     def setUp(self):
-        self.temp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.temp.cleanup)
-        self.root = Path(self.temp.name)
-        _write_shape_files(self.root)
+        self.root = new_shape_root(self)
 
-    def _run(self, output, code=1):
-        buf = io.StringIO()
-        exit_code = cf.run_gate(
-            self.root,
-            steps=_steps("suite"),
-            runner=FakeRunner({"suite": output}, {"suite": code}),
-            log_dir=self.root,
-            out=buf,
-            lock_path=self.root / "gate.lock",
-        )
-        return exit_code, buf.getvalue()
 
     def test_failing_test_is_named_with_its_traceback(self):
-        code, text = self._run(FAILING_SUITE)
+        code, text = run_suite_text(self.root, FAILING_SUITE, 1)
         self.assertEqual(code, 1)
         require_each(self, text, (
             "FAIL: suite: test_demo.Demo.test_red",
@@ -240,7 +242,7 @@ class FailureNamingTests(unittest.TestCase):
             FAILED (errors=1)
             """
         )
-        code, text = self._run(output)
+        code, text = run_suite_text(self.root, output, 1)
         self.assertEqual(code, 1)
         require_each(self, text, (
             "FAIL: suite: test_demo.Demo", "ERROR: setUpClass (test_demo.Demo)",
@@ -248,7 +250,7 @@ class FailureNamingTests(unittest.TestCase):
         ))
 
     def test_named_skip_keeps_its_reason(self):
-        code, text = self._run(SKIPPED_SUITE, code=0)
+        code, text = run_suite_text(self.root, SKIPPED_SUITE)
         self.assertEqual(code, 0)
         self.assertIn(
             "SKIP: test_demo.Demo.test_qt — Qt6 build not present on this host",
@@ -260,22 +262,8 @@ class NotGreenTests(unittest.TestCase):
     """Empty and all-skipped runs are not passes."""
 
     def setUp(self):
-        self.temp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.temp.cleanup)
-        self.root = Path(self.temp.name)
-        _write_shape_files(self.root)
+        self.root = new_shape_root(self)
 
-    def _run(self, output, code=0):
-        buf = io.StringIO()
-        exit_code = cf.run_gate(
-            self.root,
-            steps=_steps("suite"),
-            runner=FakeRunner({"suite": output}, {"suite": code}),
-            log_dir=self.root,
-            out=buf,
-            lock_path=self.root / "gate.lock",
-        )
-        return exit_code, buf.getvalue()
 
     def test_suite_that_skips_every_test_is_not_a_pass(self):
         output = (
@@ -284,7 +272,7 @@ class NotGreenTests(unittest.TestCase):
             "\n----------------------------------------------------------------------\n"
             "Ran 2 tests in 0.001s\n\nOK (skipped=2)\n"
         )
-        code, text = self._run(output)
+        code, text = run_suite_text(self.root, output)
         self.assertEqual(code, 1)
         require_each(self, text, (
             "a suite that skips every test is not a pass",
@@ -293,13 +281,13 @@ class NotGreenTests(unittest.TestCase):
         self.assertNotIn("PASS:", text)
 
     def test_zero_tests_is_not_a_pass(self):
-        code, text = self._run("\n----------------------------------------------------------------------\nRan 0 tests in 0.000s\n\nOK\n")
+        code, text = run_suite_text(self.root, "\n----------------------------------------------------------------------\nRan 0 tests in 0.000s\n\nOK\n")
         self.assertEqual(code, 1)
         self.assertIn("an empty run is not a pass", text)
         self.assertNotIn("PASS:", text)
 
     def test_no_summary_line_is_not_a_pass(self):
-        code, text = self._run("Traceback (most recent call last):\nImportError: no module named tests\n")
+        code, text = run_suite_text(self.root, "Traceback (most recent call last):\nImportError: no module named tests\n")
         self.assertEqual(code, 1)
         self.assertIn("no unittest summary line", text)
         self.assertNotIn("PASS:", text)
@@ -309,10 +297,7 @@ class ShapeOnlyTests(unittest.TestCase):
     """``--shape-only`` has its own wording and never claims the suite."""
 
     def setUp(self):
-        self.temp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.temp.cleanup)
-        self.root = Path(self.temp.name)
-        _write_shape_files(self.root)
+        self.root = new_shape_root(self)
 
     def _cli(self, *args):
         return run_required(

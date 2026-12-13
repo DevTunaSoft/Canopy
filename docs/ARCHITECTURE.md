@@ -1,6 +1,6 @@
 # Canopy architecture
 
-Canopy is a Linux desktop shell built on KDE Plasma 6 and KWin. This describes the tree merged from trunk at `0be47962` (2026-12-12) on `integration/canopy-plasma6-20261127`. Where this text and the tree disagree, the tree and its gates win. Direction is in [PLASMA6_PIVOT.md](PLASMA6_PIVOT.md); gate rules and the pin table are in [QUALITY.md](QUALITY.md).
+Canopy is a Linux desktop shell built on KDE Plasma 6 and KWin. This describes the tree merged from trunk at `7c3d4171` (2026-12-12) on `integration/canopy-plasma6-20261127`. Where this text and the tree disagree, the tree and its gates win. Direction is in [PLASMA6_PIVOT.md](PLASMA6_PIVOT.md); gate rules and the pin table are in [QUALITY.md](QUALITY.md).
 
 ## What the tree contains
 
@@ -12,7 +12,7 @@ Every count below is the output of the command next to it, run on the merged tre
 | `canopy_core/` | 13 Python files: 12 host modules plus `__init__.py` | `ls canopy_core/*.py \| wc -l` → `13` |
 | `prototype/classic/` | 14 QML files and 40 C++ sources and headers — the compiled Classic host | `ls prototype/classic/*.qml \| wc -l` → `14`; `ls prototype/classic/*.cpp prototype/classic/*.h \| wc -l` → `40` |
 | `rust/` | 4 workspace members — `canopy-core`, `canopy-contracts`, `canopy-evidence`, `canopy-shellpack` — plus three crates outside the workspace: `canopy-launch`, its C face `canopy-launch-capi`, and `canopy-status` | `grep '^members' rust/Cargo.toml` → `members = ["canopy-contracts", "canopy-core", "canopy-evidence", "canopy-shellpack"]` |
-| `tests/` | 649 test modules among 667 files, plus the `fixtures/` directory | `ls tests/test_*.py \| wc -l` → `649` |
+| `tests/` | 653 test modules among 671 files, plus the `fixtures/` directory | `ls tests/test_*.py \| wc -l` → `653` |
 | `tools/` | 135 tool scripts: 28 at the top level, 107 in subdirectories | `find tools -type f \( -name '*.py' -o -name '*.sh' \) ! -name '__init__.py' ! -name 'test_*.py' ! -path '*/templates/*' \| wc -l` → `135` |
 | `tools/qa/` | 62 gate and measurement modules, two of them the wrong-type regression modules named `*_type_tests.py` | `ls tools/qa/*.py \| grep -v '/test_' \| wc -l` → `62` |
 

@@ -10,18 +10,12 @@ Mint acceptance is claimed here.
 """
 from __future__ import annotations
 
-import hashlib
-import unittest
-from pathlib import Path
+import hashlib; import unittest; from pathlib import Path
 
-from canopy_features.accessibility import reduced_motion_contract
-from canopy_features.settings.persisted_preferences import KEYS
-from canopy_features.system.quick_controls_state import DISCLOSURES, STATUS_LABELS
+from canopy_features.accessibility import reduced_motion_contract; from canopy_features.settings.persisted_preferences import KEYS; from canopy_features.system.quick_controls_state import DISCLOSURES, STATUS_LABELS
 from tests.qml_source_support import code_without_comment_lines, function_block, normalized
 
-ROOT = Path(__file__).resolve().parents[1]
-CLASSIC = ROOT / "prototype" / "classic"
-SETTINGS = CLASSIC / "SettingsPanel.qml"
+ROOT = Path(__file__).resolve().parents[1]; CLASSIC = ROOT / "prototype" / "classic"; SETTINGS = CLASSIC / "SettingsPanel.qml"
 OVERLAY = CLASSIC / "QuickControlsOverlay.qml"
 
 # SHA-256 of every byte from the first `visible: opened` line to EOF for the
@@ -145,8 +139,7 @@ def rendered_visual_half(source: str) -> str:
 class RenderedVisualLockTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.settings = normalized(SETTINGS.read_text(encoding="utf-8"))
-        cls.overlay = normalized(OVERLAY.read_text(encoding="utf-8"))
+        cls.settings = normalized(SETTINGS.read_text(encoding="utf-8")); cls.overlay = normalized(OVERLAY.read_text(encoding="utf-8"))
 
     def test_rendered_halves_are_byte_identical_to_base_tip(self):
         for name, source in (("SettingsPanel.qml", self.settings),

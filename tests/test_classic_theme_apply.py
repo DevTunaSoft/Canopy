@@ -13,16 +13,10 @@ or claim owner visual acceptance. They guard the properties this change owns:
 """
 from __future__ import annotations
 
-import re
-import unittest
-from pathlib import Path
+import re; import unittest; from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
-CLASSIC = ROOT / "prototype" / "classic"
-THEME_PATH = CLASSIC / "Theme.qml"
-SETTINGS_PATH = CLASSIC / "SettingsPanel.qml"
-THEME = THEME_PATH.read_text(encoding="utf-8")
-SETTINGS = SETTINGS_PATH.read_text(encoding="utf-8")
+ROOT = Path(__file__).resolve().parents[1]; CLASSIC = ROOT / "prototype" / "classic"; THEME_PATH = CLASSIC / "Theme.qml"
+SETTINGS_PATH = CLASSIC / "SettingsPanel.qml"; THEME = THEME_PATH.read_text(encoding="utf-8"); SETTINGS = SETTINGS_PATH.read_text(encoding="utf-8")
 
 HEX_RE = re.compile(r"#[0-9a-fA-F]{6,8}")
 ANIMATION_TYPES = (
@@ -90,9 +84,7 @@ def read(name: str) -> str:
 
 
 def object_body(text: str, marker: str) -> str:
-    """Return the first brace-balanced body following *marker*."""
-    start = text.index(marker)
-    brace = text.index("{", start)
+    """Return the first brace-balanced body following *marker*."""; start = text.index(marker); brace = text.index("{", start)
     depth = 0
     for index in range(brace, len(text)):
         if text[index] == "{":
@@ -130,8 +122,7 @@ def token_names() -> set[str]:
 
 def animation_blocks(text: str):
     for match in ANIMATION_RE.finditer(text):
-        start = match.end() - 1
-        depth = 0
+        start = match.end() - 1; depth = 0
         for index in range(start, len(text)):
             if text[index] == "{":
                 depth += 1
@@ -143,9 +134,7 @@ def animation_blocks(text: str):
 
 
 def animation_violations(text: str) -> list[str]:
-    """A duration is valid only when it is 0 or routed through the policy."""
-    violations = []
-    containers = ("SequentialAnimation", "ParallelAnimation")
+    """A duration is valid only when it is 0 or routed through the policy."""; violations = []; containers = ("SequentialAnimation", "ParallelAnimation")
     for kind, body in animation_blocks(text):
         durations = re.findall(r"(?m)^\s*duration\s*:\s*([^\n]+)", body)
         if not durations:
@@ -188,9 +177,7 @@ def hex_map(texts: dict[str, str]) -> dict[str, list[str]]:
 
 class ThemePaletteTests(unittest.TestCase):
     def test_light_and_dark_define_the_same_complete_token_set(self):
-        palettes = palette_values()
-        self.assertEqual(set(palettes["light"]), set(palettes["dark"]))
-        self.assertEqual(set(palettes["light"]), token_names())
+        palettes = palette_values(); self.assertEqual(set(palettes["light"]), set(palettes["dark"])); self.assertEqual(set(palettes["light"]), token_names())
         self.assertGreaterEqual(len(token_names()), 20)
         for token in ("backgroundTop", "backgroundBottom", "foreground",
                       "muted", "accent", "chrome", "dockSurface",
@@ -213,11 +200,8 @@ class ThemePaletteTests(unittest.TestCase):
     def test_both_modes_are_selected_from_one_effective_mode(self):
         self.assertIn("readonly property var activePalette: palettes[effectiveTheme]",
                       THEME)
-        self.assertIn("property string themePreference", THEME)
-        self.assertIn("readonly property string effectiveTheme", THEME)
-        self.assertIn("palettes[effectiveTheme]", THEME)
-        self.assertIn("systemPalette.window.hslLightness < 0.5", THEME)
-        self.assertIn("SystemPalette", THEME)
+        self.assertIn("property string themePreference", THEME); self.assertIn("readonly property string effectiveTheme", THEME); self.assertIn("palettes[effectiveTheme]", THEME)
+        self.assertIn("systemPalette.window.hslLightness < 0.5", THEME); self.assertIn("SystemPalette", THEME)
 
     def test_dark_palette_reuses_approved_classic_colours(self):
         outside = set()
@@ -251,17 +235,11 @@ class ThemePaletteTests(unittest.TestCase):
 
 class ThemePreferenceTests(unittest.TestCase):
     def test_persisted_value_is_read_at_startup(self):
-        self.assertIn("Settings {", THEME)
-        self.assertIn('category: "appearance"', THEME)
-        self.assertIn('property string theme: "system"', THEME)
-        self.assertIn("Component.onCompleted: reloadPreferences()", THEME)
-        self.assertIn("storedTheme.theme", THEME)
-        self.assertIn("hostPreference(\"theme\")", THEME)
+        self.assertIn("Settings {", THEME); self.assertIn('category: "appearance"', THEME); self.assertIn('property string theme: "system"', THEME)
+        self.assertIn("Component.onCompleted: reloadPreferences()", THEME); self.assertIn("storedTheme.theme", THEME); self.assertIn("hostPreference(\"theme\")", THEME)
 
     def test_apply_writes_the_durable_value_and_normalizes(self):
-        body = function_body("applyThemePreference")
-        self.assertIn("normalizeTheme(value)", body)
-        self.assertIn("themePreference = normalized", body)
+        body = function_body("applyThemePreference"); self.assertIn("normalizeTheme(value)", body); self.assertIn("themePreference = normalized", body)
         self.assertIn("storedTheme.theme = normalized", body)
         self.assertIn(
             'return value === "light" || value === "dark" ? value : "system"',
@@ -273,44 +251,29 @@ class ThemePreferenceTests(unittest.TestCase):
         self.assertIn("themeRoot.consumePreference(key, value)", THEME)
         self.assertIn("themePreference = normalizeTheme(value)",
                       function_body("consumePreference"))
-        self.assertNotIn("Timer {", THEME)
-        self.assertNotIn("Qt.quit", THEME)
+        self.assertNotIn("Timer {", THEME); self.assertNotIn("Qt.quit", THEME)
 
 
 class ReducedMotionTests(unittest.TestCase):
     def test_duration_is_zero_when_reduced(self):
-        body = function_body("duration")
-        self.assertIn("if (!isFinite(ms) || ms <= 0)", body)
-        self.assertIn("return 0", body)
+        body = function_body("duration"); self.assertIn("if (!isFinite(ms) || ms <= 0)", body); self.assertIn("return 0", body)
         self.assertIn("return reducedMotion ? 0 : Math.round(ms)", body)
 
     def test_unset_follows_native_hint_otherwise_full(self):
-        body = function_body("resolveReducedMotion")
-        self.assertRegex(body, r'if \(u === "reduce"\)\s*\{?\s*return true')
-        self.assertRegex(body, r'if \(u === "full"\)\s*\{?\s*return false')
-        self.assertIn('return n === "reduce"', body)
-        self.assertIn("canopyReducedMotion.userPreference", THEME)
-        self.assertIn("canopyReducedMotion.nativePreference", THEME)
+        body = function_body("resolveReducedMotion"); self.assertRegex(body, r'if \(u === "reduce"\)\s*\{?\s*return true'); self.assertRegex(body, r'if \(u === "full"\)\s*\{?\s*return false')
+        self.assertIn('return n === "reduce"', body); self.assertIn("canopyReducedMotion.userPreference", THEME); self.assertIn("canopyReducedMotion.nativePreference", THEME)
 
     def test_every_animation_and_transition_routes_through_the_policy(self):
         for path in sorted(CLASSIC.glob("*.qml")):
             with self.subTest(file=path.name):
-                text = path.read_text(encoding="utf-8")
-                self.assertEqual(animation_violations(text), [])
-                self.assertEqual(transition_violations(text), [])
+                text = path.read_text(encoding="utf-8"); self.assertEqual(animation_violations(text), []); self.assertEqual(transition_violations(text), [])
 
     def test_animation_gate_negative_controls(self):
-        literal = "NumberAnimation { duration: 180 }"
-        policy = "NumberAnimation { duration: canopyTheme.duration(180) }"
-        zero = "NumberAnimation { duration: 0 }"
+        literal = "NumberAnimation { duration: 180 }"; policy = "NumberAnimation { duration: canopyTheme.duration(180) }"; zero = "NumberAnimation { duration: 0 }"
         behavior = ("Behavior on opacity { NumberAnimation { duration: "
                     "settingsPanel.focusTheme.duration(120) } }")
-        transition = "Transition {\n    NumberAnimation { duration: 240 }\n}"
-        self.assertTrue(animation_violations(literal))
-        self.assertEqual(animation_violations(policy), [])
-        self.assertEqual(animation_violations(zero), [])
-        self.assertEqual(animation_violations(behavior), [])
-        self.assertTrue(animation_violations(transition))
+        transition = "Transition {\n    NumberAnimation { duration: 240 }\n}"; self.assertTrue(animation_violations(literal)); self.assertEqual(animation_violations(policy), [])
+        self.assertEqual(animation_violations(zero), []); self.assertEqual(animation_violations(behavior), []); self.assertTrue(animation_violations(transition))
 
 
 class SettingsPanelTests(unittest.TestCase):
@@ -323,16 +286,11 @@ class SettingsPanelTests(unittest.TestCase):
             self.assertIn(label, SETTINGS)
 
     def test_theme_pick_applies_immediately(self):
-        self.assertIn("function localThemeView()", SETTINGS)
-        self.assertIn("value: focusTheme.themePreference", SETTINGS)
-        self.assertIn("focusTheme.applyThemePreference(value)", SETTINGS)
-        self.assertIn("notifyThemeChanged(value)", SETTINGS)
-        self.assertIn('targets[i].preferenceChanged("theme", value)', SETTINGS)
+        self.assertIn("function localThemeView()", SETTINGS); self.assertIn("value: focusTheme.themePreference", SETTINGS); self.assertIn("focusTheme.applyThemePreference(value)", SETTINGS)
+        self.assertIn("notifyThemeChanged(value)", SETTINGS); self.assertIn('targets[i].preferenceChanged("theme", value)', SETTINGS)
 
     def test_panel_has_no_hardcoded_colour(self):
-        self.assertIsNone(HEX_RE.search(SETTINGS))
-        referenced = set(re.findall(r"focusTheme\.(\w+)", SETTINGS))
-        methods = {"themePreference", "applyThemePreference", "reloadPreferences"}
+        self.assertIsNone(HEX_RE.search(SETTINGS)); referenced = set(re.findall(r"focusTheme\.(\w+)", SETTINGS)); methods = {"themePreference", "applyThemePreference", "reloadPreferences"}
         self.assertLessEqual(referenced - methods, token_names())
 
     def test_reduced_motion_domain_still_uses_the_host_store(self):

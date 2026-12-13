@@ -12,14 +12,10 @@ asset or component-order input changed.
 """
 from __future__ import annotations
 
-import hashlib
-import re
-import unittest
+import hashlib; import re; import unittest
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
-CLASSIC = ROOT / "prototype" / "classic"
-MAIN_CPP = CLASSIC / "main.cpp"
+ROOT = Path(__file__).resolve().parents[1]; CLASSIC = ROOT / "prototype" / "classic"; MAIN_CPP = CLASSIC / "main.cpp"
 
 # (filename, objectName, QML label id)
 STATUS_LABELS = (
@@ -461,16 +457,11 @@ BASE_VISUAL_PROJECTION_SHA256 = {
         "5714b013b09ee2aa89df879204921553a515de089c13b0789d7f72e95634ec9e",
 }
 
-ANNOUNCE_BEGIN = "// A11Y-ANNOUNCE-BEGIN"
-ANNOUNCE_END = "// A11Y-ANNOUNCE-END"
-ROLE_LINE = "Accessible.role: Accessible.AlertMessage"
+ANNOUNCE_BEGIN = "// A11Y-ANNOUNCE-BEGIN"; ANNOUNCE_END = "// A11Y-ANNOUNCE-END"; ROLE_LINE = "Accessible.role: Accessible.AlertMessage"
 # QML Accessible.AlertMessage is role 8; Accessible.Alert is a C++ Event
 # enum of value 2 (and becomes MenuBar if assigned as a QML role).
-ALERT_MESSAGE_ROLE_VALUE = 8
-ALERT_EVENT_VALUE = 2
-NATIVE_GUARD = "canopyStatusAnnouncer.nativeAnnounceAvailable"
-NATIVE_CALL = "Accessible.announce(text, Accessible.Assertive)"
-CONSTANT_NAME = 'Accessible.name: "File manager launch status"'
+ALERT_MESSAGE_ROLE_VALUE = 8; ALERT_EVENT_VALUE = 2; NATIVE_GUARD = "canopyStatusAnnouncer.nativeAnnounceAvailable"
+NATIVE_CALL = "Accessible.announce(text, Accessible.Assertive)"; CONSTANT_NAME = 'Accessible.name: "File manager launch status"'
 
 
 def normalized(text: str) -> str:
@@ -480,9 +471,7 @@ def normalized(text: str) -> str:
 
 
 def visual_projection(source: str) -> str:
-    """Strip only accessibility-only lines; keep every rendered input."""
-    out: list[str] = []
-    skipping = False
+    """Strip only accessibility-only lines; keep every rendered input."""; out: list[str] = []; skipping = False
     for line in normalized(source).split("\n"):
         if ANNOUNCE_BEGIN in line:
             skipping = True
@@ -535,8 +524,7 @@ def check_label(source: str, object_name: str, label_id: str) -> None:
         raise AssertionError("empty status node is not ignored: " + object_name)
     if ANNOUNCE_BEGIN not in block or ANNOUNCE_END not in block:
         raise AssertionError("no guarded announce block: " + object_name)
-    announce = block.split(ANNOUNCE_BEGIN, 1)[1].split(ANNOUNCE_END, 1)[0]
-    fallback_call = "canopyStatusAnnouncer.announce(%s, text)" % label_id
+    announce = block.split(ANNOUNCE_BEGIN, 1)[1].split(ANNOUNCE_END, 1)[0]; fallback_call = "canopyStatusAnnouncer.announce(%s, text)" % label_id
     for required in ("onTextChanged:", 'text === ""', "!a11yAnnounceReady",
                      "Component.onCompleted: a11yAnnounceReady = true",
                      NATIVE_GUARD, NATIVE_CALL, fallback_call):
@@ -569,13 +557,11 @@ def check_main(source: str) -> None:
     false_branch = rest.split("#endif", 1)[0]
     if "return true;" not in true_branch or "return false;" not in false_branch:
         raise AssertionError("Qt version guard does not select the announce path")
-    prop_at = src.index('QStringLiteral("canopyStatusAnnouncer")')
-    load_at = src.index('engine.load(QUrl(QStringLiteral("qrc:/Canopy/Classic/Main.qml")))')
+    prop_at = src.index('QStringLiteral("canopyStatusAnnouncer")'); load_at = src.index('engine.load(QUrl(QStringLiteral("qrc:/Canopy/Classic/Main.qml")))')
     if prop_at >= load_at:
         raise AssertionError("announcer context property registered after QML load")
     # Fail closed: empty text never reaches the accessibility event.
-    fn = src.split("Q_INVOKABLE void announce(QObject *item, const QString &text)", 1)[1]
-    fn = fn.split("\n    }", 1)[0]
+    fn = src.split("Q_INVOKABLE void announce(QObject *item, const QString &text)", 1)[1]; fn = fn.split("\n    }", 1)[0]
     if 'trimmed.isEmpty()' not in fn or 'return;' not in fn:
         raise AssertionError("announce bridge does not fail closed on empty text")
 
@@ -611,26 +597,20 @@ class ClassicStatusAccessibilityTests(unittest.TestCase):
     def test_dynamic_accessible_name_on_every_status_label(self):
         for name, obj, label_id in STATUS_LABELS:
             with self.subTest(label=obj):
-                self.assertNotIn(CONSTANT_NAME, self.sources[name])
-                check_label(self.sources[name], obj, label_id)
+                self.assertNotIn(CONSTANT_NAME, self.sources[name]); check_label(self.sources[name], obj, label_id)
 
     def test_role_enum_semantics_are_pinned(self):
-        self.assertEqual(ALERT_MESSAGE_ROLE_VALUE, 8)
-        self.assertEqual(ALERT_EVENT_VALUE, 2)
-        self.assertNotEqual(ALERT_MESSAGE_ROLE_VALUE, ALERT_EVENT_VALUE)
+        self.assertEqual(ALERT_MESSAGE_ROLE_VALUE, 8); self.assertEqual(ALERT_EVENT_VALUE, 2); self.assertNotEqual(ALERT_MESSAGE_ROLE_VALUE, ALERT_EVENT_VALUE)
         for name, obj, label_id in STATUS_LABELS:
             with self.subTest(label=obj):
-                block = label_block(self.sources[name], obj)
-                self.assertEqual(block.count(ROLE_LINE), 1)
+                block = label_block(self.sources[name], obj); self.assertEqual(block.count(ROLE_LINE), 1)
                 self.assertIsNone(
                     re.search(r"Accessible\.role:\s*Accessible\.Alert\b", block))
 
     def test_alertmessage_role_and_empty_ignored_on_every_label(self):
         for name, obj, label_id in STATUS_LABELS:
             with self.subTest(label=obj):
-                block = label_block(self.sources[name], obj)
-                self.assertIn(ROLE_LINE, block)
-                self.assertNotIn("Accessible.role: Accessible.Alert\n", block)
+                block = label_block(self.sources[name], obj); self.assertIn(ROLE_LINE, block); self.assertNotIn("Accessible.role: Accessible.Alert\n", block)
                 self.assertIn('Accessible.ignored: %s.text === ""' % label_id, block)
 
     def test_guarded_announcement_on_every_label(self):
@@ -649,9 +629,7 @@ class ClassicStatusAccessibilityTests(unittest.TestCase):
                          ["QAccessibleEvent"])
         for native in (True, False):
             with self.subTest(native=native):
-                self.assertEqual(announce_decision("", "", native), [])
-                self.assertEqual(announce_decision("Ready", "Ready", native), [])
-                self.assertEqual(announce_decision("Ready", "   ", native), [])
+                self.assertEqual(announce_decision("", "", native), []); self.assertEqual(announce_decision("Ready", "Ready", native), []); self.assertEqual(announce_decision("Ready", "   ", native), [])
                 self.assertEqual(announce_decision("", "Ready", native,
                                                   ready=False), [])
         with self.assertRaises(AssertionError):
@@ -674,9 +652,7 @@ class ClassicStatusAccessibilityTests(unittest.TestCase):
             check_label(hostile, "canopyFileManagerStatus", "fileManagerStatusLabel")
 
     def test_negative_control_wrong_alert_enum_fails(self):
-        raw = self.sources["PreviewWindow.qml"]
-        hostile = raw.replace(ROLE_LINE, "Accessible.role: Accessible.Alert", 1)
-        self.assertNotEqual(hostile, raw)
+        raw = self.sources["PreviewWindow.qml"]; hostile = raw.replace(ROLE_LINE, "Accessible.role: Accessible.Alert", 1); self.assertNotEqual(hostile, raw)
         self.assertEqual(hostile.count("Accessible.role: Accessible.Alert"), 1)
         self.assertEqual(ALERT_MESSAGE_ROLE_VALUE, 8)   # AlertMessage role
         self.assertEqual(ALERT_EVENT_VALUE, 2)          # Alert C++ event
@@ -704,9 +680,7 @@ class ClassicStatusAccessibilityTests(unittest.TestCase):
         )
 
     def test_negative_control_unguarded_announce_fails(self):
-        raw = self.sources["QuickControlsOverlay.qml"]
-        hostile = raw.replace(NATIVE_GUARD, "true", 1)
-        self.assertNotEqual(hostile, raw)
+        raw = self.sources["QuickControlsOverlay.qml"]; hostile = raw.replace(NATIVE_GUARD, "true", 1); self.assertNotEqual(hostile, raw)
         with self.assertRaises(AssertionError):
             check_label(hostile, "canopyQuickControlsMessage", "message")
 
@@ -715,8 +689,7 @@ class ClassicStatusAccessibilityTests(unittest.TestCase):
         for hostile_guard in ("#if 1",
                               "#if QT_VERSION >= QT_VERSION_CHECK(6, 9, 0)"):
             with self.subTest(guard=hostile_guard):
-                hostile = self.main_src.replace(guard, hostile_guard, 1)
-                self.assertNotEqual(hostile, self.main_src)
+                hostile = self.main_src.replace(guard, hostile_guard, 1); self.assertNotEqual(hostile, self.main_src)
                 with self.assertRaises(AssertionError):
                     check_main(hostile)
 

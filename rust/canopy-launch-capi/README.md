@@ -16,9 +16,17 @@ Six entry points:
   supplied as two lists: `installed` for the entries the session shows, and
   `hidden` for the ones it resolved but does not show, which is the only way a
   C caller reaches `CANOPY_LAUNCH_HIDDEN` (`4`). There is deliberately no
-  second list-less entry: `NULL` for `hidden` **is** the plain label-only call,
-  because an entry that answers both shapes cannot be forgotten by a caller
-  that already knows which one it means;
+  second list-less entry: `NULL` for `hidden` **is** EMPTY here — the plain
+  label-only call — because an entry that answers both shapes cannot be
+  forgotten by a caller that already knows which one it means. A caller that
+  states hidden entries states them from the desktop file itself: `hidden`
+  names ids whose `.desktop` file exists but whose own `[Desktop Entry]`
+  group says the session does not show them (`Hidden`, `NoDisplay`, an
+  excluding `OnlyShowIn`/`NotShowIn`), because `g_desktop_app_info_new()`
+  returns `NULL` for a `Hidden=true` entry exactly like a missing file, so
+  a single list would make *present but hidden* indistinguishable from
+  *absent* at this boundary. An id in both lists is visible, because that
+  is the answer `decide()` acted on;
 * `canopy_launch_plan(label, enabled, supported, presence, out, id_out,
   id_cap, sentence_out, sentence_cap)` — the same decision, id and token, plus
   the sentence that refusal earns, from **one** presence sheet:

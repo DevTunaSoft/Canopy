@@ -883,6 +883,28 @@ class LauncherRefusalReasonTests(HostSourceContract):
         # A build without GIO says so instead of claiming the program is gone.
         self.assertIn("return Refusal::Unsupported;", body[body.index("#else"):])
 
+    def test_presence_is_read_from_the_desktop_file_not_from_gio_null(self):
+        # The claim #1217 was named after. The file's `[Desktop Entry]` group
+        # is the evidence: g_desktop_app_info_new() returns NULL for a
+        # Hidden=true entry, so an entry that exists can never be reported as
+        # Absent on the strength of that NULL.
+        body = balanced_body(
+            self.source,
+            self.source.index("SystemAppLauncher::Presence SystemAppLauncher::presenceFor"))
+        self.assertIn("g_key_file_load_from_file", body)
+        self.assertIn('desktopEntryBoolean(file, "Hidden")', body)
+        self.assertIn('desktopEntryBoolean(file, "NoDisplay")', body)
+        self.assertIn("desktopEntryExcludedBySession(file)", body)
+        # Absence is a fact about the filesystem, stated before any GIO call.
+        self.assertLess(body.index("return Presence::Absent;"),
+                        body.index("g_desktop_app_info_new(desktopId.toUtf8()"))
+        # And the header exports the fact the fixture and truth table read.
+        header = (CLASSIC / "SystemAppLauncher.h").read_text(encoding="utf-8")
+        self.assertIn(
+            "enum class Presence { Absent, Hidden, Visible };", header)
+        self.assertIn("static Presence presenceFor(const QString &desktopId);",
+                      header)
+
     def test_each_condition_gets_its_own_sentence(self):
         # The arms live in one pure table (DockRefusalText.cpp) that both the
         # compiled shell and its offline test drive, so main.cpp cannot carry a
@@ -1730,5 +1752,3 @@ class DockPopulationPolicyTests(HostSourceContract):
         self.assertIn("withheld_tile_not_declared", self.harness)
         self.assertIn('verdict="PASS offered=$rows pass=$pass fail=0 withheld=$withheld_count"',
                       self.harness)
-
-

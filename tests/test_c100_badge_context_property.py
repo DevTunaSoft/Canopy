@@ -40,7 +40,7 @@ CONSUMER_GUARD, FRAMING_REVIEW = (
 )
 
 REGISTRATION = re.compile(
-    r'engine\.rootContext\(\)->setContextProperty\(\s*'
+    r'm_context->setContextProperty\(\s*'
     r'QStringLiteral\("canopyNotificationBadges"\),\s*'
     r'(?P<value>[^;]+)\);')
 
@@ -63,47 +63,46 @@ class BadgeContextPropertyTests(unittest.TestCase):
         cls.match = REGISTRATION.search(MAIN_CPP)
 
     def test_property_is_registered_exactly_once(self):
-        self.assertEqual(MAIN_CPP.count("canopyNotificationBadges"), 1)
+        self.assertEqual(MAIN_CPP.count('QStringLiteral("canopyNotificationBadges")'), 1)
         self.assertEqual(len(REGISTRATION.findall(MAIN_CPP)), 1)
         self.assertIsNotNone(
             self.match,
-            "canopyNotificationBadges must be registered on the root context "
-            "with its QVariantMap value inline")
+            "canopyNotificationBadges must be written by the one publisher call")
 
     def test_initial_view_is_absent_with_an_empty_counts_map(self):
-        declaration, registration = (
-            _offset(MAIN_CPP, "QVariantMap notificationBadges;"),
-            _offset(MAIN_CPP, "canopyNotificationBadges"),
+        seed, writer = (
+            _offset(MAIN_CPP, "static QVariantMap seedDocument()"),
+            _offset(MAIN_CPP, "// The one writer."),
         )
-        block = MAIN_CPP[declaration:registration]
-        self.assertLess(declaration, registration)
+        block = MAIN_CPP[seed:writer]
+        self.assertLess(seed, writer)
         # Exactly two keys, in order: status, then counts.
         self.assertEqual(
-            re.findall(r'notificationBadges\.insert\(QStringLiteral\("([a-z_]+)"\)',
+            re.findall(r'document\.insert\(QStringLiteral\("([a-z_]+)"\)',
                        block),
             ["status", "counts"])
         self.assertIn(
-            'notificationBadges.insert(QStringLiteral("status"), '
-            'QStringLiteral("absent"));',
+            'document.insert(QStringLiteral("status"), QStringLiteral("absent"));',
             block)
         # Absent means absent: an empty map, never a guessed or defaulted count.
         self.assertIn(
-            'notificationBadges.insert(QStringLiteral("counts"), QVariantMap());',
-            block)
+            'document.insert(QStringLiteral("counts"), QVariantMap());', block)
         self.assertNotRegex(block, r'"counts"\)\s*,\s*[0-9]')
-        self.assertNotIn("insert(QStringLiteral(\"count\")", block)
+        self.assertNotIn('insert(QStringLiteral("count")', block)
 
     def test_registration_hands_the_seeded_view_to_the_engine(self):
         self.assertIsNotNone(self.match)
-        self.assertIn("QVariant::fromValue(notificationBadges)",
+        self.assertIn("QVariant::fromValue(document)",
                       self.match.group("value").replace("\n", " "))
         # Published before the QML root loads, so the first binding sees it.
         registration, load = (
-            _offset(MAIN_CPP, "canopyNotificationBadges"),
+            self.match.start(),
             _offset(MAIN_CPP, "engine.load(QUrl("),
         )
         self.assertLess(registration, load)
         self.assertIn('qrc:/Canopy/Classic/Main.qml', MAIN_CPP[load:load + 200])
+        publish_site = _offset(MAIN_CPP, "badgePublisher.publish(")
+        self.assertLess(publish_site, load)
 
     def test_name_matches_the_one_the_dock_reads_exactly(self):
         self.assertEqual(
@@ -123,17 +122,17 @@ class BadgeContextPropertyTests(unittest.TestCase):
             self.assertNotIn("canopyNotificationBadgeView", MAIN_QML)
 
     def test_registration_shares_the_setup_path_with_framing_review(self):
-        main_start, framing, badge = (
+        main_start, framing, publisher = (
             _offset(MAIN_CPP, "\nint main("),
             _offset(MAIN_CPP, 'QStringLiteral("canopyIconFramingReview")'),
-            _offset(MAIN_CPP, "canopyNotificationBadges"),
+            _offset(MAIN_CPP, "NotificationBadgePublisher badgePublisher("),
         )
         self.assertGreater(framing, main_start)
-        self.assertGreater(badge, main_start)
+        self.assertGreater(publisher, main_start)
         # No top-level function boundary between them: both live in main().
-        self.assertNotIn("\n}\n", MAIN_CPP[main_start:badge])
+        self.assertNotIn("\n}\n", MAIN_CPP[main_start:publisher])
         # Same engine, same root context, a few lines apart in the same block.
-        self.assertLessEqual(_line(MAIN_CPP, "canopyNotificationBadges")
+        self.assertLessEqual(_line(MAIN_CPP, "NotificationBadgePublisher badgePublisher(")
                              - _line(MAIN_CPP, FRAMING_REVIEW), 80)
         # Same receiver, root context, as the framing-review property.
         self.assertIn(

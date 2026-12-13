@@ -33,3 +33,7 @@ shipped in:
 behind the archived document, not a live gate's output. The previously
 documented `--exact-head` / `--reviewed-head` flags went with the validator.
 
+The validator's one user-visible claim — the install plan is a dry run that
+performs no change and needs no privilege — is asserted by
+`tests/test_mint_install_recovery_plan.py`, which the `foundation` job runs.
+

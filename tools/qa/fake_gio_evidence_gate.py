@@ -1,14 +1,15 @@
 """Deterministic evidence gate for the synthetic fake-GIO launch fixture.
 
 Reads the logs produced by tools/qa/fake_gio_launch_fixture/run_fixture.sh and
-fails closed unless every case of every group -- the eleven-case core group,
+fails closed unless every case of every group -- the twelve-case core group,
 the four capability cases, the no-GIO refusal -- plus the six desktop-ID
-mappings, the four GIO refusal paths and the unmodified production source
-hashes are exactly as contracted. The core group's eleven cases are the eleven
-cases that existed before the capability work, and the gate reads them from
-their own log against their own count: the group boundary is enforced, never
-recounted. Each group has its own summary line, so no run can report eleven
-cases while it also ran four more. The emitted JSON is explicitly labelled
+mappings, the five GIO refusal paths and the unmodified production source
+hashes are exactly as contracted. The core group's twelve cases are the
+eleven that existed before the capability work plus the present-but-hidden
+entry case, and the gate reads them from their own log against their own
+count: the group boundary is enforced, never recounted. Each group has its
+own summary line, so no run can report twelve cases while it also ran four
+more. The emitted JSON is explicitly labelled
 SYNTHETIC / not Mint; it is not real-GIO, desktop, visual or screen-reader
 evidence.
 """
@@ -55,13 +56,27 @@ SOURCE_SHA256 = {
     # its previous logs were produced from.
     # Refreshed for the hidden-entry arm: refusalFor() remembers that an entry
     # resolved and answers Refusal::HiddenEntry instead of folding it into
+    # NotInstalled. The GIO call sequence is unchanged (one new / should_show
+    # per id, in the same order), so the mapping case assertions and their call
+    # counts still describe the binary the fixture builds; the bytes moved, and
+    # both copies of this pin move with them.
+    #
+    # Refreshed again when the falsified half of that arm was fixed: presence is
+    # now read from the `.desktop` file's [Desktop Entry] group (Hidden,
+    # NoDisplay, OnlyShowIn/NotShowIn) with GKeyFile, because
+    # g_desktop_app_info_new() returns NULL for Hidden=true. A file that exists
+    # is no longer absent, refusalFor() asks GIO only for ids whose file says
+    # they are showable, and the fixture grew `refusal:hidden-entry`. The
+    # `new`-call count for the all-absent case drops 12 -> 6 for the same
+    # reason, and the fallback case no longer asks GIO about the absent first
+    # id. Recomputed from the pinned bytes.
     # NotInstalled. Refreshed again for the capability fallback: a tile probes
     # its approved ids first and consults the desktop registry only when none
     # of them is usable, so the six mapping cases and their call counts are
     # unchanged and three new cases describe the fallback. Both copies of this
     # pin move with the bytes.
     "SystemAppLauncher.cpp": (
-        "de12a9b957137ca17dffa9a38a6c187131c48647b325fb9ec0e7755acfc38e47"
+        "5dff2d69786fc1cb9972061ac4921d8b756f5dc56bf33c7c6d8a6e610b84e53c"
     ),
     # The header gained one inline Q_INVOKABLE delegate (refusal(name) ->
     # refusalToken(refusalFor(name))) so QML can read the launcher's own answer
@@ -72,8 +87,12 @@ SOURCE_SHA256 = {
     # meaning and no inline body changed: SystemAppLauncher.cpp's decision
     # path still matches the hash above, so the fixture's launch path is the
     # source it proved.
+    #
+    # Refreshed once more for `Presence`/`presenceFor()`: the header now names
+    # the three facts (Absent/Hidden/Visible) the fixture's hidden case reads,
+    # so the pin describes the header the new decision path was compiled from.
     "SystemAppLauncher.h": (
-        "5fa9d8e0be5ca07132b366ac2e569608eaf420e6d7ead53501eac670317f9b29"
+        "acb6ceb054807887b76594125ebb95e12b283b9f2813a93f46c4dce246de455f"
     ),
 }
 
@@ -109,7 +128,15 @@ EXPECTED_MAPPING_CALLS["mapping:Browser-fallback-order"] = [
 EXPECTED_REFUSAL_DETAILS = {
     "refusal:opt-in-disabled": "gio_calls=0",
     "refusal:unknown-action": "gio_calls=0 message=1",
-    "refusal:unavailable": "can=0 launch=0 new_calls=12",
+    # One GIO probe per approved id in the launch attempt: six ids, six
+    # files missing, so the launch phase records six `new` calls and no
+    # `should_show`/`launch`. (The can-launch phase probes the same six
+    # against files that do not exist and states nothing.)
+    "refusal:unavailable": "can=0 launch=0 new_calls=6",
+    # A file that exists with Hidden=true: GIO returns NULL for it exactly
+    # like a missing file, and the launcher states it from the file, so
+    # the answer is the hidden token, never not-installed.
+    "refusal:hidden-entry": "can=0 refusal=hidden launch=0",
     "capability:fixed-ids-win": "can=1 launch=1 capability_queries=0",
     "capability:resolves-the-image-calendar":
         "can=1 launch=1 id=org.kde.korganizer.desktop attributed=Calendar "
@@ -126,6 +153,7 @@ CORE_CASE_NAMES = list(EXPECTED_MAPPING_CALLS) + [
     "refusal:opt-in-disabled",
     "refusal:unknown-action",
     "refusal:unavailable",
+    "refusal:hidden-entry",
     "refusal:launch-failure-no-fallback",
 ]
 # The capability cases run in their own argv group and their own log. Keeping
@@ -248,7 +276,7 @@ def assess(log_dir: Path, verify_sources: bool = True) -> dict:
 
     fixture_cases = _parse_report(
         fixture_text, CORE_CASE_NAMES,
-        "SUMMARY: cases=11 result=ALL_PASS", "gio-fixture.log",
+        "SUMMARY: cases=12 result=ALL_PASS", "gio-fixture.log",
     )
     capability_cases = _parse_report(
         capability_text, CAPABILITY_CASE_NAMES,

@@ -354,6 +354,7 @@ inline int selfTest()
 #include <QElapsedTimer>
 #include <QFileInfo>
 #include <QBuffer>
+#include <QFileSystemWatcher>
 #include <QDir>
 #include <QJsonDocument>
 #include <QJsonArray>
@@ -3881,6 +3882,441 @@ public:
     }
     Q_INVOKABLE QVariantList snapshot() const { return QVariantList(); }
 };
+
+// The dock's badge producer. One QVariantMap document, published under
+// `canopyNotificationBadges`, is the whole interface: the dock reads `status`
+// and `counts`, never a raw tally.
+//
+// The document is the pure badge model's own projection
+// (canopy_features.notifications.badge_model.build_badge -> BadgeView.as_dict).
+// Its `counts` is already joined against the notification centre's rendered
+// rows, so a dismissed row cannot inflate it and a stale view cannot count the
+// whole inbox. Only the host can build it - it owns the rows, the rendered rows
+// and the read state - so this C++ side never holds a row, never counts one and
+// never derives a count from `total`. It accepts one whole document, checks
+// that the document is internally consistent, and re-registers the property.
+//
+// A context property holding a QVariantMap is a value: Qt copies it at
+// setContextProperty() time and there is no NOTIFY signal, so re-registering is
+// the only way a new count reaches the dock. publish() is that one call site -
+// the seed, every accepted host document and every refusal pass through it -
+// and it registers again only when the document actually changed.
+//
+// The host hands a document over by writing it atomically to one path in the
+// per-user runtime directory (CANOPY_NOTIFICATION_BADGES overrides the path).
+// A QFileSystemWatcher wakes this publisher on the change: event driven, never
+// a timer and never a poll. A document that cannot be built - missing,
+// oversized, non-ASCII, malformed, inconsistent or hostile - publishes
+// `absent` with a fixed reason, so the dock cannot keep a stale count.
+class NotificationBadgePublisher final {
+public:
+    static constexpr qint64 kMaxDocumentBytes = 65536;
+
+    explicit NotificationBadgePublisher(QQmlContext *context)
+        : m_context(context) {}
+
+    // The document the dock must see before any host document exists: `absent`
+    // with no counts, a status the dock already handles, never a guessed count.
+    static QVariantMap seedDocument()
+    {
+        QVariantMap document;
+        document.insert(QStringLiteral("status"), QStringLiteral("absent"));
+        document.insert(QStringLiteral("counts"), QVariantMap());
+        return document;
+    }
+
+    // The one writer. True when the property was registered again.
+    bool publish(const QVariantMap &document)
+    {
+        if (m_published && document == m_value)
+            return false;  // unchanged snapshot: no re-registration, no log line
+        const bool visible =
+            !m_published
+            || document.value(QStringLiteral("status"))
+                   != m_value.value(QStringLiteral("status"))
+            || document.value(QStringLiteral("counts"))
+                   != m_value.value(QStringLiteral("counts"));
+        m_context->setContextProperty(
+            QStringLiteral("canopyNotificationBadges"),
+            QVariant::fromValue(document));
+        m_value = document;
+        m_published = true;
+        ++m_publications;
+        // One marker per visible change only: a producer that logs every tick
+        // makes the log useless in a soak, and an unchanged tick is not news.
+        if (visible) {
+            qInfo().noquote()
+                << "CANOPY_NOTIFICATION_BADGES_PUBLISHED"
+                << document.value(QStringLiteral("status")).toString()
+                << QStringLiteral("apps=%1")
+                       .arg(document.value(QStringLiteral("counts")).toMap().size())
+                << QStringLiteral("publications=%1").arg(m_publications);
+        }
+        return true;
+    }
+
+    // Read the host document once and publish what it says. False means nothing
+    // usable was published; the refusal itself is published as `absent`, so the
+    // dock cannot keep the last good count.
+    bool refresh(const QString &path)
+    {
+        QString reason;
+        QVariantMap document;
+        if (!buildDocument(path, &document, &reason)) {
+            // One refusal line per reason, not one per wake-up: the watcher can
+            // fire for unrelated files in the same directory all day.
+            if (reason != m_refusal) {
+                m_refusal = reason;
+                qWarning() << "CANOPY_NOTIFICATION_BADGES_REFUSED" << reason;
+            }
+            m_fromHost = false;
+            publish(refusedDocument(reason));
+            return false;
+        }
+        m_refusal.clear();
+        m_fromHost = true;
+        publish(document);
+        return true;
+    }
+
+    // True once a host document, not the seed, is what the dock is showing.
+    bool followsHost() const { return m_fromHost; }
+
+    // What a producer publishes when it could not build a document: `absent`
+    // with the reason, never an empty `ok` and never the previous document.
+    static QVariantMap refusedDocument(const QString &reason)
+    {
+        QVariantMap document;
+        document.insert(QStringLiteral("status"), QStringLiteral("absent"));
+        document.insert(QStringLiteral("reason"), QStringLiteral("build-failed"));
+        document.insert(
+            QStringLiteral("status_line"),
+            QStringLiteral("Badge unavailable - the badge document could not be built"));
+        document.insert(QStringLiteral("total"), qint64(0));
+        document.insert(QStringLiteral("counts"), QVariantMap());
+        document.insert(QStringLiteral("breakdown"), QVariantList());
+        document.insert(QStringLiteral("unrendered"), qint64(0));
+        document.insert(QStringLiteral("notices"), QVariantList{reason});
+        return document;
+    }
+
+private:
+    // An exact non-negative integer from a JSON number. Qt rounds a fractional
+    // double during conversion, so integrality is checked before it is used.
+    static bool exactCount(const QVariant &value, qint64 *out)
+    {
+        if (value.typeId() == QMetaType::Int) {
+            *out = value.toInt();
+            return *out >= 0;
+        }
+        if (value.typeId() == QMetaType::LongLong) {
+            *out = value.toLongLong();
+            return *out >= 0;
+        }
+        if (value.typeId() != QMetaType::Double)
+            return false;
+        const double number = value.toDouble();
+        if (!std::isfinite(number) || number != std::floor(number)
+            || number < 0.0 || number > 9007199254740992.0)
+            return false;
+        *out = static_cast<qint64>(number);
+        return true;
+    }
+
+    static bool isText(const QVariant &value)
+    {
+        return value.typeId() == QMetaType::QString;
+    }
+
+    // One bounded read of one regular file. ASCII only: the model's own JSON is
+    // ASCII, so anything else is not a document this producer wrote.
+    static QString readDocument(const QString &path, QString *reason)
+    {
+        const QFileInfo info(path);
+        if (!info.exists()) {
+            *reason = QStringLiteral("file-absent");
+            return QString();
+        }
+        if (!info.isFile()) {
+            *reason = QStringLiteral("not-regular-file");
+            return QString();
+        }
+        if (info.size() > kMaxDocumentBytes) {
+            *reason = QStringLiteral("file-too-large");
+            return QString();
+        }
+        QFile file(path);
+        if (!file.open(QIODevice::ReadOnly)) {
+            *reason = QStringLiteral("file-unreadable");
+            return QString();
+        }
+        const QByteArray data = file.read(kMaxDocumentBytes + 1);
+        file.close();
+        if (data.size() > kMaxDocumentBytes) {
+            *reason = QStringLiteral("file-too-large");
+            return QString();
+        }
+        for (const char byte : data) {
+            if (static_cast<unsigned char>(byte) > 0x7e) {
+                *reason = QStringLiteral("not-ascii");
+                return QString();
+            }
+        }
+        return QString::fromLatin1(data);
+    }
+
+    // Read + check one whole document. Every refusal leaves `reason` set to a
+    // fixed token (never caller text) and publishes nothing from the document.
+    static bool buildDocument(const QString &path, QVariantMap *document,
+                              QString *reason)
+    {
+        const QString text = readDocument(path, reason);
+        if (!reason->isEmpty())
+            return false;
+        QJsonParseError error;
+        const QJsonDocument parsed = QJsonDocument::fromJson(text.toUtf8(), &error);
+        if (error.error != QJsonParseError::NoError || !parsed.isObject()) {
+            *reason = QStringLiteral("not-a-json-object");
+            return false;
+        }
+        const QVariantMap source = parsed.object().toVariantMap();
+
+        // One whole document per change: exactly the eight keys the model's
+        // BadgeView.as_dict() emits, never a field at a time.
+        static const QSet<QString> kKeys = {
+            QStringLiteral("status"), QStringLiteral("reason"),
+            QStringLiteral("status_line"), QStringLiteral("total"),
+            QStringLiteral("counts"), QStringLiteral("breakdown"),
+            QStringLiteral("unrendered"), QStringLiteral("notices"),
+        };
+        QSet<QString> keys;
+        for (auto it = source.cbegin(); it != source.cend(); ++it)
+            keys.insert(it.key());
+        if (keys != kKeys) {
+            *reason = QStringLiteral("key-set");
+            return false;
+        }
+
+        const QVariant statusValue = source.value(QStringLiteral("status"));
+        const QString status = statusValue.toString();
+        if (!isText(statusValue)
+            || (status != QStringLiteral("ok")
+                && status != QStringLiteral("stale")
+                && status != QStringLiteral("absent"))) {
+            *reason = QStringLiteral("bad-status");
+            return false;
+        }
+        const QVariant reasonValue = source.value(QStringLiteral("reason"));
+        const QVariant statusLineValue = source.value(QStringLiteral("status_line"));
+        if (!isText(reasonValue) || !isText(statusLineValue)) {
+            *reason = QStringLiteral("bad-status-text");
+            return false;
+        }
+        const QString statusLine = statusLineValue.toString();
+        if (statusLine.contains(QLatin1Char('\n'))
+            || statusLine.contains(QLatin1Char('\r'))) {
+            *reason = QStringLiteral("multiline-status-line");
+            return false;
+        }
+        qint64 total = 0;
+        qint64 unrendered = 0;
+        if (!exactCount(source.value(QStringLiteral("total")), &total)) {
+            *reason = QStringLiteral("bad-total");
+            return false;
+        }
+        if (!exactCount(source.value(QStringLiteral("unrendered")), &unrendered)) {
+            *reason = QStringLiteral("bad-unrendered");
+            return false;
+        }
+
+        // `counts` is taken from the document, never recomputed here: the model
+        // already joined every row against the panel's rendered list. Only the
+        // shape, the dock's app-id rule and the arithmetic are checked, so a
+        // count that does not belong to the projection is refused.
+        if (source.value(QStringLiteral("counts")).typeId()
+            != QMetaType::QVariantMap) {
+            *reason = QStringLiteral("bad-counts");
+            return false;
+        }
+        static const QRegularExpression kAppId(
+            QStringLiteral("\\A[A-Za-z0-9][A-Za-z0-9._-]{0,63}\\z"));
+        const QVariantMap countsIn = source.value(QStringLiteral("counts")).toMap();
+        QVariantMap counts;
+        qint64 counted = 0;
+        for (auto it = countsIn.cbegin(); it != countsIn.cend(); ++it) {
+            qint64 count = 0;
+            if (!kAppId.match(it.key()).hasMatch()) {
+                *reason = QStringLiteral("bad-app-id");
+                return false;
+            }
+            if (!exactCount(it.value(), &count) || count < 1) {
+                *reason = QStringLiteral("bad-count");
+                return false;
+            }
+            counts.insert(it.key(), count);
+            counted += count;
+        }
+        if (counted != total) {
+            *reason = QStringLiteral("counts-do-not-sum");
+            return false;
+        }
+
+        if (source.value(QStringLiteral("breakdown")).typeId()
+            != QMetaType::QVariantList) {
+            *reason = QStringLiteral("bad-breakdown");
+            return false;
+        }
+        static const QSet<QString> kBadgeKeys = {
+            QStringLiteral("app_id"), QStringLiteral("unread"),
+            QStringLiteral("urgent"), QStringLiteral("suppressed"),
+        };
+        QVariantList breakdown;
+        QVariantMap projected;
+        qint64 breakdownUnread = 0;
+        const QVariantList breakdownIn =
+            source.value(QStringLiteral("breakdown")).toList();
+        for (const QVariant &entry : breakdownIn) {
+            if (entry.typeId() != QMetaType::QVariantMap) {
+                *reason = QStringLiteral("bad-breakdown-entry");
+                return false;
+            }
+            const QVariantMap badge = entry.toMap();
+            QSet<QString> badgeKeys;
+            for (auto it = badge.cbegin(); it != badge.cend(); ++it)
+                badgeKeys.insert(it.key());
+            if (badgeKeys != kBadgeKeys) {
+                *reason = QStringLiteral("bad-breakdown-entry");
+                return false;
+            }
+            const QVariant appValue = badge.value(QStringLiteral("app_id"));
+            qint64 unread = 0;
+            qint64 urgent = 0;
+            qint64 suppressed = 0;
+            if (!isText(appValue)) {
+                *reason = QStringLiteral("bad-app-id");
+                return false;
+            }
+            const QString app = appValue.toString();
+            if (!kAppId.match(app).hasMatch()) {
+                *reason = QStringLiteral("bad-app-id");
+                return false;
+            }
+            if (!exactCount(badge.value(QStringLiteral("unread")), &unread)
+                || !exactCount(badge.value(QStringLiteral("urgent")), &urgent)
+                || !exactCount(badge.value(QStringLiteral("suppressed")),
+                               &suppressed)
+                || urgent > unread) {
+                *reason = QStringLiteral("bad-breakdown-entry");
+                return false;
+            }
+            if (unread > 0) {
+                if (projected.contains(app)) {
+                    *reason = QStringLiteral("duplicate-app");
+                    return false;
+                }
+                projected.insert(app, unread);
+            }
+            breakdownUnread += unread;
+            QVariantMap normalised;
+            normalised.insert(QStringLiteral("app_id"), app);
+            normalised.insert(QStringLiteral("unread"), unread);
+            normalised.insert(QStringLiteral("urgent"), urgent);
+            normalised.insert(QStringLiteral("suppressed"), suppressed);
+            breakdown.append(normalised);
+        }
+        if (breakdownUnread != total) {
+            *reason = QStringLiteral("breakdown-does-not-sum");
+            return false;
+        }
+        // The counts are exactly the breakdown's unread counts, per
+        // application: a count the projection never reported is refused, and a
+        // per-application number that disagrees with the breakdown is refused.
+        if (projected != counts) {
+            *reason = QStringLiteral("counts-not-the-projection");
+            return false;
+        }
+
+        if (source.value(QStringLiteral("notices")).typeId()
+            != QMetaType::QVariantList) {
+            *reason = QStringLiteral("bad-notices");
+            return false;
+        }
+        QVariantList notices;
+        const QVariantList noticesIn =
+            source.value(QStringLiteral("notices")).toList();
+        for (const QVariant &notice : noticesIn) {
+            if (!isText(notice)) {
+                *reason = QStringLiteral("bad-notices");
+                return false;
+            }
+            const QString line = notice.toString();
+            if (line.contains(QLatin1Char('\n'))
+                || line.contains(QLatin1Char('\r'))) {
+                *reason = QStringLiteral("bad-notices");
+                return false;
+            }
+            notices.append(line);
+        }
+
+        if (status == QStringLiteral("ok")) {
+            if (reasonValue.toString() != QStringLiteral("none")
+                || !statusLine.isEmpty()) {
+                *reason = QStringLiteral("ok-with-a-refusal");
+                return false;
+            }
+        } else {
+            // A degraded document carries no count at all: zero and the reason,
+            // never two answers at once.
+            if (!counts.isEmpty() || total != 0 || statusLine.isEmpty()
+                || reasonValue.toString() == QStringLiteral("none")) {
+                *reason = QStringLiteral("degraded-without-reason");
+                return false;
+            }
+        }
+
+        // One fresh document, assembled here: the host's map is never published
+        // as-is, so nothing unvalidated reaches the dock.
+        QVariantMap out;
+        out.insert(QStringLiteral("status"), status);
+        out.insert(QStringLiteral("reason"), reasonValue.toString());
+        out.insert(QStringLiteral("status_line"), statusLine);
+        out.insert(QStringLiteral("total"), total);
+        out.insert(QStringLiteral("counts"), counts);
+        out.insert(QStringLiteral("breakdown"), breakdown);
+        out.insert(QStringLiteral("unrendered"), unrendered);
+        out.insert(QStringLiteral("notices"), notices);
+        *document = out;
+        return true;
+    }
+
+    QQmlContext *m_context;
+    QVariantMap m_value;
+    QString m_refusal;
+    bool m_published = false;
+    bool m_fromHost = false;
+    int m_publications = 0;
+};
+
+// Where the host writes the badge document. The per-user runtime directory is
+// the same boundary the single-instance lock already uses; the environment
+// override exists for an explicit test or an unusual session, never as the only
+// way in. An empty result means no runtime directory exists, so no host seam is
+// opened and the seed stays `absent`.
+static QString defaultNotificationBadgeDocumentPath()
+{
+    const QString override = qEnvironmentVariable("CANOPY_NOTIFICATION_BADGES");
+    if (!override.isEmpty())
+        return override;
+    QString directory =
+        QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation);
+    if (directory.isEmpty())
+        directory = QStandardPaths::writableLocation(QStandardPaths::TempLocation);
+    if (directory.isEmpty())
+        return QString();
+    return QDir(directory).filePath(
+        QStringLiteral("canopy-classic-notification-badges.json"));
+}
+
 
 // Read-only panel-model boundary for the notification centre. The compiled
 // preview carries no host notification rows (its source is disconnected), so
@@ -9561,19 +9997,47 @@ int main(int argc, char *argv[]) {
     engine.rootContext()->setContextProperty(
         QStringLiteral("canopyNotificationPanelModel"),
         &notificationPanelModel);
-    // Host-injected per-application unread badge view for the dock. The
-    // projection itself - one `status` plus `counts` keyed by dock app id - is
-    // produced outside C++ by the Python/Rust badge model; this only publishes
-    // it under the name the dock reads. Nothing is counted here. Until a
-    // producer hands a view over, the property stays exactly "absent" with no
-    // counts, which the dock renders as no badge at all: an absent view is
-    // never turned into a guessed count.
-    QVariantMap notificationBadges;
-    notificationBadges.insert(QStringLiteral("status"), QStringLiteral("absent"));
-    notificationBadges.insert(QStringLiteral("counts"), QVariantMap());
-    engine.rootContext()->setContextProperty(
-        QStringLiteral("canopyNotificationBadges"),
-        QVariant::fromValue(notificationBadges));
+    // The dock's per-application unread badge. The seed is registered before
+    // QML loads, so the dock never sees a status it does not handle. The
+    // publisher then re-registers one whole document every time the host's rows
+    // snapshot changes; every write goes through publish(), so there is exactly
+    // one way the value moves and nothing here counts a row.
+    NotificationBadgePublisher badgePublisher(engine.rootContext());
+    badgePublisher.publish(NotificationBadgePublisher::seedDocument());
+    QFileSystemWatcher badgeWatcher;
+    const QString badgeDocumentSetting = defaultNotificationBadgeDocumentPath();
+    const QString badgeDocumentPath =
+        badgeDocumentSetting.isEmpty()
+            ? QString()
+            : QFileInfo(badgeDocumentSetting).absoluteFilePath();
+    if (!badgeDocumentPath.isEmpty()) {
+        const QFileInfo badgeDocument(badgeDocumentPath);
+        // Watch the directory as well: an atomic replace swaps the inode and a
+        // file watch would go quiet. Still event driven - no timer, no poll.
+        badgeWatcher.addPath(badgeDocument.absolutePath());
+        if (badgeDocument.exists())
+            badgeWatcher.addPath(badgeDocumentPath);
+        const auto reread = [&badgeWatcher, &badgePublisher, badgeDocumentPath]() {
+            const bool present = QFileInfo::exists(badgeDocumentPath);
+            if (present && !badgeWatcher.files().contains(badgeDocumentPath))
+                badgeWatcher.addPath(badgeDocumentPath);
+            // An unrelated event in the same directory is not news: only a
+            // document that exists, or one that has just been removed after
+            // being published, changes the badge.
+            if (present || badgePublisher.followsHost())
+                badgePublisher.refresh(badgeDocumentPath);
+        };
+        QObject::connect(&badgeWatcher, &QFileSystemWatcher::fileChanged,
+                         &badgeWatcher, reread);
+        QObject::connect(&badgeWatcher, &QFileSystemWatcher::directoryChanged,
+                         &badgeWatcher, reread);
+        if (badgeDocument.exists())
+            badgePublisher.refresh(badgeDocumentPath);
+        else
+            qInfo() << "CANOPY_NOTIFICATION_BADGES_WAITING" << badgeDocumentPath;
+    } else {
+        qInfo() << "CANOPY_NOTIFICATION_BADGES_UNWATCHED";
+    }
     // The read-only catalogue bridge is always registered so QML can use a
     // plain typeof guard; it reports active=false unless a valid opt-in
     // snapshot was loaded above.

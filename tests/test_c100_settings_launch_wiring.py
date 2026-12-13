@@ -38,10 +38,7 @@ session. A green run here means the request is routed, not that a window opened.
 """
 from __future__ import annotations
 
-import ast; import hashlib; import json
-import os; import re; import shutil
-import tempfile; import unittest; from pathlib import Path
-from tests.subtest_tables_support import assert_one_rows, assert_rows
+import ast; import hashlib; import json; import os; import re; import shutil; import tempfile; import unittest; from pathlib import Path; from tests.subtest_tables_support import assert_one_rows, assert_rows
 
 try:
     from tests.test_c100_subprocess_bounds import run_bounded
@@ -244,8 +241,7 @@ class CapabilityPerEntryTests(unittest.TestCase):
     def test_every_entry_names_its_slot_and_its_caller(self):
         for name, entry in capability.ENTRY_CAPABILITIES.items():
             with self.subTest(entry=name):
-                self.assertEqual(entry.entry, name); self.assertTrue(entry.slot); self.assertTrue(entry.caller)
-                self.assertRegex(entry.slot, r"canopy[A-Za-z]+\.launch\w*\(")
+                self.assertEqual(entry.entry, name); self.assertTrue(entry.slot); self.assertTrue(entry.caller); self.assertRegex(entry.slot, r"canopy[A-Za-z]+\.launch\w*\(")
 
     def test_every_field_names_the_caller_that_depends_on_it(self):
         for name, entry in capability.ENTRY_CAPABILITIES.items():

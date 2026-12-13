@@ -12,8 +12,7 @@ asset or component-order input changed.
 """
 from __future__ import annotations
 
-import hashlib; import re; import unittest
-from pathlib import Path
+import hashlib; import re; import unittest; from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]; CLASSIC = ROOT / "prototype" / "classic"; MAIN_CPP = CLASSIC / "main.cpp"
 
@@ -465,8 +464,7 @@ BASE_VISUAL_PROJECTION_SHA256 = {
 ANNOUNCE_BEGIN = "// A11Y-ANNOUNCE-BEGIN"; ANNOUNCE_END = "// A11Y-ANNOUNCE-END"; ROLE_LINE = "Accessible.role: Accessible.AlertMessage"
 # QML Accessible.AlertMessage is role 8; Accessible.Alert is a C++ Event
 # enum of value 2 (and becomes MenuBar if assigned as a QML role).
-ALERT_MESSAGE_ROLE_VALUE = 8; ALERT_EVENT_VALUE = 2; NATIVE_GUARD = "canopyStatusAnnouncer.nativeAnnounceAvailable"
-NATIVE_CALL = "Accessible.announce(text, Accessible.Assertive)"; CONSTANT_NAME = 'Accessible.name: "File manager launch status"'
+ALERT_MESSAGE_ROLE_VALUE = 8; ALERT_EVENT_VALUE = 2; NATIVE_GUARD = "canopyStatusAnnouncer.nativeAnnounceAvailable"; NATIVE_CALL = "Accessible.announce(text, Accessible.Assertive)"; CONSTANT_NAME = 'Accessible.name: "File manager launch status"'
 
 
 def normalized(text: str) -> str:
@@ -629,8 +627,7 @@ class ClassicStatusAccessibilityTests(unittest.TestCase):
     def test_alertmessage_role_and_empty_ignored_on_every_label(self):
         for name, obj, label_id in STATUS_LABELS:
             with self.subTest(label=obj):
-                block = label_block(self.sources[name], obj); self.assertIn(ROLE_LINE, block); self.assertNotIn("Accessible.role: Accessible.Alert\n", block)
-                self.assertIn('Accessible.ignored: %s.text === ""' % label_id, block)
+                block = label_block(self.sources[name], obj); self.assertIn(ROLE_LINE, block); self.assertNotIn("Accessible.role: Accessible.Alert\n", block); self.assertIn('Accessible.ignored: %s.text === ""' % label_id, block)
 
     def test_guarded_announcement_on_every_label(self):
         for name, obj, label_id in STATUS_LABELS:
@@ -671,8 +668,7 @@ class ClassicStatusAccessibilityTests(unittest.TestCase):
             check_label(hostile, "canopyFileManagerStatus", "fileManagerStatusLabel")
 
     def test_negative_control_wrong_alert_enum_fails(self):
-        raw = self.sources["PreviewWindow.qml"]; hostile = raw.replace(ROLE_LINE, "Accessible.role: Accessible.Alert", 1); self.assertNotEqual(hostile, raw)
-        self.assertEqual(hostile.count("Accessible.role: Accessible.Alert"), 1)
+        raw = self.sources["PreviewWindow.qml"]; hostile = raw.replace(ROLE_LINE, "Accessible.role: Accessible.Alert", 1); self.assertNotEqual(hostile, raw); self.assertEqual(hostile.count("Accessible.role: Accessible.Alert"), 1)
         self.assertEqual(ALERT_MESSAGE_ROLE_VALUE, 8)   # AlertMessage role
         self.assertEqual(ALERT_EVENT_VALUE, 2)          # Alert C++ event
         with self.assertRaises(AssertionError):

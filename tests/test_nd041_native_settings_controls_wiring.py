@@ -12,11 +12,9 @@ from __future__ import annotations
 
 import hashlib; import unittest; from pathlib import Path
 
-from canopy_features.accessibility import reduced_motion_contract; from canopy_features.settings.persisted_preferences import KEYS; from canopy_features.system.quick_controls_state import DISCLOSURES, STATUS_LABELS
-from tests.qml_source_support import code_without_comment_lines, function_block, normalized
+from canopy_features.accessibility import reduced_motion_contract; from canopy_features.settings.persisted_preferences import KEYS; from canopy_features.system.quick_controls_state import DISCLOSURES, STATUS_LABELS; from tests.qml_source_support import code_without_comment_lines, function_block, normalized
 
-ROOT = Path(__file__).resolve().parents[1]; CLASSIC = ROOT / "prototype" / "classic"; SETTINGS = CLASSIC / "SettingsPanel.qml"
-OVERLAY = CLASSIC / "QuickControlsOverlay.qml"
+ROOT = Path(__file__).resolve().parents[1]; CLASSIC = ROOT / "prototype" / "classic"; SETTINGS = CLASSIC / "SettingsPanel.qml"; OVERLAY = CLASSIC / "QuickControlsOverlay.qml"
 
 # SHA-256 of every byte from the first `visible: opened` line to EOF for the
 # owned QML blobs at PR head 395cced2c2be3bf91e7b9f113754d26638b43287

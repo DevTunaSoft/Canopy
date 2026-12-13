@@ -35,13 +35,11 @@ cross-panel and quick-controls gates execute panel functions with. It lives
 under ``tools/qa/`` because it is a tool, not a test, and because the suite
 cost is measured over ``tests/test_*.py`` only.
 """
-from dataclasses import dataclass, field; import os; from pathlib import Path
-import re; import tempfile; import unittest
+from dataclasses import dataclass, field; import os; from pathlib import Path; import re; import tempfile; import unittest
 
 from tools.qa.qml_js_lexer import mask
 
-TESTS_DIR = Path(__file__).resolve().parent; REPO_ROOT = TESTS_DIR.parent; CLASSIC_DIR = REPO_ROOT / "prototype" / "classic"
-CLASSIC_CMAKE = CLASSIC_DIR / "CMakeLists.txt"; CLASSIC_MAIN = CLASSIC_DIR / "main.cpp"
+TESTS_DIR = Path(__file__).resolve().parent; REPO_ROOT = TESTS_DIR.parent; CLASSIC_DIR = REPO_ROOT / "prototype" / "classic"; CLASSIC_CMAKE = CLASSIC_DIR / "CMakeLists.txt"; CLASSIC_MAIN = CLASSIC_DIR / "main.cpp"
 
 # A single QML source file this large is almost certainly a generated blob or
 # an accidental paste, and lexical parsing it would hide the real problem.
@@ -179,17 +177,14 @@ PROPERTY_DECL = re.compile(
     r"(?:^|\n)[ \t]*(?:(?:readonly|required|default)[ \t]+)*property[ \t]+"
     r"(?:alias[ \t]+)?(?:[A-Za-z_][\w.]*(?:<[^>\n]*>)?[ \t]+)?([A-Za-z_]\w*)"
 )
-SIGNAL_DECL = re.compile(r"(?<![\w.])signal\s+([A-Za-z_]\w*)"); FUNCTION_DECL = re.compile(r"(?<![\w.])function\s*([A-Za-z_]\w*)?\s*\(([^)]*)\)"); LOCAL_DECL = re.compile(r"(?<![\w.])(?:let|const|var)\s+([A-Za-z_]\w*)")
-CATCH_DECL = re.compile(r"\bcatch\s*\(\s*([A-Za-z_]\w*)"); INLINE_COMPONENT = re.compile(r"\bcomponent\s+([A-Z]\w*)\s*:"); DOTTED_REF = re.compile(r"(?<![\w.$])([a-z_][A-Za-z0-9_]*)\s*\.\s*[A-Za-z_][A-Za-z0-9_]*")
-TYPE_USAGE = re.compile(r"(?:^|[\s{(,:;=])([A-Z][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)?)\s*\{"); QT_ENUM = re.compile(r"\bQt\s*\.\s*([A-Za-z_]\w*)"); COMPONENT_COMPLETED = re.compile(r"\bComponent\s*\.\s*onCompleted\b")
+SIGNAL_DECL = re.compile(r"(?<![\w.])signal\s+([A-Za-z_]\w*)"); FUNCTION_DECL = re.compile(r"(?<![\w.])function\s*([A-Za-z_]\w*)?\s*\(([^)]*)\)"); LOCAL_DECL = re.compile(r"(?<![\w.])(?:let|const|var)\s+([A-Za-z_]\w*)"); CATCH_DECL = re.compile(r"\bcatch\s*\(\s*([A-Za-z_]\w*)"); INLINE_COMPONENT = re.compile(r"\bcomponent\s+([A-Z]\w*)\s*:"); DOTTED_REF = re.compile(r"(?<![\w.$])([a-z_][A-Za-z0-9_]*)\s*\.\s*[A-Za-z_][A-Za-z0-9_]*"); TYPE_USAGE = re.compile(r"(?:^|[\s{(,:;=])([A-Z][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)?)\s*\{"); QT_ENUM = re.compile(r"\bQt\s*\.\s*([A-Za-z_]\w*)"); COMPONENT_COMPLETED = re.compile(r"\bComponent\s*\.\s*onCompleted\b")
 
 
 @dataclass(frozen=True)
 class Finding:
     """One mechanical defect, located by file and 1-based line."""
 
-    path: str; line: int; code: str
-    detail: str
+    path: str; line: int; code: str; detail: str
 
     def __str__(self):
         return f"{self.path}:{self.line}: [{self.code}] {self.detail}"
@@ -197,26 +192,20 @@ class Finding:
 
 @dataclass(frozen=True)
 class Import:
-    module: str; version: str | None; alias: str | None
-    line: int; is_local: bool
+    module: str; version: str | None; alias: str | None; line: int; is_local: bool
 
 
 @dataclass
 class ParsedFile:
-    path: Path; relpath: str; imports: tuple[Import, ...] = ()
-    ids: dict[str, int] = field(default_factory=dict); local_names: frozenset[str] = frozenset()
+    path: Path; relpath: str; imports: tuple[Import, ...] = (); ids: dict[str, int] = field(default_factory=dict); local_names: frozenset[str] = frozenset()
     # Property and signal names an instance of this component exposes, used to
     # resolve unqualified references inside another file's instance body.
-    public_names: frozenset[str] = frozenset(); dotted_refs: tuple[tuple[str, int], ...] = (); type_usages: tuple[tuple[str, int], ...] = ()
-    inline_components: frozenset[str] = frozenset(); qt_enums: tuple[str, ...] = (); component_on_completed: int = 0
-    singleton: bool = False; line_count: int = 0
+    public_names: frozenset[str] = frozenset(); dotted_refs: tuple[tuple[str, int], ...] = (); type_usages: tuple[tuple[str, int], ...] = (); inline_components: frozenset[str] = frozenset(); qt_enums: tuple[str, ...] = (); component_on_completed: int = 0; singleton: bool = False; line_count: int = 0
 
 
 @dataclass
 class Report:
-    files_parsed: int = 0; ids_declared: int = 0; id_references: int = 0
-    component_types: int = 0; qt_enum_usages: int = 0; component_on_completed: int = 0
-    imports: tuple[Import, ...] = (); findings: tuple[Finding, ...] = (); unresolved_types: tuple[Finding, ...] = ()
+    files_parsed: int = 0; ids_declared: int = 0; id_references: int = 0; component_types: int = 0; qt_enum_usages: int = 0; component_on_completed: int = 0; imports: tuple[Import, ...] = (); findings: tuple[Finding, ...] = (); unresolved_types: tuple[Finding, ...] = ()
 
     @property
     def ok(self):
@@ -297,8 +286,7 @@ def _parse_file(path, root, findings):
         )
         return None
 
-    masked = mask(raw); parsed = ParsedFile(path=path, relpath=_rel(path, root)); parsed.line_count = raw.count("\n") + 1
-    parsed.imports = _parse_imports(raw, masked)
+    masked = mask(raw); parsed = ParsedFile(path=path, relpath=_rel(path, root)); parsed.line_count = raw.count("\n") + 1; parsed.imports = _parse_imports(raw, masked)
 
     for match in ID_DECL.finditer(masked):
         name, line = match.group(1), _line_of(masked, match.start())
@@ -316,8 +304,7 @@ def _parse_file(path, root, findings):
     parsed.public_names = frozenset(
         PROPERTY_DECL.findall(masked) + SIGNAL_DECL.findall(masked)
     )
-    parsed.inline_components = frozenset(INLINE_COMPONENT.findall(masked)); parsed.singleton = bool(re.search(r"\bpragma\s+Singleton\b", masked)); parsed.qt_enums = tuple(match.group(1) for match in QT_ENUM.finditer(masked))
-    parsed.component_on_completed = len(COMPONENT_COMPLETED.findall(masked))
+    parsed.inline_components = frozenset(INLINE_COMPONENT.findall(masked)); parsed.singleton = bool(re.search(r"\bpragma\s+Singleton\b", masked)); parsed.qt_enums = tuple(match.group(1) for match in QT_ENUM.finditer(masked)); parsed.component_on_completed = len(COMPONENT_COMPLETED.findall(masked))
     parsed.dotted_refs = tuple(
         (match.group(1), _line_of(masked, match.start()))
         for match in DOTTED_REF.finditer(masked)
@@ -578,8 +565,7 @@ Item {
 }
 """,
         )
-        report = analyze_tree(self.root); self.assert_only(report, "unknown_id", 6); self.assertEqual(report.findings[0].path, "Main.qml")
-        self.assertIn("ghost", report.findings[0].detail)
+        report = analyze_tree(self.root); self.assert_only(report, "unknown_id", 6); self.assertEqual(report.findings[0].path, "Main.qml"); self.assertIn("ghost", report.findings[0].detail)
 
     UNKNOWN_ID_IN_BINDING_EXPRESSION_FAILS_ROWS = (
         (
@@ -602,8 +588,7 @@ Item {
     def test_unknown_id_in_binding_expression_fails_rows(self):
         for label, *row in self.UNKNOWN_ID_IN_BINDING_EXPRESSION_FAILS_ROWS:
             with self.subTest(label):
-                self.setUp(); self.write(row[0], row[1]); report = analyze_tree(self.root)
-                self.assert_only(report, row[2], row[3])
+                self.setUp(); self.write(row[0], row[1]); report = analyze_tree(self.root); self.assert_only(report, row[2], row[3])
 
     HOST_CONTEXT_PROPERTY_IS_ALLOWED_ROWS = (
         (
@@ -698,8 +683,7 @@ class ImportTests(_Fixture):
                          'import "Theme.qml"\n\n'
                          'Item {\n    Controls.Label { text: "hi" }\n    Theme { }\n}\n'),
         )
-        self.assertEqual(report.unresolved_types, ()); recorded = {(i.module, i.version, i.alias) for i in report.imports}; self.assertIn(("QtQuick", "2.15", None), recorded)
-        self.assertIn(("QtQuick.Controls", "2.15", "Controls"), recorded); self.assertIn(("Theme.qml", None, None), recorded)
+        self.assertEqual(report.unresolved_types, ()); recorded = {(i.module, i.version, i.alias) for i in report.imports}; self.assertIn(("QtQuick", "2.15", None), recorded); self.assertIn(("QtQuick.Controls", "2.15", "Controls"), recorded); self.assertIn(("Theme.qml", None, None), recorded)
 
     def test_commented_out_import_is_ignored(self):
         self.clean(
@@ -717,13 +701,10 @@ class EncodingAndSizeTests(_Fixture):
         report = analyze_tree(self.root); self.assert_only(report, "not_utf8", 2); self.assertEqual(report.files_parsed, 0)
 
     def test_oversized_file_fails(self):
-        self.write_bytes("Main.qml", b"import QtQuick\n" + b" " * MAX_FILE_BYTES); report = analyze_tree(self.root); self.assert_only(report, "too_large", 1)
-        self.assertEqual(report.files_parsed, 0)
+        self.write_bytes("Main.qml", b"import QtQuick\n" + b" " * MAX_FILE_BYTES); report = analyze_tree(self.root); self.assert_only(report, "too_large", 1); self.assertEqual(report.files_parsed, 0)
 
     def test_file_at_size_bound_is_parsed(self):
-        head = b"import QtQuick\nItem {\n}\n"; data = head + b"\n" * (MAX_FILE_BYTES - len(head)); self.assertEqual(len(data), MAX_FILE_BYTES)
-        self.write_bytes("Main.qml", data); report = analyze_tree(self.root); self.assertTrue(report.ok, [str(f) for f in report.findings])
-        self.assertEqual(report.files_parsed, 1)
+        head = b"import QtQuick\nItem {\n}\n"; data = head + b"\n" * (MAX_FILE_BYTES - len(head)); self.assertEqual(len(data), MAX_FILE_BYTES); self.write_bytes("Main.qml", data); report = analyze_tree(self.root); self.assertTrue(report.ok, [str(f) for f in report.findings]); self.assertEqual(report.files_parsed, 1)
 
 
 class SingletonTests(_Fixture):
@@ -731,8 +712,7 @@ class SingletonTests(_Fixture):
         singleton = (
             "pragma Singleton\nimport QtQuick\n\nQtObject {\n    id: theme\n}\n"
         )
-        self.write("a/Theme.qml", singleton); self.write("b/Theme.qml", singleton); report = analyze_tree(self.root)
-        self.assertEqual(self.codes(report), ["duplicate_singleton"]); self.assertEqual(report.findings[0].path, "b/Theme.qml"); self.assertIn("a/Theme.qml", report.findings[0].detail)
+        self.write("a/Theme.qml", singleton); self.write("b/Theme.qml", singleton); report = analyze_tree(self.root); self.assertEqual(self.codes(report), ["duplicate_singleton"]); self.assertEqual(report.findings[0].path, "b/Theme.qml"); self.assertIn("a/Theme.qml", report.findings[0].detail)
 
     def test_one_singleton_passes(self):
         self.clean(
@@ -759,8 +739,7 @@ class ComponentResolutionTests(_Fixture):
         report = self.clean(
             ("Main.qml", "import QtQuick\n\nItem {\n    Gizmo { }\n}\n")
         )
-        self.assertEqual(len(report.unresolved_types), 1); finding = report.unresolved_types[0]; self.assertEqual((finding.path, finding.line), ("Main.qml", 4))
-        self.assertIn("Gizmo", finding.detail); self.assertIn("resolves neither", finding.detail)
+        self.assertEqual(len(report.unresolved_types), 1); finding = report.unresolved_types[0]; self.assertEqual((finding.path, finding.line), ("Main.qml", 4)); self.assertIn("Gizmo", finding.detail); self.assertIn("resolves neither", finding.detail)
 
     def test_module_type_needs_its_import(self):
         self.write("Main.qml", "import QtQuick\n\nItem {\n    Label { }\n}\n"); report = analyze_tree(self.root); self.assertTrue(report.ok, [str(f) for f in report.findings])
@@ -904,8 +883,7 @@ class RealTreeTests(unittest.TestCase):
         )
 
     def test_real_tree_parses_every_qml_file(self):
-        on_disk = {path.name for path in CLASSIC_DIR.glob("*.qml")}; self.assertEqual(self.report.files_parsed, len(on_disk)); self.assertGreaterEqual(self.report.files_parsed, 14)
-        self.assertGreaterEqual(self.report.ids_declared, 100); self.assertGreaterEqual(self.report.id_references, 500)
+        on_disk = {path.name for path in CLASSIC_DIR.glob("*.qml")}; self.assertEqual(self.report.files_parsed, len(on_disk)); self.assertGreaterEqual(self.report.files_parsed, 14); self.assertGreaterEqual(self.report.ids_declared, 100); self.assertGreaterEqual(self.report.id_references, 500)
 
     def test_real_tree_components_all_resolve(self):
         self.assertEqual(
@@ -930,8 +908,7 @@ class RealTreeTests(unittest.TestCase):
         self.assertEqual(self.report.unresolved_types, ())
 
     def test_real_tree_every_component_file_is_shipped(self):
-        listed = _cmake_qml_files(); on_disk = {path.name for path in CLASSIC_DIR.glob("*.qml")}; self.assertEqual(listed, on_disk, "CMake QML_FILES drifted from the tree")
-        self.assertIn("Canopy.Classic", CLASSIC_CMAKE.read_text(encoding="utf-8")); self.assertTrue((CLASSIC_DIR / "FileModel.h").is_file())
+        listed = _cmake_qml_files(); on_disk = {path.name for path in CLASSIC_DIR.glob("*.qml")}; self.assertEqual(listed, on_disk, "CMake QML_FILES drifted from the tree"); self.assertIn("Canopy.Classic", CLASSIC_CMAKE.read_text(encoding="utf-8")); self.assertTrue((CLASSIC_DIR / "FileModel.h").is_file())
         self.assertIn(
             "QML_ELEMENT",
             (CLASSIC_DIR / "FileModel.h").read_text(encoding="utf-8"),

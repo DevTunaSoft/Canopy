@@ -12,6 +12,7 @@ extern "C" {
 #endif
 
 GDesktopAppInfo *g_desktop_app_info_new(const char *desktop_id);
+const char *g_desktop_app_info_get_categories(GDesktopAppInfo *info);
 
 #ifdef __cplusplus
 }

@@ -41,10 +41,7 @@ from canopy_features.notifications.dismissal_store import (
     resolve_state_home,
 )
 
-APP = "Mail"
-SUMMARY = "New message"
-BODY = "The build finished"
-TIMESTAMP = "2026-12-03T10:00:00Z"
+APP, SUMMARY, BODY, TIMESTAMP = "Mail", "New message", "The build finished", "2026-12-03T10:00:00Z"
 
 
 def host_id(app=APP, summary=SUMMARY, sequence=1):
@@ -78,8 +75,7 @@ class IdentityAdapterTests(unittest.TestCase):
     """
 
     def test_identity_is_deterministic_and_hex(self):
-        first = make_identity()
-        second = make_identity()
+        first, second = make_identity(), make_identity()
         self.assertEqual(first, second)
         self.assertEqual(len(first), 64)
         self.assertTrue(re.fullmatch(r"[0-9a-f]{64}", first))
@@ -134,18 +130,19 @@ class PureDecisionTests(unittest.TestCase):
         self.assertEqual(once, twice)
 
     def test_apply_dismiss_evicts_oldest_first_at_the_bound(self):
-        identities = [make_identity(sequence=index) for index in range(4)]
-        entries = ()
+        identities, entries = [make_identity(sequence=index) for index in range(4)], ()
         for identity in identities:
             entries = apply_dismiss(entries, identity, max_entries=3)
         self.assertEqual([entry.identity for entry in entries], identities[1:])
         self.assertFalse(is_remembered(entries, identities[0]))
 
     def test_apply_prune_forgets_strictly_older_entries(self):
-        old = DismissalEntry(make_identity(sequence=10), 10)
-        edge = DismissalEntry(make_identity(sequence=20), 20)
-        new = DismissalEntry(make_identity(sequence=30), 30)
-        undated = DismissalEntry(make_identity(sequence=40), None)
+        old, edge, new, undated = (
+            DismissalEntry(make_identity(sequence=10), 10),
+            DismissalEntry(make_identity(sequence=20), 20),
+            DismissalEntry(make_identity(sequence=30), 30),
+            DismissalEntry(make_identity(sequence=40), None),
+        )
         pruned = apply_prune((old, edge, new, undated), 20)
         self.assertEqual(pruned, (edge, new, undated))
 
@@ -160,8 +157,10 @@ class PureDecisionTests(unittest.TestCase):
             make_identity(sequence=1), None, "2026-12-01T00:00:00Z")
         newer = DismissalEntry(
             make_identity(sequence=2), None, "2026-12-03T00:00:00Z")
-        empty = DismissalEntry(make_identity(sequence=3), None, "")
-        undated = DismissalEntry(make_identity(sequence=4), None, None)
+        empty, undated = (
+            DismissalEntry(make_identity(sequence=3), None, ""),
+            DismissalEntry(make_identity(sequence=4), None, None),
+        )
         pruned = apply_prune(
             (older, newer, empty, undated), "2026-12-02T00:00:00Z")
         self.assertEqual(pruned, (newer, empty, undated))
@@ -302,8 +301,7 @@ class StoreTests(unittest.TestCase):
             "notifications" / FILE_NAME
 
     def test_dismissal_survives_a_restart(self):
-        identity = make_identity()
-        first = DismissalStore(self.path)
+        identity, first = make_identity(), DismissalStore(self.path)
         self.assertFalse(first.is_dismissed(identity))
         self.assertTrue(first.dismiss(identity, sequence=4))
         self.assertEqual(first.status, STATUS_OK)
@@ -313,8 +311,7 @@ class StoreTests(unittest.TestCase):
                          (DismissalEntry(identity, 4),))
 
     def test_duplicate_dismissal_is_remembered_once(self):
-        identity = make_identity()
-        store = DismissalStore(self.path)
+        identity, store = make_identity(), DismissalStore(self.path)
         self.assertTrue(store.dismiss(identity, sequence=1))
         self.assertTrue(store.dismiss(identity, sequence=1))
         self.assertEqual(len(store), 1)
@@ -369,8 +366,7 @@ class StoreTests(unittest.TestCase):
         def record(payload, target):
             payloads.append(len(payload))
 
-        identity = make_identity()
-        store = DismissalStore(self.path, writer=record)
+        identity, store = make_identity(), DismissalStore(self.path, writer=record)
         for _ in range(10000):
             self.assertTrue(store.dismiss(identity, sequence=1))
         self.assertEqual(len(store), 1)
@@ -455,11 +451,13 @@ class StoreTests(unittest.TestCase):
                          [None])
 
     def test_timestamp_survives_restart_and_drives_prune(self):
-        old = make_identity(sequence=1)
-        new = make_identity(sequence=2)
-        empty = make_identity(sequence=3)
-        undated = make_identity(sequence=4)
-        store = DismissalStore(self.path)
+        old, new, empty, undated, store = (
+            make_identity(sequence=1),
+            make_identity(sequence=2),
+            make_identity(sequence=3),
+            make_identity(sequence=4),
+            DismissalStore(self.path),
+        )
         self.assertTrue(store.dismiss(
             old, sequence=1, timestamp="2026-12-01T00:00:00Z"))
         self.assertTrue(store.dismiss(
@@ -499,8 +497,7 @@ class StoreTests(unittest.TestCase):
         def deny(payload, target):
             raise PermissionError("read-only directory")
 
-        identity = make_identity()
-        store = DismissalStore(self.path, writer=deny)
+        identity, store = make_identity(), DismissalStore(self.path, writer=deny)
         self.assertFalse(store.dismiss(identity, sequence=1))
         self.assertFalse(store.is_dismissed(identity))
         self.assertEqual(len(store), 0)
@@ -529,16 +526,17 @@ class StoreTests(unittest.TestCase):
             os.chmod(self.path.parent, stat.S_IRWXU)
 
     def test_failed_save_rolls_back_memory_and_keeps_old_document(self):
-        identity = make_identity(sequence=1)
-        store = DismissalStore(self.path)
+        identity, store = make_identity(sequence=1), DismissalStore(self.path)
         self.assertTrue(store.dismiss(identity, sequence=1))
         before = self.path.read_bytes()
 
         def break_replace(payload, target):
             raise OSError("interrupted replace")
 
-        failing = DismissalStore(self.path, writer=break_replace)
-        newcomer = make_identity(sequence=2)
+        failing, newcomer = (
+            DismissalStore(self.path, writer=break_replace),
+            make_identity(sequence=2),
+        )
         self.assertFalse(failing.dismiss(newcomer, sequence=2))
         self.assertFalse(failing.is_dismissed(newcomer))
         self.assertTrue(failing.is_dismissed(identity))
@@ -560,8 +558,10 @@ class StoreTests(unittest.TestCase):
         self.assertEqual(len(DismissalStore(self.path)), 2)
 
     def test_store_exposes_decisions_in_eviction_order(self):
-        store = DismissalStore(self.path)
-        identities = [make_identity(sequence=index) for index in range(3)]
+        store, identities = (
+            DismissalStore(self.path),
+            [make_identity(sequence=index) for index in range(3)],
+        )
         for sequence, identity in enumerate(identities):
             store.dismiss(identity, sequence=sequence)
         self.assertEqual([entry.identity for entry in store.entries()],

@@ -307,64 +307,62 @@ class ScannerContractTests(unittest.TestCase):
         self.assertEqual("batch-env", found[0].kind)
         self.assertIn("str(file)", found[0].detail)
 
-    def test_a_converted_path_in_a_batch_env_is_accepted(self):
-        source = (
-            "BODY = '@echo off\\ntype \"%CANOPY_DOC%\"\\n'\n"
-            "def configure(file):\n"
-            "    return {'CANOPY_DOC': _native_path(file)}\n"
-        )
-        self.assertEqual([], self.scan(source))
+    A_CONVERTED_PATH_IN_A_BATCH_ENV_IS_ACCEPTED_ROWS = (
+        (
+            'test_a_converted_path_in_a_batch_env_is_accepted',
+            'BODY = \'@echo off\\ntype "%CANOPY_DOC%"\\n\'\ndef configure(file):\n    return {\'CANOPY_DOC\': _native_path(file)}\n',
+        ),
+        (
+            'test_a_non_path_value_in_a_batch_env_is_accepted',
+            'BODY = \'@echo off\\nif "%CANOPY_MODE%"=="fail" exit /b 3\\n\'\ndef configure(mode):\n    return {\'CANOPY_MODE\': mode}\n',
+        ),
+        (
+            'test_an_interpolated_non_path_value_is_accepted',
+            "def body(comment):\n    return '@echo off\\r\\nrem %s\\r\\n' % comment\n",
+        ),
+        (
+            'test_a_module_without_a_batch_body_is_never_flagged',
+            "def run(binary):\n    return [str(binary), '--version']\n",
+        ),
+    )
 
-    def test_a_non_path_value_in_a_batch_env_is_accepted(self):
-        source = (
-            "BODY = '@echo off\\nif \"%CANOPY_MODE%\"==\"fail\" exit /b 3\\n'\n"
-            "def configure(mode):\n"
-            "    return {'CANOPY_MODE': mode}\n"
-        )
-        self.assertEqual([], self.scan(source))
+    def test_a_converted_path_in_a_batch_env_is_accepted_rows(self):
+        for label, *row in self.A_CONVERTED_PATH_IN_A_BATCH_ENV_IS_ACCEPTED_ROWS:
+            with self.subTest(label):
+                source = row[0]
+                self.assertEqual([], self.scan(source))
 
-    def test_a_raw_path_interpolated_into_a_batch_body_is_a_violation(self):
-        source = (
-            "def body(ledger):\n"
-            "    return '@echo off\\r\\necho %%* >> \"%s\"\\r\\n' % ledger\n"
-        )
-        found = self.scan(source)
-        self.assertEqual(1, len(found), found)
-        self.assertEqual("batch-body", found[0].kind)
+    A_RAW_PATH_ROWS = (
+        (
+            'test_a_raw_path_interpolated_into_a_batch_body_is_a_violation',
+            'def body(ledger):\n    return \'@echo off\\r\\necho %%* >> "%s"\\r\\n\' % ledger\n',
+            1,
+            'batch-body',
+            0,
+        ),
+        (
+            'test_a_raw_path_in_cmd_argv_is_a_violation',
+            "import subprocess\ndef run(script):\n    return subprocess.run(['cmd', '/c', str(script)])\n",
+            1,
+            'cmd-argv',
+            0,
+        ),
+        (
+            'test_a_raw_path_concatenated_onto_a_cmd_string_is_a_violation',
+            "import subprocess\ndef run(script):\n    return subprocess.run('cmd /c ' + str(script), shell=True)\n",
+            1,
+            'cmd-string',
+            0,
+        ),
+    )
 
-    def test_an_interpolated_non_path_value_is_accepted(self):
-        source = (
-            "def body(comment):\n"
-            "    return '@echo off\\r\\nrem %s\\r\\n' % comment\n"
-        )
-        self.assertEqual([], self.scan(source))
-
-    def test_a_raw_path_in_cmd_argv_is_a_violation(self):
-        source = (
-            "import subprocess\n"
-            "def run(script):\n"
-            "    return subprocess.run(['cmd', '/c', str(script)])\n"
-        )
-        found = self.scan(source)
-        self.assertEqual(1, len(found), found)
-        self.assertEqual("cmd-argv", found[0].kind)
-
-    def test_a_raw_path_concatenated_onto_a_cmd_string_is_a_violation(self):
-        source = (
-            "import subprocess\n"
-            "def run(script):\n"
-            "    return subprocess.run('cmd /c ' + str(script), shell=True)\n"
-        )
-        found = self.scan(source)
-        self.assertEqual(1, len(found), found)
-        self.assertEqual("cmd-string", found[0].kind)
-
-    def test_a_module_without_a_batch_body_is_never_flagged(self):
-        source = (
-            "def run(binary):\n"
-            "    return [str(binary), '--version']\n"
-        )
-        self.assertEqual([], self.scan(source))
+    def test_a_raw_path_rows(self):
+        for label, *row in self.A_RAW_PATH_ROWS:
+            with self.subTest(label):
+                source = row[0]
+                found = self.scan(source)
+                self.assertEqual(row[1], len(found), found)
+                self.assertEqual(row[2], found[row[3]].kind)
 
     def test_cpp_without_a_native_conversion_is_a_violation(self):
         source = (

@@ -36,9 +36,7 @@ class StartupRollbackIdempotenceTests(unittest.TestCase):
         for step in STEPS:
             self.journal.complete(step)
         # No finish(): the crash landed after the last durable step.
-        first = self.reopen().recover()
-        durable = self.raw()
-        second = self.reopen().recover()
+        first, durable, second = self.reopen().recover(), self.raw(), self.reopen().recover()
         self.assertEqual(first.action, ROLLBACK)
         self.assertEqual(first.unwind, tuple(reversed(STEPS)))
         self.assertEqual(second, first)
@@ -59,9 +57,7 @@ class StartupRollbackIdempotenceTests(unittest.TestCase):
     def test_partial_rollback_decision_and_bytes_are_unchanged(self):
         self.journal.begin()
         self.journal.complete("dock")
-        first = self.reopen().recover()
-        durable = self.raw()
-        again = self.reopen().recover()
+        first, durable, again = self.reopen().recover(), self.raw(), self.reopen().recover()
         self.assertEqual(again, first)
         self.assertEqual(again.unwind, ("dock",))
         self.assertEqual(self.raw(), durable)
@@ -72,9 +68,7 @@ class StartupRollbackIdempotenceTests(unittest.TestCase):
             "schema": 1, "steps": list(STEPS),
             "completed": list(STEPS), "status": "MYSTERY",
         }).encode("utf-8"))
-        durable = self.raw()
-        first = self.reopen().recover()
-        second = self.reopen().recover()
+        durable, first, second = self.raw(), self.reopen().recover(), self.reopen().recover()
         self.assertEqual(first.action, FAIL_CLOSED)
         self.assertEqual(second, first)
         self.assertEqual(self.raw(), durable)

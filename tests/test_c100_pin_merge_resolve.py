@@ -21,6 +21,7 @@ from pathlib import Path
 from unittest import mock
 
 from tools.qa import pin_audit, pin_merge_resolve
+from tests.subtest_tables_support import assert_rows
 
 REPO = Path(__file__).resolve().parents[1]
 MODULE = "tests/test_classic_status_a11y.py"
@@ -134,12 +135,13 @@ class ResolveTests(Fixture):
             self.tree.root, reason="the two panels merged")
         self.assertEqual(len(result.applied), 1)
         entry = result.applied[0]
-        self.assertEqual(entry.entry, "Panel.qml")
-        self.assertEqual(entry.file, PANEL)
-        self.assertEqual(entry.digest, self.digest)
-        self.assertEqual(self.tree.table(), {"Panel.qml": self.digest})
-        self.assertEqual(pin_merge_resolve.detect_markers(
-            self.tree.read(MODULE)), [])
+        assert_rows(self, (
+            ('entry.entry', self.assertEqual, lambda: entry.entry, lambda: 'Panel.qml'),
+            ('entry.file', self.assertEqual, lambda: entry.file, lambda: PANEL),
+            ('entry.digest', self.assertEqual, lambda: entry.digest, lambda: self.digest),
+            ('self.tree.table()', self.assertEqual, lambda: self.tree.table(), lambda: {'Panel.qml': self.digest}),
+            ('pin_merge_resolve.detect_markers(self.tree....', self.assertEqual, lambda: pin_merge_resolve.detect_markers(self.tree.read(MODULE)), lambda: []),
+        ))
 
     def test_keeps_the_provenance_comments_from_both_sides(self) -> None:
         pin_merge_resolve.resolve(self.tree.root, reason="merged")
@@ -196,13 +198,15 @@ class ResolveTests(Fixture):
 
     def test_prints_a_table_naming_the_file_entry_and_both_sides(self) -> None:
         code, out, _ = self.run_cli()
-        self.assertEqual(code, pin_merge_resolve.EXIT_OK)
-        self.assertIn("PINNED FILE", out)
-        self.assertIn(PANEL, out)
-        self.assertIn("Panel.qml", out)
-        self.assertIn(self.ours[:12], out)
-        self.assertIn(self.theirs[:12], out)
-        self.assertIn(self.digest[:12], out)
+        assert_rows(self, (
+            ('code', self.assertEqual, lambda: code, lambda: pin_merge_resolve.EXIT_OK),
+            ("'PINNED FILE'", self.assertIn, lambda: 'PINNED FILE', lambda: out),
+            ('PANEL', self.assertIn, lambda: PANEL, lambda: out),
+            ("'Panel.qml'", self.assertIn, lambda: 'Panel.qml', lambda: out),
+            ('self.ours[:12]', self.assertIn, lambda: self.ours[:12], lambda: out),
+            ('self.theirs[:12]', self.assertIn, lambda: self.theirs[:12], lambda: out),
+            ('self.digest[:12]', self.assertIn, lambda: self.digest[:12], lambda: out),
+        ))
 
 
 class RefusalTests(Fixture):
@@ -358,12 +362,12 @@ class TwoEntryTests(Fixture):
         self.assertEqual(result.applied[0].digest, self.other_digest)
         text = self.tree.read(MODULE)
         compile(text, MODULE, "exec")
-        self.assertEqual(pin_merge_resolve.detect_markers(text), [])
-        self.assertEqual(
-            self.tree.table(),
-            {"Panel.qml": self.digest, "Other.qml": self.other_digest})
-        self.assertIn("branch note: the panel gained a label", text)
-        self.assertIn("trunk note: the panel gained a ring", text)
+        assert_rows(self, (
+            ('pin_merge_resolve.detect_markers(text)', self.assertEqual, lambda: pin_merge_resolve.detect_markers(text), lambda: []),
+            ('self.tree.table()', self.assertEqual, lambda: self.tree.table(), lambda: {'Panel.qml': self.digest, 'Other.qml': self.other_digest}),
+            ("'branch note: the panel gained a label'", self.assertIn, lambda: 'branch note: the panel gained a label', lambda: text),
+            ("'trunk note: the panel gained a ring'", self.assertIn, lambda: 'trunk note: the panel gained a ring', lambda: text),
+        ))
 
     def test_keeps_every_comment_line_the_merge_preserved(self) -> None:
         ours_notes = ["branch one", "branch two", "branch three"]
@@ -487,13 +491,14 @@ class ScopeTests(Fixture):
     def test_cli_exits_partial_with_a_machine_readable_remaining_line(self) -> None:
         code, out, err = self.run_cli(*self.conflicts())
 
-        self.assertEqual(code, pin_merge_resolve.EXIT_PARTIAL)
-        self.assertEqual(err, "")
-        self.assertIn("%s partial resolved=2 remaining=1"
-                      % pin_merge_resolve.RESULT_TAG, out)
-        self.assertIn("%s %s" % (pin_merge_resolve.REMAINING_TAG, FOREIGN), out)
-        self.assertIn("left conflicted for a human: " + FOREIGN, out)
-        self.assertIn("<<<<<<< HEAD", self.tree.read(FOREIGN))
+        assert_rows(self, (
+            ('code', self.assertEqual, lambda: code, lambda: pin_merge_resolve.EXIT_PARTIAL),
+            ('err', self.assertEqual, lambda: err, lambda: ''),
+            ("'%s partial resolved=2 remaining=1' % pin_m...", self.assertIn, lambda: '%s partial resolved=2 remaining=1' % pin_merge_resolve.RESULT_TAG, lambda: out),
+            ("'%s %s' % (pin_merge_resolve.REMAINING_TAG,...", self.assertIn, lambda: '%s %s' % (pin_merge_resolve.REMAINING_TAG, FOREIGN), lambda: out),
+            ("'left conflicted for a human: ' + FOREIGN", self.assertIn, lambda: 'left conflicted for a human: ' + FOREIGN, lambda: out),
+            ("'<<<<<<< HEAD'", self.assertIn, lambda: '<<<<<<< HEAD', lambda: self.tree.read(FOREIGN)),
+        ))
 
     def test_dry_run_predicts_the_partial_code_and_writes_nothing(self) -> None:
         before = {path: (self.tree.root / path).read_bytes()
@@ -563,12 +568,13 @@ class ScopeTests(Fixture):
         result = pin_merge_resolve.resolve(
             self.tree.root, [MODULE, SECOND_MODULE], reason="merged")
 
-        self.assertEqual((self.tree.root / MODULE).read_bytes(), unprovable)
-        self.assertEqual(
-            pin_merge_resolve.detect_markers(self.tree.read(SECOND_MODULE)), [])
-        self.assertEqual(result.remaining, [MODULE])
-        self.assertEqual(result.exit_code, pin_merge_resolve.EXIT_PARTIAL)
-        self.assertIn("conflicted file", result.unresolved[0].reason)
+        assert_rows(self, (
+            ('(self.tree.root / MODULE).read_bytes()', self.assertEqual, lambda: (self.tree.root / MODULE).read_bytes(), lambda: unprovable),
+            ('pin_merge_resolve.detect_markers(self.tree....', self.assertEqual, lambda: pin_merge_resolve.detect_markers(self.tree.read(SECOND_MODULE)), lambda: []),
+            ('result.remaining', self.assertEqual, lambda: result.remaining, lambda: [MODULE]),
+            ('result.exit_code', self.assertEqual, lambda: result.exit_code, lambda: pin_merge_resolve.EXIT_PARTIAL),
+            ("'conflicted file'", self.assertIn, lambda: 'conflicted file', lambda: result.unresolved[0].reason),
+        ))
 
 
 class AtomicWriteTests(unittest.TestCase):

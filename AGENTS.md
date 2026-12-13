@@ -1,5 +1,8 @@
 # Canopy agent engineering contract
 
+> **Controlling operational authority:** Read [`CANOPY_HERMES_AUTHORITY.md`](CANOPY_HERMES_AUTHORITY.md) before assigning or executing Canopy/LacOS work. It is the consolidated repository-backed directive proposed for owner acceptance and supersedes conflicting operational wording in this file once accepted. This file remains the agent entry point and its technical/non-conflicting requirements remain applicable. Historical conflicts are retained as `SUPERSEDED_POINT_IN_TIME`; do not rely on Windows-local directive paths.
+
+
 Read README.md and docs/ARCHITECTURE.md and docs/QUALITY.md completely before making changes. Preserve existing project instructions; this file supplements rather than replaces them.
 
 ## ACTIVE GOAL — Rev3 controlling directive (2026-11-28)

@@ -25,6 +25,8 @@ from canopy_features.dock.window_grouping import (
     WindowGroup,
     WindowRecord,
 )
+from tools.qa.preview_contracts import (assert_fixed_negative_claims,
+                                       assert_terse_denial)
 
 TRUSTED = {
     "org.example.Files.desktop": "Files",
@@ -44,19 +46,18 @@ def compose(windows=WINDOWS, trusted_map=TRUSTED, pinned=PINNED, **kwargs):
     return compose_window_group_preview(windows, trusted_map, pinned, **kwargs)
 
 
+_DENIAL_ZERO_FIELDS = ("group_count", "window_count", "unmapped_count",
+                       "duplicate_count")
+
+
 class ApprovedTests(unittest.TestCase):
     def test_constants_are_fixed_negative_claims(self):
-        self.assertEqual(STATUS_READY, "READY")
-        self.assertEqual(STATUS_DENIED, "DENIED")
-        self.assertEqual(REASON_OK, "ok")
-        self.assertIsInstance(FIXED_CLAIMS, tuple)
-        self.assertTrue(FIXED_CLAIMS)
-        self.assertTrue(all(type(c) is str for c in FIXED_CLAIMS))
-        for claim in ("no_window_ids_echoed", "no_desktop_ids_echoed",
-                      "no_labels_echoed", "no_geometry_read",
-                      "no_process_launched"):
-            with self.subTest(claim=claim):
-                self.assertIn(claim, FIXED_CLAIMS)
+        assert_fixed_negative_claims(
+            self, preview_mod,
+            (("STATUS_READY", "READY"), ("STATUS_DENIED", "DENIED"),
+             ("REASON_OK", "ok")),
+            ("no_window_ids_echoed", "no_desktop_ids_echoed",
+             "no_labels_echoed", "no_geometry_read", "no_process_launched"))
 
     def test_approved_counts_only(self):
         result = compose()
@@ -96,23 +97,17 @@ class ApprovedTests(unittest.TestCase):
 
 
 class DenialTests(unittest.TestCase):
-    def assert_terse_denial(self, result, reason):
-        self.assertEqual(result.status, STATUS_DENIED)
-        self.assertEqual(result.reason, reason)
-        self.assertFalse(result.ready)
-        self.assertEqual(result.group_count, 0)
-        self.assertEqual(result.window_count, 0)
-        self.assertEqual(result.unmapped_count, 0)
-        self.assertEqual(result.duplicate_count, 0)
-        self.assertEqual(result.claims, ())
-
     def test_unpinned_group_is_denied_without_echo(self):
         result = compose(pinned=PinnedItems(items=("Files",)))
-        self.assert_terse_denial(result, REASON_UNPINNED_GROUP)
+        assert_terse_denial(
+            self, result,
+            STATUS_DENIED, REASON_UNPINNED_GROUP, _DENIAL_ZERO_FIELDS)
         self.assertNotIn("Browser", repr(result.to_dict()))
 
     def test_wrong_pinned_type_is_denied(self):
-        self.assert_terse_denial(compose(pinned=("Files",)), REASON_INVALID_INPUT)
+        assert_terse_denial(
+            self, compose(pinned=("Files",)),
+            STATUS_DENIED, REASON_INVALID_INPUT, _DENIAL_ZERO_FIELDS)
 
     def test_hostile_pinned_label_is_denied_without_raw_exception(self):
         class HostilePinnedLabel:
@@ -126,14 +121,18 @@ class DenialTests(unittest.TestCase):
             result = compose(pinned=bounded)
         except Exception as exc:
             self.fail("compose leaked a raw exception: %r" % (exc,))
-        self.assert_terse_denial(result, REASON_INVALID_INPUT)
+        assert_terse_denial(
+            self, result,
+            STATUS_DENIED, REASON_INVALID_INPUT, _DENIAL_ZERO_FIELDS)
         self.assertNotIn("SYNTHETIC", repr(result.to_dict()))
 
     def test_grouping_failure_is_denied_without_echo(self):
         bad = (WindowRecord(window_id=["unhashable"],
                             desktop_id="org.example.Files.desktop"),)
         result = compose(windows=bad)
-        self.assert_terse_denial(result, REASON_INVALID_INPUT)
+        assert_terse_denial(
+            self, result,
+            STATUS_DENIED, REASON_INVALID_INPUT, _DENIAL_ZERO_FIELDS)
         self.assertNotIn("unhashable", repr(result.to_dict()))
 
     def test_source_disagreement_is_fault_injected(self):
@@ -142,7 +141,9 @@ class DenialTests(unittest.TestCase):
         with patch.object(preview_mod, "group_windows_by_desktop_id",
                           return_value=malformed):
             result = compose()
-        self.assert_terse_denial(result, REASON_SOURCE_DISAGREEMENT)
+        assert_terse_denial(
+            self, result,
+            STATUS_DENIED, REASON_SOURCE_DISAGREEMENT, _DENIAL_ZERO_FIELDS)
         self.assertNotIn("SECRET-GROUP", repr(result.to_dict()))
 
 

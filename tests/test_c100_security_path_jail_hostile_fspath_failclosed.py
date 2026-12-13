@@ -21,6 +21,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from canopy_features.security import path_jail_checks as jail  # noqa: E402
 
+from tests.hostile_values_support import HostileReprNoFspath
+
 
 class HostileFspath:
     """A PathLike whose __fspath__ raises a non-TypeError exception."""
@@ -43,13 +45,6 @@ class HostileRepr:
 
     def __repr__(self):
         raise RuntimeError("hostile __repr__")
-
-
-class HostileReprNoFspath:
-    """Not a PathLike at all, and repr() itself explodes."""
-
-    def __repr__(self):
-        raise RuntimeError("hostile __repr__ without __fspath__")
 
 
 class FailClosedTestCase(unittest.TestCase):

@@ -603,19 +603,49 @@ class TreeWideContractTests(unittest.TestCase):
         self.assertEqual(unbounded_offenders(
             sites, (UnboundedException("test_x.py", "subprocess.run", reason),)), [])
 
-    def test_scanner_flags_a_synthetic_unbounded_call(self):
-        sample = self.write("synthetic_unbounded.py",
-                            "import subprocess\n"
-                            "def probe():\n"
-                            "    return subprocess.run(['true'])\n")
-        self.assertEqual(unbounded_subprocess_sites(sample), [(3, "subprocess.run")])
+    SCANNER_ROWS = (
+        (
+            'test_scanner_flags_a_synthetic_unbounded_call',
+            'synthetic_unbounded.py',
+            "import subprocess\ndef probe():\n    return subprocess.run(['true'])\n",
+            3,
+            'subprocess.run',
+        ),
+        (
+            'test_scanner_sees_an_imported_alias',
+            'synthetic_alias.py',
+            "from subprocess import check_call as run_it\nrun_it(['true'])\n",
+            2,
+            'subprocess.check_call',
+        ),
+    )
 
-    def test_scanner_accepts_a_bounded_call(self):
-        sample = self.write("synthetic_bounded.py",
-                            "import subprocess\n"
-                            "def probe():\n"
-                            "    return subprocess.run(['true'], timeout=5)\n")
-        self.assertEqual(unbounded_subprocess_sites(sample), [])
+    def test_scanner_rows(self):
+        for label, *row in self.SCANNER_ROWS:
+            with self.subTest(label):
+                self.setUp()
+                sample = self.write(row[0], row[1])
+                self.assertEqual(unbounded_subprocess_sites(sample), [(row[2], row[3])])
+
+    SCANNER_2_ROWS = (
+        (
+            'test_scanner_accepts_a_bounded_call',
+            'synthetic_bounded.py',
+            "import subprocess\ndef probe():\n    return subprocess.run(['true'], timeout=5)\n",
+        ),
+        (
+            'test_scanner_ignores_popen_and_lifecycle_calls',
+            'synthetic_popen.py',
+            "import subprocess\nproc = subprocess.Popen(['true'])\nproc.wait(timeout=5)\n",
+        ),
+    )
+
+    def test_scanner_2_rows(self):
+        for label, *row in self.SCANNER_2_ROWS:
+            with self.subTest(label):
+                self.setUp()
+                sample = self.write(row[0], row[1])
+                self.assertEqual(unbounded_subprocess_sites(sample), [])
 
     def test_scanner_reads_a_module_that_starts_with_a_byte_order_mark(self):
         sample = self.write("synthetic_bom.py",
@@ -625,20 +655,6 @@ class TreeWideContractTests(unittest.TestCase):
                             bom=True)
         self.assertEqual(unbounded_subprocess_sites(sample),
                          [(3, "subprocess.check_output")])
-
-    def test_scanner_sees_an_imported_alias(self):
-        sample = self.write("synthetic_alias.py",
-                            "from subprocess import check_call as run_it\n"
-                            "run_it(['true'])\n")
-        self.assertEqual(unbounded_subprocess_sites(sample),
-                         [(2, "subprocess.check_call")])
-
-    def test_scanner_ignores_popen_and_lifecycle_calls(self):
-        sample = self.write("synthetic_popen.py",
-                            "import subprocess\n"
-                            "proc = subprocess.Popen(['true'])\n"
-                            "proc.wait(timeout=5)\n")
-        self.assertEqual(unbounded_subprocess_sites(sample), [])
 
 
 class MeasuredBoundTests(unittest.TestCase):

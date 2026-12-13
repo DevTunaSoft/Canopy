@@ -460,6 +460,11 @@ bool WindowActivationState::applySnapshot(const QVariantMap &snapshot)
     return true;
 }
 
+bool WindowActivationState::launcherEnabled() const
+{
+    return m_launcherEnabled;
+}
+
 bool WindowActivationState::isRunning(const QString &appId) const
 {
     if (!m_trusted || !isApprovedDockName(appId)) {

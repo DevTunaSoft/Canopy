@@ -1,0 +1,9 @@
+0x00600013 -1 canopy-plasma6 Desktop @ QRect(0,0 1024x768) 
+0x0060002e -1 canopy-plasma6 plasmashell
+0x0340000c  0 canopy-plasma6 Canopy Classic — Technology Spike — Canopy Classic Spike
+0x03600015  0 canopy-plasma6 Restore Session — Mozilla Firefox
+0x03800015  0 canopy-plasma6 Home - Mozilla Thunderbird
+0x03a0000d  0 canopy-plasma6 Calendar  — KOrganizer
+0x0460000d  0 canopy-plasma6 Gwenview
+0x04800012  0 canopy-plasma6 Elisa
+0x04a0000d  0 canopy-plasma6 canopy-click-accept-dc536bfae371 : bash — Konsole

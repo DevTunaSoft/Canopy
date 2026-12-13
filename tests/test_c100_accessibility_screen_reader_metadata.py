@@ -19,65 +19,62 @@ from canopy_features.accessibility.screen_reader_metadata import (
 class ScreenReaderMetadataTests(unittest.TestCase):
     def codes(self, elements):
         return [issue.code for issue in validate_metadata(elements)]
-
-    def test_named_button_is_valid(self):
-        elements = [{"objectName": "filesButton", "role": "button",
-                     "name": "Toggle Files preview"}]
-        self.assertEqual(self.codes(elements), [])
-
-    def test_missing_label_on_button_is_reported(self):
-        elements = [{"objectName": "filesButton", "role": "button"}]
-        issues = validate_metadata(elements)
-        self.assertEqual([issue.code for issue in issues], [MISSING_LABEL])
-        self.assertEqual(issues[0].element, "filesButton")
-
-    def test_none_name_on_button_is_reported_as_missing_label(self):
-        elements = [{"role": "button", "name": None}]
-        self.assertEqual(self.codes(elements), [MISSING_LABEL])
-
-    def test_empty_button_name_is_reported(self):
-        elements = [{"objectName": "filesButton", "role": "button", "name": ""}]
-        issues = validate_metadata(elements)
-        self.assertEqual([issue.code for issue in issues], [EMPTY_NAME])
-        self.assertEqual(issues[0].element, "filesButton")
-
-    def test_whitespace_only_button_name_is_reported(self):
-        elements = [{"role": "button", "name": "   \t"}]
-        self.assertEqual(self.codes(elements), [EMPTY_NAME])
-
-    def test_empty_menu_item_name_is_reported(self):
-        elements = [{"role": "menuItem", "label": " "}]
-        self.assertEqual(self.codes(elements), [EMPTY_NAME])
-
-    def test_label_field_is_accepted_as_accessible_name(self):
-        elements = [{"role": "button", "label": "Canopy penguin launcher"}]
-        self.assertEqual(self.codes(elements), [])
-
-    def test_plain_decorative_roles_do_not_require_a_name(self):
+    # One row per former method: the elements handed to the validator, the
+    # codes it must report, and the element the first issue must name (None
+    # when the method asserted only the codes).  The label is the method name.
+    METADATA_ROWS = (
+        ("test_named_button_is_valid",
+         [{"objectName": "filesButton", "role": "button",
+           "name": "Toggle Files preview"}], [], None),
+        ("test_missing_label_on_button_is_reported",
+         [{"objectName": "filesButton", "role": "button"}], [MISSING_LABEL],
+         "filesButton"),
+        ("test_none_name_on_button_is_reported_as_missing_label",
+         [{"role": "button", "name": None}], [MISSING_LABEL], None),
+        ("test_empty_button_name_is_reported",
+         [{"objectName": "filesButton", "role": "button", "name": ""}],
+         [EMPTY_NAME], "filesButton"),
+        ("test_whitespace_only_button_name_is_reported",
+         [{"role": "button", "name": "   \t"}], [EMPTY_NAME], None),
+        ("test_empty_menu_item_name_is_reported",
+         [{"role": "menuItem", "label": " "}], [EMPTY_NAME], None),
+        ("test_label_field_is_accepted_as_accessible_name",
+         [{"role": "button", "label": "Canopy penguin launcher"}], [], None),
+        ("test_missing_and_empty_role_are_reported",
+         [{"name": "Go"}], [INVALID_ROLE], None),
+        ("test_missing_and_empty_role_are_reported",
+         [{"role": "", "name": "Go"}], [INVALID_ROLE], None),
         # Informative non-interactive roles (image/staticText/alert) do require
         # a name now; these structural roles still do not. See PE-082.
-        elements = [
-            {"role": "menuSeparator"},
-            {"role": "label", "name": "Files"},
-            {"role": "container"},
-        ]
-        self.assertEqual(self.codes(elements), [])
+        ("test_plain_decorative_roles_do_not_require_a_name",
+         [{"role": "menuSeparator"},
+          {"role": "label", "name": "Files"},
+          {"role": "container"}], [], None),
+        ("test_unknown_role_is_reported",
+         [{"role": "flyingCarpet", "name": "Go"}], [INVALID_ROLE], None),
+        ("test_non_string_name_and_description_are_reported",
+         [{"role": "button", "name": 42, "description": ["bad"]}],
+         [INVALID_NAME, INVALID_DESCRIPTION], None),
+        ("test_non_mapping_element_is_reported_without_crashing",
+         ["not a record", None], [INVALID_ELEMENT, INVALID_ELEMENT], None),
+        ("test_classic_style_metadata_matches_source_conventions",
+         [{"objectName": "canopyLauncher", "role": "button",
+           "name": "Canopy penguin launcher"},
+          {"objectName": "canopyDockTile", "role": "button",
+           "name": "Files preview",
+           "description": "Original demonstration artwork, not a working app launcher"},
+          {"objectName": "canopyMenuFileOpen", "role": "menuItem",
+           "name": "Open Files window"},
+          {"objectName": "canopyMenuFileSeparator", "role": "menuSeparator"}], [], None),
+    )
 
-    def test_unknown_role_is_reported(self):
-        elements = [{"role": "flyingCarpet", "name": "Go"}]
-        self.assertEqual(self.codes(elements), [INVALID_ROLE])
-
-    def test_missing_and_empty_role_are_reported(self):
-        self.assertEqual(self.codes([{"name": "Go"}]), [INVALID_ROLE])
-        self.assertEqual(self.codes([{"role": "", "name": "Go"}]), [INVALID_ROLE])
-
-    def test_non_string_name_and_description_are_reported(self):
-        elements = [{"role": "button", "name": 42, "description": ["bad"]}]
-        self.assertEqual(self.codes(elements), [INVALID_NAME, INVALID_DESCRIPTION])
-
-    def test_non_mapping_element_is_reported_without_crashing(self):
-        self.assertEqual(self.codes(["not a record", None]),
-                         [INVALID_ELEMENT, INVALID_ELEMENT])
+    def test_each_metadata_row_reports_its_own_codes(self):
+        for label, elements, expected, first_element in self.METADATA_ROWS:
+            with self.subTest(label):
+                issues = validate_metadata(elements)
+                self.assertEqual([issue.code for issue in issues], expected)
+                if first_element is not None:
+                    self.assertEqual(issues[0].element, first_element)
 
     def test_index_identifier_used_when_object_name_absent(self):
         issues = validate_metadata([{"role": "button"}])
@@ -99,8 +96,8 @@ class ScreenReaderMetadataTests(unittest.TestCase):
             {"objectName": "canopyLauncher", "role": "button",
              "name": "Canopy penguin launcher"},
             {"objectName": "canopyDockTile", "role": "button",
-             "name": "Files preview",
-             "description": "Original demonstration artwork, not a working app launcher"},
+             "name": "Files",
+             "description": "opens the Files preview"},
             {"objectName": "canopyMenuFileOpen", "role": "menuItem",
              "name": "Open Files window"},
             {"objectName": "canopyMenuFileSeparator", "role": "menuSeparator"},

@@ -1,0 +1,28 @@
+# One token on the Rust side, nothing else changed:
+#   rust/canopy-launch/src/refusal.rs:  b"not-installed" -> b"not_installed"
+# The crate's own test and the probe both go red. Reverted before the commit.
+
+$ cargo test --locked            (in rust/canopy-launch)
+test plan::tests::an_unsatisfied_capability_is_the_refusal_the_old_entry_answered ... FAILED
+test result: FAILED. 34 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+$ ./build/probe/canopy-rust-launch-refusal-probe    (rebuilt against the flip)
+PASS capability, no row: offered code=0 token=available id=org.kde.korganizer.desktop sentence="Calendar could not be launched"
+FAIL capability of the wrong kind: not installed code=1 token=not_installed id=- sentence="Calendar is not installed on this system"
+FAIL capability hidden: not installed (existing answer) code=1 token=not_installed id=- sentence="Calendar is not installed on this system"
+PASS row hidden: present but hidden code=4 token=hidden id=- sentence="Calendar is present but hidden from this session"
+PASS row entry outranks the capability code=0 token=available id=org.gnome.Calendar.desktop sentence="Calendar could not be launched"
+PASS disabled: opt-in outranks the capability code=2 token=disabled id=- sentence="Calendar cannot be launched: system app launching is off in this session"
+PASS unsupported: the build cannot see entries code=3 token=unsupported id=- sentence="Calendar cannot be launched: this build has no desktop entry support"
+FAIL unapproved label: not installed code=1 token=not_installed id=- sentence="NotATile is not installed on this system"
+FAIL Browser arm=3 world=0: rust code=1 token=not_installed id=- / mirror code=1 token=not-installed id=-
+FAIL Mail arm=3 world=0: rust code=1 token=not_installed id=- / mirror code=1 token=not-installed id=-
+FAIL Files arm=3 world=0: rust code=1 token=not_installed id=- / mirror code=1 token=not-installed id=-
+FAIL Calendar arm=3 world=0: rust code=1 token=not_installed id=- / mirror code=1 token=not-installed id=-
+FAIL Photos arm=3 world=0: rust code=1 token=not_installed id=- / mirror code=1 token=not-installed id=-
+FAIL Music arm=3 world=0: rust code=1 token=not_installed id=- / mirror code=1 token=not-installed id=-
+FAIL Terminal arm=3 world=0: rust code=1 token=not_installed id=- / mirror code=1 token=not-installed id=-
+FAIL Settings arm=3 world=0: rust code=1 token=not_installed id=- / mirror code=1 token=not-installed id=-
+FAIL Calendar capability=1 arm=3: rust code=1 token=not_installed id=- / mirror code=1 token=not-installed id=-
+FAIL Calendar capability=2 arm=3: rust code=1 token=not_installed id=- / mirror code=1 token=not-installed id=-
+FAIL launch refusal: 14205 worlds compared, 13 disagreement(s), 4 sheet(s) refused for a foreign MIME clause

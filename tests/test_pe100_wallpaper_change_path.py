@@ -83,41 +83,105 @@ class WallpaperChangePathTests(unittest.TestCase):
         self.assertEqual(decision.current.sha256, MANIFEST_WALLPAPER_SHA256)
         self.assertEqual(decision.proposed.sha256, DEFAULT_WALLPAPER_SHA256)
 
-    def test_identical_endpoints_are_not_a_change(self):
-        self.assert_refused(change(proposed=endpoint()), "NO_OP")
+    # One row per former sibling method; the label is that method's name and the
+    # row body is that method's own call with the differing request bound as data.
+    REFUSAL_ROWS = (
+        # label, request under test, expected refusal code
+        (
+            'test_identical_endpoints_are_not_a_change',
+            lambda: change(proposed=endpoint()),
+            'NO_OP',
+        ),
+        (
+            'test_unknown_path_is_rejected',
+            lambda: change(current=endpoint(
+                path='prototype/classic/assets/wallpapers/'
+                     'Canopy_Classic_Master_Wallpaper_1920x1080.png')),
+            'UNKNOWN_PATH',
+        ),
+        (
+            'test_icon_hash_cannot_be_presented_as_a_wallpaper',
+            lambda: change(proposed=endpoint(sha256=(
+                '28283672dec0621172f3cf793dc6f00174fdce944d986ff1'
+                '44a1d2d1a881469a'))),
+            'HASH_MISMATCH',
+        ),
+        (
+            'test_hash_must_belong_to_the_claimed_path',
+            lambda: change(proposed=endpoint(sha256=MANIFEST_WALLPAPER_SHA256)),
+            'HASH_MISMATCH',
+        ),
+        (
+            'test_wrong_role_is_rejected',
+            lambda: change(proposed=endpoint(role='icons')),
+            'ROLE',
+        ),
+        (
+            'test_wrong_source_for_path_is_rejected',
+            lambda: change(current=endpoint(source=SOURCE_MANIFEST_WALLPAPER)),
+            'SOURCE',
+        ),
+        (
+            'test_non_lowercase_hash_is_rejected',
+            lambda: change(proposed=endpoint(
+                sha256=MANIFEST_WALLPAPER_SHA256.upper())),
+            'BAD_HASH',
+        ),
+        (
+            'test_manifest_digest_drift_is_rejected',
+            lambda: change(manifest_sha256='0' * 64),
+            'MANIFEST_DIGEST',
+        ),
+        (
+            'test_non_mapping_request_is_rejected',
+            lambda: [change()],
+            'REQUEST_KEYS',
+        ),
+        (
+            'test_non_mapping_endpoint_is_rejected',
+            lambda: change(proposed=tuple(wave_endpoint().items())),
+            'ENDPOINT_KEYS',
+        ),
+        (
+            'test_wrong_manifest_field_type_is_rejected',
+            lambda: change(manifest_sha256=42),
+            'MANIFEST_DIGEST',
+        ),
+        (
+            'test_control_character_in_path_is_rejected',
+            lambda: change(proposed=endpoint(path=DEFAULT_WALLPAPER_PATH + '\x1c')),
+            'PATH',
+        ),
+        (
+            'test_private_use_character_in_source_is_rejected',
+            lambda: change(proposed=endpoint(
+                path=MANIFEST_WALLPAPER_PATH,
+                sha256=MANIFEST_WALLPAPER_SHA256,
+                source=SOURCE_MANIFEST_WALLPAPER + '\ue000')),
+            'SOURCE',
+        ),
+        (
+            'test_oversized_path_is_rejected',
+            lambda: change(proposed=endpoint(path='a' * 241)),
+            'PATH',
+        ),
+        (
+            'test_unreadable_request_is_rejected_with_domain_error',
+            lambda: UnreadableMapping(('current', 'proposed', 'manifest_sha256')),
+            'REQUEST_KEYS',
+        ),
+        (
+            'test_unreadable_endpoint_is_rejected_with_domain_error',
+            lambda: change(current=UnreadableMapping(
+                ('path', 'sha256', 'role', 'source'))),
+            'ENDPOINT_KEYS',
+        ),
+    )
 
-    def test_unknown_path_is_rejected(self):
-        other_copy = endpoint(
-            path="prototype/classic/assets/wallpapers/"
-                 "Canopy_Classic_Master_Wallpaper_1920x1080.png")
-        self.assert_refused(change(current=other_copy), "UNKNOWN_PATH")
-
-    def test_icon_hash_cannot_be_presented_as_a_wallpaper(self):
-        icon_hash = ("28283672dec0621172f3cf793dc6f00174fdce944d986ff1"
-                     "44a1d2d1a881469a")
-        self.assert_refused(change(proposed=endpoint(sha256=icon_hash)),
-                            "HASH_MISMATCH")
-
-    def test_hash_must_belong_to_the_claimed_path(self):
-        self.assert_refused(change(
-            proposed=endpoint(sha256=MANIFEST_WALLPAPER_SHA256)),
-            "HASH_MISMATCH")
-
-    def test_wrong_role_is_rejected(self):
-        self.assert_refused(change(proposed=endpoint(role="icons")), "ROLE")
-
-    def test_wrong_source_for_path_is_rejected(self):
-        self.assert_refused(change(
-            current=endpoint(source=SOURCE_MANIFEST_WALLPAPER)), "SOURCE")
-
-    def test_non_lowercase_hash_is_rejected(self):
-        self.assert_refused(change(
-            proposed=endpoint(sha256=MANIFEST_WALLPAPER_SHA256.upper())),
-            "BAD_HASH")
-
-    def test_manifest_digest_drift_is_rejected(self):
-        self.assert_refused(change(manifest_sha256="0" * 64),
-                            "MANIFEST_DIGEST")
+    def test_refusal_rows(self):
+        for label, request, code in self.REFUSAL_ROWS:
+            with self.subTest(label):
+                self.assert_refused(request(), code)
 
     def test_extra_request_field_is_rejected(self):
         request = change()
@@ -129,47 +193,11 @@ class WallpaperChangePathTests(unittest.TestCase):
         proposed["note"] = "trusted"
         self.assert_refused(change(proposed=proposed), "ENDPOINT_KEYS")
 
-    def test_non_mapping_request_is_rejected(self):
-        self.assert_refused([change()], "REQUEST_KEYS")
-
-    def test_non_mapping_endpoint_is_rejected(self):
-        self.assert_refused(change(proposed=tuple(wave_endpoint().items())),
-                            "ENDPOINT_KEYS")
-
     def test_wrong_endpoint_field_types_are_rejected(self):
         self.assert_refused(change(proposed=endpoint(path=17)), "PATH")
         self.assert_refused(change(proposed=endpoint(role=b"wallpaper")), "ROLE")
         self.assert_refused(change(proposed=endpoint(source=None)), "SOURCE")
         self.assert_refused(change(proposed=endpoint(sha256=42)), "BAD_HASH")
-
-    def test_wrong_manifest_field_type_is_rejected(self):
-        self.assert_refused(change(manifest_sha256=42), "MANIFEST_DIGEST")
-
-    def test_control_character_in_path_is_rejected(self):
-        hostile = DEFAULT_WALLPAPER_PATH + "\x1c"
-        self.assert_refused(change(proposed=endpoint(path=hostile)), "PATH")
-
-    def test_private_use_character_in_source_is_rejected(self):
-        hostile = SOURCE_MANIFEST_WALLPAPER + "\ue000"
-        hostile_endpoint = endpoint(
-            path=MANIFEST_WALLPAPER_PATH,
-            sha256=MANIFEST_WALLPAPER_SHA256,
-            source=hostile)
-        self.assert_refused(change(proposed=hostile_endpoint), "SOURCE")
-
-    def test_oversized_path_is_rejected(self):
-        self.assert_refused(change(proposed=endpoint(path="a" * 241)), "PATH")
-
-    def test_unreadable_request_is_rejected_with_domain_error(self):
-        self.assert_refused(
-            UnreadableMapping(("current", "proposed", "manifest_sha256")),
-            "REQUEST_KEYS")
-
-    def test_unreadable_endpoint_is_rejected_with_domain_error(self):
-        self.assert_refused(
-            change(current=UnreadableMapping(
-                ("path", "sha256", "role", "source"))),
-            "ENDPOINT_KEYS")
 
     def test_pinned_hashes_paths_and_manifest_digest_are_exact(self):
         self.assertEqual(

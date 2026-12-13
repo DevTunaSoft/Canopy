@@ -15,6 +15,13 @@ What it does
   ``--startup-log``, ``--before``/``--after``, ``--build-sha``.
 * For every artefact present it records what the producing tool said and the
   SHA-256 of the artefact bytes it read.
+* Every recorded digest this head can recompute is recomputed, not quoted: the
+  screenshots' bytes, and ``capture_script_sha256`` against
+  ``tools/qa/capture_classic_acceptance.sh``. A manifest whose harness digest is
+  absent, malformed or from another script fails by name. Two digests stay
+  informational because the file they name is on the guest —
+  ``build.binary_sha256`` and ``build.git_sha`` — and are only compared with
+  each other and with ``--build-sha``.
 * For every artefact absent it records an explicit ``status: missing`` entry
   and lists the name in the top-level ``missing`` array. An absent part has
   ``verdict: null``: nothing is synthesised for it.
@@ -115,6 +122,9 @@ MAX_VERDICT_BYTES = 1 * 1024 * 1024
 MAX_STATES = 64
 MAX_REASONS = 32
 READ_CHUNK = 65_536
+
+CAPTURE_SCRIPT = ("tools", "qa", "capture_classic_acceptance.sh")
+MAX_SCRIPT_BYTES = 4 * 1024 * 1024
 
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 HEX_RE = re.compile(r"^[0-9a-f]{7,40}$")
@@ -425,7 +435,49 @@ def _verify_state_files(states, base, reasons, mismatches):
             })
 
 
-def analyse_capture_manifest(manifest_dir):
+def _verify_capture_script(record, reasons, verdict, root=None):
+    """Compare the manifest's harness digest with the script at this head.
+
+    ``capture_script_sha256`` names the script that produced the capture, so it
+    is the one field that says whether the record still describes this harness.
+    It was recorded and never compared, which let a manifest claiming
+    ``deadbeef`` pass; the pin vocabulary applies: ``absent_from_manifest`` is a
+    capture older than the field, ``mismatch`` is a value that cannot be a
+    sha256, and ``stale`` is a real digest of a different script. All three
+    fail, because a manifest this head cannot tie to a harness describes no
+    run this head can vouch for.
+    """
+    base = Path(root) if root is not None else Path(__file__).resolve().parents[2]
+    path = base.joinpath(*CAPTURE_SCRIPT)
+    actual, _size, error = _digest_file(path, MAX_SCRIPT_BYTES)
+    recorded = _normalise_hex(record.get("capture_script_sha256"))
+    check = {
+        "script": _describe(path),
+        "recorded_sha256": recorded,
+        "actual_sha256": actual,
+    }
+    if recorded is None:
+        check["status"] = "absent_from_manifest"
+        reasons.append("capture_script_digest_absent")
+        verdict = FAILED
+    elif error is not None:
+        check["status"] = "script_" + error
+        reasons.append("capture_script_" + error)
+        verdict = FAILED
+    elif not SHA256_RE.match(recorded):
+        check["status"] = "mismatch"
+        reasons.append("capture_script_digest_mismatch")
+        verdict = FAILED
+    elif recorded != actual:
+        check["status"] = "stale"
+        reasons.append("capture_script_digest_stale")
+        verdict = FAILED
+    else:
+        check["status"] = "match"
+    return check, verdict
+
+
+def analyse_capture_manifest(manifest_dir, root=None):
     """Read ``<dir>/manifest.json`` and the screenshots it names."""
     if manifest_dir is None:
         return _missing("capture_manifest", "not_supplied")
@@ -461,6 +513,7 @@ def analyse_capture_manifest(manifest_dir):
     states, state_reasons, mismatches = _state_digests(record)
     reasons.extend(state_reasons)
     _verify_state_files(states, directory, reasons, mismatches)
+    script_check, verdict = _verify_capture_script(record, reasons, verdict, root)
     if any(reason in ("screenshot_missing", "screenshot_digest_mismatch")
            or reason.startswith("screenshot_artifact_") for reason in reasons):
         verdict = FAILED
@@ -477,6 +530,7 @@ def analyse_capture_manifest(manifest_dir):
         "verdict": record.get("verdict"),
         "state_count": record.get("state_count"),
         "harness_version": record.get("harness_version"),
+        "capture_script_sha256": script_check["recorded_sha256"],
         "generated_utc": record.get("generated_utc"),
         "build": {
             "git_sha": _normalise_hex(build.get("git_sha")),
@@ -486,6 +540,7 @@ def analyse_capture_manifest(manifest_dir):
     extra = {
         "states": states,
         "state_mismatches": mismatches[:MAX_STATES],
+        "capture_script": script_check,
         "producer": "tools/qa/capture_classic_acceptance.sh",
     }
     return _present(
@@ -936,7 +991,7 @@ def assemble(*, manifest_dir=None, startup_log=None, before=None, after=None,
     visual_verdict = _path_string(visual_verdict)
     build_sha = _path_string(build_sha)
 
-    manifest_part = analyse_capture_manifest(manifest_dir)
+    manifest_part = analyse_capture_manifest(manifest_dir, root=root)
     startup_part = analyse_startup_log(startup_log)
     visual_part = analyse_visual_pair(
         before, after, visual_verdict=visual_verdict, root=root)

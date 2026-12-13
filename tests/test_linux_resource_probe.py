@@ -47,7 +47,6 @@ class LinuxResourceProbeTests(unittest.TestCase):
              "source": "smaps_rollup"},
         )
 
-
     def test_read_memory_falls_back_to_smaps_sum(self):
         pid_dir = self._pid_dir(4243)
         (pid_dir / "smaps").write_text(
@@ -81,7 +80,6 @@ class LinuxResourceProbeTests(unittest.TestCase):
         with self.assertRaises(MeasurementError):
             read_memory(True, self.proc)
 
-
     def test_compute_cpu_from_bounded_interval(self):
         start = {"pid": 4242, "ticks": 100, "start_time_ticks": 77}
         end = {"pid": 4242, "ticks": 160, "start_time_ticks": 77}
@@ -91,17 +89,78 @@ class LinuxResourceProbeTests(unittest.TestCase):
         self.assertEqual(result["processes"][0]["percent_of_one_core"], 30.0)
         self.assertEqual(result["total_percent_of_one_core"], 30.0)
 
-    def test_compute_cpu_rejects_unbounded_interval(self):
-        with self.assertRaises(MeasurementError):
-            compute_cpu([], [], clock_ticks_per_second=100,
-                        elapsed_seconds=MAX_INTERVAL_SECONDS + 1,
-                        interval_seconds=MAX_INTERVAL_SECONDS + 1)
+    # One row per former sibling method; the label is that method's name and the
+    # row body is that method's own call with the differing argument bound.
+    REJECTED_CALL_ROWS = (
+        # label, call that must raise MeasurementError
+        (
+            'test_compute_cpu_rejects_unbounded_interval',
+            lambda t: compute_cpu(
+                [], [], clock_ticks_per_second=100,
+                elapsed_seconds=MAX_INTERVAL_SECONDS + 1,
+                interval_seconds=MAX_INTERVAL_SECONDS + 1,
+            ),
+        ),
+        (
+            'test_compute_cpu_rejects_pid_reuse',
+            lambda t: compute_cpu(
+                [{"pid": 4242, "ticks": 10, "start_time_ticks": 77}],
+                [{"pid": 4242, "ticks": 20, "start_time_ticks": 88}],
+                100, 1.0, 1.0,
+            ),
+        ),
+        (
+            'test_startup_timings_reject_out_of_order_phases',
+            lambda t: build_startup_timings({
+                "launch_request": 0.0, "first_frame": 2.0, "ready": 1.0,
+            }),
+        ),
+        (
+            'test_startup_timings_reject_unknown_phase',
+            lambda t: build_startup_timings({"launch_request": 0.0, "bogus": 1.0}),
+        ),
+        (
+            'test_startup_timings_reject_nonfinite_value',
+            lambda t: build_startup_timings({"launch_request": float("inf")}),
+        ),
+        (
+            'test_startup_timings_reject_wrong_container',
+            lambda t: build_startup_timings([0.0, 1.0]),
+        ),
+        (
+            'test_validate_scope_rejects_pid_in_both_sets',
+            lambda t: validate_scope(
+                [{"pid": 11, "label": "shell", "reason": "owned"}],
+                [{"pid": 11, "label": "other", "reason": "not owned"}],
+            ),
+        ),
+        (
+            'test_validate_scope_rejects_duplicate_included_pid',
+            lambda t: validate_scope(
+                [dict({"pid": 11, "label": "shell", "reason": "owned"})] * 2, []
+            ),
+        ),
+        (
+            'test_validate_scope_rejects_control_character_label',
+            lambda t: validate_scope(
+                [{"pid": 11, "label": "shell\ncompositor", "reason": "owned"}], []
+            ),
+        ),
+        (
+            'test_build_wakeups_rejects_unhashable_pid',
+            lambda t: build_wakeups([[11]], t.proc),
+        ),
+        (
+            'test_measure_rejects_unknown_source',
+            lambda t: measure([], proc_root=t.proc, source="windows-working-set"),
+        ),
+    )
 
-    def test_compute_cpu_rejects_pid_reuse(self):
-        start = {"pid": 4242, "ticks": 10, "start_time_ticks": 77}
-        end = {"pid": 4242, "ticks": 20, "start_time_ticks": 88}
-        with self.assertRaises(MeasurementError):
-            compute_cpu([start], [end], 100, 1.0, 1.0)
+    def test_rejected_call_rows(self):
+        for label, call in self.REJECTED_CALL_ROWS:
+            with self.subTest(label):
+                with self.assertRaises(MeasurementError):
+                    call(self)
 
     def test_read_cpu_ticks_from_stat_fixture(self):
         pid_dir = self._pid_dir(4246)
@@ -114,7 +173,6 @@ class LinuxResourceProbeTests(unittest.TestCase):
             read_cpu_ticks(4246, self.proc),
             {"pid": 4246, "ticks": 30, "start_time_ticks": 12345},
         )
-
 
     def test_read_wakeups_from_sched_fixture(self):
         pid_dir = self._pid_dir(4247)
@@ -139,7 +197,6 @@ class LinuxResourceProbeTests(unittest.TestCase):
         self.assertEqual(result["context_switches"][0]["voluntary"], 12)
         self.assertIn("not scheduler wakeups", result["note"])
 
-
     def test_startup_timings_from_supplied_timestamps(self):
         result = build_startup_timings({
             "launch_request": 1.0, "process_spawn": 1.05,
@@ -152,25 +209,6 @@ class LinuxResourceProbeTests(unittest.TestCase):
         })
         self.assertEqual(result["total_ready_ms"], 400.0)
 
-    def test_startup_timings_reject_out_of_order_phases(self):
-        with self.assertRaises(MeasurementError):
-            build_startup_timings({
-                "launch_request": 0.0, "first_frame": 2.0, "ready": 1.0,
-            })
-
-    def test_startup_timings_reject_unknown_phase(self):
-        with self.assertRaises(MeasurementError):
-            build_startup_timings({"launch_request": 0.0, "bogus": 1.0})
-
-    def test_startup_timings_reject_nonfinite_value(self):
-        with self.assertRaises(MeasurementError):
-            build_startup_timings({"launch_request": float("inf")})
-
-    def test_startup_timings_reject_wrong_container(self):
-        with self.assertRaises(MeasurementError):
-            build_startup_timings([0.0, 1.0])
-
-
     def test_validate_scope_normalizes_and_sorts(self):
         scope = validate_scope(
             [{"pid": 22, "label": "shell", "reason": "shell-owned"},
@@ -180,29 +218,6 @@ class LinuxResourceProbeTests(unittest.TestCase):
         self.assertEqual([p["pid"] for p in scope["included_processes"]], [11, 22])
         self.assertEqual([p["pid"] for p in scope["excluded_processes"]], [33])
         self.assertIn("not kernel-verified", scope["basis"])
-
-    def test_validate_scope_rejects_pid_in_both_sets(self):
-        with self.assertRaises(MeasurementError):
-            validate_scope(
-                [{"pid": 11, "label": "shell", "reason": "owned"}],
-                [{"pid": 11, "label": "other", "reason": "not owned"}],
-            )
-
-    def test_validate_scope_rejects_duplicate_included_pid(self):
-        entry = {"pid": 11, "label": "shell", "reason": "owned"}
-        with self.assertRaises(MeasurementError):
-            validate_scope([entry, dict(entry)], [])
-
-    def test_validate_scope_rejects_control_character_label(self):
-        with self.assertRaises(MeasurementError):
-            validate_scope(
-                [{"pid": 11, "label": "shell\ncompositor", "reason": "owned"}], []
-            )
-
-    def test_build_wakeups_rejects_unhashable_pid(self):
-        with self.assertRaises(MeasurementError):
-            build_wakeups([[11]], self.proc)
-
 
     def _write_stat(self, pid, ticks):
         (self.proc / str(pid) / "stat").write_text(
@@ -282,10 +297,6 @@ class LinuxResourceProbeTests(unittest.TestCase):
         self.assertFalse(report["environment_attested"])
         self.assertEqual(report["acceptance"]["linux_mint"], "NOT_RUN")
 
-    def test_measure_rejects_unknown_source(self):
-        with self.assertRaises(MeasurementError):
-            measure([], proc_root=self.proc, source="windows-working-set")
-
     def test_measure_reports_startup_not_run_when_absent(self):
         clock_values = iter([1.0, 2.0])
         report = measure(
@@ -353,7 +364,6 @@ class LinuxResourceProbeTests(unittest.TestCase):
                      "--output", str(output)])
         self.assertEqual(code, 2)
         self.assertFalse(output.exists())
-
 
     # Regression: a modern smaps_rollup carries unitless non-memory fields
     # (THPeligible on some kernels, ProtectionKey and VmFlags on all of them).

@@ -61,17 +61,19 @@ class FoundationLinkScopeTests(unittest.TestCase):
         self.architecture.write_text("[host](host-link.txt)\n", encoding="utf-8")
         self.assertTrue(self._broken(validate(self.root)))
 
-    def test_in_repo_relative_link_still_valid(self):
-        self.architecture.write_text("[roadmap](ROADMAP.md)\n", encoding="utf-8")
-        self.assertEqual(validate(self.root), [])
+    # One row per former sibling method: the label is that method's name and the
+    # line is that method's own link. Every row is a link the guard must accept.
+    ACCEPTED_LINKS = (
+        ('test_in_repo_relative_link_still_valid', "[roadmap](ROADMAP.md)"),
+        ('test_parent_link_inside_root_still_valid', "[readme](../README.md)"),
+        ('test_external_link_still_skipped', "[site](https://example.com/x)"),
+    )
 
-    def test_parent_link_inside_root_still_valid(self):
-        self.architecture.write_text("[readme](../README.md)\n", encoding="utf-8")
-        self.assertEqual(validate(self.root), [])
-
-    def test_external_link_still_skipped(self):
-        self.architecture.write_text("[site](https://example.com/x)\n", encoding="utf-8")
-        self.assertEqual(validate(self.root), [])
+    def test_accepted_links_still_valid(self):
+        for label, line in self.ACCEPTED_LINKS:
+            with self.subTest(label):
+                self.architecture.write_text(line + "\n", encoding="utf-8")
+                self.assertEqual(validate(self.root), [])
 
     def test_missing_link_still_reported(self):
         self.architecture.write_text("[x](missing.md)\n", encoding="utf-8")

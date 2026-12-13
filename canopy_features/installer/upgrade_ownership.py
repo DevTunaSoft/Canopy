@@ -169,7 +169,13 @@ def verify_installed(installed: object) -> InstalledOwnership:
     if not isinstance(installed, InstalledOwnership):
         raise UpgradeError("installed ownership must be an InstalledOwnership")
     if installed.state != OWNED:
-        raise UpgradeError("old installation not owned: " + installed.state)
+        # The states are not interchangeable: FOREIGN is someone else's copy,
+        # MODIFIED is ours-but-edited and UNREADABLE is a marker that could not
+        # be read. "not owned" would be false for the last two, so the sentence
+        # names the reported state and the rule it breaks.
+        raise UpgradeError(
+            "old installation ownership state is %s; only an OWNED copy may be"
+            " upgraded" % installed.state)
     if installed.recorded_sha256 != installed.observed_sha256:
         raise UpgradeError("old installation payload does not match its marker")
     return installed

@@ -23,17 +23,18 @@ SEPARATOR = " · "
 # Accessibility contract owned by PR #685: the status label's accessible name
 # is the rendered text, and its role is AlertMessage (QML role 8). Alert is a
 # C++ Event enum (2); using it as a QML role silently yields MenuBar.
-DYNAMIC_STATUS_NAME = "Accessible.name: fileManagerStatusLabel.text"
-LEGACY_STATUS_NAME = 'Accessible.name: "File manager launch status"'
-ALERT_MESSAGE_ROLE = "Accessible.role: Accessible.AlertMessage"
-ALERT_EVENT_ROLE = "Accessible.role: Accessible.Alert"
-QT_GUARD = "#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)"
+DYNAMIC_STATUS_NAME, LEGACY_STATUS_NAME, ALERT_MESSAGE_ROLE, ALERT_EVENT_ROLE, QT_GUARD = (
+    "Accessible.name: fileManagerStatusLabel.text",
+    'Accessible.name: "File manager launch status"',
+    "Accessible.role: Accessible.AlertMessage",
+    "Accessible.role: Accessible.Alert",
+    "#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)",
+)
 
 
 def class_body(source: str, declaration: str) -> str:
     """Return the balanced ``{...}`` body that starts at ``declaration``."""
-    opening = source.index("{", source.index(declaration))
-    depth = 0
+    opening, depth = source.index("{", source.index(declaration)), 0
     for index in range(opening, len(source)):
         depth += {"{": 1, "}": -1}.get(source[index], 0)
         if depth == 0:

@@ -8,35 +8,40 @@ from pathlib import Path
 import unittest
 
 from canopy_features.performance import frame_pacing as fp
+from tests.subtest_tables_support import assert_rows
 
 
 class FramePacingTests(unittest.TestCase):
     def test_distribution_and_percentiles(self):
         report = fp.parse_frame_times(
             [10.0, 20.0, 30.0, 40.0, 50.0], refresh_hz=60, backend="software")
-        self.assertEqual(report.samples_total, 5)
-        self.assertEqual(report.samples_valid, 5)
-        self.assertEqual(report.samples_dropped, 0)
-        self.assertEqual(report.min_ms, 10.0)
-        self.assertEqual(report.max_ms, 50.0)
-        self.assertEqual(report.mean_ms, 30.0)
-        self.assertEqual(report.p50_ms, 30.0)
-        self.assertEqual(report.p95_ms, 50.0)
-        self.assertEqual(report.p99_ms, 50.0)
-        self.assertEqual(report.frame_budget_ms, round(1000.0 / 60, 4))
+        assert_rows(self, (
+            ('report.samples_total', self.assertEqual, lambda: report.samples_total, lambda: 5),
+            ('report.samples_valid', self.assertEqual, lambda: report.samples_valid, lambda: 5),
+            ('report.samples_dropped', self.assertEqual, lambda: report.samples_dropped, lambda: 0),
+            ('report.min_ms', self.assertEqual, lambda: report.min_ms, lambda: 10.0),
+            ('report.max_ms', self.assertEqual, lambda: report.max_ms, lambda: 50.0),
+            ('report.mean_ms', self.assertEqual, lambda: report.mean_ms, lambda: 30.0),
+            ('report.p50_ms', self.assertEqual, lambda: report.p50_ms, lambda: 30.0),
+            ('report.p95_ms', self.assertEqual, lambda: report.p95_ms, lambda: 50.0),
+            ('report.p99_ms', self.assertEqual, lambda: report.p99_ms, lambda: 50.0),
+            ('report.frame_budget_ms', self.assertEqual, lambda: report.frame_budget_ms, lambda: round(1000.0 / 60, 4)),
+        ))
 
     def test_dropped_samples_excluded_from_distribution(self):
         clean = [16.0, 16.0, 16.5]
         mixed = [None, float("nan"), float("inf"), -1.0, 0.0,
                  True, "16.7", 20000.0] + clean
         report = fp.parse_frame_times(mixed)
-        self.assertEqual(report.samples_total, 11)
-        self.assertEqual(report.samples_valid, 3)
-        self.assertEqual(report.samples_dropped, 8)
-        self.assertEqual(report.min_ms, 16.0)
-        self.assertEqual(report.max_ms, 16.5)
-        self.assertEqual(report.p50_ms, 16.0)
-        self.assertEqual(report.dropped_frames, 0)
+        assert_rows(self, (
+            ('report.samples_total', self.assertEqual, lambda: report.samples_total, lambda: 11),
+            ('report.samples_valid', self.assertEqual, lambda: report.samples_valid, lambda: 3),
+            ('report.samples_dropped', self.assertEqual, lambda: report.samples_dropped, lambda: 8),
+            ('report.min_ms', self.assertEqual, lambda: report.min_ms, lambda: 16.0),
+            ('report.max_ms', self.assertEqual, lambda: report.max_ms, lambda: 16.5),
+            ('report.p50_ms', self.assertEqual, lambda: report.p50_ms, lambda: 16.0),
+            ('report.dropped_frames', self.assertEqual, lambda: report.dropped_frames, lambda: 0),
+        ))
 
     def test_unknown_backend_is_reported_without_gpu_claim(self):
         report = fp.parse_frame_times([16.7], backend="metal")

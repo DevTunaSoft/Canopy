@@ -37,7 +37,6 @@ import gc
 import re
 import tracemalloc
 import unittest
-from pathlib import Path
 
 from canopy_features.notifications.notification_buffer import (
     MAX_AGE_SECONDS,
@@ -54,7 +53,7 @@ from canopy_features.notifications.panel_model import (
     NotificationPanelModel,
 )
 from tests.notification_support import FakeClock, FakeStore
-from tests.qml_source_support import ROOT, function_body
+from tests.qml_source_support import ROOT, function_body, strip_comments
 
 BUFFER_SOURCE = (ROOT / "canopy_features" / "notifications"
                  / "notification_buffer.py").read_text(encoding="utf-8")
@@ -431,10 +430,13 @@ class ReadCostTests(unittest.TestCase):
 
     def test_the_qml_still_reads_the_source_once_and_starts_no_timer(self):
         self.assertEqual(QML.count("controller.snapshot()"), 1)
+        # Comments are not calls.  The panel documents the Qt 6 entry point that
+        # no longer exists, and a scan that reads prose would forbid the panel
+        # from explaining itself; a real `DBus` use in code still trips this.
         for forbidden in ("Timer {", "setTimeout", "Math.random", "fetch(",
                           "XMLHttpRequest", "QProcess", "DBus"):
             with self.subTest(forbidden=forbidden):
-                self.assertNotIn(forbidden, QML)
+                self.assertNotIn(forbidden, strip_comments(QML))
 
     def test_capture_arrivals_is_not_a_display_or_focus_action(self):
         body = function_body(QML, "function captureArrivals() {")

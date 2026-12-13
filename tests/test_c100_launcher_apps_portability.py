@@ -32,8 +32,7 @@ try:  # direct execution: tests/ is sys.path[0], tests is not importable
 except ImportError:  # pragma: no cover - only the direct-script path
     from test_c100_subprocess_bounds import run_required
 
-ROOT = Path(__file__).resolve().parents[1]
-PROBE_MODULE = "tests.test_classic_launcher_apps"
+ROOT, PROBE_MODULE = Path(__file__).resolve().parents[1], "tests.test_classic_launcher_apps"
 
 
 def _completed(command, returncode, stdout=b""):
@@ -44,11 +43,13 @@ class FakeRunner:
     """Answer compiler and qmake calls from a fake tree without executing it."""
 
     def __init__(self, compiler_rc=0, syntax_rc=None, queries=None):
-        self.compiler_rc = compiler_rc
-        self.syntax_rc = compiler_rc if syntax_rc is None else syntax_rc
-        self.queries = dict(queries or {})
-        self.calls = []
-        self.sources = []
+        self.compiler_rc, self.syntax_rc, self.queries, self.calls, self.sources = (
+            compiler_rc,
+            compiler_rc if syntax_rc is None else syntax_rc,
+            dict(queries or {}),
+            [],
+            [],
+        )
 
     def __call__(self, command, **kwargs):
         command = [str(part) for part in command]
@@ -78,9 +79,11 @@ class FakeTree:
         self.bin = self.root / "bin"
         self.bin.mkdir(parents=True, exist_ok=True)
         self.qt = self.root / "qt"
-        self.includes = self.qt / "include"
-        self.libs = self.qt / "lib"
-        self.qt_bin = self.qt / "bin"
+        self.includes, self.libs, self.qt_bin = (
+            self.qt / "include",
+            self.qt / "lib",
+            self.qt / "bin",
+        )
 
     @staticmethod
     def _tool(directory, name):
@@ -166,8 +169,7 @@ class ToolchainClassificationTests(unittest.TestCase):
 
     def test_absent_compiler_is_classified_without_running_anything(self):
         with tempfile.TemporaryDirectory() as tmp:
-            tree = FakeTree(tmp)
-            runner = FakeRunner()
+            tree, runner = FakeTree(tmp), FakeRunner()
             status = tree.classify(runner)
         self.assertEqual(status.reason, "no-compiler")
         self.assertIsNone(status.gpp)
@@ -177,8 +179,7 @@ class ToolchainClassificationTests(unittest.TestCase):
     def test_broken_compiler_is_classified_compiler_failed(self):
         with tempfile.TemporaryDirectory() as tmp:
             tree = FakeTree(tmp)
-            compiler = tree.compiler()
-            runner = FakeRunner(compiler_rc=1)
+            compiler, runner = tree.compiler(), FakeRunner(compiler_rc=1)
             status = tree.classify(runner)
         self.assertEqual(status.reason, "compiler-failed")
         self.assertEqual(Path(status.gpp), compiler)
@@ -244,8 +245,7 @@ class ToolchainClassificationTests(unittest.TestCase):
             tree.compiler()
             tree.qmake()
             tree.headers()
-            moc = tree.moc()
-            status = tree.classify(FakeRunner(queries=tree.queries()))
+            moc, status = tree.moc(), tree.classify(FakeRunner(queries=tree.queries()))
         self.assertIsNone(status.reason)
         self.assertTrue(status.usable)
         self.assertEqual(status.moc, str(moc))

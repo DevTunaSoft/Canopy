@@ -26,9 +26,10 @@ import importlib
 import inspect
 import unittest
 
-# Frozen pre-split inventory, taken from this branch's trunk (107 ids: 81 in
-# the acceptance family, 26 in five-dock). The census is per module because the
-# split's one risk is a test landing in the wrong module or vanishing between
+# Frozen pre-split inventory, taken from this branch's trunk (110 ids: 84 in
+# the acceptance family, 26 in five-dock), grown by the three ids that check the
+# capture manifest's recorded harness digest. The census is per module because
+# the split's one risk is a test landing in the wrong module or vanishing between
 # them; a total alone would let 43/15/22 pass as 44/15/22.
 MODULE_IDS = {
     "tests.test_c100_acceptance_script_contract": (
@@ -84,7 +85,10 @@ MODULE_IDS = {
         "StubCaptureTests.test_stub_capture_records_valid_image_metadata",
         "StubCaptureTests.test_verify_accepts_an_explicit_manifest_path",
         "StubCaptureTests.test_verify_passes_on_the_script_own_capture",
+        "StubCaptureTests.test_verify_rejects_a_capture_script_digest_from_another_harness",
         "StubCaptureTests.test_verify_rejects_a_dimension_mismatch",
+        "StubCaptureTests.test_verify_rejects_a_forged_capture_script_digest",
+        "StubCaptureTests.test_verify_rejects_a_manifest_with_no_capture_script_digest",
         "StubCaptureTests.test_verify_rejects_a_missing_metadata_field",
         "StubCaptureTests.test_verify_rejects_a_missing_screenshot",
         "StubCaptureTests.test_verify_rejects_a_state_count_mismatch",
@@ -156,7 +160,7 @@ MODULE_IDS = {
 # a module that stops being discoverable cannot pass on its class list alone.
 MODULE_COUNTS = {
     "tests.test_c100_acceptance_script_contract": 44,
-    "tests.test_c100_acceptance_script_contract_capture": 15,
+    "tests.test_c100_acceptance_script_contract_capture": 18,
     "tests.test_c100_acceptance_script_contract_guest": 22,
     "tests.test_five_dock_centering": 8,
     "tests.test_five_dock_centering_pixels": 9,
@@ -165,7 +169,7 @@ MODULE_COUNTS = {
 
 BEFORE_TEST_IDS = tuple(sorted(
     test_id for ids in MODULE_IDS.values() for test_id in ids))
-TOTAL_TESTS = 107
+TOTAL_TESTS = 110
 
 # Test methods that could call skipTest before the split. Each is guarded by
 # "bash is not available", except the hard-kill probe, which Windows cannot

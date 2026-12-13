@@ -1,0 +1,3 @@
+commit=f53762eb6a0bfb7da09c5071ddeba226d0b372b5
+ref=f53762eb
+tiles=Browser,Mail,Files,Calendar,Photos,Music,Terminal,Settings

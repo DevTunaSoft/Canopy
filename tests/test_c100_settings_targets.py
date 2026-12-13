@@ -19,31 +19,23 @@ SOURCE_PATH = Path(targets.__file__)
 
 
 class EveryDomainTargetsItsPageTests(unittest.TestCase):
-    def test_network_targets_network_module(self):
-        decision = targets.resolve_settings_target("network", REPORTED)
-        self.assertEqual(decision.status, targets.STATUS_MODULE)
-        self.assertEqual(decision.module, "kcm_networkmanagement")
-        self.assertEqual(decision.argv, ("systemsettings", "kcm_networkmanagement"))
 
-    def test_audio_targets_sound_module(self):
-        decision = targets.resolve_settings_target("audio", REPORTED)
-        self.assertEqual(decision.status, targets.STATUS_MODULE)
-        self.assertEqual(decision.module, "kcm_pulseaudio")
-        self.assertEqual(decision.argv, ("systemsettings", "kcm_pulseaudio"))
+    # One row per former sibling method; the label is that method's name.
+    NETWORK_TARGET_ROWS_CASES = (
+        # label, v0, expected, v2, v3
+        ('test_network_targets_network_module', 'network', 'kcm_networkmanagement', 'systemsettings', 'kcm_networkmanagement'),
+        ('test_audio_targets_sound_module', 'audio', 'kcm_pulseaudio', 'systemsettings', 'kcm_pulseaudio'),
+        ('test_power_targets_energy_module', 'power', 'kcm_powerdevilprofilesconfig', 'systemsettings', 'kcm_powerdevilprofilesconfig'),
+        ('test_session_targets_desktop_session_module', 'session', 'kcm_smserver', 'systemsettings', 'kcm_smserver'),
+    )
 
-    def test_power_targets_energy_module(self):
-        decision = targets.resolve_settings_target("power", REPORTED)
-        self.assertEqual(decision.status, targets.STATUS_MODULE)
-        self.assertEqual(decision.module, "kcm_powerdevilprofilesconfig")
-        self.assertEqual(
-            decision.argv, ("systemsettings", "kcm_powerdevilprofilesconfig")
-        )
-
-    def test_session_targets_desktop_session_module(self):
-        decision = targets.resolve_settings_target("session", REPORTED)
-        self.assertEqual(decision.status, targets.STATUS_MODULE)
-        self.assertEqual(decision.module, "kcm_smserver")
-        self.assertEqual(decision.argv, ("systemsettings", "kcm_smserver"))
+    def test_network_target_rows(self):
+        for label, v0, expected, v2, v3 in self.NETWORK_TARGET_ROWS_CASES:
+            with self.subTest(label):
+                decision = targets.resolve_settings_target(v0, REPORTED)
+                self.assertEqual(decision.status, targets.STATUS_MODULE)
+                self.assertEqual(decision.module, expected)
+                self.assertEqual(decision.argv, (v2, v3))
 
     def test_sound_synonym_reaches_the_same_page_as_audio(self):
         by_alias = targets.resolve_settings_target("sound", REPORTED)

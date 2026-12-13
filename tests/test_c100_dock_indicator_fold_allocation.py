@@ -48,8 +48,10 @@ def apply_event_reference(state, event):
         elif previous == event.app_id:
             owners = dict(state.owners)
             return IndicatorState(sequence=event.sequence, owners=tuple(sorted(owners.items())))
-        pid_count = sum(1 for owner in owners.values() if owner == event.app_id)
-        app_count = len(set(owners.values()) | {event.app_id})
+        pid_count, app_count = (
+            sum(1 for owner in owners.values() if owner == event.app_id),
+            len(set(owners.values()) | {event.app_id}),
+        )
         if pid_count >= 8 or app_count > 64:
             return IndicatorState(sequence=event.sequence, owners=state.owners)
         owners[event.pid] = event.app_id
@@ -61,13 +63,14 @@ def apply_event_reference(state, event):
 
 
 def make_events(seed):
-    rng = random.Random(seed)
-    events = []
+    rng, events = random.Random(seed), []
     for index in range(180):
-        sequence = max(1, index + 1 - rng.randint(0, 3))
-        pid = 1000 + rng.randint(0, 20)
-        app = "App%d" % rng.randint(0, 9)
-        cls = AppStarted if rng.random() < 0.7 else AppExited
+        sequence, pid, app, cls = (
+            max(1, index + 1 - rng.randint(0, 3)),
+            1000 + rng.randint(0, 20),
+            "App%d" % rng.randint(0, 9),
+            AppStarted if rng.random() < 0.7 else AppExited,
+        )
         events.append(cls(sequence=sequence, app_id=app, pid=pid))
     return tuple(events)
 
@@ -115,8 +118,10 @@ class EquivalenceTests(unittest.TestCase):
 
     def test_capacity_and_pid_reuse_preserved(self):
         events = make_events(7)
-        expected = reference_events(empty_state(), events)
-        result = apply_events(empty_state(), events)
+        expected, result = (
+            reference_events(empty_state(), events),
+            apply_events(empty_state(), events),
+        )
         self.assertEqual(result.sequence, expected.sequence)
         self.assertEqual(result.owners, expected.owners)
 

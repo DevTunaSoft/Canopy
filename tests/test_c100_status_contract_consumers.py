@@ -364,15 +364,17 @@ class SiblingRiskTests(unittest.TestCase):
         self.assertEqual(caught.exception.panel, "quick_controls")
         self.assertEqual(caught.exception.field, "brightness")
 
-    def test_settings_reads_host_status_only_for_the_power_row(self):
+    def test_settings_reads_host_status_through_the_bounded_adapter(self):
         settings = load_panels()["settings"]
         self.assertNotIn("trustedView", settings)
-        # #1107 (c472cb1b) gave the Power row a real host observation, so this
-        # panel now reads the host-status adapter too. The read stays bounded:
-        # one key, and the sentence still refuses any token it cannot label.
+        # #1044 extends the single Power observation (#1107) to the four
+        # read-only rows. The read stays bounded: one adapter, one view per
+        # key, and the Power token still has to match a label the vocabulary
+        # published. No second state source and no control is attached.
         self.assertIn("canopyHostStatus", settings)
-        self.assertIn('if (key !== "power")', settings)
+        self.assertIn("function hostReading(key)", settings)
         self.assertIn("function powerStatusLabel(status)", settings)
+        self.assertIn('view.status_label !== label', settings)
 
     def test_missing_panel_source_is_rejected(self):
         panels = load_panels()

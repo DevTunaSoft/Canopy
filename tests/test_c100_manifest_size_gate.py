@@ -31,6 +31,7 @@ import re
 import tempfile
 import unittest
 from pathlib import Path
+from tests.subtest_tables_support import assert_rows
 
 ROOT = Path(__file__).resolve().parents[1]
 CLASSIC = ROOT / "prototype" / "classic"
@@ -116,19 +117,23 @@ class ManifestSizeGateSourceTests(unittest.TestCase):
     def test_both_call_sites_share_one_helper(self):
         # Definition plus exactly one call per call site: the refusal gate is
         # expressed once so verifier and provider cannot order it differently.
-        self.assertEqual(self.source.count(HELPER_DEF), 1)
-        self.assertEqual(self.verify_block.count("readBoundedOwnerIcon("), 1)
-        self.assertEqual(self.provider_block.count("readBoundedOwnerIcon("), 1)
-        self.assertEqual(self.source.count("readBoundedOwnerIcon("), 3)
-        self.assertIn(VERIFIER_NOUN, self.verify_block)
-        self.assertIn(PROVIDER_NOUN, self.provider_block)
-        self.assertNotIn(PROVIDER_NOUN, self.verify_block)
+        assert_rows(self, (
+            ('self.source.count(HELPER_DEF)', self.assertEqual, lambda: self.source.count(HELPER_DEF), lambda: 1),
+            ("self.verify_block.count('readBoundedOwnerIc...", self.assertEqual, lambda: self.verify_block.count('readBoundedOwnerIcon('), lambda: 1),
+            ("self.provider_block.count('readBoundedOwner...", self.assertEqual, lambda: self.provider_block.count('readBoundedOwnerIcon('), lambda: 1),
+            ("self.source.count('readBoundedOwnerIcon(')", self.assertEqual, lambda: self.source.count('readBoundedOwnerIcon('), lambda: 3),
+            ('VERIFIER_NOUN', self.assertIn, lambda: VERIFIER_NOUN, lambda: self.verify_block),
+            ('PROVIDER_NOUN', self.assertIn, lambda: PROVIDER_NOUN, lambda: self.provider_block),
+            ('PROVIDER_NOUN', self.assertNotIn, lambda: PROVIDER_NOUN, lambda: self.verify_block),
+        ))
 
     def test_no_owner_icon_refusal_is_decided_from_st_size(self):
-        self.assertNotIn("asset.size() >", self.loader)
-        self.assertNotIn("info.size() >", self.loader)
-        self.assertNotIn(".size() > 4", self.loader)
-        self.assertNotIn("4'000'000 ||", self.loader)
+        assert_rows(self, (
+            ("'asset.size() >'", self.assertNotIn, lambda: 'asset.size() >', lambda: self.loader),
+            ("'info.size() >'", self.assertNotIn, lambda: 'info.size() >', lambda: self.loader),
+            ("'.size() > 4'", self.assertNotIn, lambda: '.size() > 4', lambda: self.loader),
+            ("'4'000'000 ||'", self.assertNotIn, lambda: "4'000'000 ||", lambda: self.loader),
+        ))
 
     def test_the_three_judgements_are_separate_messages(self):
         for fragment in (ABSENT_FRAGMENT, UNSAFE_FRAGMENT, OVER_FRAGMENT,
@@ -141,11 +146,13 @@ class ManifestSizeGateSourceTests(unittest.TestCase):
 
     def test_absent_does_not_borrow_unsafety_words(self):
         # The defect's user-visible symptom: an absent file called "unsafe".
-        self.assertNotIn("unsafe", ABSENT_FRAGMENT)
-        self.assertNotIn("non-regular", ABSENT_FRAGMENT)
-        self.assertNotIn("outside", ABSENT_FRAGMENT)
-        self.assertNotIn("absent", UNSAFE_FRAGMENT)
-        self.assertNotIn("missing or unsafe", self.loader)
+        assert_rows(self, (
+            ("'unsafe'", self.assertNotIn, lambda: 'unsafe', lambda: ABSENT_FRAGMENT),
+            ("'non-regular'", self.assertNotIn, lambda: 'non-regular', lambda: ABSENT_FRAGMENT),
+            ("'outside'", self.assertNotIn, lambda: 'outside', lambda: ABSENT_FRAGMENT),
+            ("'absent'", self.assertNotIn, lambda: 'absent', lambda: UNSAFE_FRAGMENT),
+            ("'missing or unsafe'", self.assertNotIn, lambda: 'missing or unsafe', lambda: self.loader),
+        ))
 
     def test_too_large_does_not_borrow_absent_or_unsafe_words(self):
         for reason in (OVER_FRAGMENT,):
@@ -194,12 +201,14 @@ class ManifestSizeGateSourceTests(unittest.TestCase):
     def test_passing_bytes_are_handed_back_unchanged(self):
         # Refusal-path fix: the helper returns the bytes exactly as read, and
         # the caller hashes those bytes -- no truncation, padding or re-encode.
-        self.assertIn("*bytes = data;", self.helper)
-        self.assertNotIn("left(", self.helper)
-        self.assertNotIn(".truncate(", self.helper)
-        self.assertNotIn(".resize(", self.helper)
-        self.assertIn("QCryptographicHash::hash(\n", self.verify_block)
-        self.assertIn("QCryptographicHash::hash(\n", self.provider_block)
+        assert_rows(self, (
+            ("'*bytes = data;'", self.assertIn, lambda: '*bytes = data;', lambda: self.helper),
+            ("'left('", self.assertNotIn, lambda: 'left(', lambda: self.helper),
+            ("'.truncate('", self.assertNotIn, lambda: '.truncate(', lambda: self.helper),
+            ("'.resize('", self.assertNotIn, lambda: '.resize(', lambda: self.helper),
+            ("'QCryptographicHash::hash(\\n'", self.assertIn, lambda: 'QCryptographicHash::hash(\n', lambda: self.verify_block),
+            ("'QCryptographicHash::hash(\\n'", self.assertIn, lambda: 'QCryptographicHash::hash(\n', lambda: self.provider_block),
+        ))
 
     def test_unreadable_stays_its_own_reason(self):
         self.assertIn(UNREADABLE_FRAGMENT, self.helper)

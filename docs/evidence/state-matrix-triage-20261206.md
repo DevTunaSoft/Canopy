@@ -12,12 +12,38 @@ is empty — so the 523 is the trunk number, not a branch artefact.
 
 This is a **static** result (`STATIC_SOURCE_ONLY`): every verdict comes from
 reading QML and C++ constructors, not from running the shell. No runtime, VM or
-screen-reader evidence is claimed (`NOT_RUN`). No test, matrix annotation or
-claims-ledger entry was added: the 523 is unchanged by this document.
+screen-reader evidence is claimed (`NOT_RUN`).
+
+## Revision 2026-12-06: the input-method rules now read the overlay
+
+The census below is re-measured at `539711ea`. Thirteen of the 18 states it
+originally called `FAC` cannot need an input method: nine put focus in
+`settings`/`notifications`/`quick-controls`, panels with no `TextField`, so the
+state is byte-for-byte its `input-method=none` twin; two have `panel=closed`
+with `focus=overlays`, so no overlay exists to own the focus; two pair an open
+`Menu` (its own focus scope) with `focus=overlays`. `NO-TEXT-TARGET` now
+resolves the focused text target from `panel`, `menu` and `focus`, and checks
+the QML it names, so those thirteen are `OVER`.
+
+The five that remain `FAC` are the states with a real text field: three launcher
+(pointer idle, on the dock, inside the panel) and two Files window
+(`focus=window-content`). Census: `OVER` 484 -> 497 and `FAC` 18 -> 5;
+`GAP` 21 and the matrix's 523 `MISSING` cells are unchanged, because this
+changes how a state is classified, not what it asserts.
+
+The census was re-measured once more after merging the 2026-12-07 trunk
+(`58f3786a`) into this branch: `OVER` 497 / `GAP` 21 / `FAC` 5 of 523 `MISSING`
+is unchanged, and `state_matrix.py --claims tools/qa/state_claims.json` still
+reports 1280 total / 524 reachable / 756 impossible / 1 covered / 523 missing.
+
+The classifier is committed at `tools/qa/state_triage.py`; its census, rule
+order and QML text-target declarations are pinned by
+`tests/test_c100_state_triage.py`. The matrix count is still 523 after the
+change -- the reason a state is missing changes, not whether it is claimed.
 
 ## The headline
 
-**484 of 523 missing states (92.5%) are probably over-modelling, and the step reports `ok` on all 523 of them.**
+**497 of 523 missing states (95.0%) are probably over-modelling, and the step reports `ok` on all 523 of them.**
 
 Both halves are verified below. The step that owns this number is the foundation
 recount, which prints and passes on the count it just measured:
@@ -49,14 +75,17 @@ Three steps, each mechanical enough to re-run:
 
 1. **Enumerate.** `sm.build_matrix(claims)` over the committed ledger gives
    1280 total / 524 reachable / 756 impossible / 1 covered / 523 missing.
-   The 523 ids are the input to everything below; `triage_matrix.py:15` asserts
-   the count before using it.
+   The 523 ids are the input to everything below; `tools/qa/state_triage.py`
+   takes the count from the matrix instead of restating it, so a matrix change
+   moves the census rather than breaking an assertion.
 2. **Classify by constructor, not by intuition.** Ten ordered rules, first match
    wins, each naming the code that would have to exist for the state to be
    reachable. A state is `OVER` when a dimension value has *no* constructor in
    the compiled shell, `FAC` when the constructor exists but needs a facility
-   this host lacks, `GAP` when nothing excludes it. Rules are disjoint and total
-   (`triage_matrix.py:97-120`).
+   this host lacks, `GAP` when nothing excludes it. Each rule declares the
+   dimensions it reads, and a test flips every dimension it does not read to
+   prove the label is not secretly about that dimension. Rules are disjoint and
+   total (`tools/qa/state_triage.py:RULES`).
 3. **Sample and audit.** 14 random states per panel stratum (5 × 14 = 70, seeded
    `20261206`) plus 13 deliberately hot states — dock, activation, refusal and
    the `OVER`/`IME` probes — for 83 audited rows. Each row was read against the
@@ -77,35 +106,35 @@ below uses only the 70 core draws, which are unbiased within each stratum.
 | `MENU-OWNS-FOCUS` | OVER | 60 | `component PremiumMenu: Menu` (`ShellMenuPopupSet.qml:164`), opened only through `openMenuAt()` (`ShellMenuPopupSet.qml:111`); a visible popup owns the scope |
 | `PANEL-CLOSES-MENUS` | OVER | 24 | `closeUnownedOverlays()` calls `closeShellMenus()` on every panel open (`LauncherOverlay.qml:294,311`; `SettingsPanel.qml:420,484`; `NotificationCenter.qml:628,645`; `QuickControlsOverlay.qml:788`) |
 | `GAP` | GAP | 21 | nothing excludes it — default verdict, not a positive proof |
-| `IME` | FAC | 18 | needs an input-method engine + text-input protocol; `which ibus-daemon fcitx5 fcitx` is empty on this host and the fixture is `QT_QPA_PLATFORM=offscreen` |
+| `IME` | FAC | 5 | a text field owns the keyboard, so an input context could attach; but the state needs an input-method engine + text-input protocol, `which ibus-daemon fcitx5 fcitx` is empty on this host, and the fixture is `QT_QPA_PLATFORM=offscreen` |
 | `NO-PANEL-SURFACE` | OVER | 10 | `hover-panel` with `panel=closed`: no flyout exists to hover; the bar is chrome (`Main.qml:113` `canopyTopBar`) — low confidence, may mean bar hover |
-| `NO-TEXT-TARGET` | OVER | 4 | `input-method=active` needs a focused `TextField`; the shell has two (`LauncherOverlay.qml:542`, `PreviewWindow.qml:448`) and neither is reachable from this focus owner |
+| `NO-TEXT-TARGET` | OVER | 17 | `input-method=active` needs a focused text input, and this state has none: no open panel owns the focus, a menu owns it, or the focused overlay holds no `TextField` (`settings`, `notifications`, `quick-controls`). The state is its `input-method=none` twin |
 | `NO-LOCK-SURFACE` | OVER | 4 | the shell has no lock surface; the only `Locked` token is a host session label (`QuickControlsOverlay.qml:390`) |
 | **total** | | **523** | |
 
-The rows sum to 523: 484 OVER + 21 GAP + 18 FAC = 523, which is the missing count.
+The rows sum to 523: 497 OVER + 21 GAP + 5 FAC = 523, which is the missing count.
 All QML paths are relative to `prototype/classic/`.
 
 ## The three-way split
 
 | verdict | meaning | census (523) | census share | audited sample (83) |
 | --- | --- | ---: | ---: | ---: |
-| **OVER** | over-modelled (unreachable in the product) | 484 | 92.5% | 70 |
+| **OVER** | over-modelled (unreachable in the product) | 497 | 95.0% | 71 |
 | **GAP** | reachable but untested | 21 | 4.0% | 10 |
-| **FAC** | needs a facility this host lacks | 18 | 3.4% | 3 |
+| **FAC** | needs a facility this host lacks | 5 | 1.0% | 2 |
 | **total** | | **523** | 100.0% | **83** |
 
 The same split by panel, which is the shape of the problem:
 
 | panel | missing | OVER | GAP | FAC |
 | --- | ---: | ---: | ---: | ---: |
-| closed | 108 | 92 | 10 | 6 |
+| closed | 108 | 96 | 10 | 2 |
 | launcher | 104 | 98 | 3 | 3 |
-| notifications | 104 | 98 | 3 | 3 |
-| quick-controls | 104 | 98 | 3 | 3 |
-| settings | 103 | 98 | 2 | 3 |
+| notifications | 104 | 101 | 3 | 0 |
+| quick-controls | 104 | 101 | 3 | 0 |
+| settings | 103 | 101 | 2 | 0 |
 
-`OVER` is flat at 92-98 per panel while `GAP` moves in single digits. That is the
+`OVER` is flat at 96-101 per panel while `GAP` moves in single digits. That is the
 signature of a whole *dimension value* being unreachable, not a panel being
 under-tested: `dragging` alone accounts for 130 states, `submenu` for 90 and
 `open-unfocused` for 90 — 310 of the 523 between them.
@@ -120,7 +149,7 @@ and each was checked: no `DragHandler`, no nested `Menu`, no lock surface, two
 `panel=closed`. Read literally, the flyout does not exist, so the state cannot
 occur. But an author may have meant "the pointer is over the bar or a panel
 button", which is reachable. Those 10 are `OVER` at **low** confidence; the other
-474 are high confidence. That is the whole of the hedge in the headline.
+487 are high confidence. That is the whole of the hedge in the headline.
 
 ## Stratified extrapolation
 
@@ -143,7 +172,7 @@ sum. Arithmetic, not a percentage of the whole:
 
 Cross-check: the rules applied to all 523 give **21** `GAP`, which is 0.6 sd
 above the sample projection and inside its 68% interval. Sample and census
-agree, so the 484 `OVER` is not an artefact of which states were audited.
+agree, so the 497 `OVER` is not an artefact of which states were audited.
 
 The projection also says where the `GAP`s live: two panels hold all of them in
 the sample (`notifications` and `quick-controls`, 1/14 each), while `closed`,
@@ -151,7 +180,7 @@ the sample (`notifications` and `quick-controls`, 1/14 each), while `closed`,
 hence the 10.1 sd on a 14.9 estimate — which is why the census, not the sample,
 carries the headline.
 
-## The sample: 83 states, 70 over-modelled, 10 reachable, 3 facility-bound
+## The sample: 83 states, 71 over-modelled, 10 reachable, 2 facility-bound
 
 Each `OVER` and `GAP` row carries the code path that decides it. `FAC` rows carry
 the facility instead, because the constructor exists and only the host is missing.
@@ -172,15 +201,14 @@ All QML paths are relative to `prototype/classic/`.
 | 9 | `settings/none/hover-dock/overlays/unlocked/none` | — | dock, keyboard, refusal | open panel root is `visible/focus: opened` (`SettingsPanel.qml:766`); dock hover is live (`DockTile.qml:27` `hoverEnabled`, delegate `Main.qml:597`) |
 | 10 | `settings/none/hover-panel/overlays/unlocked/none` | — | keyboard, refusal | open surface exists (`SettingsPanel.qml:766` `visible: opened`) |
 
-### needs a facility this host lacks — FAC (3 of 83)
+### needs a facility this host lacks — FAC (2 of 83)
 
 | # | state | rule | theme | code path / evidence |
 | ---: | --- | --- | --- | --- |
 | 1 | `closed/none/idle/window-content/unlocked/active` | IME | keyboard, activation | needs an input-method engine + text-input protocol; `which ibus-daemon fcitx5 fcitx` is empty on this host and the fixture is `QT_QPA_PLATFORM=offscreen` |
-| 2 | `closed/open-focused/hover-dock/overlays/unlocked/active` | IME | dock, keyboard | needs an input-method engine + text-input protocol; `which ibus-daemon fcitx5 fcitx` is empty on this host and the fixture is `QT_QPA_PLATFORM=offscreen` |
-| 3 | `launcher/none/idle/overlays/unlocked/active` | IME | keyboard | needs an input-method engine + text-input protocol; `which ibus-daemon fcitx5 fcitx` is empty on this host and the fixture is `QT_QPA_PLATFORM=offscreen` |
+| 2 | `launcher/none/idle/overlays/unlocked/active` | IME | keyboard | needs an input-method engine + text-input protocol; `which ibus-daemon fcitx5 fcitx` is empty on this host and the fixture is `QT_QPA_PLATFORM=offscreen` |
 
-### over-modelled (unreachable in the product) — OVER (70 of 83)
+### over-modelled (unreachable in the product) — OVER (71 of 83)
 
 | # | state | rule | theme | code path / evidence |
 | ---: | --- | --- | --- | --- |
@@ -254,6 +282,7 @@ All QML paths are relative to `prototype/classic/`.
 | 68 | `settings/submenu/hover-panel/overlays/unlocked/none` | NO-SUBMENU | keyboard, refusal | six flat `PremiumMenu`s (`ShellMenuPopupSet.qml:314,350,371,414,445,470`); no nested `Menu` and no `submenu` token anywhere in the shell |
 | 69 | `settings/submenu/hover-panel/window-content/unlocked/active` | NO-SUBMENU | keyboard, activation | six flat `PremiumMenu`s (`ShellMenuPopupSet.qml:314,350,371,414,445,470`); no nested `Menu` and no `submenu` token anywhere in the shell |
 | 70 | `settings/submenu/idle/overlays/unlocked/active` | NO-SUBMENU | keyboard, refusal | six flat `PremiumMenu`s (`ShellMenuPopupSet.qml:314,350,371,414,445,470`); no nested `Menu` and no `submenu` token anywhere in the shell |
+| 71 | `closed/open-focused/hover-dock/overlays/unlocked/active` | NO-TEXT-TARGET | dock, keyboard | an open `Menu` popup is its own focus scope (`ShellMenuPopupSet.qml:164`), so the keyboard is in the menu, not in a panel text field; `input-method=active` has no text target and the state is its `none` twin |
 
 ## The three states worth testing first
 
@@ -299,14 +328,14 @@ its own dismiss handler is decided (`QuickControlsOverlay.qml:876,1004`).
 ## Caveats
 
 - `GAP` means **not excluded**, not **proven reachable**. The default branch of
-  the rule set is `GAP` (`triage_matrix.py:119-120`), so a state falls there by
+  the rule set is `GAP` (`tools/qa/state_triage.py:GAP_RULE`), so a state falls there by
   surviving every rule. The 21 census rows were read by hand; the 10 sampled rows
   are the audited subset. Treat the other 11 as the next block to read, not as
   settled.
-- `FAC` is not a defect in the product: 18 states are reachable on a host with an
+- `FAC` is not a defect in the product: 5 states are reachable on a host with an
   input method. They are unreachable *here*, which is why they are not `GAP`.
 - Percentages are of the 523 missing states, not of the 1,280-cell matrix. As a
-  share of all reachable states the same 484 `OVER` is 92.4% of 524.
+  share of all reachable states the same 497 `OVER` is 94.8% of 524.
 - The verdicts are line-based. If the QML moves, the paths move; they were
   verified at `d329855d` and the pin audit reports 48 pins, 48 `MATCH`, 0
   `MISMATCH` at that commit, so the shell under review is the pinned one.
@@ -314,12 +343,14 @@ its own dismiss handler is decided (`QuickControlsOverlay.qml:876,1004`).
 ## Reproduce
 
 ```sh
-cd C:/Users/X1/scratch/wt-statematrix-triage-20261206
-python C:/Users/X1/AppData/Local/hermes/cache/scratch/triage_matrix.py   # rules, census, extrapolation
-python C:/Users/X1/AppData/Local/hermes/cache/scratch/make_table.py      # the sample table
+python tools/qa/state_triage.py                  # rules, census, per-panel table
+python tools/qa/state_triage.py --format json    # the same census, machine-readable
+python -m unittest tests.test_c100_state_triage -v
 python -c "from tools.qa import state_matrix_verify as v; print(v.foundation_report())"
-python tools/qa/pin_audit.py                                             # 48/48
+python tools/qa/pin_audit.py                     # 48/48
 ```
 
-`triage_matrix.py` asserts `matrix.missing == 523` before it prints anything, so
-it fails loudly rather than reporting a different matrix.
+`tools/qa/state_triage.py` takes the 523 from the matrix it is given and prints
+the count it classified, so a changed matrix moves the census instead of being
+masked by a restated constant. `--check-sources` exits 4 when the
+`TextField`/textless declarations disagree with `prototype/classic`.

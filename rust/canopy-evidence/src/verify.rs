@@ -395,7 +395,15 @@ impl core::fmt::Display for Refusal {
             ),
             Self::Io { path, detail } => write!(f, "cannot read {path:?}: {detail}"),
             Self::NotADirectory { path } => {
-                write!(f, "manifest root {path:?} is not a directory")
+                // ``verify_dir`` reaches this variant both for a root that
+                // exists and is not a directory and for one that does not
+                // exist at all (``Path::is_dir`` is false for both), so the
+                // sentence names both checked possibilities rather than
+                // asserting a property of a path that is not there.
+                write!(
+                    f,
+                    "manifest root {path:?} is not a directory or does not exist"
+                )
             }
             Self::ManifestTooLarge { bytes, limit } => write!(
                 f,

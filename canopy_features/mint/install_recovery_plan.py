@@ -353,8 +353,18 @@ def plan_install(home, binary, *, art=None, wallpaper=None, terminal=None,
 
 def _installed_state(snapshot):
     """Return and validate exact bytes of an installed, owned entry."""
-    if not snapshot["safe"] or snapshot["status"] != "INSTALLED":
-        raise RecoveryPlanError("owned entry is not installed and exact")
+    if not snapshot["safe"]:
+        # ``safe`` is "no reason found": a checksum mismatch or an unexpected
+        # path is not the same as an absent entry, so name the recorded reasons.
+        raise RecoveryPlanError(
+            "owned entry state is not exact-owned: "
+            + "; ".join(snapshot["reasons"] or ["unspecified"]))
+    if snapshot["status"] != "INSTALLED":
+        # ``status`` also reports MODIFIED_OR_UNMANAGED, which is not absence;
+        # name the state that failed instead of claiming nothing is installed.
+        raise RecoveryPlanError(
+            "owned entry is not in the exact-owned installed state: "
+            + snapshot["status"])
     entry = _decoded(snapshot["desktop"]["payload_base64"],
                      MAX_DESKTOP_BYTES, "desktop")
     marker = _decoded(snapshot["manifest"]["payload_base64"],
@@ -586,8 +596,10 @@ def verify_plan_file(path):
     try:
         menu._require_real_path_components(file_path, "unsafe plan file")
         info = file_path.lstat()
-        if not stat.S_ISREG(info.st_mode) or info.st_size > MAX_PLAN_BYTES:
+        if not stat.S_ISREG(info.st_mode):
             return {"verdict": "FAIL", "reasons": ["unsafe_plan_file"]}
+        if info.st_size > MAX_PLAN_BYTES:
+            return {"verdict": "FAIL", "reasons": ["plan_file_too_large"]}
         with open(file_path, "rb") as handle:
             data = handle.read(MAX_PLAN_BYTES + 1)
         if len(data) > MAX_PLAN_BYTES:

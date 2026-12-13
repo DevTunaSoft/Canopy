@@ -22,11 +22,13 @@ except ImportError:  # pragma: no cover - only the direct-script path
 
 ROOT = Path(__file__).resolve().parents[1]
 CLASSIC = ROOT / "prototype" / "classic"
-HEADER = CLASSIC / "NativeHostEventContract.h"
-SOURCE = CLASSIC / "NativeHostEventSource.cpp"
-MAIN = CLASSIC / "main.cpp"
-CLI = CLASSIC / "cli_argument_validation.h"
-CMAKE = CLASSIC / "CMakeLists.txt"
+HEADER, SOURCE, MAIN, CLI, CMAKE = (
+    CLASSIC / "NativeHostEventContract.h",
+    CLASSIC / "NativeHostEventSource.cpp",
+    CLASSIC / "main.cpp",
+    CLASSIC / "cli_argument_validation.h",
+    CLASSIC / "CMakeLists.txt",
+)
 
 HARNESS = r'''
 #include "NativeHostEventContract.h"
@@ -119,8 +121,10 @@ class CompiledContractTests(unittest.TestCase):
         compiler = _compiler()
         with tempfile.TemporaryDirectory(prefix="canopy-native-host-events-") as folder:
             work = Path(folder)
-            harness = work / "harness.cpp"
-            binary = work / ("harness.exe" if os.name == "nt" else "harness")
+            harness, binary = (
+                work / "harness.cpp",
+                work / ("harness.exe" if os.name == "nt" else "harness"),
+            )
             harness.write_text(HARNESS, encoding="utf-8")
             built = run_required(
                 [compiler, "-std=c++17", "-I" + str(CLASSIC),

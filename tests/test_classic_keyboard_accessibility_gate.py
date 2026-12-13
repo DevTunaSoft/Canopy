@@ -8,6 +8,7 @@ import subprocess
 import tempfile
 import threading
 import time
+import tracemalloc
 import unittest
 from pathlib import Path
 import unittest.mock as mock
@@ -121,6 +122,43 @@ class BoundedRetryTests(_DriverFixture):
         self.assertEqual(report["input_mode"], "keyboard-only")
         for field in ("screen_reader", "mint_acceptance", "visual_approval"):
             self.assertEqual(report[field], gate.NOT_RUN)
+
+
+class BoundedReadTests(_DriverFixture):
+    """The file-size allowance must not be allocated before the file is read.
+
+    ``_safe_file`` bounds the compiled binary at 512 MiB.  Reading with
+    ``handle.read(512 MiB + 1)`` makes CPython reserve that whole buffer first,
+    so every launch cost 512 MiB of resident memory even for a 14-byte file --
+    and the launch-coordination test runs four launches at once, which is the
+    2 GB spike measured in the full suite.
+    """
+
+    def test_a_small_binary_is_not_read_through_its_whole_allowance(self):
+        tracemalloc.start()
+        self.addCleanup(tracemalloc.stop)
+        tracemalloc.reset_peak()
+        baseline, _ = tracemalloc.get_traced_memory()
+        with mock.patch.object(gate.subprocess, "run",
+                               return_value=self.good_result()):
+            report = self.run_gate()
+        _, peak = tracemalloc.get_traced_memory()
+        self.assertEqual(len(report["steps"]), len(gate.STEPS))
+        self.assertLess(peak - baseline, 64 * 1024 * 1024,
+                        "reading a %d-byte binary reserved %.0f MB: the 512 MiB "
+                        "allowance must not be allocated up front"
+                        % (self.binary.stat().st_size, (peak - baseline) / 1048576.0))
+
+    def test_the_size_bound_still_fails_closed(self):
+        oversized = self.root / "oversized.bin"
+        oversized.write_bytes(b"x" * (1024 + 1))
+        with self.assertRaisesRegex(gate.GateError, "oversized"):
+            gate._safe_file(oversized, "fixture", max_bytes=1024)
+        exact = self.root / "exact.bin"
+        exact.write_bytes(b"x" * 1024)
+        path, data = gate._safe_file(exact, "fixture", max_bytes=1024)
+        self.assertEqual(path, exact)
+        self.assertEqual(len(data), 1024)
 
 
 class LaunchCoordinationTests(_DriverFixture):

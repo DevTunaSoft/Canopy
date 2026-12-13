@@ -199,11 +199,13 @@ Two limitations are recorded rather than papered over:
   commit lookups; runs whose successor graph is then unknown are reported
   `unclassified` instead of being attributed to `new_commit`.
 
-The 20 tests live in `tools/qa/ci_cancellation.py` and run through
-`--self-test`, not under `tests/`. Foundation CI runs
-`python -m unittest discover -s tests`, so they are not executed there; a thin
-mirror under `tests/` would make them CI-visible. They were added to the tool
-because this change's ownership is these two files.
+The 20 rules were originally written as an embedded `--self-test` class inside
+`tools/qa/ci_cancellation.py`, where `python -m unittest discover -s tests`
+never collected them: they ran only if someone executed the tool by hand. On
+2026-12-09 a bloat audit found them uncollected and they moved to
+`tests/test_ci_cancellation.py`, which the suite collects — three table-driven
+methods over 20 subTest rows, one row per rule. `--self-test` above now
+delegates to that module, so the reproduction command still works.
 
 ## 6. One-line answer
 

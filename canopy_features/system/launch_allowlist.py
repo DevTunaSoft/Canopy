@@ -61,17 +61,23 @@ __all__ = [
     "ALLOWLIST",
     "AMBIGUOUS_IDS",
     "AllowlistError",
+    "CAPABILITY_PROGRAMS",
+    "CAPABILITY_SHIMS",
+    "CAPABILITY_SOURCES",
     "DESKTOP_IDS",
     "LABELS",
     "SOURCE_RELPATH",
     "SUFFIX",
     "TABLE",
+    "capability_programs_for",
     "class_tokens",
     "executable_tokens",
     "ids_for",
     "labels_for",
+    "load_capability_programs",
     "load_table",
     "owner_tiles",
+    "parse_capability_programs",
     "parse_table",
     "stem",
 ]
@@ -238,3 +244,76 @@ def executable_tokens(desktop_id: str) -> Tuple[str, ...]:
     if "_" in tail:
         tokens.extend(part for part in tail.split("_") if part)
     return tuple(dict.fromkeys(tokens))
+
+
+# ---------------------------------------------------------------------------
+# Capability backends: programs a tile may start with no desktop id at all
+# ---------------------------------------------------------------------------
+# When no desktop entry resolves, the Files and Terminal tiles can still start a
+# real program from a closed table in ``FileManagerBackend.cpp`` and
+# ``TerminalBackend.cpp``. That launch has no desktop id, so the window it opens
+# can only be recognised by its executable basename or its WM_CLASS -- and those
+# tables live in ``main.cpp``. Parsing the backends here keeps the launch set and
+# the attribution set from drifting: a program a tile can start but the dock
+# cannot recognise is a tile that starts a second copy instead of raising the
+# window it already opened (measured: ``dolphin``, the first Files candidate).
+CAPABILITY_SOURCES = MappingProxyType({
+    "Files": "prototype/classic/FileManagerBackend.cpp",
+    "Terminal": "prototype/classic/TerminalBackend.cpp",
+})
+
+# Programs that are launcher shims, not the window's owner. ``xdg-open`` execs
+# the session's handler, and ``/proc/<pid>/exe`` of the resulting window names
+# that handler; ``x-terminal-emulator`` is a Debian alternatives symlink whose
+# target is what the kernel reports. Neither name can appear as a live window's
+# executable, so neither is a token.
+CAPABILITY_SHIMS = frozenset(("xdg-open", "x-terminal-emulator"))
+
+_CANDIDATE_BLOCK = re.compile(r"candidates\(\)\s*\{(.*?)\n\}", re.S)
+_CANDIDATE_ENTRY = re.compile(r"\{([^{}]*)\}")
+_PROGRAM_LITERAL = re.compile(r'QStringLiteral\("([^"]+)"\)')
+
+
+def parse_capability_programs(source: str) -> Tuple[str, ...]:
+    """Programs one capability backend's ``candidates()`` table may start.
+
+    The first string literal of each ``{...}`` entry is the program name (the
+    later ones are display labels). Fails closed on a shape it cannot read: an
+    empty table would silently make every capability launch unattributable.
+    """
+    if type(source) is not str:
+        raise AllowlistError("capability table source must be text")
+    block = _CANDIDATE_BLOCK.search(strip_comments(source))
+    if block is None:
+        raise AllowlistError("no candidates() table found in the backend")
+    programs = []
+    for entry in _CANDIDATE_ENTRY.findall(block.group(1)):
+        literal = _PROGRAM_LITERAL.search(entry)
+        if literal:
+            programs.append(literal.group(1))
+    if not programs:
+        raise AllowlistError("backend candidates() table parsed with no program")
+    return tuple(dict.fromkeys(programs))
+
+
+def load_capability_programs() -> Mapping[str, Tuple[str, ...]]:
+    """``{label: (program, ...)}`` for the backends that have one, from source."""
+    root = Path(__file__).resolve().parents[2]
+    table = {}
+    for label, relative in CAPABILITY_SOURCES.items():
+        table[label] = parse_capability_programs(_bounded_read(root / relative))
+    return MappingProxyType(table)
+
+
+#: Programs each capability backend may start, excluding the launcher shims.
+CAPABILITY_PROGRAMS: Mapping[str, Tuple[str, ...]] = MappingProxyType({
+    label: tuple(program for program in programs
+                 if program not in CAPABILITY_SHIMS)
+    for label, programs in load_capability_programs().items()})
+
+
+def capability_programs_for(label: str) -> Tuple[str, ...]:
+    """Programs one tile's capability backend may start (empty for other tiles)."""
+    if type(label) is not str:
+        return ()
+    return CAPABILITY_PROGRAMS.get(label, ())

@@ -56,6 +56,7 @@ from unittest import mock
 from canopy_features.quick_controls import host_status_provider as provider
 from canopy_features.quick_controls import rust_status_adapter as adapter
 from tools.ci import status_probe
+from tests.subtest_tables_support import assert_rows
 
 BIN_NAME = "canopy-status.bat" if os.name == "nt" else "canopy-status"
 ROUTE_HEADER = ("Iface\tDestination\tGateway\tFlags\tRefCnt\tUse\tMetric\tMask"
@@ -104,7 +105,6 @@ STUB_MISSING = "stub-missing"
 STUB_BROKEN = "stub-broken"
 
 STUB_SKIP_REASONS = (STUB_NO_INTERPRETER,)
-STUB_DEFECT_REASONS = (STUB_MISSING, STUB_BROKEN)
 
 PROBE_TOKEN = "canopy-stub-probe"
 PROBE_NT = ("@echo off\r\n"
@@ -474,13 +474,15 @@ class SuccessTests(_RefreshCase):
         with self.stub.configure(_document()):
             result = adapter.refresh(str(self.stub.path), environ=SESSION,
                                      paths=self.paths)
-        self.assertEqual(tuple(result.views), adapter.DOMAINS)
-        self.assertEqual(result.view("network")["status"], "connected")
-        self.assertEqual(result.view("network")["detail_value"], "wlan0")
-        self.assertEqual(result.view("power")["status"], "discharging")
-        self.assertEqual(result.view("power")["detail_value"], 87)
-        self.assertEqual(result.view("audio")["detail_value"], "PCH")
-        self.assertEqual(result.view("session")["detail_value"], "X-Cinnamon")
+        assert_rows(self, (
+            ('tuple(result.views)', self.assertEqual, lambda: tuple(result.views), lambda: adapter.DOMAINS),
+            ("result.view('network')['status']", self.assertEqual, lambda: result.view('network')['status'], lambda: 'connected'),
+            ("result.view('network')['detail_value']", self.assertEqual, lambda: result.view('network')['detail_value'], lambda: 'wlan0'),
+            ("result.view('power')['status']", self.assertEqual, lambda: result.view('power')['status'], lambda: 'discharging'),
+            ("result.view('power')['detail_value']", self.assertEqual, lambda: result.view('power')['detail_value'], lambda: 87),
+            ("result.view('audio')['detail_value']", self.assertEqual, lambda: result.view('audio')['detail_value'], lambda: 'PCH'),
+            ("result.view('session')['detail_value']", self.assertEqual, lambda: result.view('session')['detail_value'], lambda: 'X-Cinnamon'),
+        ))
 
     def test_a_rust_row_keeps_the_labels_and_denied_controls(self):
         with self.stub.configure(_document()):
@@ -489,10 +491,12 @@ class SuccessTests(_RefreshCase):
         view = result.view("network")
         self.assertEqual(view["status_label"], "Connected")
         self.assertTrue(view["observed"])
-        self.assertIs(view["control"]["allowed"], False)
-        self.assertIs(view["settings"]["allowed"], False)
-        self.assertEqual(view["availability"], "UNAVAILABLE")
-        self.assertEqual(result.view("power")["status_label"], "On battery")
+        assert_rows(self, (
+            ("view['control']['allowed']", self.assertIs, lambda: view['control']['allowed'], lambda: False),
+            ("view['settings']['allowed']", self.assertIs, lambda: view['settings']['allowed'], lambda: False),
+            ("view['availability']", self.assertEqual, lambda: view['availability'], lambda: 'UNAVAILABLE'),
+            ("result.view('power')['status_label']", self.assertEqual, lambda: result.view('power')['status_label'], lambda: 'On battery'),
+        ))
 
     def test_the_rust_path_does_not_consult_the_path_tree(self):
         # The fixture tree says "no default route"; the document says connected.
@@ -554,11 +558,13 @@ class AbsentTests(_RefreshCase):
     def test_the_fallback_rows_come_from_the_declared_paths(self):
         result = adapter.refresh(self.missing(), environ=SESSION,
                                  paths=self.paths)
-        self.assertEqual(result.view("network")["status"], "connected")
-        self.assertEqual(result.view("network")["detail_value"], "wlan0")
-        self.assertEqual(result.view("power")["detail_value"], 87)
-        self.assertEqual(result.view("audio")["detail_value"], "PCH")
-        self.assertEqual(result.view("session")["status"], "active")
+        assert_rows(self, (
+            ("result.view('network')['status']", self.assertEqual, lambda: result.view('network')['status'], lambda: 'connected'),
+            ("result.view('network')['detail_value']", self.assertEqual, lambda: result.view('network')['detail_value'], lambda: 'wlan0'),
+            ("result.view('power')['detail_value']", self.assertEqual, lambda: result.view('power')['detail_value'], lambda: 87),
+            ("result.view('audio')['detail_value']", self.assertEqual, lambda: result.view('audio')['detail_value'], lambda: 'PCH'),
+            ("result.view('session')['status']", self.assertEqual, lambda: result.view('session')['status'], lambda: 'active'),
+        ))
 
     def test_a_path_only_lookup_reports_absent_without_a_fork(self):
         result = adapter.refresh(which=lambda name: None, environ=SESSION,
@@ -605,11 +611,12 @@ class BackoffTests(_RefreshCase):
                                     paths=self.paths)
             second = adapter.refresh(str(self.stub.path), environ=SESSION,
                                      paths=self.paths)
-        self.assertEqual(first.backoff_remaining, adapter.BACKOFF_REFRESHES)
-        self.assertEqual(second.backoff_remaining,
-                         adapter.BACKOFF_REFRESHES - 1)
-        self.assertEqual(second.reason, adapter.BINARY_SCHEMA_MISMATCH)
-        self.assertIn("left before retry", second.detail)
+        assert_rows(self, (
+            ('first.backoff_remaining', self.assertEqual, lambda: first.backoff_remaining, lambda: adapter.BACKOFF_REFRESHES),
+            ('second.backoff_remaining', self.assertEqual, lambda: second.backoff_remaining, lambda: adapter.BACKOFF_REFRESHES - 1),
+            ('second.reason', self.assertEqual, lambda: second.reason, lambda: adapter.BINARY_SCHEMA_MISMATCH),
+            ("'left before retry'", self.assertIn, lambda: 'left before retry', lambda: second.detail),
+        ))
 
     def test_replacing_the_binary_ends_the_backoff_at_once(self):
         with self.stub.configure(
@@ -689,10 +696,12 @@ class TimeoutTests(_RefreshCase):
         # The upper bounds add only the measured kill allowance, so comparing
         # the two raw totals here would compare two reaper latencies rather
         # than two budgets.
-        self.assertGreaterEqual(short_elapsed, 0.15)
-        self.assertLess(short_elapsed, 0.2 + KILL_ALLOWANCE)
-        self.assertGreaterEqual(long_elapsed, 0.95)
-        self.assertLess(long_elapsed, 1.0 + KILL_ALLOWANCE)
+        assert_rows(self, (
+            ('short_elapsed', self.assertGreaterEqual, lambda: short_elapsed, lambda: 0.15),
+            ('short_elapsed', self.assertLess, lambda: short_elapsed, lambda: 0.2 + KILL_ALLOWANCE),
+            ('long_elapsed', self.assertGreaterEqual, lambda: long_elapsed, lambda: 0.95),
+            ('long_elapsed', self.assertLess, lambda: long_elapsed, lambda: 1.0 + KILL_ALLOWANCE),
+        ))
 
     def test_the_configured_budget_is_what_the_document_read_is_given(self):
         # Deterministic twin of the wall-clock test above: the configured
@@ -783,10 +792,12 @@ class DisagreementTests(_RefreshCase):
         self.assertIsNone(fallback.view("network")["detail_value"])
         # The disagreement is attributable: the two results carry the source
         # that served them and, for the fallback, the reason it did.
-        self.assertEqual(rust.source, adapter.RUST_SOURCE)
-        self.assertEqual(fallback.source, adapter.PATH_SOURCE)
-        self.assertEqual(rust.reason, "ok")
-        self.assertEqual(fallback.reason, adapter.BINARY_ABSENT)
+        assert_rows(self, (
+            ('rust.source', self.assertEqual, lambda: rust.source, lambda: adapter.RUST_SOURCE),
+            ('fallback.source', self.assertEqual, lambda: fallback.source, lambda: adapter.PATH_SOURCE),
+            ('rust.reason', self.assertEqual, lambda: rust.reason, lambda: 'ok'),
+            ('fallback.reason', self.assertEqual, lambda: fallback.reason, lambda: adapter.BINARY_ABSENT),
+        ))
         # A row never blends: each result keeps one source across all four.
         for result in (rust, fallback):
             sources = {result.view(d)["source"] for d in adapter.DOMAINS}

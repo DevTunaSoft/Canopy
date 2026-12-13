@@ -347,8 +347,11 @@ class RowSemanticsTests(unittest.TestCase):
                 self.assertEqual(word, SETTINGS_STATUS_WORDS[token])
         self.assertIn("function hostStateSentence(key)", panel)
         # One row is one announced node: title, badge and sentence are joined
-        # with ", ", the separator the overlay's row text mirrors.
-        self.assertIn('parts.join(", ")', panel)
+        # with the em dash, the separator the overlay's row text and its
+        # accessibility name both use. The cross-panel gate
+        # (tests/test_c100_cross_panel_sentences.py) requires the two panels to
+        # join a row's parts identically, so the comma cannot come back.
+        self.assertIn('parts.join(" — ")', panel)
 
 
 def property_value_in(source: str, name: str) -> str:

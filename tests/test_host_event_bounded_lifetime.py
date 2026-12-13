@@ -24,6 +24,7 @@ from canopy_core.host_events import (
     TOPICS,
     HostEvents,
 )
+from tests.subtest_tables_support import assert_rows
 
 SOURCE = (Path(__file__).resolve().parents[1] /
           "canopy_core" / "host_events.py")
@@ -92,16 +93,15 @@ class NativeHostEventLimiterTests(unittest.TestCase):
                              (0 if topic != CAPABILITIES else 1, 0))
             outcomes.append(result.outcome)
         stats = instance.limiter_stats
-        self.assertEqual(len(seen), 150)
-        self.assertEqual(stats["dispatch_count"], 200)
-        self.assertEqual(stats["accepted"], 200)
-        self.assertEqual(stats["rejected"], 0)
-        self.assertEqual(stats["outcome_count"], OUTCOME_HISTORY_MAX)
-        self.assertLessEqual(stats["fingerprint_count"],
-                             REFRESH_FINGERPRINT_MAX)
-        self.assertTrue(all(outcome.endswith("-deferred") is False
-                            for outcome in outcomes),
-                        "a spaced valid dispatch must not be deferred")
+        assert_rows(self, (
+            ('len(seen)', self.assertEqual, lambda: len(seen), lambda: 150),
+            ("stats['dispatch_count']", self.assertEqual, lambda: stats['dispatch_count'], lambda: 200),
+            ("stats['accepted']", self.assertEqual, lambda: stats['accepted'], lambda: 200),
+            ("stats['rejected']", self.assertEqual, lambda: stats['rejected'], lambda: 0),
+            ("stats['outcome_count']", self.assertEqual, lambda: stats['outcome_count'], lambda: OUTCOME_HISTORY_MAX),
+            ("stats['fingerprint_count']", self.assertLessEqual, lambda: stats['fingerprint_count'], lambda: REFRESH_FINGERPRINT_MAX),
+            ("all((outcome.endswith('-deferred') is False...", self.assertTrue, lambda: all((outcome.endswith('-deferred') is False for outcome in outcomes)), lambda: 'a spaced valid dispatch must not be deferred'),
+        ))
         instance.close()
 
     def test_same_tick_burst_commits_every_state_with_truthful_outcomes(self):
@@ -113,14 +113,14 @@ class NativeHostEventLimiterTests(unittest.TestCase):
             self.assertEqual((result.delivered, result.callback_failures),
                              (1, 0))
             outcomes.append(result.outcome)
-        self.assertEqual(len(seen), 200)
-        self.assertEqual(outcomes.count("quick-controls-applied"), 16)
-        self.assertEqual(outcomes.count("quick-controls-applied-deferred"),
-                         184)
-        self.assertEqual(instance.limiter_stats["tokens"], 0)
-        self.assertEqual(instance.limiter_stats["rejected"], 0)
-        self.assertEqual(instance.outcome_history,
-                         ("quick-controls-applied-deferred",) * 16)
+        assert_rows(self, (
+            ('len(seen)', self.assertEqual, lambda: len(seen), lambda: 200),
+            ("outcomes.count('quick-controls-applied')", self.assertEqual, lambda: outcomes.count('quick-controls-applied'), lambda: 16),
+            ("outcomes.count('quick-controls-applied-defe...", self.assertEqual, lambda: outcomes.count('quick-controls-applied-deferred'), lambda: 184),
+            ("instance.limiter_stats['tokens']", self.assertEqual, lambda: instance.limiter_stats['tokens'], lambda: 0),
+            ("instance.limiter_stats['rejected']", self.assertEqual, lambda: instance.limiter_stats['rejected'], lambda: 0),
+            ('instance.outcome_history', self.assertEqual, lambda: instance.outcome_history, lambda: ('quick-controls-applied-deferred',) * 16),
+        ))
         self.assertFalse(instance.refresh_pending)
         instance.close()
 
@@ -138,10 +138,12 @@ class NativeHostEventLimiterTests(unittest.TestCase):
                 CAPABILITIES, {"network_connected": True}).delivered, 1)
         window = instance.emit("window.state.changed", {"state": "active"})
         session = instance.emit("session.state.changed", {"state": "active"})
-        self.assertEqual((window.delivered, session.delivered), (1, 1))
-        self.assertEqual(window.outcome, "window-applied-deferred")
-        self.assertEqual(session.outcome, "session-observed-deferred")
-        self.assertEqual(instance.limiter_stats["rejected"], 0)
+        assert_rows(self, (
+            ('(window.delivered, session.delivered)', self.assertEqual, lambda: (window.delivered, session.delivered), lambda: (1, 1)),
+            ('window.outcome', self.assertEqual, lambda: window.outcome, lambda: 'window-applied-deferred'),
+            ('session.outcome', self.assertEqual, lambda: session.outcome, lambda: 'session-observed-deferred'),
+            ("instance.limiter_stats['rejected']", self.assertEqual, lambda: instance.limiter_stats['rejected'], lambda: 0),
+        ))
         instance.close()
 
     def test_exhausted_limiter_and_no_further_events_stays_latched(self):

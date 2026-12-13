@@ -22,17 +22,17 @@ import re
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-WORKFLOW = ROOT / ".github" / "workflows" / "classic-qt.yml"
-
-STEP_START = re.compile(r"^      - (?:name|uses):", re.MULTILINE)
-TEST_STEP_NAME = "Execute the compiled Qt tests and the SafeUriOpen behaviour matrix"
-CACHE_PATHS = ["build/classic", "build/ccache"]
+WORKFLOW, STEP_START, TEST_STEP_NAME, CACHE_PATHS = (
+    ROOT / ".github" / "workflows" / "classic-qt.yml",
+    re.compile(r"^      - (?:name|uses):", re.MULTILINE),
+    "Execute the compiled Qt tests and the SafeUriOpen behaviour matrix",
+    ["build/classic", "build/ccache"],
+)
 
 
 def split_steps(text):
     """Split the job body into per-step text blocks, preserving order."""
-    starts = [match.start() for match in STEP_START.finditer(text)]
-    steps = []
+    starts, steps = [match.start() for match in STEP_START.finditer(text)], []
     for index, start in enumerate(starts):
         end = starts[index + 1] if index + 1 < len(starts) else len(text)
         steps.append(text[start:end])
@@ -52,8 +52,7 @@ def cache_paths(step):
     lines = directives(step).splitlines()
     for index, line in enumerate(lines):
         if re.match(r"^\s+path: \|$", line):
-            indent = len(line) - len(line.lstrip())
-            found = []
+            indent, found = len(line) - len(line.lstrip()), []
             for entry in lines[index + 1:]:
                 if not entry.strip():
                     continue
@@ -108,10 +107,12 @@ class QtWorkflowCacheContractTests(unittest.TestCase):
                          ["pull_request", "push", "workflow_dispatch"])
 
     def test_restore_precedes_build_and_save_follows_it(self):
-        restore_at = self.text.index("actions/cache/restore@")
-        configure_at = self.text.index("cmake -S prototype/classic")
-        build_at = self.text.index("cmake --build build/classic")
-        save_at = self.text.index("actions/cache/save@")
+        restore_at, configure_at, build_at, save_at = (
+            self.text.index("actions/cache/restore@"),
+            self.text.index("cmake -S prototype/classic"),
+            self.text.index("cmake --build build/classic"),
+            self.text.index("actions/cache/save@"),
+        )
         self.assertLess(restore_at, configure_at)
         self.assertLess(configure_at, build_at)
         self.assertLess(build_at, save_at)
@@ -120,8 +121,10 @@ class QtWorkflowCacheContractTests(unittest.TestCase):
         self.assertEqual(self.text.count("actions/cache/restore@"), 1)
         self.assertEqual(self.text.count("actions/cache/save@"), 1)
         self.assertNotIn("uses: actions/cache@", self.text)
-        restore = only_step(self.steps, "actions/cache/restore@")
-        save = only_step(self.steps, "actions/cache/save@")
+        restore, save = (
+            only_step(self.steps, "actions/cache/restore@"),
+            only_step(self.steps, "actions/cache/save@"),
+        )
         for step in (restore, save):
             self.assertIn("key: ${{ steps.qt-build-cache-key.outputs.key }}", step)
         # A near-miss may only reuse the toolchain-scoped prefix; it may never
@@ -160,8 +163,7 @@ class QtWorkflowCacheContractTests(unittest.TestCase):
                        or "actions/cache/save@" in step]
         self.assertEqual(len(cache_steps), 2)
         for step in cache_steps:
-            body = directives(step)
-            paths = cache_paths(step)
+            body, paths = directives(step), cache_paths(step)
             self.assertEqual(paths, CACHE_PATHS)
             for path in paths:
                 self.assertTrue(path.startswith("build/"))
@@ -200,8 +202,10 @@ class QtWorkflowCacheContractTests(unittest.TestCase):
 
     def test_cache_hit_still_runs_the_build(self):
         compile_step = only_step(self.steps, "cmake --build build/classic")
-        hit_at = compile_step.index("QT_CACHE_HIT: ")
-        build_at = compile_step.index("cmake --build build/classic")
+        hit_at, build_at = (
+            compile_step.index("QT_CACHE_HIT: "),
+            compile_step.index("cmake --build build/classic"),
+        )
         self.assertLess(hit_at, build_at)
         self.assertIn("QT_CACHE_MISS: ", compile_step)
         self.assertIn("ccache --show-stats", compile_step)
@@ -213,9 +217,11 @@ class QtWorkflowCacheContractTests(unittest.TestCase):
     def test_corrupt_cache_degrades_to_one_clean_rebuild(self):
         compile_step = only_step(self.steps, "QT_CACHE_REBUILD:")
         marker_at = compile_step.index("restored build tree failed to build")
-        delete_at = compile_step.index("rm -rf build/classic", marker_at)
-        reconfigure_at = compile_step.index("cmake -S prototype/classic", marker_at)
-        retry_build_at = compile_step.index("cmake --build build/classic", marker_at)
+        delete_at, reconfigure_at, retry_build_at = (
+            compile_step.index("rm -rf build/classic", marker_at),
+            compile_step.index("cmake -S prototype/classic", marker_at),
+            compile_step.index("cmake --build build/classic", marker_at),
+        )
         self.assertLess(marker_at, delete_at)
         self.assertLess(delete_at, reconfigure_at)
         self.assertLess(reconfigure_at, retry_build_at)

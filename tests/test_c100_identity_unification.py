@@ -43,12 +43,14 @@ ROOT = Path(__file__).resolve().parents[1]
 STORE_SOURCE = (ROOT / "canopy_features" / "notifications"
                 / "dismissal_store.py").read_text(encoding="utf-8")
 
-HEX64 = re.compile(r"[0-9a-f]{64}\Z")
-SOURCE = "host-events"
-TOPIC = "app.catalog.changed"
-ROW_ID = "host-events:app.catalog.changed:7"
-TITLE = "Application catalogue updated"
-BODY = "Three applications changed"
+HEX64, SOURCE, TOPIC, ROW_ID, TITLE, BODY = (
+    re.compile(r"[0-9a-f]{64}\Z"),
+    "host-events",
+    "app.catalog.changed",
+    "host-events:app.catalog.changed:7",
+    "Application catalogue updated",
+    "Three applications changed",
+)
 
 
 def row(row_id=ROW_ID, title=TITLE, body=BODY, source=SOURCE, topic=TOPIC):
@@ -165,8 +167,7 @@ class DismissalAgreementTests(unittest.TestCase):
 
     def test_dismiss_through_the_panel_identity_hides_the_row(self):
         store = _store(self)
-        model = NotificationPanelModel(store)
-        live = row()
+        model, live = NotificationPanelModel(store), row()
         identity = model.render(snapshot(live)).rows[0].identity
         self.assertTrue(model.dismiss(identity))
         self.assertEqual(model.render(snapshot(live)).rows, ())
@@ -174,15 +175,13 @@ class DismissalAgreementTests(unittest.TestCase):
 
     def test_dismiss_through_the_store_helper_hides_the_row(self):
         store = _store(self)
-        model = NotificationPanelModel(store)
-        live = row()
+        model, live = NotificationPanelModel(store), row()
         identity = notification_identity(live["id"])
         self.assertTrue(store.dismiss(identity, sequence=7))
         self.assertEqual(model.render(snapshot(live)).rows, ())
 
     def test_the_two_helpers_record_one_entry_not_two(self):
-        store = _store(self)
-        live = row()
+        store, live = _store(self), row()
         self.assertTrue(store.dismiss(panel_identity(live["id"])))
         self.assertTrue(store.dismiss(notification_identity(live["id"])))
         self.assertEqual(len(store), 1)
@@ -191,8 +190,7 @@ class DismissalAgreementTests(unittest.TestCase):
 
     def test_redelivered_notification_stays_dismissed(self):
         store = _store(self)
-        model = NotificationPanelModel(store)
-        live = row()
+        model, live = NotificationPanelModel(store), row()
         self.assertTrue(model.dismiss(panel_identity(live["id"])))
         for _ in range(3):
             self.assertEqual(model.render(snapshot(dict(live))).rows, ())
@@ -205,8 +203,7 @@ class DismissalAgreementTests(unittest.TestCase):
         self.assertEqual(model.render(snapshot(edited)).rows, ())
 
     def test_dismissal_survives_a_restart_under_the_canonical_identity(self):
-        first = _store(self)
-        live = row()
+        first, live = _store(self), row()
         self.assertTrue(first.dismiss(panel_identity(live["id"]), sequence=7))
         reopened = DismissalStore(first.path)
         self.assertEqual(reopened.status, STATUS_OK)
@@ -222,9 +219,7 @@ class ForeignIdentityTests(unittest.TestCase):
 
     def test_foreign_dismissal_is_counted_and_the_row_stays_visible(self):
         store = _store(self)
-        model = NotificationPanelModel(store)
-        live = row()
-        foreign = foreign_identity()
+        model, live, foreign = NotificationPanelModel(store), row(), foreign_identity()
         self.assertTrue(store.dismiss(foreign))
         self.assertEqual(store.unmatched_count([panel_identity(live["id"])]),
                          1)
@@ -271,8 +266,7 @@ class ForeignIdentityTests(unittest.TestCase):
                          ())
 
     def test_foreign_entries_survive_a_restart_and_are_still_counted(self):
-        first = _store(self)
-        foreign = foreign_identity()
+        first, foreign = _store(self), foreign_identity()
         self.assertTrue(first.dismiss(foreign, sequence=3))
         reopened = DismissalStore(first.path)
         self.assertTrue(reopened.is_dismissed(foreign))
@@ -296,9 +290,7 @@ class MigrationTests(unittest.TestCase):
         self.assertEqual(model.render(snapshot(row())).rows, ())
 
     def test_rekey_preserves_position_and_prune_watermarks(self):
-        store = _store(self)
-        legacy = foreign_identity(1)
-        other = foreign_identity(2)
+        store, legacy, other = _store(self), foreign_identity(1), foreign_identity(2)
         self.assertTrue(store.dismiss(legacy, sequence=4, timestamp="T4"))
         self.assertTrue(store.dismiss(other, sequence=9, timestamp="T9"))
         self.assertTrue(store.rekey(legacy, panel_identity(ROW_ID)))
@@ -308,9 +300,7 @@ class MigrationTests(unittest.TestCase):
         self.assertEqual(entries[1], DismissalEntry(other, 9, "T9"))
 
     def test_rekey_onto_an_existing_identity_collapses_to_one(self):
-        store = _store(self)
-        live = panel_identity(ROW_ID)
-        legacy = foreign_identity()
+        store, live, legacy = _store(self), panel_identity(ROW_ID), foreign_identity()
         self.assertTrue(store.dismiss(legacy, sequence=2))
         self.assertTrue(store.dismiss(live, sequence=5))
         self.assertTrue(store.rekey(legacy, live))
@@ -322,8 +312,7 @@ class MigrationTests(unittest.TestCase):
         self.assertEqual(len(store), 0)
 
     def test_rekey_survives_a_restart(self):
-        store = _store(self)
-        legacy = foreign_identity()
+        store, legacy = _store(self), foreign_identity()
         self.assertTrue(store.dismiss(legacy))
         self.assertTrue(store.rekey(legacy, panel_identity(ROW_ID)))
         reopened = DismissalStore(store.path)
@@ -357,8 +346,10 @@ class MigrationTests(unittest.TestCase):
         # Simulate an existing on-disk store holding digests from the retired
         # scheme. The bytes decode exactly as before; no entry is dropped,
         # rewritten or quarantined, and each one is reported as foreign.
-        legacy_ids = [foreign_identity(index) for index in range(3)]
-        path = (Path(self._temp_path()) / "dismissals.json")
+        legacy_ids, path = (
+            [foreign_identity(index) for index in range(3)],
+            Path(self._temp_path()) / "dismissals.json",
+        )
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(encode_document(
             [DismissalEntry(identity, index) for index, identity in

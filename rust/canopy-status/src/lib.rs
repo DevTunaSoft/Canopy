@@ -30,6 +30,7 @@
 
 pub mod model;
 pub mod parse;
+pub mod quick_decide;
 pub mod read;
 mod selftest;
 mod serialize;
@@ -39,6 +40,10 @@ pub mod volume;
 pub use model::{
     AudioStatus, HostStatus, NetworkStatus, PowerState, PowerStatus, Reason, SessionStatus,
     SessionType, Signal, State, DOMAINS, SCHEMA,
+};
+pub use quick_decide::{
+    decide, Decision, DecisionReason, HostInterfaces, ACTIONS, DOMAIN_CONTROL, PRIVILEGED_ACTIONS,
+    SETTINGS_ACTION,
 };
 pub use read::{list_bounded, read_bounded, read_bounded_from, ListError, ReadError};
 pub use volume::{MixerClient, VolumeReading, VolumeState};

@@ -42,6 +42,7 @@ try:  # direct execution: tests/ is sys.path[0], tests is not importable
     from tests.test_c100_subprocess_bounds import run_required
 except ImportError:  # pragma: no cover - only the direct-script path
     from test_c100_subprocess_bounds import run_required
+from tests.compiled_probe_cache import cached_build
 
 # Measured per site over three runs of this module at this tip (2026-12-04,
 # loaded host): the slowest tool child took 7.10 s and the C++ compile 109.0 s
@@ -54,14 +55,17 @@ COMPILE_TIMEOUT_SECONDS = 240
 
 ROOT = Path(__file__).resolve().parents[1]
 CLASSIC = ROOT / "prototype" / "classic"
-PROVIDER = CLASSIC / "RoundedDockIconProvider.cpp"
-HEADER = CLASSIC / "RoundedDockIconProvider.h"
-APPROVED = CLASSIC / "assets" / "approved"
-APPROVED_MANIFEST = APPROVED / "manifest.json"
-
-FIVE = ("browser", "mail", "files", "terminal", "settings")
-MAX_PACK_FILE_BYTES = 3_000_000
-MIN_PACK_FILE_BYTES = 100
+PROVIDER, HEADER, APPROVED = (
+    CLASSIC / "RoundedDockIconProvider.cpp",
+    CLASSIC / "RoundedDockIconProvider.h",
+    CLASSIC / "assets" / "approved",
+)
+APPROVED_MANIFEST, FIVE, MAX_PACK_FILE_BYTES, MIN_PACK_FILE_BYTES = (
+    APPROVED / "manifest.json",
+    ("browser", "mail", "files", "terminal", "settings"),
+    3_000_000,
+    100,
+)
 
 REASONS = ("undeclared", "missing", "symlink", "oversize", "undersize",
            "unreadable", "digest", "undecodable")
@@ -260,15 +264,15 @@ class Toolchain:
             raise unittest.SkipTest(
                 "NOT_RUN: no qmake/qmake6 on this host, so the compiled "
                 "RoundedDockIconProvider harness cannot be built")
-        self.qmake = qmake
-        self.env = dict(os.environ)
-        self.qt_bins = Path(self._query("QT_INSTALL_BINS"))
-        self.qt_libexecs = Path(self._query("QT_INSTALL_LIBEXECS"))
+        self.qmake, self.env = qmake, dict(os.environ)
+        self.qt_bins, self.qt_libexecs = (
+            Path(self._query("QT_INSTALL_BINS")),
+            Path(self._query("QT_INSTALL_LIBEXECS")),
+        )
         dirs = [self.qt_bins, self.qt_libexecs] + extra
         self.path = os.pathsep.join(str(d) for d in dirs)
         self.env["PATH"] = self.path + os.pathsep + self.env.get("PATH", "")
-        rcc = _which("rcc", dirs)
-        pkgconfig = _which("pkg-config", dirs)
+        rcc, pkgconfig = _which("rcc", dirs), _which("pkg-config", dirs)
         cxx = (_which_beside("g++", dirs) or _which_beside("c++", dirs)
                or _which_beside("clang++", dirs))
         missing = [name for name, value in
@@ -429,8 +433,7 @@ class DockIconSizeGateBehavior(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.tc = Toolchain()
-        cls.work = Path(tempfile.mkdtemp(prefix="canopy-dock-gate-"))
+        cls.tc, cls.work = Toolchain(), Path(tempfile.mkdtemp(prefix="canopy-dock-gate-"))
         (cls.work / "harness.cpp").write_text(HARNESS, encoding="utf-8")
         shutil.copyfile(APPROVED_MANIFEST, cls.work / "manifest.json")
         (cls.work / "manifest.qrc").write_text(QRC, encoding="utf-8")
@@ -448,8 +451,11 @@ class DockIconSizeGateBehavior(unittest.TestCase):
                     "-o", str(cls.binary), *cls.tc.libs])
         # The compiler spawns cc1plus and ld; run_required is run_bounded plus
         # a named timeout, so a killed tree fails here by command and bound.
-        built = run_required(command, COMPILE_TIMEOUT_SECONDS,
-                             label="dock gate harness compile", env=cls.tc.env)
+        built = cached_build(
+            command, env=cls.tc.env, label="dock gate harness compile",
+            run=lambda argv: run_required(argv, COMPILE_TIMEOUT_SECONDS,
+                                          label="dock gate harness compile",
+                                          env=cls.tc.env))
         if built.returncode != 0:
             raise AssertionError("harness build failed:\n" + built.stderr[-4000:])
         cls.pack_good = cls.work / "pack_good"

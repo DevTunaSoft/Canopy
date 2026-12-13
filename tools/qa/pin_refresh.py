@@ -10,9 +10,10 @@ divergent hash functions.
 Modes
     check     report every pinned file whose bytes differ from its pin, with
               both digests; exit 1 when any pin is stale.
-    refresh   rewrite exactly the stale digests of the three plain sha256
-              tables, record the reason, print the pin-table diff, and prove
-              the result by re-reading the table it just wrote.
+    refresh   rewrite exactly the stale digests of the plain sha256 and
+              committed-blob tables, record the reason, print the pin-table
+              diff, and prove the result by re-reading the table it just
+              wrote.
     explain   say which pin covers a file, which tests read that pin, and what
               a change to the file means for each of them.
 
@@ -74,7 +75,8 @@ TOOL = "tools/qa/pin_refresh.py"
 
 # The tables this tool may rewrite.  They are keyed by module *and* table so a
 # new sha256 table in an old module is refused rather than edited blind.  Each
-# one is a flat literal mapping of key -> 64-hex digest, which is what makes a
+# one is a flat literal mapping of key -> digest -- 64-hex sha256, or the
+# 40-hex git blob id of the same committed bytes -- which is what makes a
 # byte-precise, line-addressed rewrite possible.
 REWRITABLE: dict[tuple[str, str], str] = {
     ("tests/test_classic_status_a11y.py",
@@ -89,6 +91,16 @@ REWRITABLE: dict[tuple[str, str], str] = {
      "MERGED_SHA256"):
         "sha256 of the whole file: every byte, comments and whitespace "
         "included; it cannot tell a visual change from a nonvisual one",
+    ("tests/test_c100_dock_intent_wiring.py",
+     "MAIN_CPP_SHA256"):
+        "sha256 of the whole of prototype/classic/main.cpp: every byte, "
+        "comments and whitespace included; the module asserts it to prove its "
+        "dock contract was written against these bytes",
+    ("tests/test_c100_dock_intent_wiring.py",
+     "MAIN_CPP_GIT_BLOB_SHA1"):
+        "git blob id of the same bytes -- sha1('blob <len>\\0' + bytes) over "
+        "HEAD:prototype/classic/main.cpp, so it can only move when the "
+        "committed bytes move",
 }
 
 # What a change means for the modules that reference a table.  Keyed by pin
@@ -117,6 +129,7 @@ CONSEQUENCE: dict[str, str] = {
 }
 
 HEX64 = re.compile(r"^[0-9a-f]{64}$")
+HEX40 = re.compile(r"^[0-9a-f]{40}$")
 
 # Said on every refresh and every explain, because the risk of a pin tool is
 # that it looks like an approval.  It is not one.
@@ -288,7 +301,8 @@ def _entry_pattern(key: str) -> re.Pattern[str]:
     return re.compile(
         r"(?P<q>[\"'])%s(?P=q)\s*:\s*"
         r"(?:\#[^\n]*\n\s*)*"
-        r"(?P<vq>[\"'])(?P<digest>[0-9a-f]{64})(?P=vq)" % re.escape(key))
+        r"(?P<vq>[\"'])(?P<digest>[0-9a-f]{64}|[0-9a-f]{40})(?![0-9a-f])"
+        r"(?P=vq)" % re.escape(key))
 
 
 def _comment_block(indent: str, reason: str, width: int = 78,
@@ -312,9 +326,10 @@ def _plan_entry(text: str, table: str, pin: pin_audit.Pin, reason: str,
                 span: tuple[int, int]) -> Edit:
     """Return the single edit that moves exactly this pin's digest."""
 
-    if pin.computed is None or not HEX64.match(pin.computed):
+    if pin.computed is None or not (HEX64.match(pin.computed)
+                                    or HEX40.match(pin.computed)):
         raise RefreshError(
-            "%s: refusing to write a non-sha256 value %r"
+            "%s: refusing to write a non-digest value %r"
             % (pin.file, pin.computed))
     if pin.computed == pin.recorded:
         raise RefreshError("%s is not stale; refusing to touch it" % pin.file)
@@ -465,10 +480,16 @@ def refresh(root: Path = ROOT, reason: str = "",
                 "commit -- a pin written by the change it pins proves nothing"
                 % ", ".join(dirty_sources))
 
+    # Two tables can live in one module (the dock-intent module pins the same
+    # bytes twice: whole-file sha256 and committed blob id).  Plan each table
+    # against the text the previous one left behind and hand back one edit per
+    # *file*, so the second write cannot clobber the first.
     files: list[FileEdit] = []
+    by_path: dict[str, FileEdit] = {}
     for (module, table), pins in sorted(groups.items()):
         path = Path(root) / module
-        text = _read_text(path)
+        previous = by_path.get(module)
+        text = previous.after if previous is not None else _read_text(path)
         span = _table_span(text, table, module)
         edits: list[Edit] = []
         for pin in sorted(pins, key=lambda p: p.entry):
@@ -511,17 +532,25 @@ def refresh(root: Path = ROOT, reason: str = "",
                     % (module, entry))
         ast.parse(after)  # final syntax gate
 
-        files.append(FileEdit(path=path, relative=module, table=table,
-                              before=text, after=after, edits=edits))
+        if previous is None:
+            file_edit = FileEdit(path=path, relative=module, table=table,
+                                 before=text, after=after)
+            by_path[module] = file_edit
+            files.append(file_edit)
+        else:
+            file_edit = previous
+            file_edit.after = after
+        file_edit.edits.extend(edits)
 
     if not dry_run:
         for file_edit in files:
             _write_atomic(file_edit.path, file_edit.after)
         # Re-read from disk: a successful write is not a successful refresh.
         for file_edit in files:
-            written = _table_values(_read_text(file_edit.path),
-                                    file_edit.table, file_edit.relative)
+            written_text = _read_text(file_edit.path)
             for edit in file_edit.edits:
+                written = _table_values(written_text, edit.pin.table,
+                                        file_edit.relative)
                 if written.get(edit.pin.entry) != edit.pin.computed:
                     raise RefreshError(
                         "%s: on-disk %r is %r after the write, expected %r"
@@ -704,9 +733,9 @@ def explain(root: Path, target: str,
             lines.append("     %s" % reader)
             lines.append("       " + _reader_meaning(pin, reader,
                                                      consequence))
-        if pin.kind in ("protected_asset", "git_blob_sha1"):
-            lines.append("   refresh: refused by this tool; owner-gated or "
-                         "commit-addressed, see docs/PIN_WORKFLOW.md")
+        if pin.kind == "protected_asset":
+            lines.append("   refresh: refused by this tool; owner-gated, see "
+                         "docs/PIN_WORKFLOW.md")
         elif (pin.module, pin.table) in REWRITABLE:
             lines.append("   refresh: this tool may move it after review")
         else:

@@ -43,6 +43,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from tests.source_scan_support import braced_block
+
 try:  # direct execution: tests/ is sys.path[0], tests is not importable
     from tests.test_c100_subprocess_bounds import run_bounded
     from tests.qml_source_support import ROOT, qml_function
@@ -116,22 +118,6 @@ def probe_source(relative: str):
         "cannot pin the volume sentence: %s is neither in this tree nor "
         "readable from %s; merge #1105 or fetch the commit"
         % (relative, ", ".join(PROBE_REFS)))
-
-
-def braced_block(source: str, marker: str) -> str:
-    """The braces-delimited body that starts at ``marker``."""
-    start = source.index(marker)
-    opening = source.index("{", start)
-    depth = 0
-    for index in range(opening, len(source)):
-        char = source[index]
-        if char == "{":
-            depth += 1
-        elif char == "}":
-            depth -= 1
-            if depth == 0:
-                return source[opening:index + 1]
-    raise AssertionError("unbalanced body for " + marker)
 
 
 def flat(text: str) -> str:
@@ -434,13 +420,7 @@ class EveryValueTheProbeCanEmitRenders(unittest.TestCase):
                     "the probe's integer percent and the panel's sentence "
                     "disagree at %d" % value)
 
-    def test_forty_two_renders_muted_volume_42(self):
-        self.assertEqual(self.by_case[("muted", "volume", 42)],
-                         (True, "Muted · Volume 42%"))
 
-    def test_an_unmuted_row_renders_sound_on_volume_42(self):
-        self.assertEqual(self.by_case[("unmuted", "volume", 42)],
-                         (True, "Sound on · Volume 42%"))
 
     def test_zero_is_a_volume_not_an_absence(self):
         gate, sentence = self.by_case[("muted", "volume", 0)]
@@ -449,9 +429,6 @@ class EveryValueTheProbeCanEmitRenders(unittest.TestCase):
                          "0 is a measured level; only null is a gap")
         self.assertNotEqual(sentence, "Muted")
 
-    def test_one_hundred_is_a_volume_and_never_clamped(self):
-        self.assertEqual(self.by_case[("unmuted", "volume", 100)],
-                         (True, "Sound on · Volume 100%"))
 
     def test_the_value_is_drawn_once_at_full_scale(self):
         for status in LABELS:
@@ -461,6 +438,21 @@ class EveryValueTheProbeCanEmitRenders(unittest.TestCase):
                 self.assertEqual(sentence.count("%"), 1)
                 self.assertNotIn("4200", sentence)
                 self.assertNotIn("0.42", sentence)
+    # One row per former sibling method; the label is that method's name.
+    CASE_ROWS = (
+        # label, the probe case, the gate and the sentence it must render
+        ('test_forty_two_renders_muted_volume_42', ("muted", "volume", 42),
+         (True, "Muted · Volume 42%")),
+        ('test_an_unmuted_row_renders_sound_on_volume_42', ("unmuted", "volume", 42),
+         (True, "Sound on · Volume 42%")),
+        ('test_one_hundred_is_a_volume_and_never_clamped', ("unmuted", "volume", 100),
+         (True, "Sound on · Volume 100%")),
+    )
+
+    def test_case_rows(self):
+        for label, case, expected in self.CASE_ROWS:
+            with self.subTest(label):
+                self.assertEqual(self.by_case[case], expected)
 
 
 class HostileValuesAreRefusedNotRendered(unittest.TestCase):

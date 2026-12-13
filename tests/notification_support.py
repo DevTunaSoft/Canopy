@@ -9,10 +9,37 @@ has to change how it reads the store.
 The richer, call-recording store used by ``test_c100_notification_panel_model``
 stays in that module: it injects failures per method, which is a different
 double, not a copy of this one.
+
+``ident`` and ``row`` build the rows the panel model consumes from a label.
+Four badge modules carried their own ``ident`` and three carried their own
+``row``; the three ``row`` copies were identical, including the ``UNSET``
+default that keeps an absent urgency out of the record rather than writing
+``None`` into it.  ``UNSET`` is exported with them so a caller can keep
+passing it explicitly, as ``test_c100_badge_tick`` does through ``one_row``.
+``test_c100_badge_document_writer`` keeps its own ``row``: that one always
+writes an urgency, so it is a different row, not a copy.
 """
 from __future__ import annotations
 
+import hashlib
+
 from canopy_features.notifications.panel_model import STATUS_OK
+
+# A default that no caller can pass by accident, so "urgency absent" and
+# "urgency is None" stay different rows.
+UNSET = object()
+
+
+def ident(label):
+    """A stable 64-hex identity, the shape the panel model emits."""
+    return hashlib.sha256(label.encode("utf-8")).hexdigest()
+
+
+def row(app, label, urgency=UNSET):
+    value = {"app_id": app, "identity": ident(label) if label else label}
+    if urgency is not UNSET:
+        value["urgency"] = urgency
+    return value
 
 
 class FakeStore:

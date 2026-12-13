@@ -11,6 +11,7 @@ Run: python -m unittest tests.test_worktree_reclaim -v
 
 from __future__ import annotations
 
+import atexit
 import contextlib
 import io
 import json
@@ -41,12 +42,63 @@ def path_key(path: str | Path) -> str:
     return os.path.normcase(os.path.abspath(str(path))).replace("\\", "/")
 
 
+_TEMPLATE: Path | None = None
+
+
+def _template() -> Path:
+    """Build the fixture repository once per process; every test copies it.
+
+    ``ApplyTest`` starts nine tests from the same pristine repository, and
+    building it is about sixty ``git`` invocations.  The built bytes are the
+    immutable fact those tests share; nothing that a test decides or mutates
+    is cached here, and each test still owns a private copy it may destroy.
+    """
+    global _TEMPLATE
+    if _TEMPLATE is None:
+        directory = Path(tempfile.mkdtemp(prefix="reclaim-template-"))
+        atexit.register(shutil.rmtree, directory, ignore_errors=True)
+        Fixture(directory)
+        _TEMPLATE = directory
+    return _TEMPLATE
+
+
+def _repoint(new_base: Path, old_base: Path) -> None:
+    """Rewrite the absolute worktree links a copy inherited from ``old_base``.
+
+    A worktree's location is recorded twice, in ``<tree>/.git`` and in
+    ``<repo>/.git/worktrees/<id>/gitdir``, both absolute.  Without this the
+    copy would still drive the template's worktrees: the first test that
+    removed one would break every test after it.
+    """
+    pairs = ((str(old_base), str(new_base)),
+             (old_base.as_posix(), new_base.as_posix()))
+    pointers = [path for path in new_base.rglob(".git") if path.is_file()]
+    pointers += sorted((new_base / "repo" / ".git" / "worktrees").glob("*/gitdir"))
+    for pointer in pointers:
+        text = pointer.read_text(encoding="utf-8")
+        rewritten = text
+        for old, new in pairs:
+            rewritten = rewritten.replace(old, new)
+        if rewritten != text:
+            # Rewrite in place: a fresh O_TRUNC open of a copied link file is
+            # refused on this host, while ``r+`` plus ``truncate`` is accepted
+            # on every platform and keeps the file's identity.
+            with pointer.open("r+", encoding="utf-8", newline="") as handle:
+                handle.seek(0)
+                handle.write(rewritten)
+                handle.truncate()
+
+
 class Fixture:
     """A repository with one of every worktree shape the tool must judge."""
 
-    def __init__(self, base: Path) -> None:
+    def __init__(self, base: Path, *, pristine: bool = False) -> None:
         self.base = base
         self.repo = base / "repo"
+        self._declare_paths()
+        if pristine:
+            self._materialise()
+            return
         self.repo.mkdir(parents=True)
         self.git("init", "-q", "-b", "main")
         self.git("config", "core.autocrlf", "false")
@@ -68,19 +120,6 @@ class Fixture:
         self.git("commit", "-q", "-m", "unmerged work")
         self.git("checkout", "-q", "main")
 
-        self.detached = base / "wt-detached"
-        self.branch = base / "wt-branch-merged"
-        self.unmerged = base / "wt-unmerged"
-        self.dirty = base / "wt-dirty"
-        self.untracked = base / "wt-untracked"
-        self.buildonly = base / "wt-buildonly"
-        self.busy = base / "wt-busy"
-        self.crlf = base / "wt-crlf"
-        self.missing = base / "wt-missing"
-        self.locked = base / "wt-locked"
-        self.outer = base / "wt-outer"
-        self.inner = base / "wt-outer" / "inner"
-
         self.add(self.detached, "integration", detach=True)
         self.add(self.branch, "integration", branch="merged-branch")
         self.add(self.unmerged, "feat-unmerged", branch="wip-branch")
@@ -101,6 +140,34 @@ class Fixture:
         self.add(self.outer, "integration", detach=True)
         self.add(self.inner, "integration", detach=True)
         self.write("src/inner.txt", "nested\n", root=self.inner)
+
+    def _declare_paths(self) -> None:
+        """Every path the fixture owns, in one place for build and copy."""
+        self.detached = self.base / "wt-detached"
+        self.branch = self.base / "wt-branch-merged"
+        self.unmerged = self.base / "wt-unmerged"
+        self.dirty = self.base / "wt-dirty"
+        self.untracked = self.base / "wt-untracked"
+        self.buildonly = self.base / "wt-buildonly"
+        self.busy = self.base / "wt-busy"
+        self.crlf = self.base / "wt-crlf"
+        self.missing = self.base / "wt-missing"
+        self.locked = self.base / "wt-locked"
+        self.outer = self.base / "wt-outer"
+        self.inner = self.base / "wt-outer" / "inner"
+
+    def _materialise(self) -> None:
+        """Copy the once-per-process template into ``self.base``, re-pointed.
+
+        ``git worktree add`` records a worktree's absolute location twice --
+        in ``<worktree>/.git`` and in ``<repo>/.git/worktrees/<id>/gitdir`` --
+        so a plain copy would keep operating on the template.  A test that
+        removes a worktree would then delete it out from under the next test,
+        which is why ``_repoint`` is not optional.
+        """
+        source = _template()
+        shutil.copytree(source, self.base, symlinks=True, dirs_exist_ok=True)
+        _repoint(self.base, source)
 
     # -- helpers ---------------------------------------------------------
     def git(self, *args: str, cwd: Path | None = None):
@@ -200,35 +267,36 @@ class PlanTest(unittest.TestCase):
     def tearDownClass(cls) -> None:
         shutil.rmtree(cls.tmp, ignore_errors=True)
 
-    def test_primary_worktree_is_never_touched(self) -> None:
-        d = self.decisions[path_key(self.fx.repo)]
-        self.assertEqual((d.action, d.rule), (wr.KEEP, "primary"))
+    KEEP_ROWS = (
+        ("test_primary_worktree_is_never_touched",
+         "repo", wr.KEEP, "primary"),
+        ("test_locked_is_kept_even_though_clean_and_merged",
+         "locked", wr.KEEP, "locked"),
+        ("test_local_branch_is_skipped_by_default",
+         "branch", wr.SKIP, "local-branch"),
+        ("test_unmerged_tip_is_kept",
+         "unmerged", wr.KEEP, "unmerged"),
+        ("test_tracked_edit_is_kept",
+         "dirty", wr.KEEP, "dirty-tracked"),
+        ("test_fresh_build_marker_is_kept",
+         "busy", wr.KEEP, "active-build"),
+    )
 
-    def test_locked_is_kept_even_though_clean_and_merged(self) -> None:
-        d = self.decisions[path_key(self.fx.locked)]
-        self.assertEqual((d.action, d.rule), (wr.KEEP, "locked"))
+    def test_keep_rows(self) -> None:
+        for label, attribute, action, rule in self.KEEP_ROWS:
+            with self.subTest(label):
+                d = self.decisions[path_key(getattr(self.fx, attribute))]
+                self.assertEqual((d.action, d.rule), (action, rule))
 
     def test_clean_merged_detached_is_removable(self) -> None:
         d = self.decisions[path_key(self.fx.detached)]
         self.assertEqual((d.action, d.rule), (wr.REMOVE, "clean-merged"))
         self.assertFalse(d.force)
 
-    def test_local_branch_is_skipped_by_default(self) -> None:
-        d = self.decisions[path_key(self.fx.branch)]
-        self.assertEqual((d.action, d.rule), (wr.SKIP, "local-branch"))
-
     def test_local_branch_is_removable_only_with_the_flag(self) -> None:
         allowed = self.fx.plan("--local-branches")
         d = allowed[path_key(self.fx.branch)]
         self.assertEqual((d.action, d.rule), (wr.REMOVE, "clean-merged"))
-
-    def test_unmerged_tip_is_kept(self) -> None:
-        d = self.decisions[path_key(self.fx.unmerged)]
-        self.assertEqual((d.action, d.rule), (wr.KEEP, "unmerged"))
-
-    def test_tracked_edit_is_kept(self) -> None:
-        d = self.decisions[path_key(self.fx.dirty)]
-        self.assertEqual((d.action, d.rule), (wr.KEEP, "dirty-tracked"))
 
     def test_untracked_source_is_kept(self) -> None:
         d = self.decisions[path_key(self.fx.untracked)]
@@ -240,10 +308,6 @@ class PlanTest(unittest.TestCase):
         self.assertEqual((d.action, d.rule), (wr.REMOVE, "clean-merged"))
         self.assertTrue(d.force)
         self.assertIn("build/", d.detail)
-
-    def test_fresh_build_marker_is_kept(self) -> None:
-        d = self.decisions[path_key(self.fx.busy)]
-        self.assertEqual((d.action, d.rule), (wr.KEEP, "active-build"))
 
     def test_crlf_only_difference_is_not_uncommitted_work(self) -> None:
         d = self.decisions[path_key(self.fx.crlf)]
@@ -306,7 +370,7 @@ class PlanTest(unittest.TestCase):
 class ApplyTest(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = tempfile.mkdtemp(prefix="reclaim-apply-")
-        self.fx = Fixture(Path(self.tmp))
+        self.fx = Fixture(Path(self.tmp), pristine=True)
 
     def tearDown(self) -> None:
         shutil.rmtree(self.tmp, ignore_errors=True)

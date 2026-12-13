@@ -10,6 +10,7 @@ import sys
 import unittest
 
 from canopy_features.quick_controls import rust_status_adapter as adapter
+from tests.subtest_tables_support import assert_rows
 
 
 def _document():
@@ -61,10 +62,12 @@ class ValidDocumentTests(unittest.TestCase):
         self.assertIsInstance(parsed, adapter.RustStatusDocument)
         self.assertEqual(parsed.schema, adapter.SCHEMA)
         self.assertTrue(parsed.available)
-        self.assertEqual(parsed.network.interface, "wlan0")
-        self.assertEqual(parsed.audio.card_name, "PCH")
-        self.assertEqual(parsed.power.percent, 87)
-        self.assertEqual(parsed.session.session_type, "x11")
+        assert_rows(self, (
+            ('parsed.network.interface', self.assertEqual, lambda: parsed.network.interface, lambda: 'wlan0'),
+            ('parsed.audio.card_name', self.assertEqual, lambda: parsed.audio.card_name, lambda: 'PCH'),
+            ('parsed.power.percent', self.assertEqual, lambda: parsed.power.percent, lambda: 87),
+            ('parsed.session.session_type', self.assertEqual, lambda: parsed.session.session_type, lambda: 'x11'),
+        ))
 
     def test_consumer_view_has_the_shell_keys_and_labels(self):
         mapping = _parse(_document()).as_consumer_mapping()
@@ -196,11 +199,13 @@ class TruncationTests(unittest.TestCase):
             "state": "absent", "reason": "no-battery"})
         first = _parse(truncated)
         second = _parse(absent)
-        self.assertEqual(first.power.state, adapter.TRUNCATED)
-        self.assertEqual(first.power.reason, "file-too-large")
-        self.assertEqual(second.power.state, adapter.ABSENT)
-        self.assertEqual(second.power.reason, "no-battery")
-        self.assertNotEqual(first.power.state, second.power.state)
+        assert_rows(self, (
+            ('first.power.state', self.assertEqual, lambda: first.power.state, lambda: adapter.TRUNCATED),
+            ('first.power.reason', self.assertEqual, lambda: first.power.reason, lambda: 'file-too-large'),
+            ('second.power.state', self.assertEqual, lambda: second.power.state, lambda: adapter.ABSENT),
+            ('second.power.reason', self.assertEqual, lambda: second.power.reason, lambda: 'no-battery'),
+            ('first.power.state', self.assertNotEqual, lambda: first.power.state, lambda: second.power.state),
+        ))
 
     def test_truncated_view_is_unobserved_but_named(self):
         document = _document()
@@ -209,10 +214,12 @@ class TruncationTests(unittest.TestCase):
             "connected": None, "interface": None, "signal": None})
         view = _parse(document).view("network")
         self.assertFalse(view["observed"])
-        self.assertEqual(view["state"], "truncated")
-        self.assertEqual(view["reason"], "file-too-large")
-        self.assertEqual(view["source"], "none")
-        self.assertEqual(view["status"], "unknown")
+        assert_rows(self, (
+            ("view['state']", self.assertEqual, lambda: view['state'], lambda: 'truncated'),
+            ("view['reason']", self.assertEqual, lambda: view['reason'], lambda: 'file-too-large'),
+            ("view['source']", self.assertEqual, lambda: view['source'], lambda: 'none'),
+            ("view['status']", self.assertEqual, lambda: view['status'], lambda: 'unknown'),
+        ))
 
 
 class PowerTests(unittest.TestCase):
@@ -244,11 +251,13 @@ class PowerTests(unittest.TestCase):
         self.assertEqual(parsed.power.status, "full")
         self.assertEqual(parsed.power.detail, "Full")
         view = parsed.view("power")
-        self.assertEqual(view["status"], "full")
-        self.assertEqual(view["status_label"], "Fully charged")
-        self.assertEqual(view["power_detail"], "Full")
-        self.assertEqual(view["detail_kind"], "battery")
-        self.assertEqual(view["detail_value"], 100)
+        assert_rows(self, (
+            ("view['status']", self.assertEqual, lambda: view['status'], lambda: 'full'),
+            ("view['status_label']", self.assertEqual, lambda: view['status_label'], lambda: 'Fully charged'),
+            ("view['power_detail']", self.assertEqual, lambda: view['power_detail'], lambda: 'Full'),
+            ("view['detail_kind']", self.assertEqual, lambda: view['detail_kind'], lambda: 'battery'),
+            ("view['detail_value']", self.assertEqual, lambda: view['detail_value'], lambda: 100),
+        ))
 
 
 class NullTests(unittest.TestCase):
@@ -282,11 +291,13 @@ class SessionTests(unittest.TestCase):
         self.assertEqual(parsed.session.seat, "seat0")
         self.assertIs(parsed.session.locked, True)
         view = parsed.view("session")
-        self.assertEqual(view["session_type"], "wayland")
-        self.assertEqual(view["seat"], "seat0")
-        self.assertIs(view["locked"], True)
-        self.assertEqual(view["status"], "locked")
-        self.assertEqual(view["status_label"], "Locked")
+        assert_rows(self, (
+            ("view['session_type']", self.assertEqual, lambda: view['session_type'], lambda: 'wayland'),
+            ("view['seat']", self.assertEqual, lambda: view['seat'], lambda: 'seat0'),
+            ("view['locked']", self.assertIs, lambda: view['locked'], lambda: True),
+            ("view['status']", self.assertEqual, lambda: view['status'], lambda: 'locked'),
+            ("view['status_label']", self.assertEqual, lambda: view['status_label'], lambda: 'Locked'),
+        ))
 
     def test_an_unset_type_never_becomes_tty(self):
         document = _document()

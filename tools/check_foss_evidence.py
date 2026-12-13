@@ -16,7 +16,9 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import re
 import sys
+from datetime import date
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -31,6 +33,8 @@ LICENSE_SHA256 = {
     "LICENSE.GPL-3.0": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986",
 }
 EXPECTED_BASE_COMMIT = "5ac9badf55a98b818077e09301b33097247a5e90"
+ACCEPTED_BASES_FILE = "SBOM.accepted-bases.json"
+SHA40 = re.compile(r"[0-9a-f]{40}\Z")
 EXPECTED_SBOM_SCHEMA = "canopy.foss-sbom/1"
 DECLARED_FIRST_PARTY = frozenset({
     "org.kde.plasma.canopyclassic",
@@ -39,8 +43,46 @@ DECLARED_FIRST_PARTY = frozenset({
 UNKNOWN_MARKER = "UNKNOWN"
 
 
-def validate(root: Path = ROOT) -> list[str]:
-    """Return fail-closed problems for *root*; an empty list means PASS."""
+def acceptance(root: Path, base, today: str | None = None) -> dict | None:
+    """The dated, reasoned acceptance that lets *base* stand for this tree.
+
+    A waiver is evidence, not a default: it must name who accepted it, why, and
+    when it lapses.  Without one, a stale ``base_commit`` is a failure that
+    names both commits.
+    """
+    if not isinstance(base, str) or not SHA40.fullmatch(base):
+        return None
+    path = Path(root) / ACCEPTED_BASES_FILE
+    if path.is_symlink() or not path.is_file():
+        return None
+    try:
+        record = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    entries = record.get("accepted_bases") if isinstance(record, dict) else None
+    for entry in entries if isinstance(entries, list) else ():
+        if not isinstance(entry, dict) or entry.get("base_commit") != base:
+            continue
+        if not all(isinstance(entry.get(key), str) and entry[key].strip()
+                   for key in ("accepted_by", "reason", "expires_on")):
+            continue
+        try:
+            if date.fromisoformat(entry["expires_on"]) >= date.fromisoformat(
+                    today or date.today().isoformat()):
+                return entry
+        except ValueError:
+            continue
+    return None
+
+
+def validate(root: Path = ROOT, head_commit: str | None = None,
+             today: str | None = None) -> list[str]:
+    """Return fail-closed problems for *root*; an empty list means PASS.
+
+    With *head_commit* the checker asks whether the SBOM describes the tree it
+    runs on; without it, only the reviewed base constant (legacy callers, and
+    the repository's own regression that no head is needed for the rest).
+    """
     root = Path(root)
     problems: list[str] = []
     contents: dict[str, str] = {}
@@ -101,8 +143,26 @@ def validate(root: Path = ROOT) -> list[str]:
         if sbom.get("status") != "DRAFT_EVIDENCE_NOT_RELEASE":
             problems.append("SBOM.json does not carry the draft/no-release status")
         generated = sbom.get("generated_for")
-        if not isinstance(generated, dict) or generated.get("base_commit") != EXPECTED_BASE_COMMIT:
-            problems.append("SBOM.json is not pinned to the reviewed base commit")
+        base = generated.get("base_commit") if isinstance(generated, dict) else None
+        if head_commit is None:
+            # Legacy call without a tree: the reviewed base constant is all the
+            # caller asked for.  The foundation step always supplies a head.
+            if base != EXPECTED_BASE_COMMIT:
+                problems.append("SBOM.json is not pinned to the reviewed base commit")
+        elif not (isinstance(head_commit, str) and SHA40.fullmatch(head_commit)):
+            problems.append(
+                "the foundation step could not supply this tree's commit "
+                "(`git rev-parse HEAD`); run this check in a full checkout")
+        elif base != head_commit:
+            if acceptance(root, base, today) is None:
+                problems.append(
+                    "SBOM describes %s but this tree is %s; regenerate SBOM.json "
+                    "(generated_for.base_commit and the components it inventories) "
+                    "for %s and re-run `python tools/check_foss_evidence.py --root . "
+                    "--head-commit %s`; or record an accepted base in %s with "
+                    "accepted_by, reason and expires_on"
+                    % (base, head_commit, head_commit, head_commit,
+                       ACCEPTED_BASES_FILE))
 
         texts = sbom.get("license_texts")
         if not isinstance(texts, list):
@@ -155,12 +215,27 @@ def validate(root: Path = ROOT) -> list[str]:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=ROOT)
+    parser.add_argument(
+        "--head-commit", default=None,
+        help="the commit this tree is (`git rev-parse HEAD`); the SBOM must "
+             "describe it, or an accepted base must be recorded for it")
     args = parser.parse_args(argv)
-    issues = validate(args.root)
+    issues = validate(args.root, head_commit=args.head_commit)
     for issue in issues:
         print("FAIL:", issue, file=sys.stderr)
     if issues:
         return 1
+    if args.head_commit:
+        try:
+            base = json.loads((args.root / "SBOM.json").read_text(
+                encoding="utf-8"))["generated_for"]["base_commit"]
+        except (OSError, ValueError, KeyError, TypeError):
+            base = None
+        waiver = acceptance(args.root, base)
+        if waiver is not None:
+            print("NOTE: SBOM base %s is an accepted base until %s (%s): %s"
+                  % (base, waiver["expires_on"], waiver["accepted_by"],
+                     waiver["reason"]))
     print("PASS: FOSS evidence files present, license texts verified, UNKNOWN preserved")
     return 0
 

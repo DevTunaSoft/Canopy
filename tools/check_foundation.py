@@ -7,7 +7,9 @@ job runs, and it prints ``PASS`` only when every step of that job passed:
 1. shape: the required documents exist, are non-empty, every local Markdown
    link resolves inside the repository, and the README keeps the tagline;
 2. FOSS evidence: ``tools/check_foss_evidence.py`` verifies LICENSE,
-   LICENSE.GPL-3.0, NOTICE and SBOM.json;
+   LICENSE.GPL-3.0, NOTICE and SBOM.json, and compares the SBOM's
+   ``generated_for.base_commit`` with this tree's ``git rev-parse HEAD`` (or
+   with a dated, recorded accepted base in ``SBOM.accepted-bases.json``);
 3. FOSS evidence tests: ``test_foss_evidence.py``;
 4. protected asset pins: ``tools/protected_asset_guard.py verify`` and
    ``selftest``;
@@ -17,7 +19,12 @@ job runs, and it prints ``PASS`` only when every step of that job passed:
    ``test_c100_volume_parity``) exercises a real binary.  Without this step
    those twenty tests reported ``OK (skipped=20)`` on a runner that can build
    the crate: the build has to happen where the contract is checked;
-7. the full suite, run through ``tools/run_tests.py``'s shards: the same
+7. the synthetic-contract gates in ``GATE_SCRIPTS``: atomic-update fixtures,
+   app isolation, backup/recovery, Software Center and the five LacOS P0
+   sources.  Each was
+   executed by nothing before this step existed -- a gate whose only reader is
+   its own README has no verdict;
+8. the full suite, run through ``tools/run_tests.py``'s shards: the same
    discovery, the same modules and the same test ids as
    ``python -m unittest discover -s tests -v``, in parallel, in a fifth of the
    wall clock.
@@ -29,14 +36,18 @@ relaxed.
 
 Before any step runs, the gate checks the pull request body itself with
 ``tools/qa/pr_claim_check.py``: a body that claims a commit other than the
-head, or a merge that has not happened, fails the gate.  The check is read-only
-and offline (the body comes from the ``pull_request`` event), and it prints one
+head, or a merge that has not happened, fails the gate.  The check reads the
+body from the ``pull_request`` event and, in CI, reads the head's check runs
+with the same read-only ``gh api`` calls the CLI makes; on a developer host it
+makes no network call at all.  It prints one
 of four lines: ``PASS: pr-claim-check``, ``UNVERIFIABLE: pr-claim-check``,
 ``SKIP: pr-claim-check`` or ``FAIL: pr-claim-check``.
 On a gate host (``GITHUB_ACTIONS`` on a ``pull_request`` event, or
 ``CANOPY_REQUIRE_PR_CLAIM=1``) a body it cannot read is a FAIL, not a SKIP: a
-checker that never saw its input has not checked anything.  A push build has no
-pull request, so there the SKIP is the honest answer.
+checker that never saw its input has not checked anything.  A body that names
+no claim at all is the same case: ``NO_CLAIMS`` fails on a gate host, because
+deleting every claim must not be cheaper than writing a false one.  A push
+build has no pull request, so there the SKIP is the honest answer.
 
 ``UNVERIFIABLE`` is the fourth case, and it used to be a SKIP: the body made
 claims, this job observes no check runs, ``checked=0``, and the required check
@@ -50,6 +61,28 @@ not a failure: ``GUEST_RUN`` is unverifiable by construction and a narrower
 local run is legitimate, so failing would make deleting a truthful claim the
 only way to get green.  A job that *can* observe check runs may demand it with
 ``CANOPY_PR_CLAIM_REQUIRE_OBSERVABLE=1``, which turns this outcome into a FAIL.
+
+The job also *looks*, when it is allowed to.  On ``GITHUB_ACTIONS`` the gate
+reads the head's check runs through the same ``gh api`` path the CLI uses --
+provided a token is in the step's environment (``GH_TOKEN`` or
+``GITHUB_TOKEN``; Actions does not export one to a step by default) and the
+workflow's ``permissions:`` block grants ``checks: read`` and ``actions:
+read``.  What that buys is bounded by construction, and the gate says which:
+
+* a **named** check's verdict is observable once that check has finished;
+* the sharded suite count (``N tests run``) is observable only from the log of
+  a job that has already finished, so a job that runs *after* the suite sees
+  it and the job that produces it never does;
+* the **aggregate** ``all checks pass`` is never observable from inside the run
+  that produces the checks: this gate's own check run is still in flight and
+  checks from other workflows have not started.  It is reported UNVERIFIABLE,
+  naming how many checks were unsettled, never contradicted.
+
+An observation taken that way is *provisional*: an unfinished check is not a
+failed check.  The CLI keeps the opposite reading -- at review time a pending
+check is a claim the body cannot support yet -- so the two paths share one
+observation builder and differ only in the reading of ``not finished yet``,
+which is the difference between reading a finished head and reading your own.
 
 What keeps the verdict honest (the property #1106 exists for):
 
@@ -94,6 +127,7 @@ import importlib.util
 import json
 import os
 import re
+import shutil
 import statistics
 import subprocess
 import sys
@@ -245,6 +279,9 @@ CLAIM_SKIP_FORMAT = "SKIP: pr-claim-check: reason=%s"
 CLAIM_FAIL_FORMAT = (
     "FAIL: pr-claim-check: claims=%d contradicted=%d; %s")
 CLAIM_INPUT_FAIL_FORMAT = "FAIL: pr-claim-check: the checker did not run: %s"
+CLAIM_NO_CLAIMS_FIX = (
+    "a gate run must name something it can check, so write the head commit "
+    "(\"Commit tested: <40-hex>\") or a check/test count in the body")
 
 # A claim this job cannot observe gets its own line and its own outcome.  It is
 # deliberately neither the PASS line (which implies something was checked) nor
@@ -258,11 +295,21 @@ CLAIM_UNVERIFIABLE_STRICT_FORMAT = (
     "FAIL: pr-claim-check: claims=%d checked=0 unverifiable=%d; no claim was "
     "observable in this job and CANOPY_PR_CLAIM_REQUIRE_OBSERVABLE=1; %s")
 CLAIM_UNVERIFIABLE_HINT = (
-    "UNVERIFIABLE: pr-claim-check: no claim was verified by this job; it "
-    "observes no check runs, so a check-green or test-count claim cannot be "
-    "confirmed or refuted here. fix=claim the head commit (Commit tested: "
-    "<40-hex>), which this job can see, or run tools/qa/pr_claim_check.py %d "
-    "where `gh` reads the head check runs")
+    "UNVERIFIABLE: pr-claim-check: no claim was verified by this job; %s. "
+    "fix=claim the head commit (Commit tested: <40-hex>), which this job can "
+    "see, or run tools/qa/pr_claim_check.py %d where `gh` reads the head "
+    "check runs")
+# The default reason: no attempt was made to read the head, so the hint must
+# not imply the head had no checks.  When the gate does attempt the read (CI),
+# the reason is the observation or the refusal, never this sentence.
+CLAIM_HINT_NO_OBSERVATIONS = (
+    "it observes no check runs, so a check-green or test-count claim cannot "
+    "be confirmed or refuted here")
+CLAIM_OBSERVE_ENV = "CANOPY_PR_CLAIM_OBSERVE"
+CLAIM_TOKEN_ENVS = ("GH_TOKEN", "GITHUB_TOKEN")
+CLAIM_TIMEOUT_ENV = "PR_CLAIM_CHECK_TIMEOUT"
+CLAIM_TIMEOUT_DEFAULT = 20.0
+CLAIM_TIMEOUT_MAX = 60.0
 CLAIM_UNVERIFIABLE_MAX_LISTED = 3
 CLAIM_EVIDENCE_CHARS = 120
 CLAIM_RECORD_ENV = "PR_CLAIM_CHECK_RECORD"
@@ -308,13 +355,20 @@ def _skip(reason):
             "report": None}
 
 
-def _pass(report):
+def _pass(report, note=None):
     counts = report["counts"]
-    return {
+    result = {
         "outcome": "PASS",
         "line": CLAIM_PASS_FORMAT % (counts["total"], counts["unverifiable"]),
         "report": report,
     }
+    if note:
+        # A PASS can still leave claims open (a narrower count, a guest run).
+        # When the job *tried* to observe and could not, the reason is printed
+        # beside the verdict: the count says five were unverified, and this says
+        # why, instead of leaving a reader to guess whether it was permitted.
+        result["note"] = _one_line(note)
+    return result
 
 
 def _fail(report):
@@ -331,10 +385,10 @@ def _fail(report):
     return {"outcome": "FAIL", "line": line, "report": report}
 
 
-def _input_fail(reason):
+def _input_fail(reason, fix=CLAIM_FIX):
     return {"outcome": "FAIL",
             "line": CLAIM_INPUT_FAIL_FORMAT
-            % (_one_line(reason) + "; " + CLAIM_FIX),
+            % (_one_line(reason) + "; " + fix),
             "report": None}
 
 
@@ -365,13 +419,18 @@ def _unverified_parts(report):
     return parts
 
 
-def _unverifiable(report, strict=False):
+def _unverifiable(report, strict=False, why=None):
     """The body makes real claims and this job could check none of them.
 
     This is the case the gate used to print as a SKIP: ``checked=0`` looked the
     same as "no claim was examined", and a required check that verifies nothing
     must not be mistaken for one that verified the body.  The line names the
     claims and the reason they are open; the hint names what would close them.
+
+    ``why`` is the observation the job actually took -- a refusal (no token,
+    no ``gh``, HTTP 403 on the check-runs request) or the provisional read --
+    so the hint never claims "it observes no check runs" when the truth is
+    "it was not allowed to look".
     """
     counts = report["counts"]
     template = (CLAIM_UNVERIFIABLE_STRICT_FORMAT if strict
@@ -379,10 +438,12 @@ def _unverifiable(report, strict=False):
     line = template % (counts["total"], counts["unverifiable"],
                        "; ".join(_unverified_parts(report))
                        or "no claim detail available")
+    reason = _one_line(why or CLAIM_HINT_NO_OBSERVATIONS).rstrip(".")
     return {
         "outcome": "FAIL" if strict else "UNVERIFIABLE",
         "line": line,
-        "hint": CLAIM_UNVERIFIABLE_HINT % report["pull_request"],
+        "hint": CLAIM_UNVERIFIABLE_HINT % (reason, report["pull_request"]),
+        "hint_reason": reason,
         "report": report,
     }
 
@@ -417,13 +478,13 @@ def _summary_section(claim):
     return (
         "\n### pr-claim-check: UNVERIFIABLE\n\n"
         "This job checked **none** of the %d claim(s) in the pull request body "
-        "(%d unverifiable). It observes no check runs, so a check-green or "
-        "test-count claim cannot be confirmed or refuted here.\n\n%s\n\n"
+        "(%d unverifiable). Why: %s.\n\n%s\n\n"
         "**Action:** run `python tools/qa/pr_claim_check.py %d` where `gh` can "
         "read the head check runs, or have the body claim the head commit "
         "(`Commit tested: <40-hex>`), which this job can see.\n"
-        % (counts["total"], counts["unverifiable"], "\n".join(rows),
-           report["pull_request"]))
+        % (counts["total"], counts["unverifiable"],
+           claim.get("hint_reason") or CLAIM_HINT_NO_OBSERVATIONS,
+           "\n".join(rows), report["pull_request"]))
 
 
 def claim_record_path(environ=None):
@@ -457,6 +518,7 @@ def write_claim_record(claim, environ=None):
         "tool": "pr-claim-check",
         "outcome": claim["outcome"],
         "line": claim["line"],
+        "note": claim.get("note") or "",
         "repository": report["repository"],
         "pull_request": report["pull_request"],
         "url": report.get("url"),
@@ -480,6 +542,10 @@ def write_claim_record(claim, environ=None):
             "checks_read": report["observable"]["checks_read"],
             "test_counts": report["observable"]["test_counts"],
             "test_count_note": report["observable"]["test_count_note"],
+            "suite_counts": list(report["observable"].get("suite_counts")
+                                 or []),
+            "provisional": bool(report["observable"].get("provisional")),
+            "checks_note": report["observable"].get("checks_note") or "",
         },
         "read_only": True,
     }
@@ -639,12 +705,114 @@ def _observations(pull, note):
     }
 
 
+def _claim_client(pcc, repo, timeout):
+    """The read-only client the CI path uses; the one seam tests replace.
+
+    ``tools.qa.pr_claim_check.GitHubClient`` shells out to ``gh api``, so the
+    gate needs ``gh`` on PATH and a token in the environment.  Absence is
+    reported, not raised past here: a job that cannot look must still say so in
+    its own line rather than crash or quietly claim the head had no checks.
+    """
+    if shutil.which("gh") is None:
+        raise pcc.ClaimCheckError("the `gh` CLI is not on PATH in this job")
+    return pcc.GitHubClient(repo, timeout)
+
+
+def _claims_observing(env):
+    """True when this job should try to read the head itself (CI, or opted in).
+
+    A developer host is offline by default: the claim check there reads the
+    body from the event and observes nothing, exactly as before.  CI is where
+    an observation exists to be taken.
+    """
+    on_actions = str(env.get(CLAIM_CI_ENV, "")).strip().lower() in ("true", "1")
+    opted_in = str(env.get(CLAIM_OBSERVE_ENV, "")).strip() == "1"
+    return on_actions or opted_in
+
+
+def _claim_timeout(env):
+    raw = str(env.get(CLAIM_TIMEOUT_ENV, "")).strip()
+    if not raw:
+        return CLAIM_TIMEOUT_DEFAULT
+    try:
+        value = float(raw)
+    except ValueError:
+        return CLAIM_TIMEOUT_DEFAULT
+    return value if 0 < value <= CLAIM_TIMEOUT_MAX else CLAIM_TIMEOUT_DEFAULT
+
+
+def _which_token(env):
+    """Name (not value) of the token variable this job has, or ``None``."""
+    for name in CLAIM_TOKEN_ENVS:
+        if str(env.get(name) or "").strip():
+            return name
+    return None
+
+
+def _ci_observations(pull, env, pcc):
+    """Read the head's check runs for this pull request; say why if not.
+
+    Returns ``(observations, why)``.  ``observations`` is ``None`` when the
+    read was refused, and ``why`` is then the refusal in one bounded clause.
+    When the read succeeds ``why`` describes what it saw, which is what the
+    UNVERIFIABLE hint prints: "read 3 check runs, 2 had not finished" is a
+    different fact from "was not allowed to look", and the gate must not print
+    the second when it means the first.
+
+    The read is provisional by construction -- it is taken from inside the run
+    that produces the head's checks -- and it carries the body, head and
+    metadata the event supplied, so both paths compare a body against the same
+    kind of observation, built by the same function.
+    """
+    token_name = _which_token(env)
+    if token_name is None:
+        return None, ("no API token is in this job (%s are unset), so the "
+                      "head's check runs cannot be read"
+                      % " and ".join(CLAIM_TOKEN_ENVS))
+    timeout = _claim_timeout(env)
+    try:
+        client = _claim_client(pcc, pull["repo"], timeout)
+        observations = pcc.observations_for_pull(
+            client,
+            {
+                "headSha": pull["head_sha"],
+                "state": pull["state"],
+                "mergedAt": pull["merged_at"],
+                "draft": pull["draft"],
+                "body": pull["body"],
+                "url": pull["url"],
+            },
+            pull["number"], pull["repo"], timeout, provisional=True)
+    except pcc.ClaimCheckError as exc:
+        return None, ("the head's check runs could not be read (%s)"
+                      % _one_line(str(exc))[:CLAIM_EVIDENCE_CHARS])
+    except Exception as exc:  # noqa: BLE001 - a refusal must not crash the gate
+        return None, ("the head's check runs could not be read (%s)"
+                      % exc.__class__.__name__)
+    checks = observations["checks"]
+    unsettled = sum(1 for check in checks if check["status"] != "completed")
+    if not checks:
+        why = ("%s read the head and found no check run recorded there yet, "
+               "so a check-green claim cannot be settled before the checks "
+               "exist" % token_name)
+    elif unsettled:
+        why = ("%s read %d check run(s) at the head and %d had not finished "
+               "(this run is one of them); an unfinished check is not a "
+               "failed one, and a run cannot observe its own conclusion"
+               % (token_name, len(checks), unsettled))
+    else:
+        why = ("%s read %d check run(s) at the head, all finished"
+               % (token_name, len(checks)))
+    return observations, why
+
+
 def check_pr_claims(environ=None):
     """Run the read-only claim checker when a PR body is available.
 
-    Returns a dict with ``outcome`` in PASS/SKIP/FAIL and the exact ``line``
-    to print.  No PR body is not a pass: it is SKIP on a developer host and
-    FAIL on a gate host, and the reason names what is missing.
+    Returns a dict with ``outcome`` in PASS/SKIP/UNVERIFIABLE/FAIL and the
+    exact ``line`` to print.  No PR body is not a pass: it is SKIP on a
+    developer host and FAIL on a gate host, and the reason names what is
+    missing.
     """
     env = os.environ if environ is None else environ
     required = claim_required(env)
@@ -670,16 +838,33 @@ def check_pr_claims(environ=None):
     else:
         note = ("no check runs were supplied to the foundation check; "
                 "check-green and test-count claims are unverifiable here")
+    observations = None
+    why = None
+    attempted = _claims_observing(env)
+    if attempted:
+        observations, why = _ci_observations(pull, env, pcc)
+    if observations is None:
+        if attempted and why:
+            note = why + "; check-green and test-count claims are unverifiable here"
+        observations = _observations(pull, note)
+        if attempted and why:
+            # Only an attempted read explains an empty result: the no-attempt
+            # path keeps its fixed "no checks recorded at the head commit"
+            # evidence and its fixed hint, which say what they always did.
+            observations["checks_note"] = why
     try:
-        report = pcc.evaluate(pull["body"], _observations(pull, note),
-                              pull["number"])
+        report = pcc.evaluate(pull["body"], observations, pull["number"])
     except pcc.ClaimCheckError as exc:
         reason = "the claim checker refused the input: %s" % exc
         return _input_fail(reason) if required else _skip(reason)
 
     if report["status"] == pcc.STATUS_NO_CLAIMS:
-        return _skip("NO_CLAIMS: the body makes no claim the checker "
-                     "recognises")
+        # A body that names nothing must not be cheaper than one that names
+        # something false: on a gate host "nothing to check" is not a pass.
+        # The interactive CLI still reports NO_CLAIMS; only this path fails.
+        reason = "NO_CLAIMS: the body makes no claim the checker recognises"
+        return (_input_fail(reason, fix=CLAIM_NO_CLAIMS_FIX) if required
+                else _skip(reason))
     if report["contradicted_ids"]:
         return _fail(report)
     if report["counts"]["match"] == 0:
@@ -688,8 +873,9 @@ def check_pr_claims(environ=None):
         # something to check), and not a FAIL (a truthful guest run or a
         # narrower local run would be failed for being unobservable).
         return _unverifiable(report,
-                             strict=claim_observable_required(env))
-    return _pass(report)
+                             strict=claim_observable_required(env),
+                             why=why)
+    return _pass(report, note=why if attempted and why else None)
 
 
 # --------------------------------------------------------------------------
@@ -721,12 +907,55 @@ class StepResult:
     log_path: Path | None = None
 
 
+# The synthetic-contract gates: (step name, script path, argv tail).  Every one
+# of these was executed by nothing before this table existed -- no workflow, no
+# other tool, no test that runs the file -- so each kept its assertions and lost
+# its verdict.  Two details are load-bearing:
+#
+# * the script path is a literal string.  ``tools/doctor.py`` builds its caller
+#   map from string constants that look like paths, so ``str(tools / x / y.py)``
+#   is invisible to it and the gate would stay an orphan;
+# * ``cwd`` is the repository root (``run_step``), so the relative path resolves
+#   on Windows and on the Ubuntu job without a per-platform join.
+GATE_SCRIPTS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
+    ("gate-atomic-updates", "tools/lacos_atomic_updates/fixture_gate.py", ()),
+    ("gate-app-isolation", "tools/lacos_app_isolation/run_contract_checks.py", ()),
+    ("gate-backup-recovery", "tools/lacos_backup_recovery/run_contract_checks.py", ()),
+    ("gate-software-center", "tools/lacos_software_center/check_center.py", ("verify",)),
+    ("gate-software-sources", "tools/lacos_sources/check_sources.py", ("verify",)),
+)
+
+
+def git_head(root: Path) -> str:
+    """The commit this tree is, or ``unavailable`` (the step then fails closed).
+
+    ``tools/check_foss_evidence.py`` is dependency-free and may not shell out
+    (its test forbids ``subprocess``), so the foundation step resolves HEAD
+    here and hands it to the checker.  A tree without a usable history cannot
+    prove what its SBOM describes, and says so instead of passing.
+    """
+    try:
+        completed = subprocess.run(
+            ["git", "-C", str(root), "rev-parse", "HEAD"],
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=60,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return "unavailable"
+    text = completed.stdout.decode("ascii", "replace").strip()
+    return text if completed.returncode == 0 and SHA40.match(text) else "unavailable"
+
+
 def foundation_steps(root: Path, python: str | None = None, timings: Path | None = None) -> tuple[Step, ...]:
     """The foundation job after the shape step, in the order the workflow runs them."""
     py = python or sys.executable
     tools = root / "tools"
     return (
-        Step("foss-evidence", (py, str(tools / "check_foss_evidence.py"), "--root", ".")),
+        # The SBOM must describe *this* tree, not a constant in another file:
+        # the checker compares generated_for.base_commit with the commit the
+        # step is running on (or with a dated, reasoned accepted base).
+        Step("foss-evidence", (py, str(tools / "check_foss_evidence.py"), "--root", ".",
+                                "--head-commit", git_head(root))),
         Step(
             "foss-evidence-tests",
             (py, "-m", "unittest", "discover", "-s", SUITE_DIR, "-p", "test_foss_evidence.py", "-v"),
@@ -758,6 +987,11 @@ def foundation_steps(root: Path, python: str | None = None, timings: Path | None
         Step(
             "status-probe-build",
             (py, str(tools / "ci" / "build_status_probe.py"), "--root", "."),
+        ),
+        # The synthetic-contract gates, run as scripts from the repo root.
+        *(
+            Step(name, (py, script, *tail))
+            for name, script, tail in GATE_SCRIPTS
         ),
         # The suite, sharded: same discovery, same loader, same ids, one
         # verdict. ``--json`` is appended by run_step so the report lands
@@ -1404,10 +1638,40 @@ def _describe(report: SuiteReport) -> str:
     return " — ".join(parts)
 
 
+def _emit_claim(claim, env, say) -> bool:
+    """Print the claim verdict, its record and its annotations; True on FAIL.
+
+    The full gate and ``--claims-only`` share this so a body is reported the
+    same way in the job that runs the suite and in the job that only reads the
+    body: one line, one hint, one record, one annotation.
+    """
+    say(claim["line"])
+    if claim.get("note"):
+        say(f"NOTE: pr-claim-check: {claim['note']}")
+    if claim.get("hint"):
+        say(claim["hint"])
+    record, record_problem = write_claim_record(claim, env)
+    if record is not None:
+        say(f"NOTE: pr-claim-check: report recorded at {record}")
+    elif record_problem:
+        say(f"NOTE: pr-claim-check: {record_problem}")
+    if claim["outcome"] == "UNVERIFIABLE":
+        # The line above is only visible to someone who opens the log; the
+        # annotation lands on the run page and the summary on the job page,
+        # so "checked=0" survives the glance at a green check.
+        if str(env.get(CLAIM_CI_ENV, "")).strip().lower() in ("true", "1"):
+            say(_annotation(claim))
+        summary_problem = _append_step_summary(env, _summary_section(claim))
+        if summary_problem:
+            say(f"NOTE: pr-claim-check: {summary_problem}")
+    return claim["outcome"] == "FAIL"
+
+
 def run_gate(
     root=ROOT,
     *,
     shape_only: bool = False,
+    claims_only: bool = False,
     steps: tuple[Step, ...] | None = None,
     runner=run_step,
     log_dir: Path | None = None,
@@ -1427,6 +1691,15 @@ def run_gate(
         print(message, file=stream, flush=True)
 
     say(f"foundation: shape checks and the foundation job steps under {root}")
+    if claims_only:
+        # A job that only reads the body: no shape run, no suite, no gate lock,
+        # and no PASS line -- the suite verdict belongs to the job that runs it.
+        claim = check_pr_claims(environ=env)
+        if _emit_claim(claim, env, say):
+            say("FAIL: foundation gate is RED (claim check only)")
+            return 1
+        say("CLAIMS-ONLY: no step was run; this is not the foundation verdict")
+        return 0
     shape_errors = validate(root)
     state_errors, state_summary = validate_state_matrix(root)
     for issue in shape_errors + state_errors:
@@ -1454,25 +1727,7 @@ def run_gate(
     claim = None
     if run_claims:
         claim = check_pr_claims(environ=env)
-        say(claim["line"])
-        if claim.get("hint"):
-            say(claim["hint"])
-        record, record_problem = write_claim_record(claim, env)
-        if record is not None:
-            say(f"NOTE: pr-claim-check: report recorded at {record}")
-        elif record_problem:
-            say(f"NOTE: pr-claim-check: {record_problem}")
-        if claim["outcome"] == "UNVERIFIABLE":
-            # The line above is only visible to someone who opens the log; the
-            # annotation lands on the run page and the summary on the job page,
-            # so "checked=0" survives the glance at a green check.
-            if str(env.get(CLAIM_CI_ENV, "")).strip().lower() in ("true", "1"):
-                say(_annotation(claim))
-            summary_problem = _append_step_summary(env,
-                                                   _summary_section(claim))
-            if summary_problem:
-                say(f"NOTE: pr-claim-check: {summary_problem}")
-        if claim["outcome"] == "FAIL":
+        if _emit_claim(claim, env, say):
             say("FAIL: the pull request claim check did not pass, so no step was run")
             say("FAIL: foundation gate is RED")
             return 1
@@ -1688,6 +1943,12 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help=f"shape checks only; prints '{SHAPE_PASS_ONLY}' and never a PASS",
     )
+    parser.add_argument(
+        "--claims-only",
+        action="store_true",
+        help="the pull request claim check only; prints 'CLAIMS-ONLY' and "
+             "never a PASS (for a job that runs after the suite)",
+    )
     parser.add_argument("--root", type=Path, default=ROOT, help="repository root to verify")
     parser.add_argument("--verbose", action="store_true", help="echo each step's output as it runs")
     parser.add_argument(
@@ -1712,6 +1973,7 @@ def main(argv: list[str] | None = None) -> int:
     return run_gate(
         root,
         shape_only=args.shape_only,
+        claims_only=args.claims_only,
         echo=echo,
         lock_path=_env_lock_path(args.lock_path),
         lock_wait=args.lock_wait,

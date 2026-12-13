@@ -740,15 +740,37 @@ def _first_existing(candidates) -> Optional[str]:
     return None
 
 
+def _driver_beside(qmake: str) -> Optional[str]:
+    """The ``g++`` installed beside the ``qmake`` that answered, if any.
+
+    The compiler and the Qt install have to come from one prefix: a MinGW
+    ``g++`` from another install links its own ``crt2.o`` against this Qt's
+    ``libmingw32.a`` and ``ld`` reports every CRT support symbol as undefined
+    (``_gnu_exception_handler`` and friends) -- a PATH symptom that looks like a
+    broken compiler.  ``tests/qt_toolchain_support.py`` applies the same rule on
+    the test side.
+    """
+    prefix = Path(qmake).resolve().parent
+    for name in ("g++.exe", "g++"):
+        candidate = prefix / name
+        if candidate.is_file():
+            return str(candidate)
+    return None
+
+
 def toolchain() -> Optional[Toolchain]:
     """Return the Qt 6 C++ toolchain, or None when it is genuinely absent."""
-    gpp = os.environ.get("CANOPY_QT_GPP") or _first_existing((
-        shutil.which("g++"), "C:/msys64/ucrt64/bin/g++.exe", "/usr/bin/g++"))
-    if not gpp:
-        return None
     qmake = os.environ.get("CANOPY_QT_QMAKE") or _first_existing((
         shutil.which("qmake6"), "C:/msys64/ucrt64/bin/qmake6.exe",
         "/usr/bin/qmake6"))
+    # The driver beside qmake wins over an unrelated g++ earlier on PATH: the
+    # two are linked together, so they have to come from one prefix.
+    gpp = os.environ.get("CANOPY_QT_GPP") or (
+        (_driver_beside(qmake) if qmake else None)
+        or _first_existing((shutil.which("g++"),
+                            "C:/msys64/ucrt64/bin/g++.exe", "/usr/bin/g++")))
+    if not gpp:
+        return None
     if qmake:
         def query(flag: str) -> str:
             result = subprocess.run([qmake, "-query", flag],

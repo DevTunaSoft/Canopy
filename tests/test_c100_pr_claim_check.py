@@ -9,6 +9,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from unittest import mock
 
 from tools.qa import pr_claim_check as pcc
+from tests.subtest_tables_support import assert_rows, require_values
 
 HEAD = "a" * 40
 OTHER = "b" * 40
@@ -45,9 +46,11 @@ class FakeClient:
 
 
 def run(name="foundation", status="completed", conclusion="success",
-        sha=HEAD, job=None, summary="", text=""):
+        sha=HEAD, job=None, summary="", text="", started_at=None,
+        completed_at=None):
     return {"name": name, "status": status, "conclusion": conclusion,
-            "head_sha": sha, "job_id": job, "summary": summary, "text": text}
+            "head_sha": sha, "job_id": job, "summary": summary, "text": text,
+            "started_at": started_at, "completed_at": completed_at}
 
 
 def good_checks():
@@ -68,10 +71,12 @@ def claims_of(report_dict, kind=None):
 class NoClaimsTests(unittest.TestCase):
     def test_body_without_claims_reports_no_claims(self):
         out, _ = report("## Scope\n\nRenames a constant. No behaviour change.")
-        self.assertEqual(out["status"], pcc.STATUS_NO_CLAIMS)
-        self.assertEqual(out["claims"], [])
-        self.assertEqual(out["counts"]["total"], 0)
-        self.assertEqual(out["contradicted_ids"], [])
+        assert_rows(self, (
+            ("status", self.assertEqual, lambda: out["status"], lambda: pcc.STATUS_NO_CLAIMS),
+            ("claims", self.assertEqual, lambda: out["claims"], lambda: []),
+            ("total", self.assertEqual, lambda: out["counts"]["total"], lambda: 0),
+            ("contradicted_ids", self.assertEqual, lambda: out["contradicted_ids"], lambda: []),
+        ))
 
     def test_no_claims_is_not_reported_as_a_pass(self):
         out, _ = report("Nothing measurable here.")
@@ -88,9 +93,11 @@ class GreenAggregateTests(unittest.TestCase):
         checks = [run("foundation"), run("qt-evidence", conclusion="failure")]
         out, _ = report("All checks pass.", checks)
         claim = claims_of(out, pcc.KIND_CHECK_GREEN)[0]
-        self.assertEqual(claim["verdict"], pcc.CONTRADICTED)
-        self.assertIn("qt-evidence", claim["evidence"])
-        self.assertIn("conclusion=failure", claim["evidence"])
+        assert_rows(self, (
+            ("verdict", self.assertEqual, lambda: claim["verdict"], lambda: pcc.CONTRADICTED),
+            ("qt-evidence", self.assertIn, lambda: "qt-evidence", lambda: claim["evidence"]),
+            ("conclusion=failure", self.assertIn, lambda: "conclusion=failure", lambda: claim["evidence"]),
+        ))
 
     def test_ci_green_while_a_check_is_pending(self):
         checks = [run("foundation"),
@@ -105,6 +112,64 @@ class GreenAggregateTests(unittest.TestCase):
         claim = claims_of(out, pcc.KIND_CHECK_GREEN)[0]
         self.assertEqual(claim["verdict"], pcc.MATCH)
         self.assertEqual(claim["observed"], "2/2 green")
+
+    def test_older_failed_run_of_a_check_does_not_contradict_its_newer_success(
+            self):
+        checks = [
+            run("foundation", conclusion="success",
+                started_at="2026-12-08T02:24:38Z",
+                completed_at="2026-12-08T02:27:00Z"),
+            run("foundation", conclusion="failure",
+                started_at="2026-12-08T02:20:00Z",
+                completed_at="2026-12-08T02:24:24Z"),
+            run("qt-evidence", started_at="2026-12-08T02:30:00Z",
+                completed_at="2026-12-08T02:38:00Z"),
+        ]
+        out, _ = report("All checks are green.", checks)
+        claim = claims_of(out, pcc.KIND_CHECK_GREEN)[0]
+        self.assertEqual(claim["verdict"], pcc.MATCH)
+        self.assertEqual(claim["observed"], "2/2 green")
+
+    def test_newer_failed_run_of_a_check_still_contradicts(self):
+        checks = [
+            run("foundation", conclusion="failure",
+                started_at="2026-12-08T02:24:38Z",
+                completed_at="2026-12-08T02:27:00Z"),
+            run("foundation", conclusion="success",
+                started_at="2026-12-08T02:20:00Z",
+                completed_at="2026-12-08T02:24:24Z"),
+        ]
+        out, _ = report("All checks are green.", checks)
+        claim = claims_of(out, pcc.KIND_CHECK_GREEN)[0]
+        self.assertEqual(claim["verdict"], pcc.CONTRADICTED)
+        self.assertEqual(claim["observed"], "0/1 green")
+
+    def test_duplicate_check_without_timestamps_keeps_the_first_entry(self):
+        checks = [run("foundation", conclusion="success"),
+                  run("foundation", conclusion="cancelled")]
+        out, _ = report("All checks are green.", checks)
+        claim = claims_of(out, pcc.KIND_CHECK_GREEN)[0]
+        self.assertEqual(claim["verdict"], pcc.MATCH)
+        self.assertEqual(claim["observed"], "1/1 green")
+
+    def test_newest_run_without_a_stamp_keeps_its_place(self):
+        # A run that has not finished carries no completed_at (and a queued
+        # one no started_at), so list order -- newest first -- is its only
+        # signal; an older attempt's stamp must not displace it, or a
+        # failing or queued newest run is read as green from the run before
+        # it.
+        checks = [run("foundation", conclusion="failure"),
+                  run("foundation", conclusion="success",
+                      completed_at="2026-12-08T02:27:00Z")]
+        self.assertEqual(
+            [c["conclusion"] for c in pcc._collapse_latest(checks)],
+            ["failure"])
+        queued = [run("foundation", status="queued", conclusion=None),
+                  run("foundation", conclusion="success",
+                      completed_at="2026-12-08T02:27:00Z")]
+        self.assertEqual(
+            [c["status"] for c in pcc._collapse_latest(queued)],
+            ["queued"])
 
     def test_green_claim_without_any_check_is_unverifiable(self):
         out, _ = report("Every check passed.", [])
@@ -125,9 +190,11 @@ class NamedCheckTests(unittest.TestCase):
         checks = [run("foundation"), run("qt-evidence", conclusion="failure")]
         out, _ = report("qt-evidence PASS", checks)
         claim = claims_of(out, pcc.KIND_CHECK_GREEN)[0]
-        self.assertEqual(claim["claimed"], "qt-evidence green")
-        self.assertEqual(claim["verdict"], pcc.CONTRADICTED)
-        self.assertIn("conclusion=failure", claim["evidence"])
+        assert_rows(self, (
+            ("claimed", self.assertEqual, lambda: claim["claimed"], lambda: "qt-evidence green"),
+            ("verdict", self.assertEqual, lambda: claim["verdict"], lambda: pcc.CONTRADICTED),
+            ("conclusion=failure", self.assertIn, lambda: "conclusion=failure", lambda: claim["evidence"]),
+        ))
 
     def test_named_check_claimed_green_and_succeeded(self):
         out, _ = report("`foundation` -> PASS", good_checks())
@@ -176,12 +243,14 @@ class TestCountTests(unittest.TestCase):
         out, _ = report("The full suite: 42 tests, all green.",
                         good_checks(), logs={11: "Ran 6099 tests"})
         claim = claims_of(out, pcc.KIND_TEST_COUNT)[0]
-        self.assertEqual(claim["verdict"], pcc.UNVERIFIABLE)
-        self.assertEqual(claim["claimed"], 42)
-        self.assertEqual(claim["observed"], [6099])
-        self.assertIn("42", claim["evidence"])
-        self.assertIn("6099", claim["evidence"])
-        self.assertIn("no full-suite total", claim["evidence"])
+        assert_rows(self, (
+            ("verdict", self.assertEqual, lambda: claim["verdict"], lambda: pcc.UNVERIFIABLE),
+            ("claimed", self.assertEqual, lambda: claim["claimed"], lambda: 42),
+            ("observed", self.assertEqual, lambda: claim["observed"], lambda: [6099]),
+            ("42", self.assertIn, lambda: "42", lambda: claim["evidence"]),
+            ("6099", self.assertIn, lambda: "6099", lambda: claim["evidence"]),
+            ("no full-suite total", self.assertIn, lambda: "no full-suite total", lambda: claim["evidence"]),
+        ))
 
     def test_count_larger_than_anything_the_head_printed_is_not_refuted(self):
         # The suite runs sharded through run_tests.py --json, so CI prints the
@@ -190,17 +259,21 @@ class TestCountTests(unittest.TestCase):
         out, _ = report("6099 tests pass.", good_checks(),
                         logs={11: "Ran 46 tests"})
         claim = claims_of(out, pcc.KIND_TEST_COUNT)[0]
-        self.assertEqual(claim["verdict"], pcc.UNVERIFIABLE)
-        self.assertEqual(claim["observed"], [46])
-        self.assertEqual(out["contradicted_ids"], [])
+        assert_rows(self, (
+            ("verdict", self.assertEqual, lambda: claim["verdict"], lambda: pcc.UNVERIFIABLE),
+            ("observed", self.assertEqual, lambda: claim["observed"], lambda: [46]),
+            ("contradicted_ids", self.assertEqual, lambda: out["contradicted_ids"], lambda: []),
+        ))
 
     def test_narrower_count_the_head_never_printed_is_unverifiable(self):
         out, _ = report("42 tests, one new: a merge visible after three reads.",
                         good_checks(), logs={11: "Ran 6099 tests"})
         claim = claims_of(out, pcc.KIND_TEST_COUNT)[0]
-        self.assertEqual(claim["verdict"], pcc.UNVERIFIABLE)
-        self.assertEqual(claim["observed"], [6099])
-        self.assertIn("cannot see", claim["evidence"])
+        assert_rows(self, (
+            ("verdict", self.assertEqual, lambda: claim["verdict"], lambda: pcc.UNVERIFIABLE),
+            ("observed", self.assertEqual, lambda: claim["observed"], lambda: [6099]),
+            ("cannot see", self.assertIn, lambda: "cannot see", lambda: claim["evidence"]),
+        ))
 
     def test_full_suite_count_equal_to_the_largest_printed_line(self):
         out, _ = report("Full suite: 6099 tests, OK.", good_checks(),
@@ -334,9 +407,11 @@ class RefutationRuleTests(unittest.TestCase):
     def test_1181_single_module_total_is_not_contradicted(self):
         out, _ = report(self.PR_1181_LINE, good_checks(), logs=self.CI_SET)
         claim = claims_of(out, pcc.KIND_TEST_COUNT)[0]
-        self.assertEqual(claim["claimed"], 51)
-        self.assertEqual(claim["verdict"], pcc.UNVERIFIABLE)
-        self.assertEqual(out["contradicted_ids"], [])
+        assert_rows(self, (
+            ("claimed", self.assertEqual, lambda: claim["claimed"], lambda: 51),
+            ("verdict", self.assertEqual, lambda: claim["verdict"], lambda: pcc.UNVERIFIABLE),
+            ("contradicted_ids", self.assertEqual, lambda: out["contradicted_ids"], lambda: []),
+        ))
 
     def test_a_count_no_printed_line_reaches_is_unverifiable_not_refuted(self):
         # 6099 is the sharded total: no line at any commit carries it, because
@@ -418,9 +493,11 @@ class CommitShaTests(unittest.TestCase):
     def test_full_sha_that_differs_from_the_head(self):
         out, _ = report("Commit tested: `%s`" % OTHER, good_checks())
         claim = claims_of(out, pcc.KIND_COMMIT_SHA)[0]
-        self.assertEqual(claim["verdict"], pcc.CONTRADICTED)
-        self.assertEqual(claim["claimed"], OTHER)
-        self.assertEqual(claim["observed"], HEAD)
+        require_values(self, claim, (
+            ('verdict', pcc.CONTRADICTED),
+            ('claimed', OTHER),
+            ('observed', HEAD),
+        ))
 
     def test_short_sha_prefix_that_matches_the_head(self):
         out, _ = report("Run at commit `%s`" % HEAD[:8], good_checks())
@@ -441,10 +518,12 @@ class CommitShaTests(unittest.TestCase):
                 "Final head: `%s`\n\nNo VM run.\n" % OTHER)
         out, _ = report(body, good_checks())
         claim = claims_of(out, pcc.KIND_COMMIT_SHA)[0]
-        self.assertEqual(claim["claimed"], OTHER)
-        self.assertEqual(claim["observed"], HEAD)
-        self.assertEqual(claim["verdict"], pcc.CONTRADICTED)
-        self.assertEqual(out["contradicted_ids"], [claim["id"]])
+        assert_rows(self, (
+            ("claimed", self.assertEqual, lambda: claim["claimed"], lambda: OTHER),
+            ("observed", self.assertEqual, lambda: claim["observed"], lambda: HEAD),
+            ("verdict", self.assertEqual, lambda: claim["verdict"], lambda: pcc.CONTRADICTED),
+            ("contradicted_ids", self.assertEqual, lambda: out["contradicted_ids"], lambda: [claim["id"]]),
+        ))
 
     def test_every_head_cue_form_is_read(self):
         for cue in ("Final head:", "Current head:", "Full head:", "Head:",
@@ -530,6 +609,54 @@ class MergeClaimTests(unittest.TestCase):
         claim = claims_of(out, pcc.KIND_MERGE)[0]
         self.assertEqual(claim["verdict"], pcc.UNVERIFIABLE)
 
+    # #1205: "merged" is a claim only when the PR is the subject of the merge.
+    # The heading below is accurate prose -- there ``merged`` modifies
+    # "vocabulary", so there is no predicate -- and it failed foundation twice,
+    # two ~8 minute runs, before the grammar required a subject.  Both
+    # directions in one table, each row a (text, [(claim text, verdict)]):
+    # no claim for the adjective or for another verb's object, and a
+    # contradiction on an open PR for every copula or merge verb these bodies
+    # use.  The text is pinned so the claim keeps its predicate, not the
+    # neighbourhood the words happen to share.
+    def test_merge_claim_needs_the_pr_as_the_subject_of_the_merge(self):
+        for body, expected in (
+                ("## Every sentence this PR introduces, re-derived against "
+                 "the merged vocabulary", []),
+                ("This PR adds a check for merged symbols in the table.", []),
+                ("This PR's merged vocabulary is re-derived at the head.", []),
+                ("This PR describes the merged-at column.", []),
+                ("This PR merges the two tables into one file.", []),
+                ("This PR merged the two tables into one file.", []),
+                ("The merged vocabulary this PR introduces is derived again.",
+                 []),
+                ("This PR is merged.",
+                 [("This PR is merged", pcc.CONTRADICTED)]),
+                ("This PR has been merged.",
+                 [("This PR has been merged", pcc.CONTRADICTED)]),
+                ("This PR was merged into "
+                 "`integration/canopy-plasma6-20261127`.",
+                 [("This PR was merged", pcc.CONTRADICTED)]),
+                ("This PR has now been merged.",
+                 [("This PR has now been merged", pcc.CONTRADICTED)]),
+                ("This PR had been merged before the cut.",
+                 [("This PR had been merged", pcc.CONTRADICTED)]),
+                ("This pull request is now merged.",
+                 [("This pull request is now merged", pcc.CONTRADICTED)]),
+                ("This PR merged into main at 21:54Z.",
+                 [("This PR merged", pcc.CONTRADICTED)]),
+                ("This PR merged with 3/3 checks and zero reviews.",
+                 [("This PR merged", pcc.CONTRADICTED)]),
+                ("This PR was merged at 2026-12-07.",
+                 [("This PR was merged", pcc.CONTRADICTED)]),
+                ("The dependency bump has now been merged.",
+                 [("has now been merged", pcc.CONTRADICTED)]),
+                ("Merged at 2026-12-07.",
+                 [("Merged at 2026-12-07", pcc.CONTRADICTED)])):
+            out, _ = report(body, good_checks(), state="OPEN")
+            self.assertEqual(
+                [(c["text"], c["verdict"])
+                 for c in claims_of(out, pcc.KIND_MERGE)], expected, body)
+
 
 class BoundsAndReadOnlyTests(unittest.TestCase):
     def test_only_read_calls_are_made(self):
@@ -606,9 +733,11 @@ class JsonShapeTests(unittest.TestCase):
         self.assertEqual(out["contradicted_ids"],
                          [c["id"] for c in out["claims"]
                           if c["verdict"] == pcc.CONTRADICTED])
-        self.assertEqual(out["limits"]["max_checks"], pcc.MAX_CHECKS)
-        self.assertIsInstance(out["limits"]["timeout_seconds"], float)
-        self.assertEqual(json.loads(json.dumps(out)), out)
+        assert_rows(self, (
+            ("max_checks", self.assertEqual, lambda: out["limits"]["max_checks"], lambda: pcc.MAX_CHECKS),
+            ("timeout_seconds", self.assertIsInstance, lambda: out["limits"]["timeout_seconds"], lambda: float),
+            ("json.loads(json.dumps(out))", self.assertEqual, lambda: json.loads(json.dumps(out)), lambda: out),
+        ))
 
     def test_json_names_no_verdict_about_the_author(self):
         out, _ = report("All checks pass. This PR is merged.", good_checks())
@@ -644,9 +773,11 @@ class CommandLineTests(unittest.TestCase):
 
     def test_exit_one_when_a_claim_is_contradicted(self):
         code, out, _ = self._main("This PR is merged.")
-        self.assertEqual(code, 1)
-        self.assertIn("CLAIM 1 MERGE CONTRADICTED", out)
-        self.assertIn("SUMMARY status=CLAIMS_REPORTED claims=1", out)
+        assert_rows(self, (
+            ("code", self.assertEqual, lambda: code, lambda: 1),
+            ("CLAIM 1 MERGE CONTRADICTED", self.assertIn, lambda: "CLAIM 1 MERGE CONTRADICTED", lambda: out),
+            ("SUMMARY status=CLAIMS_REPORTED claims=1", self.assertIn, lambda: "SUMMARY status=CLAIMS_REPORTED claims=1", lambda: out),
+        ))
 
     def test_exit_zero_when_every_claim_matches(self):
         code, out, _ = self._main("All checks pass.")
@@ -660,9 +791,11 @@ class CommandLineTests(unittest.TestCase):
 
     def test_cli_reports_a_stale_head_and_exits_one(self):
         code, out, _ = self._main("Final head: `%s`\n\nNo VM run.\n" % OTHER)
-        self.assertEqual(code, 1)
-        self.assertIn("COMMIT_SHA CONTRADICTED", out)
-        self.assertIn(OTHER, out)
+        assert_rows(self, (
+            ("code", self.assertEqual, lambda: code, lambda: 1),
+            ("COMMIT_SHA CONTRADICTED", self.assertIn, lambda: "COMMIT_SHA CONTRADICTED", lambda: out),
+            ("OTHER", self.assertIn, lambda: OTHER, lambda: out),
+        ))
 
     def test_json_flag_prints_the_report(self):
         client = FakeClient(body="All checks pass.", runs=good_checks())

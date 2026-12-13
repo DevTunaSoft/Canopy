@@ -1,0 +1,19 @@
+{
+  "schema": 1,
+  "kind": "qt-idle-baseline",
+  "environment": {
+    "platform": "linux",
+    "runner": "ubuntu-24.04",
+    "backend": "software",
+    "command": "xvfb-run -a python3 tools/measure_qt.py build/classic/canopy-classic-spike test-artifacts/qt-idle-300s.json --seconds 300"
+  },
+  "sample_count": 8,
+  "window_seconds": 300,
+  "cpu_percent_one_core": {"min": 0.007, "median": 0.01, "max": 0.017},
+  "pss_kib": {"start_min": 59343, "start_max": 59643,
+              "end_min": 62527, "end_max": 65267},
+  "source": "canopy-classic-qt-evidence artifacts, .github/workflows/classic-qt.yml",
+  "run_ids": [47734129857, 47734744701, 47735633434, 47735967093,
+              47733919971, 47733431802, 47731196514, 47730998720],
+  "note": "Measured on the ubuntu-24.04 CI runner under Xvfb with the software renderer. Not a Mint, Plasma, GPU or wakeup baseline."
+}

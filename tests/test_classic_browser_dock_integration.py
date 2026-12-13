@@ -87,6 +87,7 @@ class ClassicBrowserDockIntegrationTests(unittest.TestCase):
             "--self-test-browser-dock-status",
             "--self-test-browser-dock-fixture",
             "BROWSER_DOCK_STATUS_FIXTURE_PASS",
+            "BROWSER_DOCK_WITHHELD_FIXTURE_PASS",
             "BROWSER_DOCK_LAUNCH_FIXTURE_PASS",
             "BROWSER_DOCK_FIXTURE_FAIL: unknown action accepted",
             "BROWSER_DOCK_FIXTURE_FAIL: refusal not visible to user",

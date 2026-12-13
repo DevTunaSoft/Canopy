@@ -1,0 +1,11 @@
+--- a/.github/workflows/classic-qt.yml
++++ b/.github/workflows/classic-qt.yml
+@@ -491,7 +491,7 @@
+         env:
+           QT_QUICK_BACKEND: software
+           LIBGL_ALWAYS_SOFTWARE: "1"
+-        run: xvfb-run -a python3 tools/measure_qt.py build/classic/canopy-classic-spike test-artifacts/qt-idle-300s.json --seconds 300
++        run: xvfb-run -a python3 tools/measure_qt.py build/classic/canopy-classic-spike test-artifacts/qt-idle-300s.json --seconds 300 --baseline docs/evidence/qt-idle-baseline.json
+ 
+       - name: Upload compile and runtime evidence
+         if: always()

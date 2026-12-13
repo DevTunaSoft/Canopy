@@ -51,10 +51,34 @@ class MintGuestPreflightTests(unittest.TestCase):
         self.assertFalse(r["mint_identified"])
         self.assertIn("not verified as Linux Mint", " ".join(r["blockers"]))
 
-    def test_missing_gui_fails(self):
-        env = dict(self.env)
-        env.pop("DISPLAY")
-        self.assertEqual(self.probe(env=env)["status"], "BLOCKED")
+    MISSING_ROWS = (
+        (
+            'test_missing_gui_fails',
+            'DISPLAY',
+            'status',
+            'BLOCKED',
+        ),
+        (
+            'test_missing_desktop_session_identification_is_blocker',
+            'XDG_CURRENT_DESKTOP',
+            'status',
+            'BLOCKED',
+        ),
+        (
+            'test_missing_session_type_is_blocker',
+            'XDG_SESSION_TYPE',
+            'status',
+            'BLOCKED',
+        ),
+    )
+
+    def test_missing_rows(self):
+        for label, *row in self.MISSING_ROWS:
+            with self.subTest(label):
+                self.setUp()
+                env = dict(self.env)
+                env.pop(row[0])
+                self.assertEqual(self.probe(env=env)[row[1]], row[2])
 
     def test_wayland_guest_can_be_ready(self):
         env = {
@@ -63,16 +87,6 @@ class MintGuestPreflightTests(unittest.TestCase):
             "XDG_SESSION_TYPE": "wayland",
         }
         self.assertEqual(self.probe(env=env)["status"], "READY_FOR_TESTS")
-
-    def test_missing_desktop_session_identification_is_blocker(self):
-        env = dict(self.env)
-        env.pop("XDG_CURRENT_DESKTOP")
-        self.assertEqual(self.probe(env=env)["status"], "BLOCKED")
-
-    def test_missing_session_type_is_blocker(self):
-        env = dict(self.env)
-        env.pop("XDG_SESSION_TYPE")
-        self.assertEqual(self.probe(env=env)["status"], "BLOCKED")
 
     def test_session_display_consistency_negative_controls(self):
         x11 = dict(self.env)

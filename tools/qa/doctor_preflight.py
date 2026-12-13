@@ -16,7 +16,10 @@ Five gates run, one line each:
 * ``pin-freshness`` - every protected asset digest must still match the bytes
   in this tree, and the pin tip must still be in this history.
 * ``read-bound`` - ``readBounded`` in ``prototype/classic/main.cpp`` must decide
-  on the bytes it read, not on ``QFileInfo::size()`` (#1035).
+  on the bytes it read, not on ``QFileInfo::size()`` (#1035). The rule may live
+  one function down: a wrapper that opens the path and delegates to a helper
+  that reads ``limit + 1`` bytes and compares what came back passes, and the
+  PASS names the delegate so the path can be read.
 * ``overlay-registry`` - the QML scene and ``kClassicOverlayItems`` must agree,
   and no second stacking authority may appear (#1019).
 
@@ -58,6 +61,10 @@ DOCTOR_TIMEOUT = 240.0
 
 READ_BOUND_SOURCE = "prototype/classic/main.cpp"
 READ_BOUND_SIGNATURE = "static QString readBounded("
+# The bound may be enforced one function down (readBounded opens the path and
+# hands the device to readDeviceBounded). Follow the delegation, but only a
+# bounded number of hops: a cycle must be a named FAIL, not a hang.
+MAX_DELEGATION_DEPTH = 3
 PIN_MANIFEST = "tools/protected_asset_guard.py"
 DOCTOR = "tools/doctor.py"
 CLASSIC_DIR = "prototype/classic"
@@ -446,6 +453,79 @@ def _pin_tip_state(root: Path, tip: str) -> str:
 # --------------------------------------------------------------------- gate 3
 
 
+def _read_bound_helpers(code: str) -> Dict[str, Tuple[str, int]]:
+    """Every ``static QString name(`` in this file: scrubbed body and offset.
+
+    The gate has to be able to look one function down. ``readBounded`` opens
+    the path and hands the open device to ``readDeviceBounded``, which is the
+    single owner of the limit rule; demanding the rule be transcribed into the
+    wrapper would make the wrapper a second copy of it.
+    """
+    bodies: Dict[str, Tuple[str, int]] = {}
+    for match in re.finditer(r"static QString (\w+)\s*\(", code):
+        name = match.group(1)
+        if name in bodies:
+            continue
+        try:
+            body, opening = _brace_body(code, match.start(), READ_BOUND_SOURCE)
+        except GateError:
+            continue
+        bodies[name] = (body, opening)
+    return bodies
+
+
+def _read_bound_shape(body: str, helpers: Dict[str, Tuple[str, int]],
+                      name: str) -> Tuple[str, int, str]:
+    """Classify one function body: unbounded, stat, bounded, delegate or none.
+
+    ``offset`` is relative to the body so the caller can name the offending
+    line; ``other`` is the delegate's name when the shape is ``delegate``.
+    """
+    unbounded = re.search(r"\b\w+\.readAll\(\)|\b\w+\.read\(\s*\)", body)
+    if unbounded:
+        return "unbounded", unbounded.start(), ""
+    stat_gate = re.search(r"\binfo\.size\(\)\s*>\s*limit", body)
+    if stat_gate:
+        return "stat", stat_gate.start(), ""
+    if re.search(r"\b\w+\.size\(\)\s*>\s*limit", body) \
+            and re.search(r"\.read\(\s*limit\s*\+\s*1\s*\)", body):
+        return "bounded", 0, ""
+    # Delegation: this body hands the work to another helper in this file.
+    candidates = [
+        (body.find(call), other)
+        for other in helpers
+        if other != name
+        for call in ("%s(" % other,)
+        if call in body
+    ]
+    if candidates:
+        offset, other = min(candidates)
+        return "delegate", offset, other
+    return "none", 0, ""
+
+
+def _read_bound_walk(body: str, opening: int,
+                     helpers: Dict[str, Tuple[str, int]]) -> Tuple[str, int, str, Tuple[str, ...]]:
+    """Follow delegates from ``readBounded`` to the function that owns the bound.
+
+    Returns ``(shape, absolute_offset, owner_name, trail)``. The trail names
+    every function the gate had to enter, so a PASS can say where the rule
+    actually lives and the reader can check that path themselves.
+    """
+    name = "readBounded"
+    trail: List[str] = [name]
+    for _ in range(MAX_DELEGATION_DEPTH + 1):
+        shape, offset, other = _read_bound_shape(body, helpers, name)
+        if shape != "delegate":
+            return shape, opening + 1 + offset, name, tuple(trail)
+        if other in trail or other not in helpers:
+            return "none", opening + 1, name, tuple(trail)
+        name = other
+        trail.append(name)
+        body, opening = helpers[other]
+    return "none", opening + 1, name, tuple(trail)
+
+
 def check_read_bound(root: Path) -> GateResult:
     root = Path(root)
     path = root / READ_BOUND_SOURCE
@@ -467,26 +547,41 @@ def check_read_bound(root: Path) -> GateResult:
         return GateResult("read-bound", FAIL, str(error))
     signature_line = _line_at(code, start)
 
-    unbounded = re.search(r"\bfile\.readAll\(\)|\bfile\.read\(\s*\)", body)
-    if unbounded:
+    helpers = _read_bound_helpers(code)
+    shape, offset, owner, trail = _read_bound_walk(body, opening, helpers)
+    # ``offset`` is absolute, so every message names a line a reader can open.
+    offset_line = _line_at(code, offset)
+    owner_line = offset_line if owner != "readBounded" else signature_line
+
+    if shape == "unbounded":
         return GateResult(
             "read-bound", FAIL,
             "prototype/classic/main.cpp:%d reads the whole file with no limit"
-            % _line_at(code, opening + 1 + unbounded.start()))
-    stat_gate = re.search(r"\binfo\.size\(\)\s*>\s*limit", body)
-    if stat_gate:
+            % offset_line)
+    if shape == "stat":
         return GateResult(
             "read-bound", WARN,
             "%s:%d refuses a file on QFileInfo::size() before opening it - a "
             "5-byte sysfs row with st_size 4096 reads as unreadable (#1035)"
-            % (READ_BOUND_SOURCE,
-               _line_at(code, opening + 1 + stat_gate.start())))
-    if not re.search(r"\bdata\.size\(\)\s*>\s*limit", body):
+            % (READ_BOUND_SOURCE, offset_line))
+    if shape == "none":
         return GateResult(
             "read-bound", FAIL,
             "%s:%d reads limit+1 bytes but never compares the bytes returned "
             "with limit" % (READ_BOUND_SOURCE, signature_line))
-    if "file.read(limit + 1)" not in body:
+    if shape != "bounded":
+        return GateResult(
+            "read-bound", FAIL,
+            "%s:%d does not bound the read at limit + 1"
+            % (READ_BOUND_SOURCE, signature_line))
+    if len(trail) > 1:
+        return GateResult(
+            "read-bound", PASS,
+            "%s:%d delegates to %s at %s:%d, which bounds the read at "
+            "limit + 1 and decides on the bytes returned"
+            % (READ_BOUND_SOURCE, signature_line, owner, READ_BOUND_SOURCE,
+               owner_line))
+    if "limit + 1" not in body:
         return GateResult(
             "read-bound", FAIL,
             "%s:%d does not bound the read at limit + 1"

@@ -4,7 +4,7 @@
 //! fixture; here they are pure folds over a set, which is why they can run in CI
 //! without GIO, a desktop session or a launch.
 
-use canopy_launch::{decide, Availability, FocusRefusal, Refusal};
+use canopy_launch::{decide, Availability, FocusRefusal, Presence, Refusal};
 use std::collections::HashSet;
 
 fn installed(ids: &[&str]) -> HashSet<String> {
@@ -16,7 +16,25 @@ fn decide_with(
     availability: Availability,
     set: &HashSet<String>,
 ) -> (Refusal, Option<&'static str>) {
-    let decision = decide(label, availability, |id| set.contains(id));
+    decide_with_hidden(label, availability, set, &HashSet::new())
+}
+
+/// The same fold with a second set: entries that exist but are not shown.
+fn decide_with_hidden(
+    label: &str,
+    availability: Availability,
+    visible: &HashSet<String>,
+    hidden: &HashSet<String>,
+) -> (Refusal, Option<&'static str>) {
+    let decision = decide(label, availability, |id| {
+        if visible.contains(id) {
+            Presence::Visible
+        } else if hidden.contains(id) {
+            Presence::Hidden
+        } else {
+            Presence::Absent
+        }
+    });
     assert_eq!(
         decision.desktop_id.is_some(),
         decision.refusal == Refusal::None,
@@ -106,7 +124,7 @@ fn disabled_is_answered_before_the_database_is_consulted() {
     let probe_called = std::cell::Cell::new(false);
     let _ = decide("Browser", Availability::Disabled, |_| {
         probe_called.set(true);
-        true
+        Presence::Visible
     });
     assert!(
         !probe_called.get(),
@@ -132,10 +150,38 @@ fn a_missing_program_never_reached_the_launcher() {
     // The decision and the sentence come from one answer, so a tile the
     // decision refused cannot be described as launchable by the card.
     let set = installed(&[]);
-    let decision = decide("Music", Availability::Enabled, |id| set.contains(id));
+    let decision = decide("Music", Availability::Enabled, |id| {
+        if set.contains(id) {
+            Presence::Visible
+        } else {
+            Presence::Absent
+        }
+    });
     assert!(!decision.may_launch());
     let sentence = canopy_launch::launch_sentence("Music", decision.refusal);
     assert_eq!(sentence, "Music is not installed on this system");
+}
+
+#[test]
+fn a_hidden_entry_is_not_reported_as_absence() {
+    // The same machine, twice. First with pix.desktop present but not shown:
+    // the program is here and the session excludes it.
+    let empty = installed(&[]);
+    let hidden = installed(&["pix.desktop"]);
+    let (refusal, id) = decide_with_hidden("Photos", Availability::Enabled, &empty, &hidden);
+    assert_eq!(refusal, Refusal::HiddenEntry);
+    assert_eq!(id, None);
+    assert_eq!(
+        canopy_launch::token(refusal),
+        "hidden",
+        "the hidden arm needs its own stable token"
+    );
+
+    // Negative control: with no entry at all the answer is absence, and the
+    // two answers must not be the same value.
+    let (absent, _) = decide_with_hidden("Photos", Availability::Enabled, &empty, &empty);
+    assert_eq!(absent, Refusal::NotInstalled);
+    assert_ne!(absent, refusal);
 }
 
 #[test]
@@ -144,6 +190,7 @@ fn every_sentence_names_its_tile_and_no_sentence_is_empty() {
         for refusal in [
             Refusal::None,
             Refusal::NotInstalled,
+            Refusal::HiddenEntry,
             Refusal::Disabled,
             Refusal::Unsupported,
         ] {

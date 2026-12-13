@@ -54,12 +54,16 @@ Contract (every domain is independent and optional):
     ``detail``.
 ``session``
     ``$XDG_SESSION_TYPE``, ``$XDG_CURRENT_DESKTOP`` and ``$XDG_SEAT`` from a
-    mapping the caller supplies, plus a lock fact only when the caller declares
-    a lock signal file; no cheap lock signal exists in stdlib without spawning a
-    process. The observed session type, the seat and the lock state are three
-    separate fields: an X11 session can never be labelled ``tty``, and a type
-    the environment did not supply is the explicit token ``unspecified``, never
-    an empty string a later consumer could mistake for a text console.
+    mapping the caller supplies, plus remote/local scope from the presence of
+    the SSH variables against ``DISPLAY``/``WAYLAND_DISPLAY`` (their values are
+    never returned), plus a lock fact only when the caller declares a lock
+    signal file; no cheap lock signal exists in stdlib without spawning a
+    process. ``SESSION_ENV_KEYS`` is the complete set of eight variables this
+    domain may read; nothing else is looked at. The observed session type, the
+    seat, the scope and the lock state are four separate fields: an X11 session
+    can never be labelled ``tty``, and a type the environment did not supply is
+    the explicit token ``unspecified``, never an empty string a later consumer
+    could mistake for a text console.
 
 Every row is total. For each source the module defines an output for present,
 absent, unreadable, unrecognised and truncated content; none of those outputs
@@ -95,6 +99,9 @@ What this module does NOT do:
   :class:`MixerClient` behind :func:`probe_volume`: at most two argv launches
   per read, no shell, a hard deadline, a captured-output cap, no retry loop and
   no background work. No socket, thread, sleep or privilege is involved.
+  :func:`read_document` may *ask* the optional ``rust_status_adapter`` module
+  once per read; that adapter owns the process launch, and this module never
+  builds a command line or runs one per field.
 - It reads no environment variable for the four domains. ``environ`` is an
   explicit argument, so a caller wires ``os.environ`` deliberately and a test
   can supply a fixed mapping. The one other read is the ``PATH`` that
@@ -119,6 +126,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+import importlib
 import json
 import os
 import re
@@ -131,14 +139,28 @@ from typing import Optional
 from canopy_features.system.quick_controls_state import DOMAINS as STATE_DOMAINS
 
 __all__ = [
+    "ADAPTER_ABSENT",
+    "ADAPTER_ERROR",
+    "ATTEMPTS_PER_READ",
     "AVAILABLE",
+    "BINARY_TIMEOUT",
     "DEFAULT_PATHS",
     "DOMAINS",
+    "DOMAIN_MISSING",
+    "FACT_KEYS",
     "MAX_JSON_BYTES",
+    "MAX_RUST_TIMEOUT_SECONDS",
+    "MAX_SESSION_VALUE_BYTES",
     "MAX_VOLUME_BYTES",
     "MAX_VOLUME_LAUNCHES",
     "REASONS",
+    "RUST_TIMEOUT_SECONDS",
     "SCHEMA",
+    "SCHEMA_V1",
+    "SCHEMA_V2",
+    "SESSION_ENV_KEYS",
+    "SOURCE_PROVIDER",
+    "SOURCE_RUST",
     "UNAVAILABLE",
     "VOLUME_STATES",
     "VOLUME_TIMEOUT_S",
@@ -147,12 +169,16 @@ __all__ = [
     "DomainReading",
     "HostPaths",
     "HostStatus",
+    "HostStatusDocument",
     "HostStatusError",
     "MixerClient",
     "NetworkValue",
     "PowerValue",
+    "Query",
     "SessionValue",
+    "describe_session",
     "probe",
+    "read_document",
     "probe_volume",
 ]
 
@@ -184,9 +210,19 @@ REASONS = frozenset({
     # A supplied session value longer than its byte cap: a truncated value is
     # never silently cut down and presented as the real token.
     "value-too-long",
+    # Session-domain gaps are named per failed value, never left blank: an
+    # absent seat, an unprovable scope, a control character and a non-ASCII
+    # value are distinct, bounded tokens.
+    "seat-unset",
+    "scope-unset",
+    "control-characters",
+    "non-ascii",
 })
 MAX_REASON_BYTES = 24
-MAX_NOTES = 4
+# A session reading has at most five sub-facts (type, desktop, seat, scope,
+# lock); the cap still leaves room for every distinct note without dropping a
+# named reason.
+MAX_NOTES = 12
 
 # Every read has an absolute cap; a growing file cannot exceed it because the
 # read loop asks for at most one byte past the cap.
@@ -199,7 +235,23 @@ MAX_CAPACITY_BYTES = 16
 MAX_STATUS_BYTES = 32
 MAX_SINK_BYTES = 256
 MAX_LOCK_BYTES = 32
-MAX_ENV_BYTES = 64
+# Every session value read from the supplied environment is capped at 64 bytes,
+# and exactly these eight variables are the only environment keys this module
+# may look at. Nothing is read from another user's runtime directory.
+MAX_SESSION_VALUE_BYTES = 64
+MAX_ENV_BYTES = MAX_SESSION_VALUE_BYTES
+SESSION_ENV_KEYS = (
+    "XDG_SESSION_TYPE",
+    "XDG_CURRENT_DESKTOP",
+    "XDG_SEAT",
+    "SSH_CONNECTION",
+    "SSH_CLIENT",
+    "SSH_TTY",
+    "DISPLAY",
+    "WAYLAND_DISPLAY",
+)
+if len(SESSION_ENV_KEYS) != 8 or len(set(SESSION_ENV_KEYS)) != 8:
+    raise RuntimeError("session environment allowlist changed")  # pragma: no cover
 MAX_DIR_ENTRIES = 64
 MAX_NET_INTERFACES = 32
 MAX_POWER_DEVICES = 8
@@ -245,6 +297,59 @@ POWER_STATUSES = frozenset({"charging", "discharging", "full", "not_charging",
                             "unknown"})
 SESSION_TYPES = frozenset({"x11", "wayland", "tty", "mir", "unspecified"})
 LOCK_TOKENS = MappingProxyType({"locked": True, "unlocked": False})
+
+# ---------------------------------------------------------------------------
+# Source precedence. The Rust binary's v2 document outranks this provider's v1
+# read wholesale: one document, one source token, no field-level merge.
+# ---------------------------------------------------------------------------
+SCHEMA_V1 = SCHEMA
+SCHEMA_V2 = "canopy.quick-controls.host-status.v2"
+SOURCE_PROVIDER = "host-status-provider"
+SOURCE_RUST = "canopy-status"
+
+# The attempt is bounded once per read. Low seconds, no retry: a slow or absent
+# binary costs one bounded wait, never a per-domain or per-field launch.
+RUST_TIMEOUT_SECONDS = 3.0
+MAX_RUST_TIMEOUT_SECONDS = 5.0
+ATTEMPTS_PER_READ = 1
+
+# Adapter outcomes that are not one of the adapter's own named codes. A missing
+# adapter module is not a binary failure: it means this tree has no Rust lane
+# wired yet, and the v1 read answers exactly as it does today.
+ADAPTER_ABSENT = "adapter-absent"
+ADAPTER_ERROR = "adapter-error"
+ADAPTER_MODULE = "canopy_features.quick_controls.rust_status_adapter"
+BINARY_TIMEOUT = "binary-timeout"
+
+# v1 has no `state` field; the closed reason token decides the state so a
+# caller reading either source sees the same vocabulary.
+V1_STATE_BY_REASON = MappingProxyType({
+    "file-absent": "absent",
+    "file-unreadable": "unreadable",
+    "file-too-large": "truncated",
+    "malformed-content": "unrecognised",
+    "not-regular-file": "unreadable",
+    "out-of-range": "unrecognised",
+    "no-audio-cards": "absent",
+    "no-battery": "absent",
+    "no-default-sink": "unreadable",
+    "no-lock-signal": "unreadable",
+    "session-unset": "absent",
+})
+V2_STATES = frozenset({"present", "absent", "unreadable", "unrecognised",
+                       "truncated"})
+# A v2 document that lacks a domain (or carries an unreadable one) leaves that
+# domain unavailable; it is never filled from the v1 read.
+DOMAIN_MISSING = "missing-domain"
+
+# The factual keys each entry always carries. A key is present with `None` when
+# the winning source has no fact, so a caller never guesses from an absent key.
+FACT_KEYS = MappingProxyType({
+    "network": ("connected", "interface", "signal"),
+    "audio": ("card_index", "card_name", "default_sink"),
+    "power": ("percent", "status", "device", "detail"),
+    "session": ("session_type", "seat", "desktop", "remote", "locked", "detail"),
+})
 
 _INTERFACE = re.compile(r"[A-Za-z0-9_.:-]{1,15}\Z")
 _DEVICE = re.compile(r"[A-Za-z0-9_.:-]{1,32}\Z")
@@ -455,7 +560,7 @@ class PowerValue:
 
 @dataclass(frozen=True)
 class SessionValue:
-    """Observed session type, seat and lock state as three separate facts.
+    """Observed session type, seat, scope and lock state as four facts.
 
     ``session_type`` is the token the environment actually reported (or the
     explicit ``unspecified`` when it reported none). It is never empty, so a
@@ -463,11 +568,18 @@ class SessionValue:
     console. ``seat`` is the seat name (``""`` when the environment supplied
     none) and ``locked`` is only set from a declared lock signal, so no field
     is inferred from another.
+
+    ``remote`` is tri-state on purpose: ``True`` is remote over SSH, ``False``
+    is local with a display, and ``None`` means neither source was supplied, so
+    no claim is made. ``detail`` is the bounded, printable string a row can
+    show beside the type token; it never carries an environment value that was
+    rejected.
     """
 
     session_type: str
-    desktop: str
+    desktop: str = ""
     seat: str = ""
+    remote: Optional[bool] = None
     locked: Optional[bool] = None
 
     def __post_init__(self):
@@ -481,15 +593,37 @@ class SessionValue:
         if self.seat:
             if type(self.seat) is not str or not _SEAT.fullmatch(self.seat):
                 raise HostStatusError("session.seat is not a valid token")
+        if self.remote is not None and type(self.remote) is not bool:
+            raise HostStatusError("session.remote must be a bool or None")
         if self.locked is not None and type(self.locked) is not bool:
             raise HostStatusError("session.locked must be a bool or None")
+
+    @property
+    def detail(self):
+        """Bounded printable-ASCII detail: seat, scope and lock state only."""
+        if self.remote is True:
+            scope = "remote"
+        elif self.remote is False:
+            scope = "local"
+        else:
+            scope = "unknown"
+        if self.locked is True:
+            lock = "locked"
+        elif self.locked is False:
+            lock = "unlocked"
+        else:
+            lock = "unknown"
+        text = "%s, %s, %s" % (self.seat or "unknown", scope, lock)
+        return text[:MAX_SESSION_VALUE_BYTES]
 
     def to_dict(self):
         return MappingProxyType({
             "session_type": self.session_type,
             "desktop": self.desktop,
             "seat": self.seat,
+            "remote": self.remote,
             "locked": self.locked,
+            "detail": self.detail,
         })
 
 
@@ -995,10 +1129,10 @@ def _probe_power(paths):
 def _env_value(environ, key):
     """One declared environment value as ``(value, reason)``.
 
-    ``value`` is the verbatim string only when the variable is present and
-    within :data:`MAX_ENV_BYTES`; otherwise it is ``None`` and ``reason`` names
-    exactly why. ``(None, None)`` means the variable is absent. A value is
-    never stripped, truncated, echoed or reinterpreted.
+    ``value`` is the verbatim string only when the variable is present, ASCII,
+    printable and within :data:`MAX_ENV_BYTES`; otherwise it is ``None`` and
+    ``reason`` names exactly why. ``(None, None)`` means the variable is
+    absent. A value is never stripped, truncated, echoed or reinterpreted.
     """
     try:
         value = environ.get(key)
@@ -1016,6 +1150,12 @@ def _env_value(environ, key):
         return None, None
     if size > MAX_ENV_BYTES:
         return None, "value-too-long"
+    if any(not char.isprintable() for char in value):
+        return None, "control-characters"
+    try:
+        value.encode("ascii", "strict")
+    except UnicodeError:
+        return None, "non-ascii"
     return value, None
 
 
@@ -1069,7 +1209,30 @@ def _probe_session(paths, environ):
         else:
             notes.append("malformed-content")
 
-    if (raw_type is None and raw_desktop is None and raw_seat is None):
+    # Scope uses presence only; an SSH or display value is never returned.
+    ssh_evidence = False
+    display_evidence = False
+    for key in ("SSH_CONNECTION", "SSH_CLIENT", "SSH_TTY"):
+        raw, reason = _env_value(environ, key)
+        if reason is not None:
+            notes.append(reason)
+        elif raw is not None:
+            ssh_evidence = True
+    for key in ("DISPLAY", "WAYLAND_DISPLAY"):
+        raw, reason = _env_value(environ, key)
+        if reason is not None:
+            notes.append(reason)
+        elif raw is not None:
+            display_evidence = True
+    if ssh_evidence:
+        remote = True
+    elif display_evidence:
+        remote = False
+    else:
+        remote = None
+
+    if (raw_type is None and raw_desktop is None and raw_seat is None
+            and not ssh_evidence and not display_evidence):
         # Nothing at all was supplied; name the most specific failed value.
         raise _Reason(type_reason or desktop_reason or seat_reason
                       or "session-unset")
@@ -1082,6 +1245,10 @@ def _probe_session(paths, environ):
         session_type = "unspecified"
     if raw_type is None and type_reason is None:
         notes.append("session-unset")
+    if raw_seat is None and seat_reason is None:
+        notes.append("seat-unset")
+    if remote is None:
+        notes.append("scope-unset")
 
     locked = None
     if paths.lock_signal is None:
@@ -1090,12 +1257,18 @@ def _probe_session(paths, environ):
         try:
             text = _read(paths.lock_signal, MAX_LOCK_BYTES)
         except _Reason as exc:
-            notes.append("no-lock-signal" if exc.reason == "file-absent"
-                         else exc.reason)
+            if exc.reason == "file-absent":
+                notes.append("no-lock-signal")
+            elif exc.reason == "file-too-large":
+                notes.append("value-too-long")
+            else:
+                notes.append(exc.reason)
         else:
-            token = text.strip().lower()
-            if token in LOCK_TOKENS:
-                locked = LOCK_TOKENS[token]
+            token = text.strip()
+            if any(not char.isprintable() for char in token):
+                notes.append("control-characters")
+            elif token.lower() in LOCK_TOKENS:
+                locked = LOCK_TOKENS[token.lower()]
             else:
                 notes.append("malformed-content")
 
@@ -1105,8 +1278,69 @@ def _probe_session(paths, environ):
             ordered.append(note)
     return DomainReading(
         "session",
-        SessionValue(session_type, desktop, seat, locked),
+        SessionValue(session_type=session_type, desktop=desktop, seat=seat,
+                     remote=remote, locked=locked),
         notes=tuple(ordered[:MAX_NOTES]))
+
+
+_TYPE_LABELS = MappingProxyType({
+    "": "Unknown session type",
+    "x11": "X11",
+    "wayland": "Wayland",
+    "tty": "Text console",
+    "mir": "Mir",
+    "unspecified": "Unknown session type",
+})
+
+_REASON_SENTENCES = MappingProxyType({
+    "session-unset": "Session unavailable — no session variable",
+    "value-too-long":
+        "Session unavailable — a session value is longer than 64 bytes",
+    "control-characters":
+        "Session unavailable — a session value contains control characters",
+    "non-ascii": "Session unavailable — a session value is not ASCII",
+    "malformed-content": "Session unavailable — malformed session value",
+    "file-absent": "Session unavailable — session file absent",
+    "file-unreadable": "Session unavailable — session file unreadable",
+    "file-too-large":
+        "Session unavailable — session file is larger than the bound",
+    "not-regular-file":
+        "Session unavailable — session path is not a regular file",
+})
+
+
+def describe_session(reading):
+    """One exact, user-visible sentence for the session row.
+
+    An available reading names the display server, seat, scope and lock state;
+    an undetermined part says ``unknown`` rather than vanishing. An unavailable
+    reading names its bounded reason in fixed prose, so no environment value or
+    file content can reach the sentence.
+    """
+    if type(reading) is not DomainReading or reading.domain != "session":
+        raise HostStatusError("describe_session needs a session reading")
+    if not reading.available:
+        return _REASON_SENTENCES.get(
+            reading.reason,
+            "Session unavailable — session state could not be determined")
+    value = reading.value
+    if type(value) is not SessionValue:
+        raise HostStatusError("describe_session needs a session reading")
+    label = _TYPE_LABELS[value.session_type]
+    seat = value.seat if value.seat else "an unknown seat"
+    if value.remote is True:
+        scope = "remote over SSH"
+    elif value.remote is False:
+        scope = "local"
+    else:
+        scope = "remote state unknown"
+    if value.locked is True:
+        lock = "locked"
+    elif value.locked is False:
+        lock = "unlocked"
+    else:
+        lock = "lock state unknown"
+    return "%s on %s, %s, %s" % (label, seat, scope, lock)
 
 
 DEFAULT_PATHS = HostPaths()
@@ -1456,3 +1690,256 @@ def probe(*, environ=None, paths=None):
         power=_guard("power", _probe_power, resolved),
         session=_guard("session", _probe_session, resolved, environ),
     )
+
+
+# ---------------------------------------------------------------------------
+# One document, one source.
+#
+# Two producers exist for the same four domains. The Rust binary's v2 document
+# outranks this provider's v1 read wholesale, so :func:`read_document` tries
+# the optional adapter once, serves the v2 document when it answered, and
+# falls back to the untouched :func:`probe` read. The document carries the
+# winning source token; a domain the winner cannot answer stays unavailable and
+# is never filled from the loser. The v1 fallback deliberately keeps every v1
+# gap (no seat, empty-string sentinels), which is why the source is visible.
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Query:
+    """How one document was obtained: one bounded attempt, never a retry."""
+
+    code: str
+    attempts: int = ATTEMPTS_PER_READ
+    timeout_seconds: float = RUST_TIMEOUT_SECONDS
+
+    def __post_init__(self):
+        if type(self.code) is not str or not self.code:
+            raise HostStatusError("query code must be a bounded token")
+        if self.attempts != ATTEMPTS_PER_READ:
+            raise HostStatusError("a read performs exactly one attempt")
+        if type(self.timeout_seconds) not in (int, float) or not (
+                0 < self.timeout_seconds <= MAX_RUST_TIMEOUT_SECONDS):
+            raise HostStatusError("query timeout must be in the low seconds")
+
+    @property
+    def fell_back(self) -> bool:
+        return self.code != "ok"
+
+
+@dataclass(frozen=True)
+class HostStatusDocument:
+    """One validated document from exactly one producer.
+
+    ``source`` is the producer that answered (:data:`SOURCE_RUST` or
+    :data:`SOURCE_PROVIDER`); ``query`` says why the v2 attempt did or did not
+    win. Entries share one shape for both producers: ``state``, ``reason``,
+    ``notes`` and the factual keys in :data:`FACT_KEYS` (``None`` when the
+    winning source has no fact).
+    """
+
+    source: str
+    schema: str
+    query: Query
+    domains: MappingProxyType
+
+    def __post_init__(self):
+        expected = {SOURCE_RUST: SCHEMA_V2, SOURCE_PROVIDER: SCHEMA_V1}
+        if self.source not in expected:
+            raise HostStatusError("document source is not a known producer")
+        if self.schema != expected[self.source]:
+            raise HostStatusError("document schema does not match its source")
+        if type(self.query) is not Query:
+            raise HostStatusError("document query must be a Query")
+        if (type(self.domains) is not MappingProxyType
+                or tuple(self.domains) != DOMAINS):
+            raise HostStatusError(
+                "document must carry exactly the four contract domains")
+        for domain in DOMAINS:
+            entry = self.domains[domain]
+            if type(entry) is not MappingProxyType:
+                raise HostStatusError("domain entry must be immutable")
+            if set(entry) != frozenset(FACT_KEYS[domain]) | {
+                    "state", "reason", "notes"}:
+                raise HostStatusError("domain entry has an unexpected key set")
+            if (type(entry["state"]) is not str
+                    or entry["state"] not in V2_STATES):
+                raise HostStatusError("domain entry has an unknown state")
+            if type(entry["reason"]) is not str or not entry["reason"]:
+                raise HostStatusError("domain entry has no reason token")
+            if type(entry["notes"]) is not list:
+                raise HostStatusError("domain entry notes must be a list")
+
+    def entry(self, domain) -> Mapping:
+        if domain not in DOMAINS:
+            raise HostStatusError("unknown domain")
+        return self.domains[domain]
+
+    def fact(self, domain, key):
+        if domain not in DOMAINS or key not in FACT_KEYS[domain]:
+            raise HostStatusError("unknown domain fact")
+        return self.domains[domain][key]
+
+    def to_dict(self) -> Mapping:
+        """One immutable snapshot; ``source`` names the producer."""
+        return MappingProxyType({
+            "source": self.source,
+            "schema": self.schema,
+            "query": MappingProxyType({
+                "code": self.query.code,
+                "attempts": self.query.attempts,
+                "timeout_seconds": self.query.timeout_seconds,
+                "fell_back": self.query.fell_back,
+            }),
+            "domains": MappingProxyType({
+                domain: MappingProxyType(dict(self.domains[domain]))
+                for domain in DOMAINS
+            }),
+        })
+
+
+def _make_entry(domain, state, reason, notes, facts):
+    entry = {"state": state, "reason": reason, "notes": list(notes)}
+    for key in FACT_KEYS[domain]:
+        entry[key] = None if facts is None else facts.get(key)
+    return MappingProxyType(entry)
+
+
+def _v1_entry(domain, reading):
+    """v1 facts as-is. ``""`` sentinels are deliberately not repaired."""
+    reason = reading.reason or "ok"
+    if reading.available:
+        state = "present"
+        facts = dict(reading.value.to_dict())
+    else:
+        state = V1_STATE_BY_REASON.get(reason, "unreadable")
+        facts = None
+    return _make_entry(domain, state, reason, reading.notes, facts)
+
+
+def _bounded_fact(value):
+    """A v2 fact is bounded or the whole entry is refused; never coerced."""
+    if value is None or type(value) is bool or type(value) is int:
+        return True
+    if type(value) is not str or not value:
+        return False
+    try:
+        encoded = value.encode("ascii")
+    except UnicodeEncodeError:
+        return False
+    return len(encoded) <= 256 and all(
+        0x20 <= byte <= 0x7E for byte in encoded)
+
+
+def _v2_entry(domain, reading):
+    """One v2 domain entry, or an unavailable entry when it is absent."""
+    state = getattr(reading, "state", None)
+    reason = getattr(reading, "reason", None)
+    notes = getattr(reading, "notes", ())
+    usable = (
+        type(state) is str and state in V2_STATES
+        and type(reason) is str and bool(reason)
+        and type(notes) in (tuple, list) and len(notes) <= MAX_NOTES
+        and all(type(note) is str and note for note in notes)
+    )
+    if not usable:
+        return _make_entry(domain, "absent", DOMAIN_MISSING, (), None)
+    facts = None
+    if state == "present":
+        facts = {key: getattr(reading, key, None) for key in FACT_KEYS[domain]}
+        if not all(_bounded_fact(value) for value in facts.values()):
+            return _make_entry(domain, "absent", DOMAIN_MISSING, (), None)
+    return _make_entry(domain, state, reason, notes, facts)
+
+
+def _rust_document(result, timeout):
+    entries = {domain: _v2_entry(domain, getattr(result, domain, None))
+               for domain in DOMAINS}
+    return HostStatusDocument(
+        source=SOURCE_RUST, schema=SCHEMA_V2,
+        query=Query(code="ok", timeout_seconds=timeout),
+        domains=MappingProxyType(entries),
+    )
+
+
+def _provider_document(status, code, timeout):
+    entries = {domain: _v1_entry(domain, getattr(status, domain))
+               for domain in DOMAINS}
+    return HostStatusDocument(
+        source=SOURCE_PROVIDER, schema=SCHEMA_V1,
+        query=Query(code=code, timeout_seconds=timeout),
+        domains=MappingProxyType(entries),
+    )
+
+
+def _rust_adapter_module():
+    """The optional adapter module, or ``None`` when this tree has none.
+
+    A trunk without the Rust lane simply has no module. Any other import
+    failure is a broken adapter and is reported as ``adapter-error``.
+    """
+    try:
+        return importlib.import_module(ADAPTER_MODULE)
+    except ModuleNotFoundError as exc:
+        if exc.name == ADAPTER_MODULE:
+            return None
+        raise
+
+
+def _attempt_rust(module, timeout):
+    """One bounded attempt. Returns ``(document, code)``; never raises."""
+    loader = getattr(module, "load_status", None)
+    if getattr(module, "SCHEMA", None) != SCHEMA_V2 or not callable(loader):
+        return None, ADAPTER_ERROR
+    try:
+        result = loader(timeout=timeout)
+    except Exception as exc:  # a broken adapter must not take the shell down
+        if type(exc).__name__ == "TimeoutExpired":
+            return None, BINARY_TIMEOUT
+        return None, ADAPTER_ERROR
+    if getattr(result, "available", False) is not True:
+        code = getattr(result, "code", None)
+        if type(code) is str and code:
+            return None, code
+        return None, ADAPTER_ERROR
+    return result, "ok"
+
+
+def read_document(*, environ=None, paths=None, adapter=None,
+                  timeout=RUST_TIMEOUT_SECONDS):
+    """Serve the v2 document when the Rust adapter answered, else v1.
+
+    Exactly one adapter attempt and at most one v1 read happen per call; there
+    is no retry, and the adapter is asked once for the whole document, never
+    once per domain or per field. ``timeout`` bounds that single attempt to the
+    low seconds. ``adapter`` is an injection point for tests and packagers;
+    when
+    it is omitted the optional ``rust_status_adapter`` module is used if the
+    tree ships it.
+
+    The returned :class:`HostStatusDocument` names its producer. A v2 winner is
+    used whole: a domain the document cannot answer stays unavailable and is
+    never filled from the v1 read. On fallback the v1 read runs untouched, so
+    its known gaps remain visible next to ``source="host-status-provider"``.
+    """
+    if type(timeout) not in (int, float) or not (
+            0 < timeout <= MAX_RUST_TIMEOUT_SECONDS):
+        raise HostStatusError("adapter timeout must be in the low seconds")
+
+    if adapter is not None:
+        module, code = adapter, None
+    else:
+        try:
+            module = _rust_adapter_module()
+        except Exception:  # an unimportable adapter is not a broken shell
+            module, code = None, ADAPTER_ERROR
+        else:
+            code = ADAPTER_ABSENT if module is None else None
+
+    result = None
+    if module is not None:
+        result, code = _attempt_rust(module, timeout)
+    if result is not None:
+        return _rust_document(result, timeout)
+    status = probe(environ=environ, paths=paths)
+    return _provider_document(status, code, timeout)

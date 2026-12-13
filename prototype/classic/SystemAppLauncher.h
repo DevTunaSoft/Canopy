@@ -31,7 +31,25 @@ public:
     // - SystemAppLauncherRefusalMirror.cpp, which is never in a Rust build.
     enum class Refusal { None, NotInstalled, HiddenEntry, Disabled, Unsupported };
 
+    // What the desktop database says about one allowlisted id. The launcher
+    // decides this from the entry's own `[Desktop Entry]` group, because
+    // g_desktop_app_info_new() cannot answer it: GLib returns NULL for every
+    // `Hidden=true` entry, which makes "GIO would not give me an object" mean
+    // both "no file" and "the file says Hidden" - the exact conflation that
+    // produced "is not installed on this system" for a program that is here.
+    //   Absent   no desktop file with this id exists in any XDG data directory
+    //   Hidden   a file exists and this session does not show it (Hidden,
+    //            NoDisplay, or an OnlyShowIn/NotShowIn that excludes it), or
+    //            it exists but GIO will not materialise it
+    //   Visible  a file exists, its keys show it, and GIO agrees it may start
+    enum class Presence { Absent, Hidden, Visible };
+
     explicit SystemAppLauncher(bool enabled, QObject *parent = nullptr);
+
+    // The presence fact behind refusalFor(), for one desktop id. Public so the
+    // launcher's own truth table and the fake-GIO fixture can assert the fact
+    // instead of inferring it from a refusal token.
+    static Presence presenceFor(const QString &desktopId);
 
     Q_INVOKABLE bool canLaunch(const QString &dockName) const;
     bool isEnabled() const { return m_enabled; }

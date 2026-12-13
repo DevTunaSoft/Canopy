@@ -2,10 +2,7 @@
 import hashlib
 import json
 from pathlib import Path
-import re
 import struct
-import tempfile
-import unittest
 import zlib
 
 from tests.test_classic_icon_frame_diff import make_rgba_png, png_chunk

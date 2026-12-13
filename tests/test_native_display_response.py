@@ -8,7 +8,7 @@ MERGED_SHA256 = {
     # bridges onto trunk with #1003 badge publisher: main.cpp now carries both
     # halves, so its three pins move to the merged bytes; no display,
     # geometry, QML or approved-art byte changed.
-    "prototype/classic/main.cpp": "dfe2c1b55db255b40299887f157a23db7fcb459cf2f38aac7da85d44f5c96481",
+    "prototype/classic/main.cpp": "bdb88511de76e34dafccc22b38b955fa025a877f63069508f0d9bc7017cdf309",
     "tests/test_native_display_contract.py": "440118874a8c53a8817d2f161101b97d5e717b1eb1a1e9b6c0f4cd3e15e24432",
     "scratch/native_host_wiring/canonical_vectors.json": "0898e5748a54238244561e176300ee52d564ce8baae88dd704683adebc424d97",
     "docs/NATIVE_DISPLAY_RESPONSE.md": "ad44c3db448ded7285eba16e9a38106ca7e3702ad715aa0dfa269a922c343b31",

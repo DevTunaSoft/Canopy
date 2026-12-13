@@ -10,7 +10,6 @@ session, process launch, network or visual claim is made.
 import unicodedata
 import unittest
 
-from canopy_features.launcher import launcher_favorites_projection as projection
 from canopy_features.launcher.launcher_favorites_projection import (
     ProjectionError,
     STATUS_READY,

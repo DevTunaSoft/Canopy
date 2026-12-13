@@ -61,7 +61,6 @@ would fail on today's base.
 from __future__ import annotations
 
 from itertools import permutations
-from pathlib import Path
 from typing import Callable
 import re
 import unittest

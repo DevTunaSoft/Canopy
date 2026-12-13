@@ -5,7 +5,6 @@ Run: python -m unittest tests.test_c100_perf_artifact_bundle_gate -v
 import ast
 import json
 from pathlib import Path
-import subprocess
 import sys
 import tempfile
 import unittest

@@ -134,26 +134,27 @@ class PremiumTopBarMenuTests(unittest.TestCase):
     def test_menu_actions_share_readable_typography_and_keep_identity(self):
         self.assertTrue(check_menus(self.menus))
 
-    def test_negative_control_dropping_focus_state_fails(self):
-        hostile = _replace_once(
-            self.main,
-            "topMenuButton.hovered || topMenuButton.activeFocus",
-            "topMenuButton.hovered")
-        with self.assertRaises(AssertionError):
-            check_main(hostile)
+    # One row per former sibling method: the label is that method's name, the
+    # attribute names the shipped document that method mutated, and the pair is
+    # that method's own single substitution.
+    REJECTED_SUBSTITUTIONS = (
+        # label, source attribute, old text, replacement, checker
+        ('test_negative_control_dropping_focus_state_fails', 'main',
+         "topMenuButton.hovered || topMenuButton.activeFocus",
+         "topMenuButton.hovered", check_main),
+        ('test_negative_control_restoring_cramped_spacing_fails', 'main',
+         "spacing: root.compactLayout ? 10 : 18",
+         "spacing: root.compactLayout ? 12 : 20", check_main),
+        ('test_negative_control_dropping_menu_padding_fails', 'menus',
+         "leftPadding: 18\n", "leftPadding: 8\n", check_menus),
+    )
 
-    def test_negative_control_restoring_cramped_spacing_fails(self):
-        hostile = _replace_once(
-            self.main,
-            "spacing: root.compactLayout ? 10 : 18",
-            "spacing: root.compactLayout ? 12 : 20")
-        with self.assertRaises(AssertionError):
-            check_main(hostile)
-
-    def test_negative_control_dropping_menu_padding_fails(self):
-        hostile = _replace_once(self.menus, "leftPadding: 18\n", "leftPadding: 8\n")
-        with self.assertRaises(AssertionError):
-            check_menus(hostile)
+    def test_negative_controls_are_rejected(self):
+        for label, attribute, old, new, checker in self.REJECTED_SUBSTITUTIONS:
+            with self.subTest(label):
+                hostile = _replace_once(getattr(self, attribute), old, new)
+                with self.assertRaises(AssertionError):
+                    checker(hostile)
 
     def test_negative_control_bypassing_shared_menu_item_fails(self):
         if self.menus.count("PremiumMenuItem {") < 2:

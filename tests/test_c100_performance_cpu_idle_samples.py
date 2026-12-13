@@ -46,17 +46,23 @@ class IdlePercentageTests(unittest.TestCase):
                     idle_percentage(a, bad)
                 self.assertIsInstance(ctx.exception, SampleError)
 
-    def test_zero_duration_is_refused(self):
-        with self.assertRaises(ZeroDurationError):
-            idle_percentage(sample(5.0, 100, 1000), sample(5.0, 110, 1100))
+    # One row per former sibling method: the label is that method's name and the
+    # pair is that method's own two samples. Each row demands its own error.
+    REFUSED_PAIRS = (
+        # label, first sample, second sample, expected error
+        ('test_zero_duration_is_refused', (5.0, 100, 1000), (5.0, 110, 1100),
+         ZeroDurationError),
+        ('test_non_monotonic_time_is_refused', (6.0, 100, 1000), (5.0, 110, 1100),
+         SampleError),
+        ('test_unchanged_total_is_refused', (5.0, 100, 1000), (6.0, 100, 1000),
+         SampleError),
+    )
 
-    def test_non_monotonic_time_is_refused(self):
-        with self.assertRaises(SampleError):
-            idle_percentage(sample(6.0, 100, 1000), sample(5.0, 110, 1100))
-
-    def test_unchanged_total_is_refused(self):
-        with self.assertRaises(SampleError):
-            idle_percentage(sample(5.0, 100, 1000), sample(6.0, 100, 1000))
+    def test_bad_windows_are_refused(self):
+        for label, first, second, error in self.REFUSED_PAIRS:
+            with self.subTest(label):
+                with self.assertRaises(error):
+                    idle_percentage(sample(*first), sample(*second))
 
     def test_invalid_samples_are_refused(self):
         good = sample(5.0, 100, 1000)

@@ -177,7 +177,9 @@ class DockFocusActuationTests(unittest.TestCase):
         self.assertNotIn("QProcess", body)
 
     def test_success_is_logged_as_requested_never_observed(self):
-        self.assertIn('"CANOPY_DOCK_FOCUS_RAISE_REQUESTED', self.report)
+        # The companion line is the fold's, and the bridge only gives it a
+        # severity. `requested`, never `focused now`; the probe pins its text.
+        self.assertIn("logDockCompanion(decision)", self.report)
         for overclaim in ("focus granted", "window raised:", "FOCUS_CONFIRMED"):
             with self.subTest(overclaim=overclaim):
                 self.assertNotIn(overclaim, self.cpp)
@@ -195,18 +197,21 @@ class DockFocusActuationTests(unittest.TestCase):
 
     def test_focused_is_logged_only_after_an_accepted_raise(self):
         raise_call = self.report.index("raiser->requestRaise(windowId)")
-        focused = self.report.index('logDockActivated(name, QStringLiteral("focused"))')
+        focused = self.report.index("logDockDecision(decision)")
         self.assertLess(raise_call, focused)
         # The raise path never produces the launch token; the two are exclusive.
         self.assertNotIn('QStringLiteral("launched")', self.report)
 
     def test_the_order_of_the_gates_is_the_documented_one(self):
-        # backend -> address -> request result. A missing address must not be
-        # reported as a failed request, and neither as a launch.
-        self.assertLess(self.report.index("refused:unsupported"),
-                        self.report.index("refused:no_window"))
-        self.assertLess(self.report.index("refused:no_window"),
-                        self.report.index("refused:raise_failed"))
+        # backend -> address -> request result, in the fold the bridge asks. A
+        # missing address must not be reported as a failed request, and neither
+        # as a launch.
+        owner = function_body(
+            (CLASSIC / "DockActivationMirror.cpp").read_text(encoding="utf-8"),
+            "bool focusOutcome(")
+        self.assertEqual(
+            [owner.index(gate) for gate in ("UnsupportedBackend", "addressableWindow(", "Facts::Raise::Refused")],
+            sorted(owner.index(gate) for gate in ("UnsupportedBackend", "addressableWindow(", "Facts::Raise::Refused")))
 
     def test_no_raise_for_an_uninstalled_app(self):
         # FOCUS is reachable only when the app is running; an uninstalled app
@@ -302,18 +307,21 @@ class DockFocusActuationTests(unittest.TestCase):
         self.assertIn("is running; focus is unavailable", composer)
 
     def test_unactuated_focus_still_discloses_on_the_one_card(self):
+        # The three causes a raise can fail with are the fold's; the bridge shows
+        # the sentence the fold earned on the one card, in one place.
         for cause in ("unsupported-backend", "no-live-window", "request-refused"):
             with self.subTest(cause=cause):
-                self.assertIn('QStringLiteral("%s")' % cause, self.report)
-        # Each failure branch shows the same pre-existing sentence and returns.
+                self.assertIn('return "%s";' % cause,
+                              (CLASSIC / "DockActivationMirror.cpp").read_text(
+                                  encoding="utf-8"))
         self.assertIn(
-            "disclosure->show(activationRefusal(state, launcher, name, intent))",
+            "disclosure->show(QString::fromStdString(decision.sentence))",
             self.report)
-        self.assertEqual(self.report.count("return true;"), 4)
+        self.assertEqual(self.report.count("disclosure->show("), 1)
 
     def test_a_sent_request_opens_no_card(self):
         # The one branch that does not disclose is the accepted raise.
-        sent = self.report.index("CANOPY_DOCK_FOCUS_RAISE_REQUESTED")
+        sent = self.report.rindex("logDockCompanion(decision);")
         self.assertNotIn("disclosure->show(", self.report[sent:])
 
     def test_no_dock_bridge_uses_the_launcher_footer(self):

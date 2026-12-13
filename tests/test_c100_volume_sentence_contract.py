@@ -43,6 +43,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from tests.source_scan_support import braced_block
+
 try:  # direct execution: tests/ is sys.path[0], tests is not importable
     from tests.test_c100_subprocess_bounds import run_bounded
     from tests.qml_source_support import ROOT, qml_function
@@ -116,22 +118,6 @@ def probe_source(relative: str):
         "cannot pin the volume sentence: %s is neither in this tree nor "
         "readable from %s; merge #1105 or fetch the commit"
         % (relative, ", ".join(PROBE_REFS)))
-
-
-def braced_block(source: str, marker: str) -> str:
-    """The braces-delimited body that starts at ``marker``."""
-    start = source.index(marker)
-    opening = source.index("{", start)
-    depth = 0
-    for index in range(opening, len(source)):
-        char = source[index]
-        if char == "{":
-            depth += 1
-        elif char == "}":
-            depth -= 1
-            if depth == 0:
-                return source[opening:index + 1]
-    raise AssertionError("unbalanced body for " + marker)
 
 
 def flat(text: str) -> str:

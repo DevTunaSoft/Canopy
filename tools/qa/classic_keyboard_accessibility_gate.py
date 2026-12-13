@@ -108,11 +108,11 @@ STEPS = (
     # placement, not just the presence of the call.
     ("files_escape", "Escape", {"files_window": "closed"}),
     ("dock_tab_focus", "Tab", {
-        "focus": "canopyDockTile", "accessible_name": "Files preview",
+        "focus": "canopyDockTile", "accessible_name": "Files",
         "border_width": "2",
     }),
     ("dock_arrow_next", "Right", {
-        "focus": "canopyDockTile", "accessible_name": "Browser preview",
+        "focus": "canopyDockTile", "accessible_name": "Browser",
         "border_width": "2",
     }),
     ("dock_return_activate", "Return", {
@@ -152,7 +152,7 @@ SOURCE_CONTRACTS = (
     )),
     ("prototype/classic/DockTile.qml", (
         "border.width: tile.activeFocus ? 2 : 0",
-        'Accessible.name: iconName + " preview"',
+        "Accessible.name: iconName",
     )),
     ("prototype/classic/QuickControlsOverlay.qml", (
         "Keys.onEscapePressed: quickControls.closeControls()",

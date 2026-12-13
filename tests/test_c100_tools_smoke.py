@@ -48,6 +48,7 @@ import re
 import sys
 import tempfile
 import unittest
+from tests.subtest_tables_support import assert_one_rows, assert_rows
 
 try:  # direct execution: tests/ is sys.path[0], tests is not importable
     from tests.test_c100_subprocess_bounds import run_required
@@ -569,9 +570,11 @@ class PythonToolCompilationTests(_FixtureTree):
     def test_python_tool_that_compiles_is_accepted(self):
         _write(self.root / "tools/ok_tool.py", GOOD_TOOL)
         report = build_report(self.root, tracked=self.track("tools/ok_tool.py"))
-        self.assertEqual(report.discovered_python, 1)
-        self.assertEqual(report.compiled, 1)
-        self.assertEqual(report.failures, ())
+        assert_rows(self, (
+            ('report.discovered_python', self.assertEqual, lambda: report.discovered_python, lambda: 1),
+            ('report.compiled', self.assertEqual, lambda: report.compiled, lambda: 1),
+            ('report.failures', self.assertEqual, lambda: report.failures, lambda: ()),
+        ))
 
     def test_python_tool_that_does_not_compile_fails(self):
         _write(self.root / "tools/rotted_tool.py", BAD_TOOL)
@@ -579,9 +582,11 @@ class PythonToolCompilationTests(_FixtureTree):
         self.assertEqual(report.discovered_python, 1)
         self.assertEqual(report.compiled, 0)
         self.assertFalse(report.ok)
-        self.assertEqual(len(report.python_failures), 1)
-        self.assertIn("rotted_tool.py", report.python_failures[0][0])
-        self.assertIn("SyntaxError", report.python_failures[0][1])
+        assert_rows(self, (
+            ('len(report.python_failures)', self.assertEqual, lambda: len(report.python_failures), lambda: 1),
+            ('"rotted_tool.py"', self.assertIn, lambda: "rotted_tool.py", lambda: report.python_failures[0][0]),
+            ('"SyntaxError"', self.assertIn, lambda: "SyntaxError", lambda: report.python_failures[0][1]),
+        ))
 
     def test_compilation_does_not_execute_the_tool(self):
         marker = self.root / "executed"
@@ -613,9 +618,11 @@ class ShellToolParsingTests(_FixtureTree):
     def test_shell_tool_that_parses_is_checked(self):
         _write(self.root / "tools/ok.sh", GOOD_SHELL)
         report = build_report(self.root, tracked=self.track("tools/ok.sh"))
-        self.assertEqual(report.discovered_shell, 1)
-        self.assertEqual(report.shell_checked, 1)
-        self.assertEqual(report.failures, ())
+        assert_rows(self, (
+            ('report.discovered_shell', self.assertEqual, lambda: report.discovered_shell, lambda: 1),
+            ('report.shell_checked', self.assertEqual, lambda: report.shell_checked, lambda: 1),
+            ('report.failures', self.assertEqual, lambda: report.failures, lambda: ()),
+        ))
 
     def test_shell_tool_that_does_not_parse_fails(self):
         _write(self.root / "tools/rotten.sh", BAD_SHELL)
@@ -644,9 +651,11 @@ class ShellToolParsingTests(_FixtureTree):
             self.root / "tools/crlf.sh", GOOD_SHELL.replace("\n", "\r\n").encode()
         )
         report = build_report(self.root, tracked=self.track("tools/crlf.sh"))
-        self.assertEqual(report.shell_checked, 0)
-        self.assertEqual(len(report.shell_failures), 1)
-        self.assertIn("CRLF", report.shell_failures[0][1])
+        assert_rows(self, (
+            ('report.shell_checked', self.assertEqual, lambda: report.shell_checked, lambda: 0),
+            ('len(report.shell_failures)', self.assertEqual, lambda: len(report.shell_failures), lambda: 1),
+            ('"CRLF"', self.assertIn, lambda: "CRLF", lambda: report.shell_failures[0][1]),
+        ))
 
     def test_crlf_python_tool_still_compiles(self):
         # Python accepts CRLF, so only the shell check rejects it.
@@ -655,9 +664,11 @@ class ShellToolParsingTests(_FixtureTree):
             GOOD_TOOL.replace("\n", "\r\n").encode(),
         )
         report = build_report(self.root, tracked=self.track("tools/crlf_tool.py"))
-        self.assertEqual(report.compiled, 1)
-        self.assertEqual(report.guarded, 1)
-        self.assertEqual(report.failures, ())
+        assert_rows(self, (
+            ('report.compiled', self.assertEqual, lambda: report.compiled, lambda: 1),
+            ('report.guarded', self.assertEqual, lambda: report.guarded, lambda: 1),
+            ('report.failures', self.assertEqual, lambda: report.failures, lambda: ()),
+        ))
 
 
 class DiscoveryTests(_FixtureTree):
@@ -673,10 +684,12 @@ class DiscoveryTests(_FixtureTree):
         )
         self.assertEqual(discover(self.root, tracked=tracked), ["tools/real.py"])
         report = build_report(self.root, tracked=tracked)
-        self.assertEqual(report.discovered_python, 1)
-        self.assertEqual(report.discovered_shell, 0)
-        self.assertEqual(report.failures, ())
-        self.assertIn("tools/fixtures/broken.py", report.skipped_fixtures)
+        assert_rows(self, (
+            ('report.discovered_python', self.assertEqual, lambda: report.discovered_python, lambda: 1),
+            ('report.discovered_shell', self.assertEqual, lambda: report.discovered_shell, lambda: 0),
+            ('report.failures', self.assertEqual, lambda: report.failures, lambda: ()),
+            ('"tools/fixtures/broken.py"', self.assertIn, lambda: "tools/fixtures/broken.py", lambda: report.skipped_fixtures),
+        ))
 
     def test_untracked_file_is_skipped(self):
         _write(self.root / "tools/kept.py", GOOD_TOOL)
@@ -691,9 +704,11 @@ class DiscoveryTests(_FixtureTree):
             TOOL_TIMEOUT_SECONDS, label="git add fixture",
         )
         tracked = git_tracked(self.root)
-        self.assertEqual(tracked, {"tools/kept.py"})
-        self.assertNotIn("tools.kept", test_imports(self.root))
-        self.assertEqual(discover(self.root), ["tools/kept.py"])
+        assert_rows(self, (
+            ('tracked', self.assertEqual, lambda: tracked, lambda: {"tools/kept.py"}),
+            ('"tools.kept"', self.assertNotIn, lambda: "tools.kept", lambda: test_imports(self.root)),
+            ('discover(self.root)', self.assertEqual, lambda: discover(self.root), lambda: ["tools/kept.py"]),
+        ))
         report = build_report(self.root)
         self.assertEqual(report.discovered_python, 1)
         self.assertEqual(report.failures, ())
@@ -709,11 +724,11 @@ class DiscoveryTests(_FixtureTree):
 class GuardAndImportTests(_FixtureTree):
 
     def test_main_guard_is_detected(self):
-        self.assertTrue(has_main_guard(GOOD_TOOL))
-        self.assertTrue(
-            has_main_guard("if __name__ == '__main__':\n    pass\n")
-        )
-        self.assertFalse(has_main_guard("def main():\n    return 0\n"))
+        assert_one_rows(self, (
+            ('has_main_guard(GOOD_TOOL)', self.assertTrue, lambda: has_main_guard(GOOD_TOOL)),
+            ('has_main_guard("if __name__ == \'__main__\':\\n    pass\\n")', self.assertTrue, lambda: has_main_guard("if __name__ == '__main__':\n    pass\n")),
+            ('has_main_guard("def main():\\n    return 0\\n")', self.assertFalse, lambda: has_main_guard("def main():\n    return 0\n")),
+        ))
         self.assertFalse(
             has_main_guard("def f():\n    if __name__ == '__main__':\n        pass\n"),
             "a guard nested in a function is not a module guard",
@@ -780,12 +795,14 @@ class GuardAndImportTests(_FixtureTree):
             "tools/orphan.py", "tools/guarded.py", "tools/tested.py"
         )
         report = build_report(self.root, tracked=tracked)
-        self.assertEqual(report.discovered_python, 3)
-        self.assertEqual(report.compiled, 3)
-        self.assertEqual(report.guarded, 1)
-        self.assertEqual(report.imported, 1)
-        self.assertEqual(report.neither, ("tools/orphan.py",))
-        self.assertIn("tools/orphan.py", format_report(report))
+        assert_rows(self, (
+            ('report.discovered_python', self.assertEqual, lambda: report.discovered_python, lambda: 3),
+            ('report.compiled', self.assertEqual, lambda: report.compiled, lambda: 3),
+            ('report.guarded', self.assertEqual, lambda: report.guarded, lambda: 1),
+            ('report.imported', self.assertEqual, lambda: report.imported, lambda: 1),
+            ('report.neither', self.assertEqual, lambda: report.neither, lambda: ("tools/orphan.py",)),
+            ('"tools/orphan.py"', self.assertIn, lambda: "tools/orphan.py", lambda: format_report(report)),
+        ))
 
     def test_partition_is_exact(self):
         _write(self.root / "tools/a.py", GOOD_TOOL)
@@ -794,10 +811,12 @@ class GuardAndImportTests(_FixtureTree):
         _write(self.root / "tools/c.py", BAD_TOOL)
         tracked = self.track("tools/a.py", "tools/b.py", "tools/c.py")
         report = build_report(self.root, tracked=tracked)
-        self.assertEqual(report.guarded, 1)
-        self.assertEqual(report.imported, 1)
-        self.assertEqual(report.neither, ())
-        self.assertEqual(report.compiled + len(report.python_failures), report.discovered_python)
+        assert_rows(self, (
+            ('report.guarded', self.assertEqual, lambda: report.guarded, lambda: 1),
+            ('report.imported', self.assertEqual, lambda: report.imported, lambda: 1),
+            ('report.neither', self.assertEqual, lambda: report.neither, lambda: ()),
+            ('report.compiled + len(report.python_failures)', self.assertEqual, lambda: report.compiled + len(report.python_failures), lambda: report.discovered_python),
+        ))
         self.assertEqual(
             report.compiled,
             len(report.classified),
@@ -856,9 +875,11 @@ class RealTreeTests(unittest.TestCase):
 
     def test_real_tree_counts_are_internally_consistent(self):
         report = self.report
-        self.assertEqual(report.compiled + len(report.python_failures), report.discovered_python)
-        self.assertEqual(report.compiled, len(report.classified))
-        self.assertEqual(len(report.neither), len(set(report.neither)))
+        assert_rows(self, (
+            ('report.compiled + len(report.python_failures)', self.assertEqual, lambda: report.compiled + len(report.python_failures), lambda: report.discovered_python),
+            ('report.compiled', self.assertEqual, lambda: report.compiled, lambda: len(report.classified)),
+            ('len(report.neither)', self.assertEqual, lambda: len(report.neither), lambda: len(set(report.neither))),
+        ))
         for name in report.neither:
             self.assertTrue(name.endswith(".py"))
             self.assertNotEqual(Path(name).name, "__init__.py")

@@ -185,14 +185,53 @@ FocusScope {
             return ""
         return "qrc:/Canopy/Classic/assets/icons/" + key + ".svg"
     }
+    // Match tiers. These are the three tiers LauncherModel::filter() uses in
+    // LauncherModel.h: 3 the title is the query, 2 the title starts with it,
+    // 1 the title merely contains it. 0 means "not a match".
+    //
+    // The overlay used to keep every match in catalogue order, so typing an
+    // application's exact name and pressing Enter launched whichever earlier
+    // entry happened to contain that name as a substring: with
+    // "Terminal Emulator" ahead of "Term", the query "term" selected
+    // "Terminal Emulator". Enter launches filteredApps[0] (through
+    // selectedName()), so the order is the launch decision - it has to be the
+    // ranked order the model already computes, not the catalogue's.
+    readonly property int matchExact: 3
+    readonly property int matchPrefix: 2
+    readonly property int matchSubstring: 1
+    function matchScore(title, key) {
+        if (typeof title !== "string" || title.length === 0
+                || title.length > maxNameChars || key.length === 0)
+            return 0
+        var folded = title.toLowerCase()
+        if (folded === key)
+            return matchExact
+        if (folded.indexOf(key) === 0)
+            return matchPrefix
+        if (folded.indexOf(key) >= 0)
+            return matchSubstring
+        return 0
+    }
+    // Same tiers, same tie-break: within a tier the catalogue order is kept
+    // (stable, index ascending), which is what LauncherModel::filter()'s
+    // stable_sort on score alone does. buckets[i] holds tier i+1 in catalogue
+    // order, and the three are concatenated best tier first.
+    // tests/test_classic_launcher_search_ranking_parity.py pins this order and
+    // LauncherModel::filter()'s to each other over one shared query table, so
+    // the two cannot drift apart again.
     readonly property var filteredApps: {
         if (queryState === "browse") return applications.slice()
         if (queryState !== "search") return []
-        return applications.filter(function(app) {
-            return typeof app.title === "string" &&
-                   app.title.length <= maxNameChars &&
-                   app.title.toLowerCase().indexOf(searchKey) >= 0
-        })
+        var buckets = [[], [], []]
+        for (var i = 0; i < applications.length; ++i) {
+            var app = applications[i]
+            if (!app)
+                continue
+            var score = launcher.matchScore(app.title, searchKey)
+            if (score > 0)
+                buckets[matchExact - score].push(app)
+        }
+        return buckets[0].concat(buckets[1], buckets[2])
     }
     readonly property int catalogCount: applications.length
     readonly property int filteredCount: filteredApps.length

@@ -23,7 +23,6 @@ Run with::
 """
 from __future__ import annotations
 
-import re
 import time
 import unittest
 from pathlib import Path
@@ -48,6 +47,8 @@ from canopy_features.notifications.host_snapshot_producer import (
 from canopy_features.notifications.panel_model import NotificationPanelModel
 from tests.notification_support import FakeStore
 from tests.subtest_tables_support import assert_rows
+
+from tests.source_scan_support import balanced_body
 
 ROOT = Path(__file__).resolve().parents[1]
 CLASSIC = ROOT / "prototype" / "classic"
@@ -83,24 +84,6 @@ def record(**overrides):
 
 def render(*records):
     return NotificationPanelModel(FakeStore()).render(list(records))
-
-
-def balanced_body(source, header):
-    """Balanced-brace body of one QML function."""
-    if source.count(header) != 1:
-        raise AssertionError("%r found %d times" % (header, source.count(header)))
-    start = source.index(header)
-    opening = source.index("{", start)
-    depth = 0
-    for index in range(opening, len(source)):
-        char = source[index]
-        if char == "{":
-            depth += 1
-        elif char == "}":
-            depth -= 1
-            if depth == 0:
-                return source[opening:index + 1]
-    raise AssertionError("unbalanced body for " + header)
 
 
 def centre_block():

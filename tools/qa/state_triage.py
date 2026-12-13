@@ -308,12 +308,6 @@ class Census:
     by_rule: Mapping[str, int]
     verdicts: Tuple[Verdict, ...]
 
-    def ids_in(self, bucket: str) -> Tuple[str, ...]:
-        return tuple(v.state_id for v in self.verdicts if v.bucket == bucket)
-
-    def ids_by_rule(self, rule_id: str) -> Tuple[str, ...]:
-        return tuple(v.state_id for v in self.verdicts if v.rule_id == rule_id)
-
     def counts(self) -> Dict[str, int]:
         counts = {bucket: self.by_bucket.get(bucket, 0) for bucket in BUCKETS}
         counts["total"] = self.total

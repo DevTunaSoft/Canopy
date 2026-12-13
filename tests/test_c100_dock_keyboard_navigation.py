@@ -169,11 +169,14 @@ class DockFocusOrderTests(unittest.TestCase):
         self.assertEqual(transition.active_id, "Mail")
 
     def test_model_can_represent_actual_frozen_qml_dock_order(self):
-        # Read-only check against the real compiled prototype source.
+        # Read-only check against the real compiled prototype source. The dock
+        # draws the filtered composition; the declared approved candidates are
+        # the order the compiled focus model must be able to walk.
         source = (ROOT / "prototype" / "classic" / "Main.qml").read_text(
             encoding="utf-8")
-        match = re.search(r"model:\s*canopyApprovedMode\s*\?\s*\[(.*?)\]\s*:",
-                          source, re.DOTALL)
+        start = source.index("readonly property var approvedDockCandidates: [")
+        match = re.compile(r"readonly property var approvedDockCandidates: "
+                           r"\[(.*?)\n    \]", re.DOTALL).search(source, start)
         self.assertIsNotNone(match)
         titles = re.findall(r'title:\s*"([^"]+)"', match.group(1))
         self.assertEqual(len(titles), 8)

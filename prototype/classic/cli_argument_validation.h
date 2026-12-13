@@ -33,7 +33,7 @@ inline constexpr std::array<std::string_view, 11> kValueOptions = {
     "--self-test-settings-entrypoint",
 };
 
-inline constexpr std::array<std::string_view, 48> kFlagOptions = {
+inline constexpr std::array<std::string_view, 49> kFlagOptions = {
     "--native-host-events",
     "--native-host-event-json",
     "--self-test-native-host-events",
@@ -82,6 +82,7 @@ inline constexpr std::array<std::string_view, 48> kFlagOptions = {
     "--self-test-dock-activation",
     "--self-test-dock-disclosure-queue",
     "--self-test-files-trash-row",
+    "--self-test-launcher-lifecycle",
 };
 
 struct ValidationResult {

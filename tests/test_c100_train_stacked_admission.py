@@ -13,6 +13,7 @@ refs and refuses with ``STACKED_ON_OPEN_PARENT``.
 """
 from __future__ import annotations
 
+import atexit
 import io
 import json
 import os
@@ -64,7 +65,7 @@ class FixtureRepo:
     READ_ONLY = frozenset({"rev-parse", "rev-list", "diff", "cat-file", "ls-tree",
                            "show", "log", "status", "merge-base"})
 
-    def __init__(self, root: Path) -> None:
+    def __init__(self, root: Path, *, _head_ref: str = TRUNK) -> None:
         self.root = root
         self._heads: dict[str, str] = {}
         root.mkdir(parents=True, exist_ok=True)
@@ -81,6 +82,16 @@ class FixtureRepo:
             "GIT_AUTHOR_DATE": "2026-12-01T00:00:00+00:00",
             "GIT_COMMITTER_DATE": "2026-12-01T00:00:00+00:00",
         })
+        if (root / ".git").is_dir():
+            # A per-test copy of the shared template (see TempRepoTest):
+            # adopting it skips the init/write/commit a fresh repo pays
+            # for. HEAD is put where the caller records a fresh build
+            # ends, so the copy starts from the same state.
+            desired = "ref: refs/heads/" + _head_ref
+            current = (root / ".git" / "HEAD").read_text(encoding="utf-8").strip()
+            if current != desired:
+                self.checkout(_head_ref)
+            return
         self.git("init", "-q", "-b", TRUNK)
         self.write("base.txt", "base\n")
         self.write("shared.txt", "".join("line %02d\n" % n for n in range(1, 21)))
@@ -300,10 +311,60 @@ def merged_numbers(result) -> list[int]:
     return [row["pr"] for row in result.merged]
 
 
+def _read_refs(root: Path) -> dict[str, str]:
+    """Branch name -> sha for a repo on disk, loose refs over packed ones."""
+    git_dir = root / ".git"
+    refs: dict[str, str] = {}
+    if not git_dir.is_dir():
+        return refs
+    packed = git_dir / "packed-refs"
+    if packed.is_file():
+        for line in packed.read_text(encoding="utf-8", errors="ignore").splitlines():
+            if line and line[0] not in "#^":
+                sha, _, ref = line.partition(" ")
+                if ref.startswith("refs/heads/"):
+                    refs[ref[len("refs/heads/"):]] = sha.strip()
+    heads = git_dir / "refs" / "heads"
+    if heads.is_dir():
+        for path in heads.rglob("*"):
+            if path.is_file():
+                content = path.read_text(encoding="utf-8", errors="ignore").strip()
+                if content and not content.startswith("ref:"):
+                    refs[path.relative_to(heads).as_posix()] = content.splitlines()[0].strip()
+    return refs
+
+
+_TEMPLATE_ROOT: Path | None = None
+
+
+def _stack_template() -> Path:
+    """The one StackFixture repo every test copies, built once per process."""
+    global _TEMPLATE_ROOT
+    if _TEMPLATE_ROOT is not None and (_TEMPLATE_ROOT / ".git").is_dir():
+        return _TEMPLATE_ROOT
+    root = Path(tempfile.mkdtemp(prefix="trainstack-template-"))
+    StackFixture(root)
+    _TEMPLATE_ROOT = root
+    atexit.register(shutil.rmtree, root, True)
+    return root
+
+
 class StackFixture:
     """trunk -> parent -> child, plus branches that are genuinely independent."""
 
     def __init__(self, root: Path) -> None:
+        refs = _read_refs(root)
+        needed = (TRUNK, "feat/parent", "feat/child", "feat/independent")
+        if all(name in refs for name in needed):
+            # A copy of the shared template: the same refs the build
+            # recorded, already checked out where a fresh build ends.
+            # Adopt the copy instead of rebuilding it.
+            self.repo = FixtureRepo(root, _head_ref="feat/independent")
+            self.trunk = refs[TRUNK]
+            self.parent = refs["feat/parent"]
+            self.child = refs["feat/child"]
+            self.independent = refs["feat/independent"]
+            return
         self.repo = FixtureRepo(root)
         self.trunk = self.repo.head()
         self.repo.start_branch("feat/parent", self.trunk)
@@ -329,9 +390,14 @@ class StackFixture:
 
 
 class TempRepoTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        _stack_template()
+
     def setUp(self) -> None:
         self.tmp = Path(tempfile.mkdtemp(prefix="trainstack-"))
         self.addCleanup(shutil.rmtree, self.tmp, True)
+        shutil.copytree(_stack_template(), self.tmp, dirs_exist_ok=True)
 
 
 # ---------------------------------------------------------------------------

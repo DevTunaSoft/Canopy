@@ -362,36 +362,39 @@ class LocalModeRefusalTests(GateTestBase):
 class LocalModeAllowanceTests(GateTestBase):
     """The allowed shapes, and the argument vector each one returns."""
 
-    def test_a_file_under_a_root_is_allowed(self):
-        self.assert_allowed("/home/user/notes.txt", "/home/user/notes.txt")
-        self.assert_allowed("file:///home/user/notes.txt", "/home/user/notes.txt")
+    # One row per former sibling method: the label is that method's name and
+    # each pair is one (uri, resolved path) that method demanded be accepted.
+    ACCEPTED_LOCAL_URIS = (
+        ('test_a_file_under_a_root_is_allowed',
+         (("/home/user/notes.txt", "/home/user/notes.txt"),
+          ("file:///home/user/notes.txt", "/home/user/notes.txt"))),
+        ('test_a_folder_under_a_root_is_allowed',
+         (("/home/user/Documents", "/home/user/Documents"),
+          ("/home/user/Documents/", "/home/user/Documents"),
+          ("file:///home/user/Documents/", "/home/user/Documents"))),
+        ('test_the_root_itself_is_allowed',
+         (("/home/user", "/home/user"),
+          ("/home/user/", "/home/user"))),
+        ('test_nested_items_and_redundant_separators_are_normalised',
+         (("/home/user/a//b/./c.txt", "/home/user/a/b/c.txt"),
+          ("/home/user/a/../b.txt", "/home/user/b.txt"),
+          ("file:///home/user/./a/../b.txt", "/home/user/b.txt"))),
+        ('test_a_second_declared_root_is_accepted',
+         (("C:/Users/Public/note.txt", "C:/Users/Public/note.txt"),
+          ("file:///C:/Users/Public/note.txt", "C:/Users/Public/note.txt"))),
+        ('test_a_localhost_file_uri_is_accepted',
+         (("file://localhost/home/user/a.txt", "/home/user/a.txt"),)),
+        ('test_interior_spaces_and_percent_signs_are_not_special',
+         (("/home/user/a b.txt", "/home/user/a b.txt"),
+          ("/home/user/100%.txt", "/home/user/100%.txt"),
+          ("file:///home/user/a%20b.txt", "/home/user/a b.txt"))),
+    )
 
-    def test_a_folder_under_a_root_is_allowed(self):
-        self.assert_allowed("/home/user/Documents", "/home/user/Documents")
-        self.assert_allowed("/home/user/Documents/", "/home/user/Documents")
-        self.assert_allowed("file:///home/user/Documents/", "/home/user/Documents")
-
-    def test_the_root_itself_is_allowed(self):
-        self.assert_allowed("/home/user", "/home/user")
-        self.assert_allowed("/home/user/", "/home/user")
-
-    def test_nested_items_and_redundant_separators_are_normalised(self):
-        self.assert_allowed("/home/user/a//b/./c.txt", "/home/user/a/b/c.txt")
-        self.assert_allowed("/home/user/a/../b.txt", "/home/user/b.txt")
-        self.assert_allowed("file:///home/user/./a/../b.txt", "/home/user/b.txt")
-
-    def test_a_second_declared_root_is_accepted(self):
-        self.assert_allowed("C:/Users/Public/note.txt", "C:/Users/Public/note.txt")
-        self.assert_allowed("file:///C:/Users/Public/note.txt",
-                            "C:/Users/Public/note.txt")
-
-    def test_a_localhost_file_uri_is_accepted(self):
-        self.assert_allowed("file://localhost/home/user/a.txt", "/home/user/a.txt")
-
-    def test_interior_spaces_and_percent_signs_are_not_special(self):
-        self.assert_allowed("/home/user/a b.txt", "/home/user/a b.txt")
-        self.assert_allowed("/home/user/100%.txt", "/home/user/100%.txt")
-        self.assert_allowed("file:///home/user/a%20b.txt", "/home/user/a b.txt")
+    def test_local_uris_under_a_declared_root_are_allowed(self):
+        for label, pairs in self.ACCEPTED_LOCAL_URIS:
+            for uri, expected in pairs:
+                with self.subTest(label, uri=uri):
+                    self.assert_allowed(uri, expected)
 
     def test_links_are_allowed_with_the_fixed_prefix(self):
         for uri in ("https://example.com", "http://127.0.0.1:8080/x",

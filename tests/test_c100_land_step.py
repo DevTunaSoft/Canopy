@@ -12,7 +12,6 @@ import hashlib
 import io
 import json
 import shutil
-import subprocess
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout

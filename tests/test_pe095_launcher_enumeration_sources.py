@@ -22,6 +22,8 @@ from unittest import mock
 
 from canopy_features.launcher import launcher_enumeration_sources as les
 
+from tests.hostile_values_support import _BadMapping
+
 
 # Leading-slash paths are absolute on both POSIX and Windows (ntpath.isabs
 # accepts a rooted path without a drive), so these fixtures run on CI too.
@@ -33,22 +35,6 @@ def _descriptor(role=les.ROLE_EXPLICIT, path=BASE, **extra):
     data = {"role": role, "path": path}
     data.update(extra)
     return data
-
-
-class _BadMapping(Mapping):
-    """A Mapping whose keys()/getitem disagree, to prove KeyError translation."""
-
-    def __init__(self, data):
-        self._data = data
-
-    def __iter__(self):
-        return iter(self._data)
-
-    def __len__(self):
-        return len(self._data)
-
-    def __getitem__(self, key):
-        raise KeyError(key)
 
 
 class _HostileGetitemMapping(Mapping):

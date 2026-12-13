@@ -12,17 +12,20 @@
 # The tile list is not written down here. It is read from the tree under test,
 # twice, and the two declarations must agree before a single click is made:
 #
-#   prototype/classic/Main.qml                     the Repeater's approved
-#                                                  branch: the tiles rendered
+#   prototype/classic/Main.qml                     approvedDockCandidates: the
+#                                                  declared approved tiles
 #   prototype/classic/WindowActivationState.cpp    approvedDockNames(): the
 #                                                  compiled allowlist a tile
 #                                                  must pass to be actionable
 #
 # The *names* come from that pair of sources. The *centres* are read from the
-# live AT-SPI tree at click time, never from a constant. If the running binary
-# renders a different tile set than the tree ref declares, the run stops and
-# names the missing or extra tile: a stale shell is a refusal, not a silent
-# skip.
+# live AT-SPI tree at click time, never from a constant. A declared tile the
+# shell does not draw is accepted only when the shell's own log explains it
+# (`CANOPY_DOCK_TILE_WITHHELD <Tile> <reason>`); any other missing or extra
+# tile stops the run and names it. A withheld tile is reported as its own row
+# with the launcher's reason and is never counted as a pass: the verdict scores
+# the offered tiles ("offered=7 pass=7 withheld=1"), so seven cannot read as
+# eight.
 #
 # Usage:
 #   tools/qa/click_acceptance.sh --tree-ref REF --out-dir DIR [options]
@@ -205,13 +208,11 @@ LAUNCHER_DECLARED_TILES=() # WindowActivationState.cpp approvedDockNames()
 
 read_shell_tiles() { # sha
     ref_show "$1" prototype/classic/Main.qml | awk '
-        /model: *canopyApprovedMode/ { inblock = 1; branch = 0; next }
+        /readonly property var approvedDockCandidates: *\[/ { inblock = 1; next }
         !inblock { next }
-        /delegate: *DockTile/ { inblock = 0; next }
-        index($0, "? [") > 0 { branch = 1; next }
-        /^[ \t]*: *\[/ { branch = 0; next }
+        /^[ \t]*\]/ { exit }
         {
-            if (branch == 1 && match($0, /title: *"[A-Za-z]+"/)) {
+            if (match($0, /title: *"[A-Za-z]+"/)) {
                 name = substr($0, RSTART, RLENGTH)
                 sub(/^title: *"/, "", name)
                 sub(/"$/, "", name)
@@ -344,6 +345,30 @@ for tool in xdotool wmctrl xprop xwd convert python3; do need "$tool"; done
 
 mkdir -p "$OUT" || { err "cannot_create=$OUT"; exit 3; }
 
+# A tile the product withheld cannot be clicked: the dock does not draw it. The
+# product states the launcher's reason at startup and that line is the only
+# accepted explanation. A declared tile missing without one is still a hard
+# failure of the shell, so the expected set is reduced only by names the log
+# explains, never by names that merely failed to appear.
+WITHHELD_TSV="$OUT/withheld.tsv"
+: >"$WITHHELD_TSV"
+EXPECTED_OFFERED="$EXPECTED"
+if [ -r "$LOG" ]; then
+    while read -r _ name reason; do
+        [ -n "$name" ] || continue
+        case ",$EXPECTED," in
+            *",$name,"*) ;;
+            *) err "withheld_tile_not_declared=$name"; exit 4 ;;
+        esac
+        printf '%s\t%s\n' "$name" "$reason" >>"$WITHHELD_TSV"
+        EXPECTED_OFFERED=$(printf '%s' ",$EXPECTED_OFFERED," \
+            | sed "s/,$name,/,/; s/^,//; s/,$//")
+    done < <(grep -a '^CANOPY_DOCK_TILE_WITHHELD ' "$LOG" || true)
+fi
+if [ -s "$WITHHELD_TSV" ]; then
+    say "WITHHELD $(cut -f1 "$WITHHELD_TSV" | paste -sd, -)"
+fi
+
 # The shell's real top-level window: the accessibility name also matches a 1x1
 # helper, so accept only a window bigger than 100px owned by the shell's pid.
 pick_window() {
@@ -368,7 +393,7 @@ xdotool getwindowgeometry --shell "$WID" 2>/dev/null | sed 's/^/WINDOW_GEOMETRY 
 
 # Centres from the live tree. The expected set is the tree ref's declaration;
 # a missing or extra tile means the running shell is not that ref, so stop.
-python3 - "$OUT/tiles.json" "$OUT/tiles.tsv" "$EXPECTED" <<'PY'
+python3 - "$OUT/tiles.json" "$OUT/tiles.tsv" "$EXPECTED_OFFERED" <<'PY'
 import json
 import sys
 
@@ -378,6 +403,7 @@ from gi.repository import Atspi
 
 json_path, tsv_path, expected_arg = sys.argv[1], sys.argv[2], sys.argv[3]
 expected = [t for t in expected_arg.split(',') if t]
+expected_set = set(expected)
 
 
 def showing(node):
@@ -412,14 +438,18 @@ for app_index in range(desktop.get_child_count()):
             name = node.get_name() or ''
         except Exception:
             continue
-        if role == 'button' and name.endswith(' preview'):
-            tile = name[:-len(' preview')]
+        # DockTile exposes Accessible.name: iconName (DockTile.qml), so a dock
+        # tile is the button whose name is exactly one of the declared labels.
+        # The old probe looked for "<Tile> preview", a name no DockTile has;
+        # other controls that do end in " preview" (the Files panel's Close
+        # button) are recorded but are not dock tiles and are never clicked.
+        if role == 'button' and name in expected_set:
             try:
                 ext = node.get_extents(Atspi.CoordType.SCREEN)
                 geometry = [ext.x, ext.y, ext.width, ext.height]
             except Exception:
                 geometry = [0, 0, 0, 0]
-            candidates.append({'tile': tile, 'extents': geometry,
+            candidates.append({'tile': name, 'extents': geometry,
                                'showing': showing(node)})
         try:
             count = node.get_child_count()
@@ -566,7 +596,7 @@ while IFS=$'\t' read -r tile x y w h cx cy; do
 done <"$OUT/tiles.tsv"
 
 wmctrl -l >"$OUT/windows-after.txt" 2>/dev/null
-say "ROUND_DONE tiles=$index"
+say "ROUND_DONE tiles=$index withheld=$(wc -l <"$WITHHELD_TSV")"
 exit 0
 GUEST_ROUND
 }
@@ -629,8 +659,21 @@ cd "$SRC" || { echo "SRC_MISSING=$SRC" >&2; exit 4; }
 [ -d prototype/classic ] || { echo "SRC_INCOMPLETE=$SRC/prototype/classic" >&2; exit 4; }
 
 cmake -S prototype/classic -B prototype/classic/build -G Ninja \
-    -DCMAKE_BUILD_TYPE=Release >"$SRC/configure.log" 2>&1
+    -DCMAKE_BUILD_TYPE=Release -DCANOPY_RUST_LAUNCH=OFF \
+    >"$SRC/configure.log" 2>&1
 rc=$?
+if [ "$rc" -ne 0 ] \
+    && grep -q "Configure once more with -DCANOPY_RUST_LAUNCH=OFF" "$SRC/configure.log"; then
+    # A fresh build tree drops an explicit OFF exactly once, to establish the
+    # tree's ON-default marker; the second configure honours it (the two-pass
+    # contract documented in prototype/classic/CMakeLists.txt). The first pass
+    # fails only on the cargo probe that this OFF avoids, so retry after the
+    # marker is written; anything else stays a real failure below.
+    cmake -S prototype/classic -B prototype/classic/build -G Ninja \
+        -DCMAKE_BUILD_TYPE=Release -DCANOPY_RUST_LAUNCH=OFF \
+        >>"$SRC/configure.log" 2>&1
+    rc=$?
+fi
 echo "CONFIGURE_EXIT=$rc"
 [ "$rc" -eq 0 ] || { echo "CONFIGURE_FAILED log=$SRC/configure.log" >&2; exit 4; }
 
@@ -675,6 +718,14 @@ if [ "$KEEP" = "1" ]; then
     echo "KEEP_SHELL=1"
     exit 0
 fi
+
+# A KDE distro-release notifier popup appears at the dock's own band and eats
+# the first click. It is a session extra, not part of the shell under test.
+# Stop it by exact comm (comm truncates at 15 characters); never pkill -f,
+# because this script arrives on the ssh command line and -f would match it.
+for pid in $(pgrep -x distro-release- 2>/dev/null); do
+    kill "$pid" 2>/dev/null || true
+done
 
 for pid in $(pgrep -x canopy-classic- 2>/dev/null); do
     kill "$pid" 2>/dev/null || true
@@ -865,7 +916,7 @@ classify_and_report() {
     local final=$OUT_DIR/click-acceptance.tsv
     printf 'tile\toutcome\treported_window\twindow_title\twm_class\tstatus\tdetail\tscreenshot\n' >"$final"
 
-    local pass=0 fail=0 rows=0
+    local pass=0 fail=0 rows=0 withheld_count=0
     local failed_names=""
     local tile line reported title klass shot slice outcome status detail shot_local shot_name
 
@@ -945,14 +996,41 @@ classify_and_report() {
         say "TILE $tile -> $target -> title ${title:--} [${klass:--}] -> $status${detail:+ ($detail)}"
     done <"$tsv"
 
-    [ "$rows" -eq "${#SHELL_DECLARED_TILES[@]}" ] \
-        || die "row count $rows does not match ${#SHELL_DECLARED_TILES[@]} declared tiles"
+    # A declared tile the product withheld is a row, not a silence: it carries
+    # the launcher's reason and counts as `withheld`, never as a pass. The
+    # offered tiles are the ones the owner's rule is scored against, and the
+    # verdict says both numbers so 7-of-7 cannot read as 8-of-8.
+    #
+    # The product's own log is pulled as evidence too: a withheld row is only
+    # accepted when the shell printed that exact name and reason, and the
+    # offered/declared totals it printed must match what this round measured.
+    remote "cat /home/${SSH_TARGET%%@*}/canopy-launch.log" \
+        >"$OUT_DIR/shell.log" 2>/dev/null || true
+    if [ -s "$OUT_DIR/withheld.tsv" ]; then
+        local w_tile w_reason
+        while IFS=$'\t' read -r w_tile w_reason; do
+            [ -n "$w_tile" ] || continue
+            grep -q "^CANOPY_DOCK_TILE_WITHHELD $w_tile ${w_reason:-unknown}$" \
+                "$OUT_DIR/shell.log" \
+                || die "withheld tile $w_tile is not stated in the shell log"
+            withheld_count=$((withheld_count + 1))
+            printf '%s\t-\t-\t-\t-\tWITHHELD\twithheld:%s\t-\n' \
+                "$w_tile" "${w_reason:-unknown}" >>"$final"
+            say "TILE $w_tile -> withheld -> ${w_reason:-unknown} (reason stated by the shell)"
+        done <"$OUT_DIR/withheld.tsv"
+    fi
+
+    [ $((rows + withheld_count)) -eq "${#SHELL_DECLARED_TILES[@]}" ] \
+        || die "row count $((rows + withheld_count)) does not match ${#SHELL_DECLARED_TILES[@]} declared tiles (offered=$rows withheld=$withheld_count)"
+    grep -q "^CANOPY_DOCK_TILES_OFFERED offered=$rows declared=${#SHELL_DECLARED_TILES[@]}$" \
+        "$OUT_DIR/shell.log" \
+        || die "shell log totals disagree with the round: shell=$(grep -m1 '^CANOPY_DOCK_TILES_OFFERED' "$OUT_DIR/shell.log") round=offered=$rows declared=${#SHELL_DECLARED_TILES[@]}"
 
     local verdict
     if [ "$fail" -eq 0 ]; then
-        verdict="PASS tiles=$rows pass=$pass fail=0"
+        verdict="PASS offered=$rows pass=$pass fail=0 withheld=$withheld_count"
     else
-        verdict="FAIL tiles=$rows pass=$pass fail=$fail failed=$failed_names"
+        verdict="FAIL offered=$rows pass=$pass fail=$fail withheld=$withheld_count failed=$failed_names"
     fi
     say "VERDICT: $verdict"
     {

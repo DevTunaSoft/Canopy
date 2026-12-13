@@ -657,6 +657,44 @@ class OutputBoundTests(unittest.TestCase):
         with self.assertRaises(LifecycleError):
             BoundedOutput(True, 1)
 
+    def test_contains_searches_only_the_retained_window(self):
+        # contains() backs the readiness-marker check in _drain/wait_ready:
+        # it must find markers still in the window and must not resurrect
+        # lines already evicted by the line bound.
+        output = BoundedOutput(1000, 2)
+        output.feed("NEEDLE-old")
+        output.feed("alpha")
+        output.feed("beta")
+        self.assertEqual(output.text(), "alpha\nbeta")
+        self.assertTrue(output.contains("alpha"))
+        self.assertTrue(output.contains("bet"))
+        self.assertFalse(output.contains("NEEDLE"))
+        self.assertFalse(output.contains("gamma"))
+
+    def test_output_preserves_arrival_order_and_replays_deterministically(self):
+        # The window is a rolling tail in arrival order, never sorted:
+        # out-of-order labels stay in feed order, and replaying the same
+        # feed sequence yields byte-identical text and counters.
+        def replay():
+            output = BoundedOutput(1000, 10)
+            for line in ("zeta", "alpha", "mid"):
+                output.feed(line)
+            return output.text(), output.total_lines, output.dropped_lines
+
+        self.assertEqual(replay(), ("zeta\nalpha\nmid", 3, 0))
+        self.assertEqual(replay(), replay())
+
+        def replay_bounded():
+            output = BoundedOutput(64, 3)
+            for index in range(10):
+                output.feed("line-%d" % index)
+            return (output.text(), output.total_lines,
+                    output.dropped_lines, output.truncated, output.last_line)
+
+        expected = ("line-7\nline-8\nline-9", 10, 7, True, "line-9")
+        self.assertEqual(replay_bounded(), expected)
+        self.assertEqual(replay_bounded(), replay_bounded())
+
     def test_read_line_failure_does_not_break_the_bounded_wait(self):
         clock = FakeClock()
         child = FakeChild(clock=clock)

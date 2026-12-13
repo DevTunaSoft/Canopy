@@ -10,7 +10,6 @@ import unittest
 from unittest import mock
 
 from canopy_features.security import privilege_boundary as priv
-from canopy_features.security import untrusted_uri_schemes as uri
 from canopy_features.security.security_decision_snapshot import (
     CAPABILITIES,
     MAX_MANIFEST_FIELDS,
@@ -21,6 +20,8 @@ from canopy_features.security.security_decision_snapshot import (
     compose_decision,
     snapshot,
 )
+
+from tests.subtest_tables_support import require_values
 
 NEGATIVE_CLAIMS = (
     "launch_authorized", "process_launched", "release_approved",
@@ -58,13 +59,6 @@ def record(uri_intent="https://example.org/", argv=("eog", "--fullscreen"),
 
 def compose(rec):
     return snapshot(rec).as_dict()
-
-
-def require_values(case, view, rows):
-    """Assert ``view[key]`` equals each table value (one subTest row each)."""
-    for key, value in rows:
-        with case.subTest(key=key):
-            case.assertEqual(view[key], value)
 
 
 class RealCompositionTests(unittest.TestCase):

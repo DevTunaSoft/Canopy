@@ -36,27 +36,24 @@ class AlternateSeparatorKeyTests(unittest.TestCase):
 
     # --- hyphenated executable-looking keys ----------------------------------
 
-    def test_hyphen_token_boundaries_rejected(self):
-        for key in ("exec-path", "load-file", "cmd-line",
-                    "run-script", "on-load"):
-            with self.subTest(key=key):
-                self.assert_key_rejected(key)
+    # One row per former sibling method: the label is that method's name and
+    # the keys are that method's own separator family. Every row demands each
+    # key be rejected.
+    SEPARATOR_ROWS = (
+        # label, separator family, keys
+        ('test_hyphen_token_boundaries_rejected', "hyphen",
+         ("exec-path", "load-file", "cmd-line", "run-script", "on-load")),
+        ('test_dot_token_boundaries_rejected', "dot",
+         ("exec.path", "load.file", "cmd.line", "run.script", "on.load")),
+        ('test_camel_token_boundaries_rejected', "camelCase",
+         ("execPath", "loadFile", "cmdLine", "runScript", "onLoad")),
+    )
 
-    # --- dotted executable-looking keys --------------------------------------
-
-    def test_dot_token_boundaries_rejected(self):
-        for key in ("exec.path", "load.file", "cmd.line",
-                    "run.script", "on.load"):
-            with self.subTest(key=key):
-                self.assert_key_rejected(key)
-
-    # --- camelCase executable-looking keys -----------------------------------
-
-    def test_camel_token_boundaries_rejected(self):
-        for key in ("execPath", "loadFile", "cmdLine",
-                    "runScript", "onLoad"):
-            with self.subTest(key=key):
-                self.assert_key_rejected(key)
+    def test_separator_token_boundaries_rejected(self):
+        for label, family, keys in self.SEPARATOR_ROWS:
+            for key in keys:
+                with self.subTest(label, key=key):
+                    self.assert_key_rejected(key)
 
     # --- case-insensitive -----------------------------------------------------
 

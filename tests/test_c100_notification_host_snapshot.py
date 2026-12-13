@@ -10,7 +10,6 @@ notification delivery. Run:
 import json
 import traceback
 import unittest
-from collections.abc import Mapping
 from dataclasses import FrozenInstanceError
 
 from canopy_core.host_events import TOPICS as HOST_EVENT_TOPICS
@@ -22,6 +21,12 @@ from canopy_features.notifications.host_snapshot_producer import (
     HostSnapshotProducer,
     SnapshotProducerError,
     compose,
+)
+
+from tests.hostile_values_support import (
+    _UnhashableKeyMapping,
+    _SecretTypeErrorMapping,
+    _RaisingMapping,
 )
 
 
@@ -98,55 +103,6 @@ def _record_without(key):
     record = _record()
     del record[key]
     return record
-
-
-class _UnhashableKeyMapping(Mapping):
-    """Synthetic Mapping that iterates one unhashable key during key-set checks."""
-
-    def __init__(self, values):
-        self._values = values
-
-    def __iter__(self):
-        yield []
-        yield from self._values
-
-    def __len__(self):
-        return len(self._values) + 1
-
-    def __getitem__(self, key):
-        return self._values[key]
-
-
-class _RaisingMapping(Mapping):
-    """Synthetic Mapping whose lookup raises a secret-bearing built-in error."""
-
-    def __init__(self, values):
-        self._values = values
-
-    def __iter__(self):
-        return iter(self._values)
-
-    def __len__(self):
-        return len(self._values)
-
-    def __getitem__(self, key):
-        raise RuntimeError("hostile lookup SECRET_MARKER")
-
-
-class _SecretTypeErrorMapping(Mapping):
-    """Mapping whose key iteration raises a TypeError carrying a secret."""
-
-    def __init__(self, values):
-        self._values = values
-
-    def __iter__(self):
-        raise TypeError("hostile key iteration SECRET_MARKER")
-
-    def __len__(self):
-        return len(self._values)
-
-    def __getitem__(self, key):
-        return self._values[key]
 
 
 class HostileRecordTests(unittest.TestCase):

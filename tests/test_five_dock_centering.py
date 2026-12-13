@@ -14,6 +14,11 @@ from tests.five_dock_centering_support import (
     WORKFLOW,
 )
 
+from tests.subtest_tables_support import (
+    require_each,
+    forbid_each,
+)
+
 # Pinned digests that the live pin inventory (tests/test_c100_pin_audit_live.py)
 # declares against this module: keep them here, not in the support module.
 V3_PACK_MANIFEST_SHA256 = (
@@ -25,20 +30,6 @@ HISTORICAL_CI_EXPORT_SHA256S = (
     "3464d1d03648d8f7814f4337174691d874faa4415c38d5c245dc5fe3f09981ac",
     "8879e5272bad316f5dcc25e4a42666c9da89ab4472ebfbee7eeac3cf46a704d7",
 )
-
-
-def require_each(case, container, needles):
-    """Assert every needle appears in ``container`` (one subTest row each)."""
-    for needle in needles:
-        with case.subTest(needle=needle):
-            case.assertIn(needle, container)
-
-
-def forbid_each(case, container, needles):
-    """Assert no needle appears in ``container`` (one subTest row each)."""
-    for needle in needles:
-        with case.subTest(needle=needle):
-            case.assertNotIn(needle, container)
 
 
 class FiveIconSourceContractTests(unittest.TestCase):

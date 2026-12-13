@@ -105,7 +105,6 @@ STUB_MISSING = "stub-missing"
 STUB_BROKEN = "stub-broken"
 
 STUB_SKIP_REASONS = (STUB_NO_INTERPRETER,)
-STUB_DEFECT_REASONS = (STUB_MISSING, STUB_BROKEN)
 
 PROBE_TOKEN = "canopy-stub-probe"
 PROBE_NT = ("@echo off\r\n"

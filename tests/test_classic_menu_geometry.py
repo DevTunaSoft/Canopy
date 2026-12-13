@@ -18,10 +18,14 @@ arithmetic tests are skipped and the source contracts below still run.
 from __future__ import annotations
 
 import json
-import shutil
 import tempfile
 import unittest
 from pathlib import Path
+
+from tests.subtest_tables_support import (
+    require_each,
+    forbid_each,
+)
 
 try:
     from tests.qt_toolchain_support import node_engine
@@ -100,20 +104,6 @@ def case(anchor, size, screen):
         "size": {"width": size[0], "height": size[1]},
         "screen": {"x": screen[0], "y": screen[1], "width": screen[2], "height": screen[3]},
     }
-
-
-def require_each(case, container, needles):
-    """Assert every needle appears in ``container`` (one subTest row each)."""
-    for needle in needles:
-        with case.subTest(needle=needle):
-            case.assertIn(needle, container)
-
-
-def forbid_each(case, container, needles):
-    """Assert no needle appears in ``container`` (one subTest row each)."""
-    for needle in needles:
-        with case.subTest(needle=needle):
-            case.assertNotIn(needle, container)
 
 
 class MenuPopupPlacementRule(unittest.TestCase):

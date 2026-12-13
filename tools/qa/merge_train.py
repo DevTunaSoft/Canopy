@@ -1608,15 +1608,6 @@ class GhClient:
             return "HTTP_" + match.group(1)
         return "GH_EXIT_" + str(code)
 
-    def _api(self, method: str, path: str, fields: dict | None = None) -> str:
-        args = ["api", "--method", method, path, "-H", "Accept: application/vnd.github+json"]
-        for key, value in (fields or {}).items():
-            args += ["-f", "%s=%s" % (key, value)]
-        code, out, err = self._run(args)
-        if code != 0:
-            raise GitHubError(self._error_token(code, err))
-        return out
-
     # -- capabilities ------------------------------------------------------
 
     def trunk_head(self) -> str:

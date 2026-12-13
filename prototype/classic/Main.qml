@@ -507,6 +507,212 @@ ApplicationWindow {
         }
     }
 
+    // ---- Dock population ----------------------------------------------------
+    // The approved composition's candidate labels, in dock order. This is the
+    // list the owner approved; which candidates are actually drawn is decided
+    // at population time by dockTileOffered().
+    readonly property var approvedDockCandidates: [
+        { title: "Browser" },
+        { title: "Mail" },
+        { title: "Files" },
+        { title: "Calendar" },
+        { title: "Photos" },
+        { title: "Music" },
+        { title: "Terminal" },
+        { title: "Settings" }
+    ]
+    readonly property var previewDockCandidates: [
+        { title: "Files" },
+        { title: "Browser" },
+        { title: "Settings" },
+        { title: "Photos" },
+        { title: "Terminal" },
+        { title: "Trash" }
+    ]
+    // Labels Classic draws itself (Files preview, Settings panel, Trash
+    // location) are in-window surfaces, not programs: the host bridge answers
+    // offered for them without asking the desktop registry.
+
+    // A tile with nothing to lead to is not offered. The dock asks its own
+    // host bridge, never the launcher surface, whether this machine has an
+    // approved id or a capability candidate for the label; a host without the
+    // bridge keeps the approved composition, because "I cannot tell" is not
+    // absence. The in-window surfaces answer offered from the bridge itself.
+    function dockTileOffered(title) {
+        if (typeof canopyDockPopulation === "undefined" || !canopyDockPopulation
+                || typeof canopyDockPopulation.offered !== "function")
+            return true
+        return canopyDockPopulation.offered(title) === true
+    }
+
+    function offeredDockTiles(candidates) {
+        return candidates.filter(function(tile) {
+            return dockTileOffered(tile.title)
+        })
+    }
+
+    function withheldDockTiles(candidates) {
+        return candidates.filter(function(tile) {
+            return !dockTileOffered(tile.title)
+        })
+    }
+
+    readonly property var approvedDockTiles:
+        offeredDockTiles(approvedDockCandidates)
+    readonly property var previewDockTiles:
+        offeredDockTiles(previewDockCandidates)
+    // The candidates this composition does not draw. A person who had a tile
+    // yesterday and does not today can read the launcher's reason for each.
+    readonly property var withheldTiles:
+        withheldDockTiles(canopyApprovedMode ? approvedDockCandidates
+                                             : previewDockCandidates)
+
+    // The launcher's own sentence for a withheld label, from the one truth
+    // table in DockRefusalText.cpp: the dock does not compose a wording of its
+    // own, so "not installed" and "launching is off" cannot be confused here.
+    function tileRefusalSentence(name) {
+        if (typeof canopyDockPopulation !== "undefined" && canopyDockPopulation
+                && typeof canopyDockPopulation.withheldSentence === "function")
+            return canopyDockPopulation.withheldSentence(name)
+        return ""
+    }
+
+    // A tile that cannot resolve is not drawn, and its absence is not silent.
+    // This capsule sits beside the dock whenever a candidate was withheld and
+    // names each one with the launcher's sentence. It is a dock affordance
+    // rather than a quick-controls row because the person who misses a tile is
+    // looking at the dock, and the quick-controls panel reports network, sound,
+    // power and session - a missing application is none of those.
+    //
+    // Declared before the pinned dock block and anchored to it, so neither the
+    // dock's geometry nor its byte-frozen block changes because of this.
+    Button {
+        id: dockWithheldAffordance
+        objectName: "canopyDockWithheldAffordance"
+        visible: root.withheldTiles.length > 0
+        anchors.right: dock.left
+        anchors.rightMargin: 8
+        anchors.verticalCenter: dock.verticalCenter
+        height: canopyTheme.barHeight
+        // The capsule is laid out from the dock's left edge and the dock sits
+        // at the centre of a window that is allowed to be 720px wide. At that
+        // minimum the pill's implicit width runs past the window's left edge
+        // (measured x=-26 at 720x480), so the leading characters of the label
+        // were cut off. It now takes only the room that exists - 8px inside
+        // the window, 8px from the dock - and the label elides its tail, so
+        // the leading text is never the part that is lost.
+        width: Math.min(implicitWidth, Math.max(0, dock.x - 16))
+        leftPadding: 12
+        rightPadding: 12
+        topPadding: 0
+        bottomPadding: 0
+        hoverEnabled: true
+        activeFocusOnTab: true
+        // An empty withheld set is not a count: the capsule is invisible then,
+        // and it must not read "0 apps not offered".
+        text: root.withheldTiles.length === 0
+              ? ""
+              : root.withheldTiles.length === 1
+                ? root.withheldTiles[0].title + " not offered"
+                : root.withheldTiles.length + " apps not offered"
+        Accessible.name: text
+        Accessible.description: root.withheldTiles.map(function(tile) {
+            return root.tileRefusalSentence(tile.title)
+        }).join("; ")
+        // No Accessible.onPressAction here. QQuickAbstractButton already
+        // publishes exactly one Press action through its own accessible
+        // interface (QQuickAbstractButton::accessiblePressAction), so a second
+        // handler made AT read "Press, Set Focus, Press". This handler is the
+        // one activation every path lands in - pointer, Space, Enter and the
+        // single Press action - and it refuses while the control is not
+        // visible, so an empty withheld set cannot be opened into a popup.
+        ToolTip.text: Accessible.description
+        ToolTip.visible: hovered || activeFocus
+        onClicked: if (visible) dockWithheldPopup.open()
+        // Escape while the trigger holds focus. The popup itself never takes
+        // focus, so its own CloseOnEscape never sees the key; this is the
+        // handler that makes the audit's "Escape must dismiss it" true in the
+        // state the popup is actually open in.
+        Keys.onEscapePressed: dockWithheldPopup.close()
+        // Deliberate, documented choice: this is a popover, not a dialog. The
+        // popup never takes focus (so it can never become a keyboard trap),
+        // which leaves it outliving the control it describes when Tab moves
+        // on. It closes when its trigger loses focus instead; Escape, its own
+        // closePolicy, then has nothing left to close.
+        onActiveFocusChanged: if (!activeFocus) dockWithheldPopup.close()
+        background: Rectangle {
+            radius: canopyTheme.cornerRadius
+            // The dock's own approved values, as the Controls capsule uses.
+            color: canopyApprovedMode ? "#b0d6e8f6" : canopyTheme.dockSurface
+            border.width: dockWithheldAffordance.activeFocus ? 2 : 1
+            // A control a keyboard user can land on has to show that it is
+            // focused. The surface's own edge token (#e1faffff, 1.30:1 against
+            // this fill) is an edge highlight, not a focus cue: widened from
+            // 1px to 2px it changed the border and nothing a person could see.
+            // Focused, the border takes the token DockTile.qml already uses for
+            // the same job on the same surface (#496b82, 4.03:1 here). One
+            // existing token, no new colour, no geometry change.
+            border.color: dockWithheldAffordance.activeFocus
+                          ? (canopyApprovedMode ? "#496b82" : "#aac9f2ff")
+                          : (canopyApprovedMode ? "#e1faffff" : canopyTheme.dockBorder)
+        }
+        contentItem: Label {
+            text: dockWithheldAffordance.text
+            // At the 720px minimum the capsule is narrower than its label; the
+            // tail is elided rather than the leading edge being clipped.
+            elide: Text.ElideRight
+            color: canopyApprovedMode ? "#2f4f69" : "#f7f5eb"
+            font.pixelSize: 13
+            font.weight: Font.Medium
+            verticalAlignment: Text.AlignVCenter
+            horizontalAlignment: Text.AlignHCenter
+        }
+    }
+
+    Popup {
+        id: dockWithheldPopup
+        objectName: "canopyDockWithheldPopup"
+        width: Math.min(440, root.width - 32)
+        x: Math.max(16, dock.x + dock.width / 2 - width / 2)
+        y: dock.y - implicitHeight - 10
+        padding: 12
+        modal: false
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+        contentWidth: width - leftPadding - rightPadding
+        contentHeight: contentItem.implicitHeight
+        background: Rectangle {
+            radius: 10
+            color: canopyApprovedMode ? "#f2f6fb" : canopyTheme.chrome
+            border.width: 1
+            border.color: canopyApprovedMode ? "#9fb3c8" : canopyTheme.dockBorder
+        }
+        contentItem: Column {
+            spacing: 6
+            width: dockWithheldPopup.availableWidth
+            Label {
+                width: parent.width
+                text: root.withheldTiles.length === 1
+                      ? "One approved tile is not offered on this machine"
+                      : root.withheldTiles.length + " approved tiles are not offered on this machine"
+                wrapMode: Text.WordWrap
+                font.pixelSize: 13
+                font.weight: Font.DemiBold
+                color: canopyApprovedMode ? "#273345" : "#f7f5eb"
+            }
+            Repeater {
+                model: root.withheldTiles
+                delegate: Label {
+                    required property var modelData
+                    width: parent.width
+                    text: root.tileRefusalSentence(modelData.title)
+                    wrapMode: Text.WordWrap
+                    font.pixelSize: 12
+                    color: canopyApprovedMode ? "#31475e" : "#e8eef5"
+                }
+            }
+        }
+    }
+
     // ---- Quick controls: the pointer entry point ---------------------------
     // The panel that reports network, sound, power and session is created by
     // the host (main.cpp) and parented to the window's content item, which is a
@@ -543,10 +749,14 @@ ApplicationWindow {
         activeFocusOnTab: true
         Accessible.name: "Quick controls"
         Accessible.description: "Open network, sound, power and session controls"
-        Accessible.onPressAction: root.openQuickControls()
+        // No Accessible.onPressAction: the button's own accessible interface
+        // already publishes the one Press action, and a second handler made AT
+        // read "Press, Set Focus, Press" here too. The click handler is the
+        // single activation and it refuses while the control is not visible,
+        // so a hidden capsule cannot be pressed into the panel.
         ToolTip.text: "Quick controls"
         ToolTip.visible: hovered || activeFocus
-        onClicked: root.openQuickControls()
+        onClicked: if (visible) root.openQuickControls()
         background: Rectangle {
             radius: canopyTheme.cornerRadius
             // The capsule sits beside the dock, so it must take the same
@@ -558,7 +768,13 @@ ApplicationWindow {
             // These are the dock's own approved values, not new ones.
             color: canopyApprovedMode ? "#b0d6e8f6" : canopyTheme.dockSurface
             border.width: quickControlsAffordance.activeFocus ? 2 : 1
-            border.color: canopyApprovedMode ? "#e1faffff" : canopyTheme.dockBorder
+            // Focused, this takes the same focus token the withheld capsule and
+            // the dock tiles take. The edge highlight it used in both states
+            // measured 1.30:1 against the fill, so the widened border was the
+            // only focus cue and it was invisible.
+            border.color: quickControlsAffordance.activeFocus
+                          ? (canopyApprovedMode ? "#496b82" : "#aac9f2ff")
+                          : (canopyApprovedMode ? "#e1faffff" : canopyTheme.dockBorder)
         }
         contentItem: Label {
             text: "Controls"
@@ -594,25 +810,14 @@ ApplicationWindow {
             anchors.centerIn: parent
             spacing: canopyTheme.dockSpacing
             Repeater {
+                // The approved composition's ordered candidates, filtered at
+                // population time: a candidate this machine cannot resolve is
+                // not drawn at all (root.approvedDockTiles). The unfiltered
+                // candidate list is the declared contract the click harness
+                // and the compiled allowlist are checked against.
                 model: canopyApprovedMode
-                    ? [
-                        { title: "Browser" },
-                        { title: "Mail" },
-                        { title: "Files" },
-                        { title: "Calendar" },
-                        { title: "Photos" },
-                        { title: "Music" },
-                        { title: "Terminal" },
-                        { title: "Settings" }
-                    ]
-                    : [
-                        { title: "Files" },
-                        { title: "Browser" },
-                        { title: "Settings" },
-                        { title: "Photos" },
-                        { title: "Terminal" },
-                        { title: "Trash" }
-                    ]
+                    ? root.approvedDockTiles
+                    : root.previewDockTiles
                 delegate: DockTile {
                     required property var modelData
                     iconName: modelData.title

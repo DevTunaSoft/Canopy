@@ -15,6 +15,8 @@ from canopy_features.installer.installer_plan_snapshot import (
     MAX_OWNED_FILES, SCHEMA, InstallerPlanSnapshot, SnapshotError, snapshot,
 )
 
+from tests.subtest_tables_support import require_values
+
 NEGATIVE_CLAIMS = (
     "filesystem_verified", "binary_verified", "uninstall_executed",
     "session_registered", "package_installed", "release_approved",
@@ -57,13 +59,6 @@ def record(home="/home/alice", xdg_home=_UNSET, dirs=_UNSET, available=_UNSET,
 
 def compose(rec):
     return snapshot(rec).as_dict()
-
-
-def require_values(case, view, rows):
-    """Assert ``view[key]`` equals each table value (one subTest row each)."""
-    for key, value in rows:
-        with case.subTest(key=key):
-            case.assertEqual(view[key], value)
 
 
 class RealCompositionTests(unittest.TestCase):

@@ -1,0 +1,18 @@
+# One rule on the C++ side, nothing else changed:
+#   prototype/classic/SystemAppLauncherRefusalMirror.cpp: declaresCategory()
+#   accepts every category instead of matching the tile's own.
+# One world reddens: the capability entry that declares another category. It is
+# the only world whose answer depends on the category test, so it is the arm
+# that keeps the comparison from being decorative. Reverted before the commit.
+
+$ ./build/probe/canopy-rust-launch-refusal-probe    (rebuilt against the flip)
+PASS capability, no row: offered code=0 token=available id=org.kde.korganizer.desktop sentence="Calendar could not be launched"
+PASS capability of the wrong kind: not installed code=1 token=not-installed id=- sentence="Calendar is not installed on this system"
+PASS capability hidden: not installed (existing answer) code=1 token=not-installed id=- sentence="Calendar is not installed on this system"
+PASS row hidden: present but hidden code=4 token=hidden id=- sentence="Calendar is present but hidden from this session"
+PASS row entry outranks the capability code=0 token=available id=org.gnome.Calendar.desktop sentence="Calendar could not be launched"
+PASS disabled: opt-in outranks the capability code=2 token=disabled id=- sentence="Calendar cannot be launched: system app launching is off in this session"
+PASS unsupported: the build cannot see entries code=3 token=unsupported id=- sentence="Calendar cannot be launched: this build has no desktop entry support"
+PASS unapproved label: not installed code=1 token=not-installed id=- sentence="NotATile is not installed on this system"
+FAIL Calendar capability=1 arm=3: rust code=1 token=not-installed id=- / mirror code=0 token=available id=capability.entry.desktop
+FAIL launch refusal: 14205 worlds compared, 1 disagreement(s), 4 sheet(s) refused for a foreign MIME clause

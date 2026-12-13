@@ -379,10 +379,6 @@ def classify(pin: Pin) -> ClassifiedPin:
     )
 
 
-def classify_all(pins: Iterable[Pin]) -> list[ClassifiedPin]:
-    return [classify(pin) for pin in pins]
-
-
 def counts_by_kind(pins: Iterable[Pin]) -> dict[str, int]:
     """Count pins per kind, including ``not-a-pin``, with zeroes filled in."""
     counts = {kind: 0 for kind in ALL_KINDS}

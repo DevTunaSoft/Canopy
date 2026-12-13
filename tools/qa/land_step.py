@@ -566,9 +566,6 @@ class Snapshot:
         raise Refusal(EXIT_USAGE,
                       "the plan has no step %d (it has %d)" % (index, len(self.steps)))
 
-    def trunc(self, sha: str) -> str:
-        return sha[:8] if sha else "<unknown>"
-
 
 def build_snapshot(repo: Path, trunk: str, numbers: Sequence[int],
                    fixture: Path | None = None,

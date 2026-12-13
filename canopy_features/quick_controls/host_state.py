@@ -250,9 +250,6 @@ class HostStateController:
     def to_dict(self):
         return self.snapshot.to_dict()
 
-    def with_snapshot(self, snapshot):
-        return HostStateController(snapshot)
-
     @classmethod
     def from_payload(cls, payload, *, source: str = DEFAULT_SOURCE):
         return cls(HostStateSnapshot.from_payload(payload, source=source))

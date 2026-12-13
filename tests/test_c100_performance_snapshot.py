@@ -1,5 +1,4 @@
 """Contract tests for the bounded offline performance evidence snapshot."""
-import ast
 import json
 import unittest
 from dataclasses import FrozenInstanceError
@@ -16,6 +15,7 @@ from canopy_features.performance.performance_snapshot import (
     SnapshotError, compose_snapshot,
 )
 from tests.subtest_tables_support import assert_rows
+from tools.qa.import_surface import assert_no_forbidden_imports
 
 
 def frame():
@@ -258,17 +258,9 @@ class PerformanceSnapshotTests(unittest.TestCase):
     def test_no_measurement_or_visual_imports(self):
         source = Path(__file__).resolve().parents[1] / (
             "canopy_features/performance/performance_snapshot.py")
-        tree = ast.parse(source.read_text(encoding="utf-8"))
-        imported = set()
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Import):
-                imported.update(alias.name.split(".")[0] for alias in node.names)
-            elif isinstance(node, ast.ImportFrom) and node.module:
-                imported.add(node.module.split(".")[0])
-        self.assertFalse(imported & {
+        assert_no_forbidden_imports(self, source, {
             "subprocess", "socket", "threading", "time", "datetime",
-            "pathlib", "os", "PyQt5", "PySide6", "shutil",
-        })
+            "pathlib", "os", "PyQt5", "PySide6", "shutil"})
 
 
 if __name__ == "__main__":

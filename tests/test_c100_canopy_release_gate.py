@@ -361,28 +361,56 @@ class JsonFileTests(unittest.TestCase):
         self.assertIn("CANOPY_RELEASE_GATE_FAIL:", err.getvalue())
 
 
-class PurityTests(unittest.TestCase):
-    def test_no_network_process_or_repo_io(self):
-        source = Path(gate.__file__).resolve().read_text(encoding="utf-8")
-        tree = ast.parse(source)
-        allowed = {"argparse", "json", "os", "pathlib", "stat", "sys"}
-        forbidden = {
-            "time", "random", "subprocess", "socket", "threading", "datetime",
-            "multiprocessing", "ctypes", "importlib", "urllib", "requests",
-        }
-        for node in ast.walk(tree):
+# The release/perf gates are held to one purity program: no forbidden import,
+# every import named on the gate's own allowlist, and no process/system call.
+# The program lives here, beside the first gate, and the sibling gates import
+# the mixin rather than copying it. Every gate keeps its own test *name* so no
+# test identity moves; only the twenty duplicated lines of bodies collapse.
+GATE_FORBIDDEN_IMPORTS = frozenset({
+    "time", "random", "subprocess", "socket", "threading", "datetime",
+    "multiprocessing", "ctypes",
+})
+GATE_FORBIDDEN_ATTRS = frozenset({"system", "popen", "Popen"})
+
+
+class GatePurityMixin:
+    """Purity assertions parameterised by the gate's own allowlist.
+
+    A subclass sets ``PURE_MODULE`` (the gate module) and ``PURE_ALLOWED`` (the
+    imports that module may use). ``PURE_FORBIDDEN``/``PURE_FORBIDDEN_ATTRS``
+    are widened where a gate has earned a stricter policy. This is a plain
+    mixin, not a ``TestCase``, so unittest never collects it on its own.
+    """
+
+    PURE_MODULE = None
+    PURE_ALLOWED: frozenset = frozenset()
+    PURE_FORBIDDEN = GATE_FORBIDDEN_IMPORTS
+    PURE_FORBIDDEN_ATTRS = GATE_FORBIDDEN_ATTRS
+
+    def assert_gate_is_pure(self):
+        source = Path(self.PURE_MODULE.__file__).resolve().read_text(encoding="utf-8")
+        for node in ast.walk(ast.parse(source)):
             if isinstance(node, ast.Import):
                 for alias in node.names:
                     top = alias.name.split(".")[0]
-                    self.assertNotIn(top, forbidden)
-                    self.assertIn(top, allowed)
+                    self.assertNotIn(top, self.PURE_FORBIDDEN)
+                    self.assertIn(top, self.PURE_ALLOWED)
             elif isinstance(node, ast.ImportFrom):
                 top = (node.module or "").split(".")[0]
-                self.assertNotIn(top, forbidden)
-                self.assertIn(top, allowed)
+                self.assertNotIn(top, self.PURE_FORBIDDEN)
+                self.assertIn(top, self.PURE_ALLOWED)
             elif isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
-                self.assertNotIn(node.func.attr, {"system", "popen", "Popen",
-                                                  "urlopen", "geteuid"})
+                self.assertNotIn(node.func.attr, self.PURE_FORBIDDEN_ATTRS)
+
+
+class PurityTests(GatePurityMixin, unittest.TestCase):
+    PURE_MODULE = gate
+    PURE_ALLOWED = frozenset({"argparse", "json", "os", "pathlib", "stat", "sys"})
+    PURE_FORBIDDEN = GATE_FORBIDDEN_IMPORTS | {"importlib", "urllib", "requests"}
+    PURE_FORBIDDEN_ATTRS = GATE_FORBIDDEN_ATTRS | {"urlopen", "geteuid"}
+
+    def test_no_network_process_or_repo_io(self):
+        self.assert_gate_is_pure()
 
     def test_never_emits_approval(self):
         source = Path(gate.__file__).resolve().read_text(encoding="utf-8")

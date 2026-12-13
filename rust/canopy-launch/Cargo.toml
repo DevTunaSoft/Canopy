@@ -1,6 +1,6 @@
 [package]
 name = "canopy-launch"
-description = "Shadow of the Classic dock launch allowlist and its refusal sentences; no consumer"
+description = "Shadow of the Classic dock launch allowlist, refusal sentences and one validated plan boundary"
 version = "0.1.0"
 edition = "2021"
 rust-version = "1.85"

@@ -1,0 +1,32 @@
+== configure, pass 1 (-DCANOPY_RUST_LAUNCH=OFF on a fresh tree)
+$ cmake -S prototype/classic -B prototype/classic/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCANOPY_RUST_LAUNCH=OFF
+CANOPY_RUST_LAUNCH was OFF in this build tree's cache; the new default is ON, so the stale entry is dropped. Configure once more with -DCANOPY_RUST_LAUNCH=OFF to keep it off in this tree.
+CMake Error at CMakeLists.txt:183 (find_program):
+pass1_exit=1
+
+== configure, pass 2 (the same line, marker now present)
+-- Configuring done (6.4s)
+-- Generating done (0.9s)
+pass2_exit=0
+
+== the option as configured
+CANOPY_RUST_LAUNCH:BOOL=OFF
+CANOPY_RUST_LAUNCH_DEFAULT_ESTABLISHED:INTERNAL=ON
+
+== the compile that puts the C++ mirror in the ship
+[62/63] Building CXX object CMakeFiles/canopy-classic-spike.dir/DockActivationMirror.cpp.o
+
+== the link
+[63/63] Linking CXX executable canopy-classic-spike
+
+== the artifact
+1c50105a7fb80a950b26901502cf1e440d802c32aa496e36a99e0e0f148da602  /home/canopy/canopy-accept-f53762eb/prototype/classic/build/canopy-classic-spike
+bytes=4442968
+
+== the Rust entry is not in this artifact (strings -a | grep -c)
+canopy_launch_activation_plan: 0
+canopy_launch_candidates:      0
+
+== cargo/rustc on the guest (why ON cannot be built here)
+cargo: MISSING
+rustc: MISSING

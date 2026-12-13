@@ -1,9 +1,7 @@
 """Tests for the bounded immutable boot/backend capability snapshot."""
 
-import ast
 from dataclasses import FrozenInstanceError
 import json
-from pathlib import Path
 import unittest
 from types import MappingProxyType
 
@@ -11,6 +9,7 @@ from canopy_features.reliability import startup_checkpoints as cp
 from canopy_features.windows import wayland_portal_capabilities as portal
 from canopy_features.windows import window_state_capabilities as wsc
 from tests.snapshot_support import plain as _plain
+from tools.qa.import_surface import assert_no_forbidden_imports
 
 
 def _m():
@@ -124,16 +123,7 @@ class BootBackendSnapshotTests(unittest.TestCase):
         self.assertEqual(_enc(r), before)
 
     def test_purity_ast(self):
-        source = Path(_m().__file__).read_text(encoding="utf-8")
-        imports = set()
-        for node in ast.walk(ast.parse(source)):
-            if isinstance(node, ast.Import):
-                imports.update(a.name.split(".")[0] for a in node.names)
-            elif isinstance(node, ast.ImportFrom) and node.module:
-                imports.add(node.module.split(".")[0])
-        self.assertFalse(imports & {"os", "sys", "socket", "subprocess",
-                                    "threading", "time", "datetime", "random",
-                                    "asyncio", "PySide6", "PyQt6"})
+        assert_no_forbidden_imports(self, _m())
 
 
 if __name__ == "__main__":

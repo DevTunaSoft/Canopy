@@ -1,0 +1,3 @@
+0x0060000f -1 canopy-plasma6 Desktop @ QRect(0,0 1920x1080) 
+0x0060002a -1 canopy-plasma6 plasmashell
+0x02e0000c  0 canopy-plasma6 Canopy Classic — Technology Spike — Canopy Classic Spike

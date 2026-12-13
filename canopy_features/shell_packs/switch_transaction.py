@@ -608,8 +608,10 @@ def _validate_builtin_manifest(root: Path, pack_id: str) -> dict:
     for part in parts:
         target = _child(target, part)
     try:
-        if not target.is_file() or target.stat().st_size > 1024 * 1024:
+        if not target.is_file():
             raise PackSwitchError(INVALID_MANIFEST)
+        if target.stat().st_size > 1024 * 1024:
+            raise PackSwitchError(FILE_TOO_LARGE)
     except OSError as exc:
         raise PackSwitchError(INVALID_MANIFEST) from exc
     return document

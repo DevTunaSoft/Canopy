@@ -9,7 +9,7 @@ import unittest
 
 from canopy_features.launcher.app_search_casefold import (
     ANY, EXACT, MAX_CANDIDATES, MAX_NAME_CHARS, MAX_QUERY_CHARS, MAX_RESULTS,
-    PREFIX, SUBSTRING, AppSearchError, Match, matches, normalize_for_search,
+    PREFIX, SUBSTRING, AppSearchError, Match, fold, matches, normalize_for_search,
     normalize_name, rank_matches,
 )
 
@@ -36,14 +36,25 @@ class AppSearchCasefoldTests(unittest.TestCase):
         ])
         self.assertEqual([m.index for m in ranked], [3, 0, 2])
 
-    def test_casefold_collision_german_sharp_s(self):
-        self.assertEqual(normalize_name("Straße"), "strasse")
+    def test_german_sharp_s_is_not_folded_to_ss(self):
+        # Qt's QString::toCaseFolded() is 1:1 folding and leaves ß alone, and
+        # Qt is the shipping behaviour, so this module must not fold it either.
+        # The pair the defect was measured on: no match in either direction.
+        self.assertEqual(fold("Straße"), "straße")
+        self.assertEqual(normalize_name("Straße"), "straße")
         self.assertEqual(normalize_for_search("STRASSE"), "strasse")
-        self.assertTrue(matches("STRASSE", "Straße"))
-        self.assertTrue(matches("strasse", "Straße"))
-        self.assertTrue(matches("straße", "STRASSE"))
-        ranked = rank_matches("STRASSE", ["Straße", "Other"])
-        self.assertEqual([(m.name, m.score) for m in ranked], [("Straße", EXACT)])
+        self.assertFalse(matches("strasse", "Straße"))
+        self.assertFalse(matches("STRASSE", "Straße"))
+        self.assertFalse(matches("straße", "STRASSE"))
+        self.assertEqual(rank_matches("STRASSE", ["Straße", "Other"]), ())
+        # U+1E9E has a 1:1 simple mapping to ß even though its full fold is
+        # 'ss'; Qt performs the simple one.
+        self.assertEqual(fold("ẞ"), "ß")
+        self.assertTrue(matches("straße", "STRAẞE"))
+        # The ASCII spellings still meet each other.
+        ranked = rank_matches("STRASSE", ["strasse", "Straße"])
+        self.assertEqual([(m.name, m.score) for m in ranked],
+                         [("strasse", EXACT)])
 
     def test_casefold_collision_greek_final_sigma(self):
         # Final sigma (ς) and normal sigma (σ) share one casefold key.
@@ -53,13 +64,19 @@ class AppSearchCasefoldTests(unittest.TestCase):
         self.assertTrue(matches("οδο", "ΟΔΟΣ"))  # prefix still matches
 
     def test_casefold_collision_ligature_and_turkish_dotted_i(self):
-        # Latin ligature folds to a plain letter sequence.
+        # A ligature reaches plain letters through NFKC (compatibility
+        # decomposition), not through folding: folding is 1:1 and leaves the
+        # ligature alone, so this is the normalization step doing the work.
+        self.assertEqual(fold("ﬀinity"), "ﬀinity")
         self.assertEqual(normalize_name("ﬀinity"), "ffinity")
         self.assertTrue(matches("affinity", "Aﬀinity"))
-        # Turkish dotted capital I folds to i + combining dot, not plain i.
-        self.assertEqual(normalize_for_search("İ"), "i\u0307")
-        self.assertTrue(matches("İ", "i\u0307"))
-        # Negative control: dotless i is a different letter under casefold.
+        # Turkish dotted capital I has no 1:1 fold (its full fold is i plus a
+        # combining dot), and neither does the lowercase it would need, so it
+        # stays itself -- which is what Qt does and what the pin asserts.
+        self.assertEqual(fold("İ"), "İ")
+        self.assertEqual(normalize_for_search("İ"), "İ")
+        self.assertTrue(matches("İ", "İ"))
+        # Negative control: dotless i is a different letter.
         self.assertFalse(matches("i", "ı"))
         self.assertFalse(matches("ı", "i"))
 
@@ -95,9 +112,11 @@ class AppSearchCasefoldTests(unittest.TestCase):
             normalize_name("a" * (MAX_NAME_CHARS + 1))
         with self.assertRaisesRegex(AppSearchError, "name exceeds"):
             matches("a", "b" * 100_000)
-        # Sharp-s casefold doubles the length; still inside the normalized cap.
-        expanded = "ß" * MAX_NAME_CHARS
-        self.assertEqual(len(normalize_name(expanded)), 2 * MAX_NAME_CHARS)
+        # The 1:1 fold cannot double a name: 256 sharp s stay 256 characters.
+        # (Full casefold would have doubled them; that is the rule Qt does not
+        # follow, so it is no longer the rule here.)
+        flat = "ß" * MAX_NAME_CHARS
+        self.assertEqual(len(normalize_name(flat)), MAX_NAME_CHARS)
         # A single compatibility code point can expand far past its own length.
         long_form = "\ufdfa" * 200
         self.assertLess(len(long_form), 1024)

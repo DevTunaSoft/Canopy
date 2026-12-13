@@ -44,10 +44,10 @@ import json
 import os
 import re
 import shutil
-import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from tests.subtest_tables_support import assert_one_rows, assert_rows
 
 try:
     from tests.test_c100_subprocess_bounds import run_bounded
@@ -65,7 +65,7 @@ except ImportError:  # discovery with tests/ itself on the path
         rendered_visual_half)
 
 from canopy_features.quick_controls import launcher_capability as capability
-from canopy_features.system import app_launcher
+from canopy_features.system import app_launcher, settings_targets
 
 PANEL = ROOT / "prototype" / "classic" / "SettingsPanel.qml"
 CAPABILITY_SOURCE = Path(capability.__file__)
@@ -92,9 +92,17 @@ PANEL_FUNCTIONS = (
 #: 213f35d2638fe52b03baaa435c5f1f78cbf069af4f12378e5011aaa6a2e8607b (base).
 #: Re-pinned by hand after the merge: tools/qa/pin_audit.py records
 #: rendered-half-sha256 as a kind it does not recompute, so no audit catches
-#: this value and the merge commit is the proof.
+#: this value and the merge commit is the proof. Refreshed for the cross-panel
+#: sentence reconciliation (#1044) merged with #752's secondary-label names:
+#: the status line drops the repeated read-only prefix, the sound row appends
+#: its bounded volume detail, and the row title stays `Accessible.ignored`
+#: because the row already announces the composed domain+badge+sentence name.
+#: Text only; geometry, colours, fonts and component order are unchanged. The
+#: digest below is computed over the merged bytes and equals the
+#: `SettingsPanel.qml` entry in tests/test_nd041_native_settings_controls_wiring.py,
+#: which hashes the same half from the other end.
 RENDERED_VISUAL_SHA256 = (
-    "4ca07a759f29a151ef4ad7061d240832ef6936fa00f8b49005f1fd5df9624010"
+    "13db6f0f08021e0de7c90f869fe48a667598490d7b9d77316afd805e3c57239f"
 )
 
 
@@ -220,16 +228,20 @@ class CapabilityPerEntryTests(unittest.TestCase):
     def test_dock_label_entry_still_refuses_an_argv(self):
         entry = capability.entry_capability(capability.DOCK_LABEL_ENTRY)
         self.assertEqual(entry.accepts, "dock-label")
-        self.assertFalse(entry.accepts_argv)
-        self.assertFalse(entry.arguments_delivered)
-        self.assertFalse(entry.can_carry_module)
+        assert_one_rows(self, (
+            ('entry.accepts_argv', self.assertFalse, lambda: entry.accepts_argv),
+            ('entry.arguments_delivered', self.assertFalse, lambda: entry.arguments_delivered),
+            ('entry.can_carry_module', self.assertFalse, lambda: entry.can_carry_module),
+        ))
 
     def test_settings_argv_entry_carries_the_module(self):
         entry = capability.entry_capability(capability.SETTINGS_ARGV_ENTRY)
         self.assertEqual(entry.accepts, "argv")
-        self.assertTrue(entry.accepts_argv)
-        self.assertTrue(entry.arguments_delivered)
-        self.assertTrue(entry.can_carry_module)
+        assert_one_rows(self, (
+            ('entry.accepts_argv', self.assertTrue, lambda: entry.accepts_argv),
+            ('entry.arguments_delivered', self.assertTrue, lambda: entry.arguments_delivered),
+            ('entry.can_carry_module', self.assertTrue, lambda: entry.can_carry_module),
+        ))
 
     def test_settings_home_entry_attaches_no_argument(self):
         entry = capability.entry_capability(capability.SETTINGS_HOME_ENTRY)
@@ -256,21 +268,20 @@ class CapabilityPerEntryTests(unittest.TestCase):
 
     def test_aggregate_is_the_union_not_the_dock_label(self):
         reported = app_launcher.launcher_capability()
-        self.assertTrue(reported.accepts_argv)
-        self.assertTrue(reported.arguments_delivered)
-        self.assertTrue(reported.can_carry_module)
-        self.assertFalse(reported.entry("dock-label").accepts_argv)
-        self.assertTrue(reported.entry("settings-argv").accepts_argv)
+        assert_one_rows(self, (
+            ('reported.accepts_argv', self.assertTrue, lambda: reported.accepts_argv),
+            ('reported.arguments_delivered', self.assertTrue, lambda: reported.arguments_delivered),
+            ('reported.can_carry_module', self.assertTrue, lambda: reported.can_carry_module),
+            ('reported.entry("dock-label").accepts_argv', self.assertFalse, lambda: reported.entry("dock-label").accepts_argv),
+            ('reported.entry("settings-argv").accepts_argv', self.assertTrue, lambda: reported.entry("settings-argv").accepts_argv),
+        ))
 
     def test_capability_constants_follow_the_entry_table(self):
-        self.assertIs(app_launcher.LAUNCHER_ARGV_CAPABLE,
-                      bool(capability.argv_capable_entries()))
-        self.assertIs(app_launcher.LAUNCHER_ARGUMENTS_DELIVERED,
-                      bool(capability.can_carry_module_entries()))
-        self.assertEqual(
-            set(app_launcher.launcher_capability().entries),
-            set(capability.ENTRY_CAPABILITIES),
-        )
+        assert_rows(self, (
+            ('app_launcher.LAUNCHER_ARGV_CAPABLE', self.assertIs, lambda: app_launcher.LAUNCHER_ARGV_CAPABLE, lambda: bool(capability.argv_capable_entries())),
+            ('app_launcher.LAUNCHER_ARGUMENTS_DELIVERED', self.assertIs, lambda: app_launcher.LAUNCHER_ARGUMENTS_DELIVERED, lambda: bool(capability.can_carry_module_entries())),
+            ('set(app_launcher.launcher_capability().entries)', self.assertEqual, lambda: set(app_launcher.launcher_capability().entries), lambda: set(capability.ENTRY_CAPABILITIES)),
+        ))
 
     def test_only_the_two_settings_slots_accept_an_argv(self):
         self.assertEqual(capability.argv_capable_entries(),
@@ -325,10 +336,12 @@ class PanelSourceContractTests(unittest.TestCase):
         self.assertIn("readonly property string settingsProgram", self.source)
 
     def test_handler_calls_each_slot_exactly_once(self):
-        self.assertEqual(self.handler.count("launchProgram("), 1)
-        self.assertEqual(self.handler.count("launchControlCentre()"), 1)
-        self.assertEqual(self.handler.count(
-            "canopySettingsTargetLauncher.launchControlCentre()"), 1)
+        assert_rows(self, (
+            ('self.handler.count("launchProgram(")', self.assertEqual, lambda: self.handler.count("launchProgram("), lambda: 1),
+            ('self.handler.count("launchControlCentre()")', self.assertEqual, lambda: self.handler.count("launchControlCentre()"), lambda: 1),
+            ('self.handler.count(\n            "canopySettingsTargetLauncher.launchControlCentre()")', self.assertEqual, lambda: self.handler.count(
+            "canopySettingsTargetLauncher.launchControlCentre()"), lambda: 1),
+        ))
 
     def test_handler_has_no_dock_label_fallback(self):
         self.assertNotIn("canopySystemLauncher", self.handler)
@@ -337,12 +350,13 @@ class PanelSourceContractTests(unittest.TestCase):
     def test_handler_distinguishes_three_visible_states(self):
         # ADR-0007 deleted the unemitted settingsLaunchFailed signal; the
         # refusals are distinct visible sentences in selectionMessage now.
-        self.assertIn("no settings-page launch entry", self.handler)
-        self.assertIn("could not be read; nothing was opened", self.handler)
-        self.assertIn("Settings bridge could not open system Settings",
-                      self.handler)
-        self.assertIn("nothing was opened", self.handler)
-        self.assertNotIn("settingsLaunchFailed", self.handler)
+        assert_rows(self, (
+            ('"no settings-page launch entry"', self.assertIn, lambda: "no settings-page launch entry", lambda: self.handler),
+            ('"could not be read; nothing was opened"', self.assertIn, lambda: "could not be read; nothing was opened", lambda: self.handler),
+            ('"Settings bridge could not open system Settings"', self.assertIn, lambda: "Settings bridge could not open system Settings", lambda: self.handler),
+            ('"nothing was opened"', self.assertIn, lambda: "nothing was opened", lambda: self.handler),
+            ('"settingsLaunchFailed"', self.assertNotIn, lambda: "settingsLaunchFailed", lambda: self.handler),
+        ))
 
     def test_page_branch_returns_before_the_home_branch(self):
         page_at = self.handler.index('if (state === "page")')
@@ -371,9 +385,11 @@ class PanelBehaviourTests(unittest.TestCase):
         result = run_panel(PAGE_TARGET)
         self.assertEqual(len(result["calls"]), 1)
         call = result["calls"][0]
-        self.assertEqual(call["slot"], "launchProgram")
-        self.assertEqual(call["program"], "systemsettings")
-        self.assertEqual(call["arguments"], ["kcm_pulseaudio"])
+        assert_rows(self, (
+            ('call["slot"]', self.assertEqual, lambda: call["slot"], lambda: "launchProgram"),
+            ('call["program"]', self.assertEqual, lambda: call["program"], lambda: "systemsettings"),
+            ('call["arguments"]', self.assertEqual, lambda: call["arguments"], lambda: ["kcm_pulseaudio"]),
+        ))
 
     def test_page_target_never_calls_the_control_centre(self):
         result = run_panel(PAGE_TARGET)
@@ -397,9 +413,11 @@ class PanelBehaviourTests(unittest.TestCase):
 
     def test_undefined_entry_refuses_visibly_and_starts_nothing(self):
         result = run_panel(PAGE_TARGET, entry_present=False)
-        self.assertEqual(result["calls"], [])
-        self.assertEqual(result["failures"], [])
-        self.assertIn("no settings-page launch entry", result["message"])
+        assert_rows(self, (
+            ('result["calls"]', self.assertEqual, lambda: result["calls"], lambda: []),
+            ('result["failures"]', self.assertEqual, lambda: result["failures"], lambda: []),
+            ('"no settings-page launch entry"', self.assertIn, lambda: "no settings-page launch entry", lambda: result["message"]),
+        ))
 
     def test_undefined_entry_does_not_fall_back_to_the_dock_label(self):
         for target in (PAGE_TARGET, HOME_TARGET, None):
@@ -409,31 +427,37 @@ class PanelBehaviourTests(unittest.TestCase):
 
     def test_refused_page_never_degrades_to_the_home(self):
         result = run_panel(PAGE_TARGET, page_ok=False)
-        self.assertEqual([call["slot"] for call in result["calls"]],
-                         ["launchProgram"])
-        self.assertEqual(result["failures"], [])
-        self.assertIn("Sound", result["message"])
-        self.assertIn("nothing was opened", result["message"])
+        assert_rows(self, (
+            ('[call["slot"] for call in result["calls"]]', self.assertEqual, lambda: [call["slot"] for call in result["calls"]], lambda: ["launchProgram"]),
+            ('result["failures"]', self.assertEqual, lambda: result["failures"], lambda: []),
+            ('"Sound"', self.assertIn, lambda: "Sound", lambda: result["message"]),
+            ('"nothing was opened"', self.assertIn, lambda: "nothing was opened", lambda: result["message"]),
+        ))
 
     def test_refused_home_reports_one_visible_refusal(self):
         result = run_panel(HOME_TARGET, home_ok=False)
-        self.assertEqual(result["calls"], [{"slot": "launchControlCentre"}])
-        self.assertEqual(result["failures"], [])
-        self.assertEqual(result["message"],
-                         "Settings bridge could not open system Settings")
+        assert_rows(self, (
+            ('result["calls"]', self.assertEqual, lambda: result["calls"], lambda: [{"slot": "launchControlCentre"}]),
+            ('result["failures"]', self.assertEqual, lambda: result["failures"], lambda: []),
+            ('result["message"]', self.assertEqual, lambda: result["message"], lambda: "Settings bridge could not open system Settings"),
+        ))
 
     def test_page_success_and_home_success_read_differently(self):
         page = run_panel(PAGE_TARGET)["message"]
         home = run_panel(HOME_TARGET)["message"]
-        self.assertNotEqual(page, home)
-        self.assertIn("Sound", page)
-        self.assertNotIn("Sound", home)
+        assert_rows(self, (
+            ('page', self.assertNotEqual, lambda: page, lambda: home),
+            ('"Sound"', self.assertIn, lambda: "Sound", lambda: page),
+            ('"Sound" #2', self.assertNotIn, lambda: "Sound", lambda: home),
+        ))
 
     def test_missing_entry_text_differs_from_both_successes(self):
         missing = run_panel(None, entry_present=False)["message"]
-        self.assertNotEqual(missing, run_panel(PAGE_TARGET)["message"])
-        self.assertNotEqual(missing, run_panel(HOME_TARGET)["message"])
-        self.assertIn("Unavailable", missing)
+        assert_rows(self, (
+            ('missing', self.assertNotEqual, lambda: missing, lambda: run_panel(PAGE_TARGET)["message"]),
+            ('missing #2', self.assertNotEqual, lambda: missing, lambda: run_panel(HOME_TARGET)["message"]),
+            ('"Unavailable"', self.assertIn, lambda: "Unavailable", lambda: missing),
+        ))
 
     def test_malformed_targets_are_refused_without_a_call(self):
         malformed = (
@@ -458,9 +482,11 @@ class PanelBehaviourTests(unittest.TestCase):
     def test_overlong_module_is_refused(self):
         result = run_panel({"argv": ["systemsettings",
                                      "kcm_" + "a" * 61]})
-        self.assertEqual(result["calls"], [])
-        self.assertEqual(result["failures"], [])
-        self.assertIn("nothing was opened", result["message"])
+        assert_rows(self, (
+            ('result["calls"]', self.assertEqual, lambda: result["calls"], lambda: []),
+            ('result["failures"]', self.assertEqual, lambda: result["failures"], lambda: []),
+            ('"nothing was opened"', self.assertIn, lambda: "nothing was opened", lambda: result["message"]),
+        ))
 
     def test_longest_accepted_module_is_routed(self):
         module = "kcm_" + "a" * 60
@@ -484,6 +510,323 @@ class PanelBehaviourTests(unittest.TestCase):
     def test_page_failure_message_names_the_page_not_a_generic_error(self):
         result = run_panel(PAGE_TARGET, page_ok=False)
         self.assertIn("could not open the Sound page", result["message"])
+
+
+# ---------------------------------------------------------------------------
+# Quick controls: the same rule, on four rows instead of one button.
+#
+# Measured defect: every row's ``Open Settings`` called
+# ``canopySystemLauncher.launch("Settings")``, i.e. the *dock-label* entry. That
+# entry resolves a desktop file from a fixed candidate list
+# (``cinnamon-settings.desktop``, ``org.gnome.Settings.desktop``,
+# ``xfce4-settings-manager.desktop``) and ``systemsettings.desktop`` is absent
+# from it on purpose, so on a Plasma desktop ``canLaunch("Settings")`` is false
+# and the row's button was disabled -- the panel's button opened the resolved
+# page while the row next to Network could open nothing. The row now asks the
+# resolver for its own page and launches through the argv entry, refusing in
+# the resolver's words when there is no page.
+# ---------------------------------------------------------------------------
+QC_OVERLAY = ROOT / "prototype" / "classic" / "QuickControlsOverlay.qml"
+
+#: The row's routing decision, in dependency order. `viewFor` and `bridgeReady`
+#: are the state model, which other modules own; they are stubbed here so that
+#: the execution measures routing, not status.
+QC_FUNCTIONS = (
+    "settingsEntryAvailable",
+    "settingsTargetFor",
+    "settingsTargetState",
+    "settingsPageLabel",
+    "targetDisclosure",
+    "systemAppsEnabled",
+    "canOpenSettings",
+    "openSettings",
+    "openResolvedSettings",
+    "titleFor",
+)
+
+QC_TARGETS = {
+    "network": {
+        "status": "module",
+        "argv": ["systemsettings", "kcm_networkmanagement"],
+        "module": "kcm_networkmanagement",
+        "title": "Network",
+        "reason": "module-targeted",
+        "disclosure": "System Settings opened on the Network page.",
+    },
+    "refused": {
+        "status": "refused",
+        "argv": [],
+        "module": None,
+        "title": None,
+        "reason": "unknown-domain",
+        "disclosure": "This row has no settings page; nothing was opened.",
+    },
+    "home": {
+        "status": "control-centre",
+        "argv": ["systemsettings"],
+        "module": None,
+        "title": "Network",
+        "reason": "module-not-installed",
+        "disclosure": "This desktop does not provide the Network settings page; "
+                      "System Settings opened at its home page.",
+    },
+    "wrong_program": {
+        "status": "module",
+        "argv": ["gnome-control-center", "kcm_networkmanagement"],
+        "module": "kcm_networkmanagement",
+        "title": "Network",
+        "reason": "module-targeted",
+        "disclosure": "System Settings opened on the Network page.",
+    },
+    "bad_module": {
+        "status": "module",
+        "argv": ["systemsettings", "kcm_Bad Module"],
+        "module": "kcm_Bad Module",
+        "title": "Network",
+        "reason": "module-targeted",
+        "disclosure": "System Settings opened on the Network page.",
+    },
+}
+
+_QC_RESULTS = {}
+
+
+def _qc_scenario(domain, target_json, entry_present, page_ok, home_ok,
+                 system_apps, view_allowed):
+    if entry_present:
+        entry = """
+    var canopySettingsTargetLauncher = {
+        resolveTarget: function (row) {
+            resolutions.push({domain: row});
+            return %s;
+        },
+        launchProgram: function (program, args) {
+            calls.push({slot: "launchProgram", program: program,
+                        arguments: args});
+            return %s;
+        },
+        launchControlCentre: function () {
+            calls.push({slot: "launchControlCentre"});
+            return %s;
+        }
+    };
+""" % (target_json, "true" if page_ok else "false",
+       "true" if home_ok else "false")
+    else:
+        entry = "\n    var canopySettingsTargetLauncher;\n"
+    source = QC_OVERLAY.read_text(encoding="utf-8")
+    functions = "\n\n".join(function_block(source, name)
+                            for name in QC_FUNCTIONS)
+    return """
+out.push((function () {
+    var settingsProgram = "systemsettings";
+    var settingsModuleMaxChars = 60;
+    var settingsApp = "Settings";
+    var selectionMessage = "";
+    var calls = [];
+    var resolutions = [];
+    var canopySystemLaunchEnabled = %s;
+    var viewAllowed = %s;
+    // The state model, stubbed: routing is what this case measures.
+    function viewFor(domain) {
+        return {settings: {allowed: viewAllowed,
+                           disclosure: "Unavailable — no host interface"}};
+    }
+    function bridgeReady() { return viewAllowed; }
+    var canopySystemLauncher = {
+        launch: function (name) {
+            calls.push({slot: "legacy-dock-label", name: name});
+            return true;
+        }
+    };
+%s
+
+%s
+
+    var enabled = canOpenSettings(%s);
+    openSettings(%s);
+    return {calls: calls, resolutions: resolutions,
+            message: selectionMessage, enabled: enabled};
+})());
+""" % ("true" if system_apps else "false",
+       "true" if view_allowed else "false",
+       entry, functions, json.dumps(domain), json.dumps(domain))
+
+
+def run_row(domain, target=QC_TARGETS["network"], entry_present=True,
+            page_ok=True, home_ok=True, system_apps=True, view_allowed=True):
+    """One row's click, executed by the shipped QML handler."""
+    if NODE is None:
+        raise unittest.SkipTest("node is not installed")
+    target_json = "null" if target is None else json.dumps(target,
+                                                           sort_keys=True)
+    case = (domain, target_json, entry_present, page_ok, home_ok,
+            system_apps, view_allowed)
+    if case not in _QC_RESULTS:
+        script = ('"use strict";\nvar out = [];\n'
+                  + _qc_scenario(*case)
+                  + "process.stdout.write(JSON.stringify(out));\n")
+        scratch = Path(os.environ.get("TMPDIR") or tempfile.gettempdir())
+        handle = tempfile.NamedTemporaryFile(
+            mode="w", suffix=".js", prefix="canopy_qc_settings_",
+            dir=str(scratch), delete=False, encoding="utf-8")
+        try:
+            handle.write(script)
+            handle.close()
+            completed = run_bounded([NODE, handle.name], timeout=120,
+                                    cwd=str(ROOT), label="quick controls")
+        finally:
+            Path(handle.name).unlink(missing_ok=True)
+        if completed.returncode != 0:
+            raise AssertionError("row harness failed: %s" % completed.stderr)
+        _QC_RESULTS[case] = json.loads(completed.stdout)[0]
+    return _QC_RESULTS[case]
+
+
+def launch_slots(result):
+    return [call["slot"] for call in result["calls"]]
+
+
+class QuickControlsSettingsSourceTests(unittest.TestCase):
+    """The row handler's shape, before it is executed."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.source = normalized(QC_OVERLAY.read_text(encoding="utf-8"))
+        cls.handler = function_block(cls.source, "openSettings")
+        cls.route = function_block(cls.source, "openResolvedSettings")
+
+    def test_the_row_handler_asks_the_entry_before_the_dock_label(self):
+        self.assertIn("systemAppsEnabled() && settingsEntryAvailable()",
+                      self.handler)
+        self.assertLess(self.handler.index("settingsEntryAvailable()"),
+                        self.handler.index("canopySystemLauncher.launch("))
+
+    def test_the_dock_label_launcher_is_called_in_one_place_only(self):
+        # One legacy branch, never a fallback for a failed page.
+        self.assertEqual(self.source.count("canopySystemLauncher.launch("), 1)
+        self.assertNotIn("canopySystemLauncher", self.route)
+
+    def test_each_argv_slot_is_called_once_in_the_route(self):
+        self.assertEqual(self.route.count("launchProgram("), 1)
+        self.assertEqual(self.route.count("canopySettingsTargetLauncher."
+                                          "launchControlCentre()"), 1)
+
+    def test_the_page_branch_returns_before_the_home_branch(self):
+        self.assertLess(self.route.index('if (state === "page")'),
+                        self.route.index("launchControlCentre()"))
+
+    def test_a_refused_or_unreadable_target_launches_nothing(self):
+        tail = self.route[self.route.index("// Refused, unreadable or absent"):]
+        assert_rows(self, (
+            ('"nothing was opened"', self.assertIn, lambda: "nothing was opened", lambda: tail),
+            ('"launchProgram("', self.assertNotIn, lambda: "launchProgram(", lambda: tail),
+            ('"launchControlCentre("', self.assertNotIn, lambda: "launchControlCentre(", lambda: tail),
+        ))
+
+    def test_the_program_is_the_resolver_s_program(self):
+        self.assertIn('readonly property string settingsProgram: '
+                      '"%s"' % settings_targets.SETTINGS_PROGRAM, self.source)
+
+    def test_the_module_rule_accepts_every_table_module(self):
+        pattern = re.compile(settings_targets.MODULE_ID_PATTERN)
+        for domain, entry in settings_targets.DOMAIN_TARGETS.items():
+            with self.subTest(domain=domain):
+                self.assertRegex(entry.module, pattern)
+
+    def test_the_one_argv_call_carries_the_resolver_s_program(self):
+        match = re.search(r"launchProgram\(([^,]+),", self.route)
+        if match is None:
+            self.fail("the route has no launchProgram() call")
+        self.assertEqual(match.group(1).strip(), "settingsProgram")
+
+
+@unittest.skipIf(NODE is None, "node is not installed: behaviour not run")
+class QuickControlsSettingsBehaviourTests(unittest.TestCase):
+    """One click per row, executed against counting stubs."""
+
+    def test_a_resolvable_row_opens_its_own_page(self):
+        result = run_row("network")
+        assert_rows(self, (
+            ('result["resolutions"]', self.assertEqual, lambda: result["resolutions"], lambda: [{"domain": "network"}]),
+            ('result["calls"]', self.assertEqual, lambda: result["calls"], lambda: [{"slot": "launchProgram", "program": "systemsettings",
+                           "arguments": ["kcm_networkmanagement"]}]),
+            ('result["message"]', self.assertEqual, lambda: result["message"], lambda: "Opened the Network settings page through the "
+                         "host bridge"),
+        ))
+
+    def test_a_resolvable_row_never_calls_the_dock_label_launcher(self):
+        result = run_row("network")
+        self.assertNotIn("legacy-dock-label", launch_slots(result))
+
+    def test_the_row_is_enabled_even_when_the_state_model_denies_settings(self):
+        # The measured gate: settings.allowed came from the dock-label entry's
+        # own canLaunch(), which is false on Plasma, so the button was disabled.
+        result = run_row("network", view_allowed=False)
+        self.assertTrue(result["enabled"])
+        self.assertEqual(launch_slots(result), ["launchProgram"])
+
+    def test_a_refused_target_opens_nothing_and_says_why(self):
+        result = run_row("network", target=QC_TARGETS["refused"])
+        self.assertEqual(result["calls"], [])
+        self.assertEqual(result["message"],
+                         "This row has no settings page; nothing was opened.")
+
+    def test_a_refused_target_is_still_offered_so_it_can_refuse(self):
+        result = run_row("network", target=QC_TARGETS["refused"])
+        self.assertTrue(result["enabled"])
+
+    def test_a_home_target_opens_the_control_centre_only(self):
+        result = run_row("network", target=QC_TARGETS["home"])
+        self.assertEqual(result["calls"], [{"slot": "launchControlCentre"}])
+        self.assertEqual(result["message"], QC_TARGETS["home"]["disclosure"])
+
+    def test_a_failed_page_never_degrades_to_the_home(self):
+        result = run_row("network", page_ok=False)
+        assert_rows(self, (
+            ('launch_slots(result)', self.assertEqual, lambda: launch_slots(result), lambda: ["launchProgram"]),
+            ('"could not open the Network page"', self.assertIn, lambda: "could not open the Network page", lambda: result["message"]),
+            ('"nothing was opened"', self.assertIn, lambda: "nothing was opened", lambda: result["message"]),
+        ))
+
+    def test_a_refused_home_never_degrades_to_the_page(self):
+        result = run_row("network", target=QC_TARGETS["home"], home_ok=False)
+        self.assertEqual(launch_slots(result), ["launchControlCentre"])
+        self.assertEqual(result["message"],
+                         "Settings bridge could not open system Settings")
+
+    def test_another_program_in_the_target_is_unreadable(self):
+        result = run_row("network", target=QC_TARGETS["wrong_program"])
+        self.assertEqual(result["calls"], [])
+
+    def test_a_malformed_module_is_unreadable(self):
+        result = run_row("network", target=QC_TARGETS["bad_module"])
+        self.assertEqual(result["calls"], [])
+
+    def test_a_non_map_answer_is_unreadable(self):
+        result = run_row("network", target=None, entry_present=True)
+        self.assertEqual(result["calls"], [])
+        self.assertIn("could not be resolved", result["message"])
+
+    def test_every_table_domain_is_asked_for_its_own_target(self):
+        for domain in settings_targets.DOMAINS:
+            with self.subTest(domain=domain):
+                result = run_row(domain)
+                self.assertEqual(result["resolutions"], [{"domain": domain}])
+
+    def test_a_build_without_the_entry_keeps_the_old_route(self):
+        result = run_row("network", entry_present=False)
+        self.assertEqual(result["calls"],
+                         [{"slot": "legacy-dock-label", "name": "Settings"}])
+
+    def test_no_route_starts_more_than_one_thing(self):
+        for target in (QC_TARGETS["network"], QC_TARGETS["refused"],
+                       QC_TARGETS["home"], QC_TARGETS["wrong_program"], None):
+            for entry_present in (True, False):
+                with self.subTest(target=target, entry=entry_present):
+                    result = run_row("network", target=target,
+                                     entry_present=entry_present)
+                    self.assertLessEqual(len(result["calls"]), 1)
 
 
 if __name__ == "__main__":

@@ -42,20 +42,15 @@ import unittest
 from canopy_features.quick_controls import host_status_provider as provider
 from tests.subtest_tables_support import assert_rows, assert_one_rows
 
-ROOT = Path(__file__).resolve().parents[1]
 
 # ---------------------------------------------------------------------------
 # Source identity. A document carries exactly one of these tokens.
 # ---------------------------------------------------------------------------
-SOURCE_PROVIDER = "host-status-provider"
-SOURCE_RUST = "canopy-status"
+ROOT = Path(__file__).resolve().parents[1]; SOURCE_PROVIDER = "host-status-provider"; SOURCE_RUST = "canopy-status"
 SOURCE_REPLAY = "canopy-status-replay"      # fabricated third source
 
-SCHEMA_V1 = "canopy.quick-controls.host-status.v1"
-SCHEMA_V2 = "canopy.quick-controls.host-status.v2"
-SCHEMA_V3 = "canopy.quick-controls.host-status.v3"
 
-SCHEMAS = MappingProxyType({
+SCHEMA_V1 = "canopy.quick-controls.host-status.v1"; SCHEMA_V2 = "canopy.quick-controls.host-status.v2"; SCHEMA_V3 = "canopy.quick-controls.host-status.v3"; SCHEMAS = MappingProxyType({
     SOURCE_PROVIDER: SCHEMA_V1,
     SOURCE_RUST: SCHEMA_V2,
     SOURCE_REPLAY: SCHEMA_V3,   # fabricated, test-only
@@ -64,13 +59,10 @@ SCHEMAS = MappingProxyType({
 # ---------------------------------------------------------------------------
 # The contract vocabulary.
 # ---------------------------------------------------------------------------
-CONTRACT_DOMAINS = ("network", "audio", "power", "session")
-STATES = ("present", "absent", "unreadable", "unrecognised", "truncated")
-PRESENT, ABSENT, UNREADABLE, UNRECOGNISED, TRUNCATED = STATES
 
 # Mirrors Reason::state in rust/canopy-status/src/model.rs. A top-level reason
 # cannot disagree with its state; notes are secondary and are not paired.
-REASON_STATES = MappingProxyType({
+CONTRACT_DOMAINS = ("network", "audio", "power", "session"); STATES = ("present", "absent", "unreadable", "unrecognised", "truncated"); PRESENT, ABSENT, UNREADABLE, UNRECOGNISED, TRUNCATED = STATES; REASON_STATES = MappingProxyType({
     "ok": frozenset({PRESENT}),
     "file-absent": frozenset({ABSENT}),
     "file-unreadable": frozenset({UNREADABLE}),
@@ -86,7 +78,6 @@ REASON_STATES = MappingProxyType({
     "seat-unset": frozenset({UNREADABLE}),
     "unrecognised-status": frozenset({UNRECOGNISED}),
 })
-REASONS = frozenset(REASON_STATES)
 
 # v1 reasons with no v2 counterpart. They need a state when a v1 reading is
 # adapted, and they are pinned as a difference: a document that carries one
@@ -94,30 +85,27 @@ REASONS = frozenset(REASON_STATES)
 # The session-domain gaps ride in `notes` on a present reading, so a v2
 # document carrying one as a top-level reason is refused, while the v1
 # provider may report them (and `value-too-long`) as named gaps.
-V1_ONLY_REASON_STATES = MappingProxyType({
+REASONS = frozenset(REASON_STATES); V1_ONLY_REASON_STATES = MappingProxyType({
     "value-too-long": frozenset({UNRECOGNISED}),
     "scope-unset": frozenset({UNREADABLE}),
     "control-characters": frozenset({UNRECOGNISED}),
     "non-ascii": frozenset({UNRECOGNISED}),
 })
-V1_ONLY_REASONS = frozenset(V1_ONLY_REASON_STATES)
 # The union, used only to derive a state for whatever v1 reports.
-V1_REASON_STATES = MappingProxyType({**REASON_STATES, **V1_ONLY_REASON_STATES})
 
 
 # The factual keys a total document carries for every domain, present or not.
 # An absent fact is null; a key is never omitted.
-FACT_KEYS = MappingProxyType({
+V1_ONLY_REASONS = frozenset(V1_ONLY_REASON_STATES); V1_REASON_STATES = MappingProxyType({**REASON_STATES, **V1_ONLY_REASON_STATES}); FACT_KEYS = MappingProxyType({
     "network": ("connected", "interface", "signal"),
     "audio": ("card_index", "card_name", "default_sink"),
     "power": ("percent", "status", "device", "detail"),
     "session": ("session_type", "seat", "desktop", "remote", "locked", "detail"),
 })
-STRUCTURAL_KEYS = frozenset({"domain", "state", "reason", "notes"})
 
 # v1 emits "" where the contract requires null. This is the whole sentinel
 # list, and translating it is the only repair the contract permits.
-SENTINEL_KEYS = frozenset({("network", "interface"),
+STRUCTURAL_KEYS = frozenset({"domain", "state", "reason", "notes"}); SENTINEL_KEYS = frozenset({("network", "interface"),
                            ("session", "session_type"),
                            ("session", "seat")})
 
@@ -125,20 +113,15 @@ SENTINEL_KEYS = frozenset({("network", "interface"),
 # spelling (v1 `not_charging`, v2 `not-charging`), pinned rather than inferred.
 # `seat-unset` is shared now: the v1 provider gained the session-domain
 # gaps, so only `unrecognised-status` remains v2-only as a top-level reason.
-V2_ONLY_REASONS = frozenset({"unrecognised-status"})
-V2_ONLY_POWER_STATUSES = frozenset({"not-charging"})
-V1_ONLY_POWER_STATUSES = frozenset({"not_charging"})
-V2_POWER_STATUSES = ("charging", "discharging", "full", "not-charging",
+V2_ONLY_REASONS = frozenset({"unrecognised-status"}); V2_ONLY_POWER_STATUSES = frozenset({"not-charging"}); V1_ONLY_POWER_STATUSES = frozenset({"not_charging"}); V2_POWER_STATUSES = ("charging", "discharging", "full", "not-charging",
                      "unknown")
 V1_POWER_STATUSES = ("charging", "discharging", "full", "not_charging",
-                     "unknown")
 
 # ---------------------------------------------------------------------------
 # The precedence rule, as text a future wiring must follow.
 # ---------------------------------------------------------------------------
-PRECEDENCE = (SOURCE_RUST, SOURCE_PROVIDER)
 
-PRECEDENCE_RULE = (
+                     "unknown"); PRECEDENCE = (SOURCE_RUST, SOURCE_PROVIDER); PRECEDENCE_RULE = (
     "one-source-per-document: a document carries exactly one source token; "
     "fields from different sources never share a document.",
     "a-document-names-its-source: the source token is part of the document, "
@@ -158,9 +141,8 @@ AUTHORITY = MappingProxyType({
     "power.status": SOURCE_RUST,
     "session.session_type": SOURCE_RUST,
     "session.seat": SOURCE_RUST,
-})
 
-AUTHORITY_REASONS = MappingProxyType({
+}); AUTHORITY_REASONS = MappingProxyType({
     "power.status": (
         "v1 and v2 report the same five observations, but v1 spells the "
         "held-charge token 'not_charging' and v2 spells it 'not-charging'; "
@@ -213,8 +195,7 @@ def _no_empty_strings(value, where):
 def _entry(domain, raw):
     if not isinstance(raw, dict):
         _fail("wrong-type", "domains." + domain)
-    expected = STRUCTURAL_KEYS | set(FACT_KEYS[domain])
-    extra = set(raw) - expected
+    expected = STRUCTURAL_KEYS | set(FACT_KEYS[domain]); extra = set(raw) - expected
     if extra:
         # A new field is a contract change, exactly like a new domain.
         _fail("unlisted-field", domain + "." + sorted(extra)[0])
@@ -222,9 +203,7 @@ def _entry(domain, raw):
     if missing:
         _fail("missing-field", domain + "." + sorted(missing)[0])
 
-    state = raw["state"]
-    reason = raw["reason"]
-    notes = raw["notes"]
+    state = raw["state"]; reason = raw["reason"]; notes = raw["notes"]
     # A domain self-identifies in the v2 wire schema; a document that names
     # the wrong domain is refused rather than filed under the key it sits in.
     if raw["domain"] != domain:
@@ -258,8 +237,7 @@ def _entry(domain, raw):
         for key, value in facts.items():
             if value is not None:
                 _fail("fact-on-unavailable-domain", domain + "." + key)
-    _no_empty_strings(facts, "domains." + domain)
-    clean = {"domain": domain, "state": state, "reason": reason,
+    _no_empty_strings(facts, "domains." + domain); clean = {"domain": domain, "state": state, "reason": reason,
              "notes": tuple(notes)}
     clean.update(facts)
     return clean
@@ -272,11 +250,8 @@ def document(source, domains):
 
 @dataclass(frozen=True)
 class Document:
-    """One validated, total, single-source document."""
 
-    source: str
-    schema: str
-    domains: MappingProxyType
+    """One validated, total, single-source document."""; source: str; schema: str; domains: MappingProxyType
 
     def __post_init__(self):
         if type(self.source) is not str:
@@ -289,13 +264,10 @@ class Document:
         if not isinstance(self.domains, dict):
             _fail("wrong-type", "domains")
         if set(self.domains) != set(CONTRACT_DOMAINS):
-            unknown = sorted(set(self.domains) - set(CONTRACT_DOMAINS))
-            missing = sorted(set(CONTRACT_DOMAINS) - set(self.domains))
-            _fail("domain-set-mismatch",
+            unknown = sorted(set(self.domains) - set(CONTRACT_DOMAINS)); missing = sorted(set(CONTRACT_DOMAINS) - set(self.domains)); _fail("domain-set-mismatch",
                   "unknown=%r missing=%r" % (unknown, missing))
         clean = {domain: _entry(domain, self.domains[domain])
-                 for domain in CONTRACT_DOMAINS}
-        object.__setattr__(self, "domains", MappingProxyType(clean))
+                 for domain in CONTRACT_DOMAINS}; object.__setattr__(self, "domains", MappingProxyType(clean))
 
     def state(self, domain):
         return self.domains[domain]["state"]
@@ -321,8 +293,7 @@ def select_document(candidates, *, precedence=PRECEDENCE):
 
     ``None`` stands for "this source produced no document"; it is never
     padded. There is deliberately no merge helper anywhere in this module.
-    """
-    live = []
+    """; live = []
     for candidate in candidates:
         if candidate is None:
             continue
@@ -348,8 +319,7 @@ def raw_provider_document(status):
 
     Kept separate so the tests can prove exactly what v1 emits: missing fact
     keys on unavailable domains and ``""`` where the contract wants null.
-    """
-    domains = {}
+    """; domains = {}
     for domain in CONTRACT_DOMAINS:
         reading = getattr(status, domain)
         if reading.available:
@@ -376,9 +346,7 @@ def provider_document(status):
     The translation is source-wide and mechanical: a known ``""`` sentinel
     becomes null, and a fact missing from an unavailable domain is declared
     null. No value is borrowed from another source and no state is invented.
-    """
-    raw = raw_provider_document(status)
-    domains = {}
+    """; raw = raw_provider_document(status); domains = {}
     for domain in CONTRACT_DOMAINS:
         entry = dict(raw["domains"][domain])
         for key in FACT_KEYS[domain]:
@@ -428,11 +396,7 @@ def rust_document(**overrides):
 
 
 def replay_document(**overrides):
-    """A fabricated third source: same contract, distinct values."""
-    domains = v2_domains()
-    domains["network"].update({"interface": "replay0"})
-    domains["audio"].update({"card_name": "Replay"})
-    domains["power"].update({"percent": 42})
+    """A fabricated third source: same contract, distinct values."""; domains = v2_domains(); domains["network"].update({"interface": "replay0"}); domains["audio"].update({"card_name": "Replay"}); domains["power"].update({"percent": 42})
     domains["session"].update({"seat": "seat9", "session_type": "x11"})
     for domain, values in overrides.items():
         domains[domain] = dict(domains[domain], **values)
@@ -443,26 +407,20 @@ def replay_document(**overrides):
 # Real provider fixtures. The provider only ever reads this temporary tree.
 # ---------------------------------------------------------------------------
 ROUTE_HEADER = ("Iface\tDestination\tGateway\tFlags\tRefCnt\tUse\tMetric\tMask"
-                "\tMTU\tWindow\tIRTT\n")
-ROUTE_CONNECTED = ROUTE_HEADER + (
+                "\tMTU\tWindow\tIRTT\n"); ROUTE_CONNECTED = ROUTE_HEADER + (
     "wlan0\t00000000\t0101A8C0\t0003\t0\t0\t600\t00000000\t0\t0\t0\n")
 ROUTE_NO_DEFAULT = ROUTE_HEADER + (
-    "eth0\t0000A8C0\t00000000\t0001\t0\t0\t100\t00FFFFFF\t0\t0\t0\n")
-CARDS_PRESENT = (
+    "eth0\t0000A8C0\t00000000\t0001\t0\t0\t100\t00FFFFFF\t0\t0\t0\n"); CARDS_PRESENT = (
     " 0 [PCH              ]: HDA-Intel - HDA Intel PCH\n"
     "                      HDA Intel PCH at 0xf7f10000 irq 32\n")
 
 
 class _ProviderFixture(unittest.TestCase):
     def setUp(self):
-        handle = tempfile.TemporaryDirectory()
-        self.addCleanup(handle.cleanup)
-        self.root = Path(handle.name)
+        handle = tempfile.TemporaryDirectory(); self.addCleanup(handle.cleanup); self.root = Path(handle.name)
 
     def write(self, name, data):
-        path = self.root / name
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(data.encode("ascii"))
+        path = self.root / name; path.parent.mkdir(parents=True, exist_ok=True); path.write_bytes(data.encode("ascii"))
         return str(path)
 
     def battery(self, capacity="100\n", status="Full\n", device="BAT0"):
@@ -482,8 +440,7 @@ class _ProviderFixture(unittest.TestCase):
             sys_power_supply=str(self.root / "sys" / "power_supply"),
             default_sink=None,
             lock_signal=None,
-        )
-        defaults.update(overrides)
+        ); defaults.update(overrides)
         return provider.HostPaths(**defaults)
 
     def status(self, *, route=ROUTE_CONNECTED, environ=None, power=True,
@@ -514,12 +471,10 @@ class PrecedenceRuleTests(unittest.TestCase):
     def test_authority_is_never_split_between_sources(self):
         self.assertEqual(set(AUTHORITY.values()), {SOURCE_RUST})
         for key, reason in AUTHORITY_REASONS.items():
-            self.assertIn(key, AUTHORITY)
-            self.assertTrue(reason.strip())
+            self.assertIn(key, AUTHORITY); self.assertTrue(reason.strip())
 
     def test_document_names_exactly_one_source(self):
-        good = rust_document()
-        assert_rows(self, (
+        good = rust_document(); assert_rows(self, (
             ('assertEqual#1', self.assertEqual, lambda: good.source, lambda: SOURCE_RUST),
             ('assertEqual#2', self.assertEqual, lambda: good.to_dict()['source'], lambda: SOURCE_RUST),
         ))
@@ -562,9 +517,7 @@ class PrecedenceRuleTests(unittest.TestCase):
 
 class AgreementTests(_ProviderFixture):
     def test_both_documents_carry_the_same_domain_set(self):
-        v1 = provider_document(self.status())
-        v2 = rust_document()
-        assert_rows(self, (
+        v1 = provider_document(self.status()); v2 = rust_document(); assert_rows(self, (
             ('tuple(v1.domains)', self.assertEqual, lambda: tuple(v1.domains), lambda: CONTRACT_DOMAINS),
             ('tuple(v2.domains)', self.assertEqual, lambda: tuple(v2.domains), lambda: CONTRACT_DOMAINS),
             ('set(v1.domains)', self.assertEqual, lambda: set(v1.domains), lambda: set(v2.domains)),
@@ -572,16 +525,13 @@ class AgreementTests(_ProviderFixture):
         ))
 
     def test_both_documents_share_one_closed_state_vocabulary(self):
-        v1 = provider_document(self.status())
-        v2 = rust_document()
-        assert_rows(self, (
+        v1 = provider_document(self.status()); v2 = rust_document(); assert_rows(self, (
             ('assertLessEqual#1', self.assertLessEqual, lambda: {v1.state(d) for d in CONTRACT_DOMAINS}, lambda: set(STATES)),
             ('assertLessEqual#2', self.assertLessEqual, lambda: {v2.state(d) for d in CONTRACT_DOMAINS}, lambda: set(STATES)),
         ))
         # Every v1 reason maps into the same state vocabulary.
         reachable = {state for reason in (provider.REASONS | {"ok"})
-                     for state in V1_REASON_STATES[reason]}
-        assert_rows(self, (
+                     for state in V1_REASON_STATES[reason]}; assert_rows(self, (
             ('assertEqual#1', self.assertEqual, lambda: reachable, lambda: set(STATES)),
             ('assertLessEqual#2', self.assertLessEqual, lambda: provider.REASONS - V1_ONLY_REASONS, lambda: REASONS),
             ('assertEqual#3', self.assertEqual, lambda: REASONS - (provider.REASONS | {'ok'}), lambda: V2_ONLY_REASONS),
@@ -589,8 +539,7 @@ class AgreementTests(_ProviderFixture):
         ))
 
     def test_both_documents_use_null_and_never_an_empty_string(self):
-        v1 = provider_document(self.status())
-        v2 = rust_document()
+        v1 = provider_document(self.status()); v2 = rust_document()
         for doc in (v1, v2):
             for domain in CONTRACT_DOMAINS:
                 for key in FACT_KEYS[domain]:
@@ -598,9 +547,7 @@ class AgreementTests(_ProviderFixture):
                                      "%s.%s" % (domain, key))
         # The raw provider still emits ""; only the document translation fixes
         # it, and it does so for the whole document, not one field at a time.
-        raw = raw_provider_document(self.status())
-        self.assertEqual(raw["domains"]["session"]["seat"], "")
-        domains = copy.deepcopy(raw["domains"])
+        raw = raw_provider_document(self.status()); self.assertEqual(raw["domains"]["session"]["seat"], ""); domains = copy.deepcopy(raw["domains"])
         with self.assertRaises(ContractError) as caught:
             document(SOURCE_PROVIDER, domains)
         assert_rows(self, (
@@ -613,8 +560,7 @@ class AgreementTests(_ProviderFixture):
         for index in range(65):
             (self.root / "sys" / "power_supply" / ("dev%02d" % index)).mkdir(
                 parents=True, exist_ok=True)
-        v1 = provider_document(self.status(power=False))
-        assert_rows(self, (
+        v1 = provider_document(self.status(power=False)); assert_rows(self, (
             ('assertEqual#1', self.assertEqual, lambda: v1.state('power'), lambda: TRUNCATED),
             ('assertEqual#2', self.assertEqual, lambda: v1.domains['power']['reason'], lambda: 'file-too-large'),
         ))
@@ -622,8 +568,7 @@ class AgreementTests(_ProviderFixture):
         v2 = rust_document(power={
             "state": TRUNCATED, "reason": "file-too-large",
             "percent": None, "status": None, "device": None, "detail": None,
-        })
-        assert_rows(self, (
+        }); assert_rows(self, (
             ('v2.state("power")', self.assertEqual, lambda: v2.state("power"), lambda: TRUNCATED),
             ('v1.state("power")', self.assertEqual, lambda: v1.state("power"), lambda: v2.state("power")),
             ('TRUNCATED', self.assertEqual, lambda: TRUNCATED, lambda: STATES[4]),
@@ -640,9 +585,7 @@ class AgreementTests(_ProviderFixture):
         ))
 
     def test_both_documents_agree_on_the_facts_they_share(self):
-        v1 = provider_document(self.status())
-        v2 = rust_document()
-        shared = (
+        v1 = provider_document(self.status()); v2 = rust_document(); shared = (
             ("network", "connected"), ("network", "signal"),
             ("audio", "card_index"), ("audio", "card_name"),
             ("audio", "default_sink"),
@@ -658,17 +601,14 @@ class DisagreementTests(_ProviderFixture):
     """Each recorded disagreement names both concrete values it compared."""
 
     def test_power_full_agrees_and_the_held_charge_token_is_spelled_apart(self):
-        v1 = provider_document(self.status())
-        v2 = rust_document()
         # The kernel's Full is now stated plainly by both producers.
-        assert_rows(self, (
+        v1 = provider_document(self.status()); v2 = rust_document(); assert_rows(self, (
             ('v1.fact("power", "status")', self.assertEqual, lambda: v1.fact("power", "status"), lambda: "full"),
             ('v2.fact("power", "status")', self.assertEqual, lambda: v2.fact("power", "status"), lambda: "full"),
             ('v1.fact("power", "detail")', self.assertEqual, lambda: v1.fact("power", "detail"), lambda: "Full"),
         ))
         # The remaining power disagreement is the token spelling.
-        self.battery(status="Not charging\n")
-        held = provider.probe(
+        self.battery(status="Not charging\n"); held = provider.probe(
             environ={"XDG_CURRENT_DESKTOP": "X-Cinnamon"},
             paths=self.paths(power=False))
         assert_rows(self, (
@@ -680,54 +620,42 @@ class DisagreementTests(_ProviderFixture):
         ))
 
     def test_unset_session_type_is_unspecified_in_v1_and_null_in_v2(self):
-        status = self.status(environ={"XDG_CURRENT_DESKTOP": "X-Cinnamon"})
-        raw = raw_provider_document(status)
-        v1_raw = raw["domains"]["session"]["session_type"]
-        v2_value = rust_document().fact("session", "session_type")
-        assert_rows(self, (
+        status = self.status(environ={"XDG_CURRENT_DESKTOP": "X-Cinnamon"}); raw = raw_provider_document(status); v1_raw = raw["domains"]["session"]["session_type"]; v2_value = rust_document().fact("session", "session_type"); assert_rows(self, (
             ('assertEqual#1', self.assertEqual, lambda: v1_raw, lambda: 'unspecified'),
         ))
         assert_one_rows(self, (
             ('assertIsNone#1', self.assertIsNone, lambda: v2_value),
-        ))
-        assert_rows(self, (
+        )); assert_rows(self, (
             ('repr(v1_raw)', self.assertEqual, lambda: repr(v1_raw), lambda: "'unspecified'"),
             ('repr(v2_value)', self.assertEqual, lambda: repr(v2_value), lambda: "None"),
             ('AUTHORITY["session.session_type"]', self.assertEqual, lambda: AUTHORITY["session.session_type"], lambda: SOURCE_RUST),
         ))
 
     def test_disconnected_interface_is_empty_in_v1_and_null_in_v2(self):
-        v1 = provider_document(self.status(route=ROUTE_NO_DEFAULT))
-        v2 = rust_document(network={
+        v1 = provider_document(self.status(route=ROUTE_NO_DEFAULT)); v2 = rust_document(network={
             "connected": False, "interface": None, "signal": "route",
         })
         assert_rows(self, (
             ('v1.fact("network", "connected")', self.assertIs, lambda: v1.fact("network", "connected"), lambda: False),
             ('v2.fact("network", "connected")', self.assertIs, lambda: v2.fact("network", "connected"), lambda: False),
             ('v1.fact("network", "interface")', self.assertEqual, lambda: v1.fact("network", "interface"), lambda: None),
-        ))
-        raw = raw_provider_document(self.status(route=ROUTE_NO_DEFAULT))
-        assert_rows(self, (
+        )); raw = raw_provider_document(self.status(route=ROUTE_NO_DEFAULT)); assert_rows(self, (
             ('assertEqual#1', self.assertEqual, lambda: raw['domains']['network']['interface'], lambda: ''),
         ))
         assert_one_rows(self, (
             ('assertIsNone#1', self.assertIsNone, lambda: v2.fact('network', 'interface')),
-        ))
-        assert_rows(self, (
+        )); assert_rows(self, (
             ('assertEqual#1', self.assertEqual, lambda: AUTHORITY['network.interface'], lambda: SOURCE_RUST),
         ))
 
     def test_seat_is_empty_in_v1_and_named_in_v2(self):
-        status = self.status()
-        raw = raw_provider_document(status)
-        assert_rows(self, (
+        status = self.status(); raw = raw_provider_document(status); assert_rows(self, (
             ('assertEqual#1', self.assertEqual, lambda: raw['domains']['session']['seat'], lambda: ''),
             ('assertEqual#2', self.assertEqual, lambda: rust_document().fact('session', 'seat'), lambda: 'seat0'),
         ))
         assert_one_rows(self, (
             ('assertIsNone#1', self.assertIsNone, lambda: provider_document(status).fact('session', 'seat')),
-        ))
-        assert_rows(self, (
+        )); assert_rows(self, (
             ('assertEqual#1', self.assertEqual, lambda: AUTHORITY['session.seat'], lambda: SOURCE_RUST),
             ('assertIn#2', self.assertIn, lambda: 'empty string', lambda: AUTHORITY_REASONS['session.seat']),
         ))
@@ -735,10 +663,7 @@ class DisagreementTests(_ProviderFixture):
 
 class SelectionTests(_ProviderFixture):
     def test_v2_wins_wholesale_and_no_field_comes_from_v1(self):
-        v1 = provider_document(self.status())
-        v2 = rust_document()
-        winner = select_document([v1, None, v2])
-        assert_rows(self, (
+        v1 = provider_document(self.status()); v2 = rust_document(); winner = select_document([v1, None, v2]); assert_rows(self, (
             ('assertIs#1', self.assertIs, lambda: winner, lambda: v2),
             ('assertEqual#2', self.assertEqual, lambda: winner.source, lambda: SOURCE_RUST),
         ))
@@ -747,9 +672,7 @@ class SelectionTests(_ProviderFixture):
                                  dict(v2.domains[domain]))
 
     def test_v1_is_used_only_when_v2_yielded_no_document(self):
-        v1 = provider_document(self.status())
-        winner = select_document([v1, None])
-        assert_rows(self, (
+        v1 = provider_document(self.status()); winner = select_document([v1, None]); assert_rows(self, (
             ('winner', self.assertIs, lambda: winner, lambda: v1),
             ('winner.source', self.assertEqual, lambda: winner.source, lambda: SOURCE_PROVIDER),
             ('winner.schema', self.assertEqual, lambda: winner.schema, lambda: SCHEMA_V1),
@@ -758,9 +681,7 @@ class SelectionTests(_ProviderFixture):
             select_document([None, None])
 
     def test_document_selection_is_independent_of_candidate_order(self):
-        v1 = provider_document(self.status())
-        v2 = rust_document()
-        assert_rows(self, (
+        v1 = provider_document(self.status()); v2 = rust_document(); assert_rows(self, (
             ('assertIs#1', self.assertIs, lambda: select_document([v1, v2]), lambda: v2),
             ('assertIs#2', self.assertIs, lambda: select_document([v2, v1]), lambda: v2),
         ))
@@ -769,16 +690,12 @@ class SelectionTests(_ProviderFixture):
         v2 = rust_document(power={
             "state": ABSENT, "reason": "no-battery",
             "percent": None, "status": None, "device": None, "detail": None,
-        })
-        v1 = provider_document(self.status())
-        winner = select_document([v1, v2])
-        assert_rows(self, (
+        }); v1 = provider_document(self.status()); winner = select_document([v1, v2]); assert_rows(self, (
             ('assertEqual#1', self.assertEqual, lambda: winner.state('power'), lambda: ABSENT),
         ))
         assert_one_rows(self, (
             ('assertIsNone#1', self.assertIsNone, lambda: winner.fact('power', 'percent')),
-        ))
-        assert_rows(self, (
+        )); assert_rows(self, (
             ('assertEqual#1', self.assertEqual, lambda: v1.state('power'), lambda: PRESENT),
             ('assertEqual#2', self.assertEqual, lambda: v1.fact('power', 'percent'), lambda: 100),
         ))
@@ -788,12 +705,7 @@ class FabricatedThirdSourceTests(_ProviderFixture):
     """The rule is about documents, not about the number two."""
 
     def test_a_third_source_can_win_wholly_under_the_same_rule(self):
-        v1 = provider_document(self.status())
-        v2 = rust_document()
-        v3 = replay_document()
-        precedence = (SOURCE_REPLAY, SOURCE_RUST, SOURCE_PROVIDER)
-        winner = select_document([v1, v2, v3], precedence=precedence)
-        assert_rows(self, (
+        v1 = provider_document(self.status()); v2 = rust_document(); v3 = replay_document(); precedence = (SOURCE_REPLAY, SOURCE_RUST, SOURCE_PROVIDER); winner = select_document([v1, v2, v3], precedence=precedence); assert_rows(self, (
             ('winner', self.assertIs, lambda: winner, lambda: v3),
             ('winner.source', self.assertEqual, lambda: winner.source, lambda: SOURCE_REPLAY),
             ('winner.schema', self.assertEqual, lambda: winner.schema, lambda: SCHEMA_V3),
@@ -803,12 +715,7 @@ class FabricatedThirdSourceTests(_ProviderFixture):
         ))
 
     def test_dropping_the_third_source_falls_back_to_one_document(self):
-        v1 = provider_document(self.status())
-        v2 = rust_document()
-        v3 = replay_document()
-        precedence = (SOURCE_REPLAY, SOURCE_RUST, SOURCE_PROVIDER)
-        winner = select_document([v1, v2, None], precedence=precedence)
-        assert_rows(self, (
+        v1 = provider_document(self.status()); v2 = rust_document(); v3 = replay_document(); precedence = (SOURCE_REPLAY, SOURCE_RUST, SOURCE_PROVIDER); winner = select_document([v1, v2, None], precedence=precedence); assert_rows(self, (
             ('winner', self.assertIs, lambda: winner, lambda: v2),
             ('winner.fact("power", "percent")', self.assertEqual, lambda: winner.fact("power", "percent"), lambda: 100),
             ('winner.fact("power", "percent") #2', self.assertNotEqual, lambda: winner.fact("power", "percent"), lambda: 42),
@@ -823,8 +730,7 @@ class FabricatedThirdSourceTests(_ProviderFixture):
                          "domain-set-mismatch")
 
     def test_a_third_source_cannot_add_a_domain(self):
-        domains = replay_document().to_dict()["domains"]
-        domains["brightness"] = dict(domains["audio"])
+        domains = replay_document().to_dict()["domains"]; domains["brightness"] = dict(domains["audio"])
         with self.assertRaises(ContractError) as caught:
             document(SOURCE_REPLAY, domains)
         self.assertIn("brightness", caught.exception.args[0])
@@ -838,9 +744,8 @@ class FabricatedThirdSourceTests(_ProviderFixture):
 
 
 class ProducerInventoryTests(unittest.TestCase):
-    """Requirement: adding an unlisted domain must fail, whoever adds it."""
 
-    KNOWN = (
+    """Requirement: adding an unlisted domain must fail, whoever adds it."""; KNOWN = (
         "canopy_features/quick_controls/host_status_provider.py",
         "canopy_features/quick_controls/rust_status_adapter.py",
         "rust/canopy-status/src/main.rs",
@@ -858,8 +763,7 @@ class ProducerInventoryTests(unittest.TestCase):
                     if "DOMAINS" in names:
                         return tuple(ast.literal_eval(node.value))
         else:
-            text = path.read_text(encoding="utf-8")
-            match = re.search(
+            text = path.read_text(encoding="utf-8"); match = re.search(
                 r"pub\s+const\s+DOMAINS\s*:[^=]*=\s*\[(.*?)\];", text,
                 re.S)
             if match is None:
@@ -895,14 +799,9 @@ class ProducerInventoryTests(unittest.TestCase):
             self.assertEqual(provider.DOMAINS, CONTRACT_DOMAINS)
             return
         spec = importlib.util.spec_from_file_location(
-            "_precedence_adapter", adapter)
-        module = importlib.util.module_from_spec(spec)
         # dataclasses resolve annotations through sys.modules, so the module
         # must be registered before it is executed.
-        sys.modules[spec.name] = module
-        self.addCleanup(sys.modules.pop, spec.name, None)
-        spec.loader.exec_module(module)
-        assert_rows(self, (
+            "_precedence_adapter", adapter); module = importlib.util.module_from_spec(spec); sys.modules[spec.name] = module; self.addCleanup(sys.modules.pop, spec.name, None); spec.loader.exec_module(module); assert_rows(self, (
             ('module.DOMAINS', self.assertEqual, lambda: module.DOMAINS, lambda: CONTRACT_DOMAINS),
             ('module.SCHEMA', self.assertEqual, lambda: module.SCHEMA, lambda: SCHEMA_V2),
             ('tuple(module.STATES)', self.assertEqual, lambda: tuple(module.STATES), lambda: STATES),
@@ -910,38 +809,33 @@ class ProducerInventoryTests(unittest.TestCase):
             ('tuple(module.POWER_STATUSES)', self.assertEqual, lambda: tuple(module.POWER_STATUSES), lambda: V2_POWER_STATUSES),
         ))
         parsed = module.parse_document(
-            rust_document().to_json_bytes())
-        self.assertEqual(parsed.available, True)
+            rust_document().to_json_bytes()); self.assertEqual(parsed.available, True)
         for domain in CONTRACT_DOMAINS:
             self.assertEqual(parsed.domain(domain).state, PRESENT)
 
 
 class EngineeringTests(_ProviderFixture):
     def test_the_real_provider_translates_into_one_conforming_document(self):
-        doc = provider_document(self.status())
-        assert_rows(self, (
+        doc = provider_document(self.status()); assert_rows(self, (
             ('doc.source', self.assertEqual, lambda: doc.source, lambda: SOURCE_PROVIDER),
             ('doc.schema', self.assertEqual, lambda: doc.schema, lambda: SCHEMA_V1),
             ('tuple(doc.domains)', self.assertEqual, lambda: tuple(doc.domains), lambda: CONTRACT_DOMAINS),
         ))
         for domain in CONTRACT_DOMAINS:
             self.assertEqual(doc.state(domain), PRESENT)
-        payload = json.loads(doc.to_json_bytes().decode("ascii"))
-        assert_rows(self, (
+        payload = json.loads(doc.to_json_bytes().decode("ascii")); assert_rows(self, (
             ('assertEqual#1', self.assertEqual, lambda: set(payload), lambda: {'source', 'schema', 'domains'}),
             ('assertEqual#2', self.assertEqual, lambda: payload['source'], lambda: SOURCE_PROVIDER),
         ))
 
     def test_the_v2_fixture_validates_against_the_same_contract(self):
-        doc = rust_document()
-        assert_rows(self, (
+        doc = rust_document(); assert_rows(self, (
             ('assertEqual#1', self.assertEqual, lambda: doc.schema, lambda: SCHEMA_V2),
             ('assertEqual#2', self.assertEqual, lambda: doc.fact('power', 'status'), lambda: 'full'),
         ))
         assert_one_rows(self, (
             ('assertIsNone#1', self.assertIsNone, lambda: doc.fact('session', 'session_type')),
-        ))
-        assert_rows(self, (
+        )); assert_rows(self, (
             ('assertEqual#1', self.assertEqual, lambda: doc.fact('session', 'seat'), lambda: 'seat0'),
         ))
 

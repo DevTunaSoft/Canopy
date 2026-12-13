@@ -26,8 +26,7 @@ class _RecordingEnviron(dict):
     """A dict that records every key the probe looks up."""
 
     def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.looked_up = []
+        super().__init__(*args, **kwargs); self.looked_up = []
 
     def get(self, key, default=None):
         self.looked_up.append(key)
@@ -52,9 +51,7 @@ class _BrokenEnviron(Mapping):
 
 class SessionDomainProbeTests(unittest.TestCase):
     def setUp(self):
-        handle = tempfile.TemporaryDirectory()
-        self.addCleanup(handle.cleanup)
-        self.root = Path(handle.name)
+        handle = tempfile.TemporaryDirectory(); self.addCleanup(handle.cleanup); self.root = Path(handle.name)
 
     # -- fixtures ---------------------------------------------------------
     def paths(self, lock_signal=None, **overrides):
@@ -65,8 +62,7 @@ class SessionDomainProbeTests(unittest.TestCase):
             sys_power_supply=str(self.root / "missing" / "power"),
             default_sink=None,
             lock_signal=lock_signal,
-        )
-        defaults.update(overrides)
+        ); defaults.update(overrides)
         return provider.HostPaths(**defaults)
 
     def lock(self, content, name="lock"):
@@ -97,13 +93,11 @@ class SessionDomainProbeTests(unittest.TestCase):
     def test_display_server_sentences_fold(self):
         for case_name, case_env, lock_content in self.DISPLAY_CASES:
             with self.subTest(case=case_name):
-                self.setUp()
-                reading = self.reading(case_env, lock_signal=self.lock(lock_content) if lock_content is not None else None)
+                self.setUp(); reading = self.reading(case_env, lock_signal=self.lock(lock_content) if lock_content is not None else None)
                 if case_name == 'test_x11_local_seat0_sentence':
                     assert_one_rows(self, (
                         ('assertTrue#1', self.assertTrue, lambda: reading.available),
-                    ))
-                    assert_rows(self, (
+                    )); assert_rows(self, (
                         ('assertEqual#1', self.assertEqual, lambda: reading.value.session_type, lambda: 'x11'),
                         ('assertEqual#2', self.assertEqual, lambda: reading.value.seat, lambda: 'seat0'),
                         ('assertIs#3', self.assertIs, lambda: reading.value.remote, lambda: False),
@@ -120,8 +114,7 @@ class SessionDomainProbeTests(unittest.TestCase):
                 elif case_name == 'test_tty_without_display_is_scope_unknown':
                     assert_rows(self, (
                         ('assertEqual#1', self.assertEqual, lambda: reading.value.session_type, lambda: 'tty'),
-                    ))
-                    assert_one_rows(self, (
+                    )); assert_one_rows(self, (
                         ('assertIsNone#1', self.assertIsNone, lambda: reading.value.remote),
                     ))
                     assert_rows(self, (
@@ -153,8 +146,7 @@ class SessionDomainProbeTests(unittest.TestCase):
     def test_remote_scope_matrix_fold(self):
         for case_name, case_env, lock_content in self.REMOTE_CASES:
             with self.subTest(case=case_name):
-                self.setUp()
-                reading = self.reading(case_env, lock_signal=self.lock(lock_content) if lock_content is not None else None)
+                self.setUp(); reading = self.reading(case_env, lock_signal=self.lock(lock_content) if lock_content is not None else None)
                 if case_name == 'test_remote_over_ssh_sentence':
                     assert_rows(self, (
                         ('assertIs#1', self.assertIs, lambda: reading.value.remote, lambda: True),
@@ -174,8 +166,7 @@ class SessionDomainProbeTests(unittest.TestCase):
                 elif case_name == 'test_no_display_variables_has_a_named_scope_gap':
                     assert_one_rows(self, (
                         ('assertIsNone#1', self.assertIsNone, lambda: reading.value.remote),
-                    ))
-                    assert_rows(self, (
+                    )); assert_rows(self, (
                         ('assertIn#1', self.assertIn, lambda: 'scope-unset', lambda: reading.notes),
                     ))
                 elif case_name == 'test_ssh_wins_over_a_forwarded_display':
@@ -198,34 +189,29 @@ class SessionDomainProbeTests(unittest.TestCase):
     def test_unavailable_reasons_fold(self):
         for case_name, case_env, lock_content in self.UNAVAILABLE_CASES:
             with self.subTest(case=case_name):
-                self.setUp()
-                reading = self.reading(case_env, lock_signal=self.lock(lock_content) if lock_content is not None else None)
+                self.setUp(); reading = self.reading(case_env, lock_signal=self.lock(lock_content) if lock_content is not None else None)
                 if case_name == 'test_no_session_variable_is_a_named_reason_and_sentence':
                     assert_one_rows(self, (
                         ('assertFalse#1', self.assertFalse, lambda: reading.available),
-                    ))
-                    assert_rows(self, (
+                    )); assert_rows(self, (
                         ('assertEqual#1', self.assertEqual, lambda: reading.reason, lambda: 'session-unset'),
                     ))
                     assert_one_rows(self, (
                         ('assertIsNone#1', self.assertIsNone, lambda: reading.value),
-                    ))
-                    assert_rows(self, (
+                    )); assert_rows(self, (
                         ('assertEqual#1', self.assertEqual, lambda: provider.describe_session(reading), lambda: 'Session unavailable — no session variable'),
                     ))
                 elif case_name == 'test_oversized_session_type_is_value_too_long':
                     assert_one_rows(self, (
                         ('assertFalse#1', self.assertFalse, lambda: reading.available),
-                    ))
-                    assert_rows(self, (
+                    )); assert_rows(self, (
                         ('assertEqual#1', self.assertEqual, lambda: reading.reason, lambda: 'value-too-long'),
                         ('assertEqual#2', self.assertEqual, lambda: provider.describe_session(reading), lambda: 'Session unavailable — a session value is longer than 64 bytes'),
                     ))
                 elif case_name == 'test_control_characters_in_type_are_named_on_an_available_row':
                     assert_one_rows(self, (
                         ('assertTrue#1', self.assertTrue, lambda: reading.available),
-                    ))
-                    assert_rows(self, (
+                    )); assert_rows(self, (
                         ('assertEqual#1', self.assertEqual, lambda: reading.value.session_type, lambda: 'unspecified'),
                         ('assertIn#2', self.assertIn, lambda: 'control-characters', lambda: reading.notes),
                         ('assertEqual#3', self.assertEqual, lambda: provider.describe_session(reading), lambda: '%s on an unknown seat, remote state unknown, lock state unknown' % UNKNOWN_TYPE),
@@ -233,16 +219,14 @@ class SessionDomainProbeTests(unittest.TestCase):
                 elif case_name == 'test_control_characters_alone_are_a_named_unavailable_reason':
                     assert_one_rows(self, (
                         ('assertFalse#1', self.assertFalse, lambda: reading.available),
-                    ))
-                    assert_rows(self, (
+                    )); assert_rows(self, (
                         ('assertEqual#1', self.assertEqual, lambda: reading.reason, lambda: 'control-characters'),
                         ('assertEqual#2', self.assertEqual, lambda: provider.describe_session(reading), lambda: 'Session unavailable — a session value contains control characters'),
                     ))
                 elif case_name == 'test_non_ascii_type_is_named_and_never_echoed':
                     assert_one_rows(self, (
                         ('assertTrue#1', self.assertTrue, lambda: reading.available),
-                    ))
-                    assert_rows(self, (
+                    )); assert_rows(self, (
                         ('assertEqual#1', self.assertEqual, lambda: reading.value.session_type, lambda: 'unspecified'),
                         ('assertIn#2', self.assertIn, lambda: 'non-ascii', lambda: reading.notes),
                         ('assertNotIn#3', self.assertNotIn, lambda: 'wäyland', lambda: provider.describe_session(reading)),
@@ -250,24 +234,21 @@ class SessionDomainProbeTests(unittest.TestCase):
                 elif case_name == 'test_non_ascii_alone_is_a_named_unavailable_reason':
                     assert_one_rows(self, (
                         ('assertFalse#1', self.assertFalse, lambda: reading.available),
-                    ))
-                    assert_rows(self, (
+                    )); assert_rows(self, (
                         ('assertEqual#1', self.assertEqual, lambda: reading.reason, lambda: 'non-ascii'),
                         ('assertEqual#2', self.assertEqual, lambda: provider.describe_session(reading), lambda: 'Session unavailable — a session value is not ASCII'),
                     ))
                 elif case_name == 'test_malformed_type_token_is_named_not_coerced':
                     assert_one_rows(self, (
                         ('assertTrue#1', self.assertTrue, lambda: reading.available),
-                    ))
-                    assert_rows(self, (
+                    )); assert_rows(self, (
                         ('assertEqual#1', self.assertEqual, lambda: reading.value.session_type, lambda: 'unspecified'),
                         ('assertIn#2', self.assertIn, lambda: 'malformed-content', lambda: reading.notes),
                     ))
                 elif case_name == 'test_empty_variable_counts_as_absent':
                     assert_one_rows(self, (
                         ('assertTrue#1', self.assertTrue, lambda: reading.available),
-                    ))
-                    assert_rows(self, (
+                    )); assert_rows(self, (
                         ('assertEqual#1', self.assertEqual, lambda: reading.value.session_type, lambda: 'unspecified'),
                         ('assertEqual#2', self.assertEqual, lambda: reading.value.seat, lambda: ''),
                         ('assertIn#3', self.assertIn, lambda: 'session-unset', lambda: reading.notes),
@@ -288,8 +269,7 @@ class SessionDomainProbeTests(unittest.TestCase):
     def test_seat_rules_fold(self):
         for case_name, case_env, lock_content in self.SEAT_CASES:
             with self.subTest(case=case_name):
-                self.setUp()
-                reading = self.reading(case_env, lock_signal=self.lock(lock_content) if lock_content is not None else None)
+                self.setUp(); reading = self.reading(case_env, lock_signal=self.lock(lock_content) if lock_content is not None else None)
                 if case_name == 'test_missing_seat_has_a_named_seat_gap':
                     assert_rows(self, (
                         ('assertIn#1', self.assertIn, lambda: 'seat-unset', lambda: reading.notes),
@@ -298,8 +278,7 @@ class SessionDomainProbeTests(unittest.TestCase):
                 elif case_name == 'test_oversized_seat_is_dropped_with_a_named_reason':
                     assert_one_rows(self, (
                         ('assertTrue#1', self.assertTrue, lambda: reading.available),
-                    ))
-                    assert_rows(self, (
+                    )); assert_rows(self, (
                         ('assertEqual#1', self.assertEqual, lambda: reading.value.seat, lambda: ''),
                         ('assertIn#2', self.assertIn, lambda: 'value-too-long', lambda: reading.notes),
                         ('assertEqual#3', self.assertEqual, lambda: provider.describe_session(reading), lambda: 'Wayland on an unknown seat, local, lock state unknown'),
@@ -310,16 +289,14 @@ class SessionDomainProbeTests(unittest.TestCase):
                         ('assertIn#2', self.assertIn, lambda: 'control-characters', lambda: reading.notes),
                     ))
                 elif case_name == 'test_seat_at_the_exact_bound_is_accepted':
-                    seat = "a" * 64
-                    assert_rows(self, (
+                    seat = "a" * 64; assert_rows(self, (
                         ('assertEqual#1', self.assertEqual, lambda: reading.value.seat, lambda: seat),
                         ('assertLessEqual#2', self.assertLessEqual, lambda: len(reading.value.detail.encode('ascii')), lambda: provider.MAX_SESSION_VALUE_BYTES),
                     ))
                 elif case_name == 'test_seat_only_still_answers_with_a_local_scope':
                     assert_one_rows(self, (
                         ('assertTrue#1', self.assertTrue, lambda: reading.available),
-                    ))
-                    assert_rows(self, (
+                    )); assert_rows(self, (
                         ('assertIn#1', self.assertIn, lambda: 'session-unset', lambda: reading.notes),
                     ))
                 else:
@@ -365,29 +342,23 @@ class SessionDomainProbeTests(unittest.TestCase):
                 else:
                     self.assertIsNone(reading.value.locked)
                     if case_name == 'test_no_declared_lock_signal_is_unknown':
-                        self.assertEqual(reading.notes, (expected_reason,))
-                        self.assertIsNone(provider.DEFAULT_PATHS.lock_signal)
+                        self.assertEqual(reading.notes, (expected_reason,)); self.assertIsNone(provider.DEFAULT_PATHS.lock_signal)
                     elif case_name == 'test_absent_lock_file_is_named_not_guessed':
-                        self.assertIn(expected_reason, reading.notes)
-                        self.assertEqual(provider.describe_session(reading), 'Wayland on seat0, local, lock state unknown')
+                        self.assertIn(expected_reason, reading.notes); self.assertEqual(provider.describe_session(reading), 'Wayland on seat0, local, lock state unknown')
                     elif case_name == 'test_unreadable_lock_file_is_a_named_reason':
-                        self.assertIn(expected_reason, reading.notes)
-                        self.assertEqual(provider.describe_session(reading), 'Wayland on seat0, local, lock state unknown')
+                        self.assertIn(expected_reason, reading.notes); self.assertEqual(provider.describe_session(reading), 'Wayland on seat0, local, lock state unknown')
                     else:
                         self.assertIn(expected_reason, reading.notes)
 
 
     def test_lock_directory_is_not_a_regular_file(self):
-        directory = self.root / "lock-dir"
-        directory.mkdir()
-        reading = self.reading(
+        directory = self.root / "lock-dir"; directory.mkdir(); reading = self.reading(
             {"XDG_SESSION_TYPE": "wayland", "XDG_SEAT": "seat0",
              "DISPLAY": ":0"},
             lock_signal=str(directory))
         assert_rows(self, (
             ('assertIn#1', self.assertIn, lambda: 'not-regular-file', lambda: reading.notes),
-        ))
-        assert_one_rows(self, (
+        )); assert_one_rows(self, (
             ('assertIsNone#1', self.assertIsNone, lambda: reading.value.locked),
         ))
 
@@ -400,9 +371,7 @@ class SessionDomainProbeTests(unittest.TestCase):
             "HOME": "/home/someone",
             "XDG_RUNTIME_DIR": "/run/user/1000",
             "SSH_AUTH_SOCK": "/run/user/1000/keyring/ssh",
-        })
-        self.reading(environ)
-        assert_rows(self, (
+        }); self.reading(environ); assert_rows(self, (
             ('assertLessEqual#1', self.assertLessEqual, lambda: len(environ.looked_up), lambda: len(provider.SESSION_ENV_KEYS)),
             ('assertEqual#2', self.assertEqual, lambda: set(environ.looked_up), lambda: set(provider.SESSION_ENV_KEYS)),
         ))
@@ -410,8 +379,7 @@ class SessionDomainProbeTests(unittest.TestCase):
             self.assertNotIn(key, environ.looked_up)
 
     def test_a_hostile_mapping_degrades_to_a_named_reason(self):
-        reading = self.reading(_BrokenEnviron())
-        assert_one_rows(self, (
+        reading = self.reading(_BrokenEnviron()); assert_one_rows(self, (
             ('assertFalse#1', self.assertFalse, lambda: reading.available),
         ))
         assert_rows(self, (
@@ -419,10 +387,7 @@ class SessionDomainProbeTests(unittest.TestCase):
         ))
 
     def test_no_file_outside_the_injected_fixture_root_is_touched(self):
-        touched = []
-        real_stat = provider.os.stat
-        real_open = provider.os.open
-        real_scandir = provider.os.scandir
+        touched = []; real_stat = provider.os.stat; real_open = provider.os.open; real_scandir = provider.os.scandir
 
         def guarded(call, path, *args, **kwargs):
             touched.append(str(path))
@@ -441,21 +406,16 @@ class SessionDomainProbeTests(unittest.TestCase):
                 {"XDG_SESSION_TYPE": "wayland", "XDG_SEAT": "seat0",
                  "DISPLAY": ":0"},
                 lock_signal=self.lock("locked\n", "guarded-lock"))
-        self.assertTrue(touched)
-        root = str(self.root)
+        self.assertTrue(touched); root = str(self.root)
         for path in touched:
             self.assertTrue(path.startswith(root),
-                            "read outside the fixture root: %r" % (path,))
-            self.assertNotIn("/run/user/", path)
-            self.assertNotIn("/proc/", path)
+                            "read outside the fixture root: %r" % (path,)); self.assertNotIn("/run/user/", path); self.assertNotIn("/proc/", path)
 
     def test_detail_is_bounded_printable_ascii(self):
         reading = self.reading(
             {"XDG_SESSION_TYPE": "wayland", "XDG_SEAT": "s" * 64,
              "DISPLAY": ":0"},
-            lock_signal=self.lock("unlocked\n"))
-        detail = reading.value.detail
-        assert_one_rows(self, (
+            lock_signal=self.lock("unlocked\n")); detail = reading.value.detail; assert_one_rows(self, (
             ('assertTrue#1', self.assertTrue, lambda: detail.isascii()),
         ))
         assert_rows(self, (
@@ -468,18 +428,14 @@ class SessionDomainProbeTests(unittest.TestCase):
         status = provider.probe(
             environ={"XDG_SESSION_TYPE": "wayland", "XDG_SEAT": "seat0",
                      "WAYLAND_DISPLAY": "wayland-0"},
-            paths=self.paths())
-        payload = json.loads(status.to_json_bytes().decode("ascii"))
-        session = payload["domains"]["session"]["value"]
-        assert_rows(self, (
+            paths=self.paths()); payload = json.loads(status.to_json_bytes().decode("ascii")); session = payload["domains"]["session"]["value"]; assert_rows(self, (
             ('assertEqual#1', self.assertEqual, lambda: session['session_type'], lambda: 'wayland'),
             ('assertEqual#2', self.assertEqual, lambda: session['seat'], lambda: 'seat0'),
             ('assertIs#3', self.assertIs, lambda: session['remote'], lambda: False),
         ))
         assert_one_rows(self, (
             ('assertIsNone#1', self.assertIsNone, lambda: session['locked']),
-        ))
-        assert_rows(self, (
+        )); assert_rows(self, (
             ('assertEqual#1', self.assertEqual, lambda: session['detail'], lambda: 'seat0, local, unknown'),
         ))
         assert_one_rows(self, (
@@ -514,8 +470,7 @@ class SessionDomainProbeTests(unittest.TestCase):
         )
         for name in names:
             with self.subTest(reason=name):
-                self.assertIn(name, provider.REASONS)
-                self.assertLessEqual(len(name.encode("ascii")), 24)
+                self.assertIn(name, provider.REASONS); self.assertLessEqual(len(name.encode("ascii")), 24)
 
 
 if __name__ == "__main__":

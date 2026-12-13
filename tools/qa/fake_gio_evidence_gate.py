@@ -75,8 +75,12 @@ SOURCE_SHA256 = {
     # of them is usable, so the six mapping cases and their call counts are
     # unchanged and three new cases describe the fallback. Both copies of this
     # pin move with the bytes.
+    # Recomputed for the 2026-12-11 carry: the merged launcher names the
+    # plan entry and observes that same entry by process name; neither
+    # side's digest describes the merged bytes. Recomputed again after the
+    # b111d422 trunk carry, which adds the hidden-entry presence path.
     "SystemAppLauncher.cpp": (
-        "5dff2d69786fc1cb9972061ac4921d8b756f5dc56bf33c7c6d8a6e610b84e53c"
+        "ac2366d2c9bb104549c58a893f9396296321f425c74a3ffad93015dcf779887c"
     ),
     # The header gained one inline Q_INVOKABLE delegate (refusal(name) ->
     # refusalToken(refusalFor(name))) so QML can read the launcher's own answer
@@ -91,8 +95,9 @@ SOURCE_SHA256 = {
     # Refreshed once more for `Presence`/`presenceFor()`: the header now names
     # the three facts (Absent/Hidden/Visible) the fixture's hidden case reads,
     # so the pin describes the header the new decision path was compiled from.
+    # Recomputed after the b111d422 carry so both halves are in these bytes.
     "SystemAppLauncher.h": (
-        "acb6ceb054807887b76594125ebb95e12b283b9f2813a93f46c4dce246de455f"
+        "dee22319047b8a6ca59d9d6ebfece8b899963d8edf0be6fbdb26d66547eb2ae2"
     ),
 }
 
@@ -111,6 +116,10 @@ EXPECTED_MAPPING_CALLS = {
         "should_show " + desktop_id,
         "new " + desktop_id,
         "should_show " + desktop_id,
+        # The launcher resolves the process name from the same entry before it
+        # launches it; both are reads, and neither starts anything.
+        "executable " + desktop_id,
+        "id " + desktop_id,
         "launch " + desktop_id,
     ]
     for label, desktop_id in _MAPPING_CALLS.items()
@@ -122,6 +131,8 @@ EXPECTED_MAPPING_CALLS["mapping:Browser-fallback-order"] = [
     "new firefox.desktop",
     "new org.mozilla.firefox.desktop",
     "should_show org.mozilla.firefox.desktop",
+    "executable org.mozilla.firefox.desktop",
+    "id org.mozilla.firefox.desktop",
     "launch org.mozilla.firefox.desktop",
 ]
 
@@ -176,6 +187,8 @@ EXPECTED_FINAL_CALL_LOG = [
     "should_show gnome-terminal.desktop",
     "new gnome-terminal.desktop",
     "should_show gnome-terminal.desktop",
+    "executable gnome-terminal.desktop",
+    "id gnome-terminal.desktop",
     "launch gnome-terminal.desktop",
 ]
 

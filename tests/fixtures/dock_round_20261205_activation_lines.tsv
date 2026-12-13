@@ -1,0 +1,21 @@
+# Exact CANOPY_DOCK_ACTIVATED lines from the recorded trunk-d329855d dock round
+# (C:/Users/X1/canopy-work/evidence/dock-round-20261205), one per click, with
+# their source log and line number. Tabs separate the three fields; the third
+# field is the product bytes, verbatim, including the detail suffix.
+#
+# default = guest-default.log (6-tile dock)
+# approved = guest-approved.log (8-tile dock)
+default	26	CANOPY_DOCK_ACTIVATED "Files" preview
+default	37	CANOPY_DOCK_ACTIVATED "Browser" launched launch_window=not_found
+default	41	CANOPY_DOCK_ACTIVATED "Photos" refused:unavailable
+default	46	CANOPY_DOCK_ACTIVATED "Terminal" launched launch_window=found window=54525965 raise=accepted
+default	48	CANOPY_DOCK_ACTIVATED "Trash" refused:no_trash_location
+default	52	CANOPY_DOCK_ACTIVATED "Settings" panel
+approved	104	CANOPY_DOCK_ACTIVATED "Browser" launched launch_window=not_found
+approved	107	CANOPY_DOCK_ACTIVATED "Mail" refused:intent_reject
+approved	109	CANOPY_DOCK_ACTIVATED "Files" preview
+approved	112	CANOPY_DOCK_ACTIVATED "Calendar" refused:unavailable
+approved	116	CANOPY_DOCK_ACTIVATED "Photos" refused:unavailable
+approved	119	CANOPY_DOCK_ACTIVATED "Music" refused:intent_reject
+approved	124	CANOPY_DOCK_ACTIVATED "Terminal" launched launch_window=found window=54525965 raise=accepted
+approved	127	CANOPY_DOCK_ACTIVATED "Settings" panel

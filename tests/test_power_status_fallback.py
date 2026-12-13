@@ -5,7 +5,6 @@ contracts. No host probe, Qt compile, live desktop, screen-reader or Linux Mint
 acceptance is claimed here; those remain NOT_RUN. Every fixture value is
 explicitly supplied by this test, never inferred from the host.
 """
-import json
 import unittest
 from pathlib import Path
 

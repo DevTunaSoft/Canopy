@@ -1,0 +1,4 @@
+CANOPY_APP_LAUNCH_REQUESTED: "Terminal"
+CANOPY_TERMINAL_DOCK_LAUNCH_REQUESTED
+CANOPY_WINDOW_OBSERVER_APPLIED observed 8 attributed 5 owners 5 refs 5
+CANOPY_DOCK_ACTIVATED "Terminal" launched launch_window=late window=65011725 raise=accepted latency_ms=3354

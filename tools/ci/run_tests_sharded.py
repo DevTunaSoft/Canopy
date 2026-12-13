@@ -28,6 +28,14 @@ Usage:
     python tools/ci/run_tests_sharded.py -w 4 --timeout 2400
     python tools/ci/run_tests_sharded.py -w 4 --json-out summary.json
 
+Timings outputs have ONE source: the run's measured per-module ``module_timings``
+(stem -> seconds).  ``--timings-out`` writes that map byte-identically in the
+balancer format (stem keys).  When the requested ``--timings-out`` path is the
+canonical ``tools/ci/suite_timings.json`` or resolves beside it in ``tools/ci/``,
+a companion ``suite_timings.json`` (filename -> seconds, the format
+``tests/test_c100_suite_duration_budget.py`` reads) is written from the same
+measured map.  Scratch/temp ``--timings-out`` paths emit the primary file only.
+
 The child entry point (``--child-payload``) is private plumbing; do not call it
 directly.
 """
@@ -56,6 +64,12 @@ DEFAULT_TIMEOUT_S = 1800.0
 DEFAULT_MAX_OUTPUT_BYTES = 2_000_000
 CHILD_ENV_FLAG = "CANOPY_TEST_SHARD_CHILD"
 CRASH_TAIL_CHARS = 4000
+
+# Canonical companion timings path (filename -> seconds) read by
+# tests/test_c100_suite_duration_budget.py.  Emitted only when the requested
+# --timings-out path resolves to this file or beside it in tools/ci/.
+SUITE_TIMINGS_PATH = Path(__file__).resolve().parent / "suite_timings.json"
+SUITE_TIMINGS_NAME = SUITE_TIMINGS_PATH.name
 
 EXIT_PASS = 0
 EXIT_FAILURE = 1
@@ -206,6 +220,47 @@ def read_timings(path: Path | str) -> dict[str, float]:
     if not isinstance(data, dict):
         raise ValueError(f"timings file must be a JSON object: {path}")
     return {str(name): float(value) for name, value in data.items()}
+
+
+def _suite_timings_companion(requested: Path | str) -> Path | None:
+    """Return the companion path, or None when emission is not requested.
+
+    Companion ``suite_timings.json`` (filename -> seconds) is written only when
+    the requested ``--timings-out`` path is the canonical
+    ``tools/ci/suite_timings.json`` or resolves beside it in ``tools/ci/``.
+    Scratch/temp paths get the primary balancer file only.
+    """
+    requested_path = Path(requested).resolve()
+    if requested_path == SUITE_TIMINGS_PATH:
+        return SUITE_TIMINGS_PATH
+    if requested_path.parent == SUITE_TIMINGS_PATH.parent:
+        return SUITE_TIMINGS_PATH
+    return None
+
+
+def write_timings_outputs(requested: Path | str, measured: Mapping[str, float]) -> list[Path]:
+    """Write the primary timings file and, when gated on, its companion.
+
+    Both files derive from the same measured ``module_timings`` map (ONE
+    source).  The primary ``--timings-out`` file stays byte-identical to the
+    pre-companion writer (stem -> seconds, balancer format).  The companion
+    ``suite_timings.json`` is written only when ``_suite_timings_companion``
+    requests it, with filename -> seconds keys for the budget reader.
+    """
+    requested_path = Path(requested)
+    requested_path.write_text(
+        json.dumps(measured, indent=1, sort_keys=True), encoding="utf-8", newline=""
+    )
+    written = [requested_path]
+    companion = _suite_timings_companion(requested_path)
+    if companion is not None:
+        by_filename = {f"{name}.py": seconds for name, seconds in measured.items()}
+        companion.parent.mkdir(parents=True, exist_ok=True)
+        companion.write_text(
+            json.dumps(by_filename, indent=1, sort_keys=True), encoding="utf-8", newline=""
+        )
+        written.append(companion)
+    return written
 
 
 # ---------------------------------------------------------------------------
@@ -973,8 +1028,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         measured: dict[str, float] = {}
         for result in finished:
             measured.update(result.module_timings)
-        Path(args.timings_out).write_text(json.dumps(measured, indent=1, sort_keys=True), encoding="utf-8")
+        written = write_timings_outputs(args.timings_out, measured)
         print(f"module timings: {args.timings_out} ({len(measured)} modules)")
+        for path in written[1:]:
+            print(f"suite timings companion: {path} ({len(measured)} modules)")
 
     print()
     print(format_summary(summary, max_failures=args.max_failures_shown))

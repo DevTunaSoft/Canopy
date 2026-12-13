@@ -27,6 +27,11 @@ import time
 from typing import NamedTuple
 import unittest
 
+try:  # direct execution: tests/ is sys.path[0], tests is not importable
+    from tests.test_c100_subprocess_bounds import run_required
+except ImportError:  # pragma: no cover - only the direct-script path
+    from test_c100_subprocess_bounds import run_required
+
 ROOT = Path(__file__).resolve().parents[1]
 CLASSIC = ROOT / "prototype" / "classic"
 BACKEND_H = CLASSIC / "LauncherBackend.h"
@@ -357,19 +362,25 @@ int main(int argc, char **argv)
 '''
 
 
-def _run_retry(command, **kwargs):
+def _run_retry(command, timeout, *, label=None, **kwargs):
     """Run a compiler helper, retrying the same command on a silent failure.
 
     A loaded MSYS2 host occasionally fails to start cc1plus/ld with no
     diagnostics; retrying the identical command is deterministic and keeps a
     real compile error (which prints text) fatal on the first attempt.
+
+    ``timeout`` is required: an unbounded compiler child is the hang this
+    helper used to have.  A bound expiry is *not* retried -- it aborts at once
+    with a message naming the command and the bound.  The compiler spawns
+    cc1plus/ld, so the child is run through the tree-killing harness rather
+    than ``subprocess.run(timeout=)``, whose reaping is unbounded on Windows.
     """
-    result = subprocess.run(command, **kwargs)
+    result = run_required(command, timeout, label=label, **kwargs)
     for _ in range(2):
         if result.returncode == 0:
             break
         time.sleep(2)
-        result = subprocess.run(command, **kwargs)
+        result = run_required(command, timeout, label=label, **kwargs)
     return result
 
 
@@ -469,8 +480,7 @@ class ClassicLauncherAppsTests(unittest.TestCase):
         moc_source = work / "moc_LauncherBackend.cpp"
         moc_run = _run_retry(
             [moc, str(BACKEND_H), "-o", str(moc_source), *include_args],
-            env=tool_env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-            timeout=120, check=False)
+            timeout=120, label="moc LauncherBackend.h", env=tool_env)
         if moc_run.returncode != 0:
             raise RuntimeError(
                 "moc failed rc=%d:\n%s" %
@@ -485,10 +495,8 @@ class ClassicLauncherAppsTests(unittest.TestCase):
                        str(source), str(BACKEND_CPP), str(moc_source),
                        "-L" + libs, "-lQt6Quick", "-lQt6Qml", "-lQt6Gui",
                        "-lQt6Core", "-o", str(binary)]
-            built = _run_retry(command, cwd=str(work),
-                               stdout=subprocess.PIPE,
-                               stderr=subprocess.STDOUT, timeout=300,
-                               check=False)
+            built = _run_retry(command, timeout=300,
+                               label=name + " compile", cwd=str(work))
             if built.returncode != 0:
                 raise RuntimeError(
                     "%s compile failed rc=%d:\n%s" %
@@ -527,6 +535,9 @@ class ClassicLauncherAppsTests(unittest.TestCase):
         return env
 
     def run_backend(self, mode, directories=(), **extra):
+        # bounds: leaf probe - this child is the compiled launcher probe whose C++ source
+        # (BACKEND_PROBE / QML_PROBE) is a constant in this module with no QProcess,
+        # std::system or popen, so it cannot spawn.
         result = subprocess.run(
             [self.backend_probe, mode, *map(str, directories)],
             env=self.environment(**extra), cwd=str(self.base),
@@ -585,26 +596,29 @@ class ClassicLauncherAppsTests(unittest.TestCase):
         self.assertEqual(entries, {})
 
     # ---- the four exclusion keys -------------------------------------
-    def test_hidden_entry_is_skipped(self):
-        write_entry(self.apps, "hidden.desktop",
-                    desktop_text(title="Hidden", extra=["Hidden=true"]))
-        write_entry(self.apps, "visible.desktop", desktop_text(title="Visible"))
-        entries, _, _, _, _ = self.run_backend("discover", [self.apps])
-        self.assertEqual(list(entries), ["visible.desktop"])
+    # One row per former sibling method: the label is that method's name, and
+    # the pair is that method's own entry key and extra desktop line. Each row
+    # writes the hostile entry beside a visible one and demands only the visible
+    # one survives discovery.
+    SKIPPED_ENTRY_ROWS = (
+        # label, entry file name, title, extra lines
+        ('test_hidden_entry_is_skipped', "hidden.desktop", "Hidden",
+         ["Hidden=true"]),
+        ('test_nodisplay_entry_is_skipped', "nodisplay.desktop", "NoDisplay",
+         ["NoDisplay=true"]),
+        ('test_terminal_entry_is_skipped', "terminal.desktop", "Terminal",
+         ["Terminal=true"]),
+    )
 
-    def test_nodisplay_entry_is_skipped(self):
-        write_entry(self.apps, "nodisplay.desktop",
-                    desktop_text(title="NoDisplay", extra=["NoDisplay=true"]))
-        write_entry(self.apps, "visible.desktop", desktop_text(title="Visible"))
-        entries, _, _, _, _ = self.run_backend("discover", [self.apps])
-        self.assertEqual(list(entries), ["visible.desktop"])
-
-    def test_terminal_entry_is_skipped(self):
-        write_entry(self.apps, "terminal.desktop",
-                    desktop_text(title="Terminal", extra=["Terminal=true"]))
-        write_entry(self.apps, "visible.desktop", desktop_text(title="Visible"))
-        entries, _, _, _, _ = self.run_backend("discover", [self.apps])
-        self.assertEqual(list(entries), ["visible.desktop"])
+    def test_entries_that_must_be_skipped_are_skipped(self):
+        for label, name, title, extra in self.SKIPPED_ENTRY_ROWS:
+            with self.subTest(label):
+                write_entry(self.apps, name,
+                            desktop_text(title=title, extra=extra))
+                write_entry(self.apps, "visible.desktop",
+                            desktop_text(title="Visible"))
+                entries, _, _, _, _ = self.run_backend("discover", [self.apps])
+                self.assertEqual(list(entries), ["visible.desktop"])
 
     def test_missing_name_or_exec_is_skipped(self):
         write_entry(self.apps, "no-name.desktop",
@@ -697,6 +711,9 @@ class ClassicLauncherAppsTests(unittest.TestCase):
         env = self.environment(
             XDG_DATA_DIRS=str(data_dirs) if data_dirs else
             str(self.base / "empty-data-dirs"))
+        # bounds: leaf probe - this child is the compiled launcher probe whose C++ source
+        # (BACKEND_PROBE / QML_PROBE) is a constant in this module with no QProcess,
+        # std::system or popen, so it cannot spawn.
         result = subprocess.run([self.qml_probe, str(LAUNCHER)], env=env,
                                 cwd=str(self.base), stdout=subprocess.PIPE,
                                 stderr=subprocess.STDOUT, timeout=180,

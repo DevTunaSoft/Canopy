@@ -189,33 +189,9 @@ class SequenceTests(unittest.TestCase):
 
 
 class StaleLockTests(unittest.TestCase):
-    def test_absent_lock_returns_without_removing_anything(self):
-        body = _function("clear_stale_lock")
-        self.assertIn('probe remote test -e "$LOCK_PATH"', body)
-        self.assertIn("LOCK=absent", body)
-        self.assertLess(body.index("LOCK=absent"), body.index("rm -f"))
 
-    def test_lock_is_cleared_only_after_the_pid_check_says_gone(self):
-        body = _function("clear_stale_lock")
-        self.assertIn('probe remote test -d "/proc/$pid"', body)
-        self.assertIn("refusing to clear it", body)
-        self.assertLess(body.index('test -d "/proc/$pid"'),
-                        body.index("rm -f"))
 
-    def test_lock_is_cleared_only_after_the_name_check_says_gone(self):
-        body = _function("clear_stale_lock")
-        self.assertIn('probe remote pgrep -f -- "$PROCESS_PATTERN"', body)
-        self.assertIn("refusing to clear the lock", body)
-        self.assertLess(body.index("pgrep -f --"), body.index("rm -f"))
 
-    def test_removal_is_guarded_and_confined_to_the_guest_home(self):
-        body = _function("clear_stale_lock")
-        self.assertIn('require_under_guest_home "$LOCK_PATH"', body)
-        self.assertLess(body.index('require_under_guest_home "$LOCK_PATH"'),
-                        body.index("rm -f"))
-        guard = _function("require_under_guest_home")
-        self.assertIn('"$GUEST_HOME"/*', guard)
-        self.assertIn("die ", guard)
 
     def test_there_is_one_removal_and_it_is_never_recursive(self):
         code = _code()
@@ -225,17 +201,45 @@ class StaleLockTests(unittest.TestCase):
         self.assertNotIn("rm -rf", code)
         self.assertIn('"$LOCK_PATH"', removals[0])
 
-    def test_a_dropped_connection_is_not_read_as_gone(self):
-        body = _function("probe")
-        self.assertIn('0|1) return "$rc"', body)
-        self.assertIn('die "guest command failed', body)
-        self.assertLess(body.index("0|1)"), body.index("die "))
 
     def test_lock_pid_is_parsed_inside_the_guest_not_on_a_host_pipe(self):
         body = _function("clear_stale_lock")
         self.assertIn('sh -s -- "$LOCK_PATH"', body)
         self.assertIn('"pid"', body)
         self.assertIn("<<'REMOTE'", body)
+    # One row per former sibling method; the label is that method's name.
+    STALE_LOCK_ROWS = (
+        # label, shell function read, its two needles, ordering pair
+        ('test_absent_lock_returns_without_removing_anything', 'clear_stale_lock',
+         'probe remote test -e "$LOCK_PATH"', 'LOCK=absent',
+         'LOCK=absent', 'rm -f'),
+        ('test_lock_is_cleared_only_after_the_pid_check_says_gone', 'clear_stale_lock',
+         'probe remote test -d "/proc/$pid"', 'refusing to clear it',
+         'test -d "/proc/$pid"', 'rm -f'),
+        ('test_lock_is_cleared_only_after_the_name_check_says_gone', 'clear_stale_lock',
+         'probe remote pgrep -f -- "$PROCESS_PATTERN"', 'refusing to clear the lock',
+         'pgrep -f --', 'rm -f'),
+        ('test_a_dropped_connection_is_not_read_as_gone', 'probe',
+         '0|1) return "$rc"', 'die "guest command failed',
+         '0|1)', 'die '),
+    )
+
+    def test_stale_lock_rows(self):
+        for label, name, first, second, before_token, after_token in self.STALE_LOCK_ROWS:
+            with self.subTest(label):
+                body = _function(name)
+                self.assertIn(first, body)
+                self.assertIn(second, body)
+                self.assertLess(body.index(before_token), body.index(after_token))
+
+    def test_removal_is_guarded_and_confined_to_the_guest_home(self):
+        body = _function("clear_stale_lock")
+        self.assertIn('require_under_guest_home "$LOCK_PATH"', body)
+        self.assertLess(body.index('require_under_guest_home "$LOCK_PATH"'),
+                        body.index("rm -f"))
+        guard = _function("require_under_guest_home")
+        self.assertIn('"$GUEST_HOME"/*', guard)
+        self.assertIn("die ", guard)
 
 
 class TimeoutAndRefusalTests(unittest.TestCase):

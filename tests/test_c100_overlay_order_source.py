@@ -33,6 +33,7 @@ from __future__ import annotations
 from pathlib import Path
 import re
 import unittest
+from tests.qml_source_support import normalized, scanned_code_only as code_only
 
 ROOT = Path(__file__).resolve().parents[1]
 CLASSIC = ROOT / "prototype" / "classic"
@@ -45,9 +46,7 @@ DOCUMENTED_ORDER = [
     "settings",
     "notifications",
 ]
-EXPECTED_Z = [104, 103, 102, 101, 100]
-Z_BASE = 100
-SENTINEL_RANK = 1000
+EXPECTED_Z, Z_BASE, SENTINEL_RANK = [104, 103, 102, 101, 100], 100, 1000
 
 OVERLAY_QML = (
     "SettingsPanel.qml",
@@ -73,42 +72,6 @@ FILE_OVERLAY_ID = {
     "NotificationCenter.qml": "notifications",
     "ShellMenuBar.qml": None,
 }
-
-
-def normalized(source: str) -> str:
-    return source.replace("\r\n", "\n")
-
-
-def code_only(source: str) -> str:
-    """Remove ``//`` comments outside strings, keeping line numbers stable."""
-    kept = []
-    for line in normalized(source).split("\n"):
-        result = []
-        in_string = False
-        index = 0
-        while index < len(line):
-            character = line[index]
-            if in_string:
-                result.append(character)
-                if character == "\\" and index + 1 < len(line):
-                    result.append(line[index + 1])
-                    index += 2
-                    continue
-                if character == '"':
-                    in_string = False
-                index += 1
-                continue
-            if character == '"':
-                in_string = True
-                result.append(character)
-                index += 1
-                continue
-            if character == "/" and line[index:index + 2] == "//":
-                break
-            result.append(character)
-            index += 1
-        kept.append("".join(result))
-    return "\n".join(kept)
 
 
 def body_of(source: str, opening: re.Match[str], label: str) -> tuple[str, int]:
@@ -195,8 +158,7 @@ def scene_entries(source: str) -> list[tuple[str, str, int]]:
             "prototype/classic/main.cpp: kClassicOverlayItems is missing; "
             "the host must name the scene item behind every overlay id")
     body, offset = body_of(code, match, "kClassicOverlayItems")
-    base = offset
-    entries = []
+    base, entries = offset, []
     for entry in re.finditer(r'\{\s*"([^"]+)"\s*,\s*"([^"]+)"\s*\}', body):
         entries.append((entry.group(1), entry.group(2),
                         line_at(code, base + entry.start())))
@@ -404,8 +366,7 @@ class OverlayOrderSource(unittest.TestCase):
     def test_no_overlay_qml_file_declares_a_second_order(self):
         problems = []
         for name, text in self.qml.items():
-            overlay_id = FILE_OVERLAY_ID[name]
-            code = code_only(text)
+            overlay_id, code = FILE_OVERLAY_ID[name], code_only(text)
             priority_literals = re.findall(
                 r"property\s+int\s+overlayPriority\s*:\s*(-?\d+)", code)
             bad_priority = [value for value in priority_literals

@@ -10,7 +10,6 @@ import unittest
 from unittest import mock
 
 from canopy_features.security import privilege_boundary as priv
-from canopy_features.security import untrusted_uri_schemes as uri
 from canopy_features.security.security_decision_snapshot import (
     CAPABILITIES,
     MAX_MANIFEST_FIELDS,
@@ -21,6 +20,8 @@ from canopy_features.security.security_decision_snapshot import (
     compose_decision,
     snapshot,
 )
+
+from tests.subtest_tables_support import require_values
 
 NEGATIVE_CLAIMS = (
     "launch_authorized", "process_launched", "release_approved",
@@ -63,13 +64,15 @@ def compose(rec):
 class RealCompositionTests(unittest.TestCase):
     def test_all_boundaries_permit(self):
         out = compose(record())
-        self.assertEqual(out["status"], "SNAPSHOT")
+        require_values(self, out, (
+            ("status", "SNAPSHOT"),
+            ("uri_status", "PERMITTED"),
+            ("privilege_status", "ALLOWED"),
+            ("metadata_status", "SAFE"),
+            ("metadata_capability_count", 2),
+        ))
         self.assertEqual(out["schema"], SCHEMA)
-        self.assertEqual(out["uri_status"], "PERMITTED")
-        self.assertEqual(out["privilege_status"], "ALLOWED")
         self.assertEqual(out["privilege_reason"], priv.ALLOWED)
-        self.assertEqual(out["metadata_status"], "SAFE")
-        self.assertEqual(out["metadata_capability_count"], 2)
 
     def test_all_negative_claims_hardcoded(self):
         out = compose(record())
@@ -78,9 +81,11 @@ class RealCompositionTests(unittest.TestCase):
 
     def test_rejected_uri_is_isolated(self):
         out = compose(record(uri_intent="javascript:alert(1)"))
-        self.assertEqual(out["uri_status"], "REJECTED")
-        self.assertEqual(out["privilege_status"], "ALLOWED")
-        self.assertEqual(out["metadata_status"], "SAFE")
+        require_values(self, out, (
+            ("uri_status", "REJECTED"),
+            ("privilege_status", "ALLOWED"),
+            ("metadata_status", "SAFE"),
+        ))
 
     def test_denied_privilege_reason_is_a_fixed_code(self):
         out = compose(record(argv=("sudo", "mount", "/")))
@@ -108,10 +113,12 @@ class RealCompositionTests(unittest.TestCase):
         man = manifest()
         man["exec-path"] = "/bin/sh"
         out = compose(record(man=man))
-        self.assertEqual(out["metadata_status"], "REJECTED")
-        self.assertEqual(out["metadata_capability_count"], 0)
-        self.assertEqual(out["uri_status"], "PERMITTED")
-        self.assertEqual(out["privilege_status"], "ALLOWED")
+        require_values(self, out, (
+            ("metadata_status", "REJECTED"),
+            ("metadata_capability_count", 0),
+            ("uri_status", "PERMITTED"),
+            ("privilege_status", "ALLOWED"),
+        ))
 
     def test_no_capabilities_metadata_rejected(self):
         man = manifest()
@@ -123,16 +130,17 @@ class RealCompositionTests(unittest.TestCase):
         for index in range(MAX_MANIFEST_FIELDS):
             man["field_" + str(index)] = "x"
         out = compose(record(man=man))
-        self.assertEqual(out["metadata_status"], "REJECTED")
-        self.assertEqual(out["metadata_capability_count"], 0)
+        require_values(self, out, (("metadata_status", "REJECTED"), ("metadata_capability_count", 0)))
 
     def test_mutually_hostile_inputs_all_refused(self):
         man = manifest()
         man["exec-path"] = "/bin/sh"
         out = compose(record("javascript:alert(1)", ("sudo", "reboot"), man, 0))
-        self.assertEqual(out["uri_status"], "REJECTED")
-        self.assertEqual(out["privilege_status"], "DENIED")
-        self.assertEqual(out["metadata_status"], "REJECTED")
+        require_values(self, out, (
+            ("uri_status", "REJECTED"),
+            ("privilege_status", "DENIED"),
+            ("metadata_status", "REJECTED"),
+        ))
         for key in NEGATIVE_CLAIMS:
             self.assertIs(out[key], False)
 
@@ -163,9 +171,11 @@ class RealCompositionTests(unittest.TestCase):
         man["name"] = "Changed"
         rec["uri_intent"] = "javascript:alert(1)"
         out = made.as_dict()
-        self.assertEqual(out["uri_status"], "PERMITTED")
-        self.assertEqual(out["privilege_status"], "ALLOWED")
-        self.assertEqual(out["metadata_status"], "SAFE")
+        require_values(self, out, (
+            ("uri_status", "PERMITTED"),
+            ("privilege_status", "ALLOWED"),
+            ("metadata_status", "SAFE"),
+        ))
 
 
 class WrapperBoundaryTests(unittest.TestCase):

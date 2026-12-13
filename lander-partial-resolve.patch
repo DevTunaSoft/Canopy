@@ -1,0 +1,94 @@
+Lander change for pin_merge_resolve partial resolution -- PREPARED, NOT APPLIED.
+
+landN4.sh currently declines the whole merge before it has even run the resolver,
+because one path in the conflict set is not a pin module.  It also treats every
+non-zero exit from the tool as "skip".  Two hunks fix that:
+
+  1. resolve_pin_conflict: run the tool whenever at least one path is a pin
+     module, and turn exit 3 into a return 3 with the "PIN-RESOLVE REMAINING:"
+     paths logged verbatim.
+  2. the caller: on return 3 abort the merge and exit 12 -- "needs a human for
+     these files" -- instead of exit 3, "skip".
+
+Nothing is committed on the partial path: git refuses a commit while any path
+is still unmerged, so exit 3 buys a distinct outcome and a precise list, not a
+resumable worktree.
+
+Apply from the directory that holds landN4.sh, and only when no lander is
+running (a running lander must not be edited under itself):
+
+    patch -p1 --dry-run < lander-partial-resolve.patch
+    patch -p1 < lander-partial-resolve.patch
+
+---
+--- a/landN4.sh
++++ b/landN4.sh
+@@ -192,8 +192,11 @@
+ #   0 resolved, verified and committed (the merge is finished)
+ #   1 skip: nothing was committed.  The caller aborts the merge, so this
+ #     function never leaves the worktree in a state it cannot explain.
++#   3 partial: the tool resolved the pin modules it owns and left the rest
++#     conflicted, naming them.  Nothing is committed; the caller reports the
++#     named paths as work for a human, not as a tool failure.
+ resolve_pin_conflict() {
+-  local pr=$1 conflicts=$2 known path out rc audit line total match stale miss lines
++  local pr=$1 conflicts=$2 known path out rc audit line total match stale miss lines owned remain resolved_n
+ 
+   if [ ! -f "$PIN_TOOL" ]; then
+     say "#$pr PIN-RESOLVE not attempted: $PIN_TOOL is not in this worktree"
+@@ -204,13 +207,19 @@
+     say "#$pr PIN-RESOLVE not attempted: $PIN_TOOL cannot name the modules it may rewrite"
+     return 1
+   fi
++  # A path that is not a pin module is no longer a reason to abandon the ones
++  # that are: the tool resolves what it owns and names the rest (rc=3).  Only a
++  # set with no pin module at all has nothing for the tool to do.
++  owned=0
+   for path in $conflicts; do
+     case " $known " in
+-      *" $path "*) ;;
+-      *) say "#$pr PIN-RESOLVE declined: $path is not a pin module ($known) - human resolution needed"
+-         return 1 ;;
++      *" $path "*) owned=1 ;;
+     esac
+   done
++  if [ "$owned" -eq 0 ]; then
++    say "#$pr PIN-RESOLVE declined: none of ($conflicts) is a pin module ($known) - human resolution needed"
++    return 1
++  fi
+ 
+   say "#$pr PIN-RESOLVE trying $PIN_TOOL on: $conflicts"
+   # Native path: pip/python here is a Windows build, so an MSYS "/c/..." root
+@@ -219,6 +228,14 @@
+         --reason "land #$pr: digest recomputed from the merged bytes of origin/$TRUNK" \
+         $conflicts 2>&1)
+   rc=$?
++  if [ "$rc" -eq 3 ]; then
++    # Exit 3 is a job for a human, not a broken tool.  The named paths are the
++    # only thing left; everything else in the set was resolved.
++    remain=$(printf '%s\n' "$out" | sed -n 's/^PIN-RESOLVE REMAINING: //p' | tail -1)
++    resolved_n=$(printf '%s\n' "$out" | sed -n 's/^PIN-RESOLVE RESULT: partial resolved=\([0-9][0-9]*\) .*/\1/p' | tail -1)
++    say "#$pr PIN-RESOLVE partial: ${resolved_n:-?} module(s) resolved, human needed for: ${remain:-<unparsed REMAINING line>}"
++    return 3
++  fi
+   if [ "$rc" -ne 0 ]; then
+     case $rc in
+       1) say "#$pr PIN-RESOLVE refused (rc=1): $(printf '%s\n' "$out" | grep -m1 'REFUSED' || printf '%s\n' "$out" | tail -1)" ;;
+@@ -539,6 +556,17 @@
+       echo "CONFLICT: $c"
+       resolve_pin_conflict "$pr" "$c"
+       rc=$?
++      if [ "$rc" -eq 3 ]; then
++        # The tool finished the modules it owns and named the rest.  That is a
++        # job for a human, not a broken tool: report it as its own outcome so a
++        # rerun does not retry a merge that cannot finish without them.
++        if abort_merge "$pre"; then
++          say "#$pr PIN-RESOLVE partial - pin modules resolved, human needed for the named paths; worktree back at $pre - skip"
++          exit 12
++        fi
++        say "#$pr PIN-RESOLVE LEFT THE WORKTREE HALF-MERGED at $wt (abort failed) - resolve by hand"
++        exit 8
++      fi
+       if [ "$rc" -ne 0 ]; then
+         # One abort site: every non-zero return from the resolver lands here.
+         if abort_merge "$pre"; then

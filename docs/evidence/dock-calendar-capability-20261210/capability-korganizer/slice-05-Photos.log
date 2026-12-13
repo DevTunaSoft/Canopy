@@ -1,0 +1,13 @@
+CANOPY_APP_LAUNCH_REQUESTED: "Photos"
+CANOPY_REMAINING_DOCK_LAUNCH_REQUESTED "Photos"
+org.kde.pim.akonadiserver: Subscriber Akonadi::Server::NotificationSubscriber(0x7e270c0984a0) identified as "AgentBaseChangeRecorder - 107258064718480"
+org.kde.pim.akonadiserver: New notification connection (registered as Akonadi::Server::NotificationSubscriber(0x7e270c1a4d80) )
+org.kde.pim.akonadiserver: Subscriber Akonadi::Server::NotificationSubscriber(0x7e270c1a4d80) identified as "AgentBaseChangeRecorder - 109256797702128"
+"No file selected."
+org.kde.pim.akonadiserver: Handler exception when handling command ModifyCollection on connection akonadi_ical_resource_0 (0x5d16aa633150) : Hierarchical RID does not specify an existing collection
+Reload file success: true
+QPainter::begin: Paint device returned engine == 0, type: 2
+QPainter::setOpacity: Painter not active
+QPainter::end: Painter not active, aborted
+CANOPY_WINDOW_OBSERVER_APPLIED observed 7 attributed 4 owners 4 refs 4
+CANOPY_DOCK_ACTIVATED "Photos" launched launch_window=late window=73400333 raise=accepted latency_ms=4691

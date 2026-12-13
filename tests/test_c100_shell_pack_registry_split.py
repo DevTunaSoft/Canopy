@@ -14,7 +14,6 @@ Nothing here exercises or approves pack execution: discovery stays metadata only
 
 import ast
 import json
-import subprocess
 import sys
 import tempfile
 import unittest
@@ -32,6 +31,18 @@ from canopy_core.registry import (
 )
 from tools.check_shell_pack import PackValidationError
 
+
+try:  # direct execution: tests/ is sys.path[0], tests is not importable
+    from tests.test_c100_subprocess_bounds import run_required
+except ImportError:  # pragma: no cover - only the direct-script path
+    from test_c100_subprocess_bounds import run_required
+
+# Measured per site over three runs of this module at this tip (2026-12-04,
+# loaded host): the slowest child took 0.74 s, the median child
+# 0.63 s.  The bound is six times the median, never less than twice the
+# slowest observation, rounded up to a 30 s multiple; the per-site table is
+# pinned in tests/test_c100_subprocess_bounds.py (MEASUREMENTS).
+CHILD_TIMEOUT_SECONDS = 30
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
@@ -252,9 +263,9 @@ class TheTwoModulesFormOneAcyclicEdge(unittest.TestCase):
     """Requirement 4: no cycle, in either import order."""
 
     def run_child(self, statement: str) -> str:
-        proc = subprocess.run(
+        proc = run_required(
             [sys.executable, "-c", statement],
-            capture_output=True, text=True, check=False, cwd=REPO_ROOT,
+            CHILD_TIMEOUT_SECONDS, label="import-order child", cwd=REPO_ROOT,
         )
         self.assertEqual(proc.returncode, 0, proc.stderr)
         return proc.stdout.strip()

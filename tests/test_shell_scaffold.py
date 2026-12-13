@@ -2,7 +2,6 @@
 
 import json
 from pathlib import Path
-import subprocess
 import sys
 import tempfile
 import unittest
@@ -12,6 +11,18 @@ from canopy_core.registry import scan_shell_packs
 from canopy_core.scaffold import STARTER, create_pack
 from tools.check_shell_pack import PackValidationError, validate_pack
 
+
+try:  # direct execution: tests/ is sys.path[0], tests is not importable
+    from tests.test_c100_subprocess_bounds import run_required
+except ImportError:  # pragma: no cover - only the direct-script path
+    from test_c100_subprocess_bounds import run_required
+
+# Measured per site over three runs of this module at this tip (2026-12-04,
+# loaded host): the slowest child took 0.89 s, the median child
+# 0.75 s.  The bound is six times the median, never less than twice the
+# slowest observation, rounded up to a 30 s multiple; the per-site table is
+# pinned in tests/test_c100_subprocess_bounds.py (MEASUREMENTS).
+CHILD_TIMEOUT_SECONDS = 30
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -133,8 +144,8 @@ class ScaffoldTests(unittest.TestCase):
             "--id", "com.example.focus", "--name", "Focus Workspace",
             "--capability", "dock", "--capability", "workspace-list",
         ]
-        first = subprocess.run(args, capture_output=True, text=True,
-                               check=False, cwd=ROOT)
+        first = run_required(args, CHILD_TIMEOUT_SECONDS,
+                             label="canopy_core.scaffold create", cwd=ROOT)
         self.assertEqual(first.returncode, 0, first.stderr)
         self.assertIn("CANOPY_SCAFFOLD_PASS", first.stdout)
         self.assertEqual(
@@ -143,8 +154,8 @@ class ScaffoldTests(unittest.TestCase):
             ],
             ["dock", "workspace-list"],
         )
-        second = subprocess.run(args, capture_output=True, text=True,
-                                check=False, cwd=ROOT)
+        second = run_required(args, CHILD_TIMEOUT_SECONDS,
+                              label="canopy_core.scaffold duplicate", cwd=ROOT)
         self.assertEqual(second.returncode, 1)
         self.assertIn("CANOPY_SCAFFOLD_FAIL", second.stderr)
 

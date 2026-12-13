@@ -33,8 +33,7 @@ import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
-WORKFLOW_DIR = Path(".github/workflows")
+REPO_ROOT, WORKFLOW_DIR = Path(__file__).resolve().parents[1], Path(".github/workflows")
 
 # A token is a repository path when it starts with a source tree we own, or
 # when it has both a separator and a file extension.  Generated output trees
@@ -57,9 +56,11 @@ GENERATED_PREFIXES = (
     "coverage/",
     ".git/",
 )
-EXTENSION = re.compile(r"\.[A-Za-z0-9]+$")
-PATH_CHARS = re.compile(r"^[A-Za-z0-9_./+-]+$")
-TOKEN_SPLIT = re.compile(r"[\s'\"`,;()\[\]|&<>]+")
+EXTENSION, PATH_CHARS, TOKEN_SPLIT = (
+    re.compile(r"\.[A-Za-z0-9]+$"),
+    re.compile(r"^[A-Za-z0-9_./+-]+$"),
+    re.compile(r"[\s'\"`,;()\[\]|&<>]+"),
+)
 
 
 @dataclass(frozen=True)
@@ -120,9 +121,7 @@ def _yaml_blocks(lines: list[str]):
         if not match:
             index += 1
             continue
-        indent = len(match.group(1).expandtabs())
-        key = match.group(2)
-        rest = match.group(3)
+        indent, key, rest = len(match.group(1).expandtabs()), match.group(2), match.group(3)
         if rest not in ("", "|", ">", "|-", ">-", "|+", ">+"):
             yield key, index + 1, rest
             index += 1
@@ -175,8 +174,7 @@ def scan_workflow_references(root: Path) -> list[Reference]:
     for workflow in sorted(workflow_dir.glob("*.yml")) + sorted(
         workflow_dir.glob("*.yaml")
     ):
-        relative = workflow.relative_to(root).as_posix()
-        text = workflow.read_text(encoding="utf-8")
+        relative, text = workflow.relative_to(root).as_posix(), workflow.read_text(encoding="utf-8")
         for kind, line_number, payload in _yaml_blocks(text.splitlines()):
             for path in _tokens(payload):
                 references.append(Reference(relative, line_number, kind, path))
@@ -267,8 +265,7 @@ def _pr_still_open(pr: int) -> tuple[bool, str]:
         raise AssertionError(
             f"cannot verify allowlist PR #{pr} is still open: {error}"
         ) from error
-    state = data.get("state")
-    merged_at = data.get("merged_at")
+    state, merged_at = data.get("state"), data.get("merged_at")
     return state == "open" and merged_at is None, f"state={state} merged_at={merged_at}"
 
 
@@ -325,8 +322,10 @@ class WorkflowPathContractTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.root = Path(os.environ.get("CANOPY_REPO_ROOT", REPO_ROOT)).resolve()
-        cls.workflows = sorted((cls.root / WORKFLOW_DIR).glob("*.y*ml"))
-        cls.references = scan_workflow_references(cls.root)
+        cls.workflows, cls.references = (
+            sorted((cls.root / WORKFLOW_DIR).glob("*.y*ml")),
+            scan_workflow_references(cls.root),
+        )
         print(
             f"\nworkflow-path contract: {len(cls.references)} path references "
             f"across {len(cls.workflows)} workflows"
@@ -430,8 +429,10 @@ class WorkflowPathContractTest(unittest.TestCase):
             filter_match,
             f"rust.yml step '{name}' at line {start_line} has no crate allowlist filter",
         )
-        pattern = filter_match.group(1)
-        filter_line = start_line + step_text.count("\n", 0, filter_match.start())
+        pattern, filter_line = (
+            filter_match.group(1),
+            start_line + step_text.count("\n", 0, filter_match.start()),
+        )
 
         for member in members:
             crate_manifest = self.root / "rust" / member / "Cargo.toml"

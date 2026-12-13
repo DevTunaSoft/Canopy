@@ -1,0 +1,12 @@
+PASS offered=7 pass=7 fail=0 withheld=1
+commit=b4f16a9fba55365b1d738cb7f558d11c161b8b85
+artifact=/home/canopy/on-build/canopy-rust-on-b4f16a9f/prototype/classic/build/canopy-classic-spike sha256=30ea2d01c5796fab27241ee1184564c2df6ffcf614661132cd14effa2b2118ba
+tile	outcome	reported_window	window_title	status	detail
+Browser	launched	67108885	Mozilla Firefox	PASS	window=67108885
+Mail	launched	69206037	Mozilla Thunderbird	PASS	window=69206037
+Files	preview	-	-	PASS	in_window_preview
+Photos	launched	71303181	Gwenview	PASS	window=71303181
+Music	launched	73400338	Elisa	PASS	window=73400338
+Terminal	launched	75497485	canopy-rust-on-b4f16a9f : bash — Konsole	PASS	window=75497485
+Settings	panel	-	-	PASS	in_window_panel
+Calendar	-	-	-	WITHHELD	withheld:not-installed

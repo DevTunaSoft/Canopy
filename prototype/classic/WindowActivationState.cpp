@@ -460,6 +460,11 @@ bool WindowActivationState::applySnapshot(const QVariantMap &snapshot)
     return true;
 }
 
+bool WindowActivationState::launcherEnabled() const
+{
+    return m_launcherEnabled;
+}
+
 bool WindowActivationState::isRunning(const QString &appId) const
 {
     if (!m_trusted || !isApprovedDockName(appId)) {
@@ -471,20 +476,6 @@ bool WindowActivationState::isRunning(const QString &appId) const
         }
     }
     return false;
-}
-
-int WindowActivationState::runningPidCount(const QString &appId) const
-{
-    if (!m_trusted || !isApprovedDockName(appId)) {
-        return 0;
-    }
-    int count = 0;
-    for (const Owner &owner : m_owners) {
-        if (owner.appId == appId) {
-            ++count;
-        }
-    }
-    return count;
 }
 
 bool WindowActivationState::isActive(const QString &appId) const
@@ -547,4 +538,26 @@ QString WindowActivationState::referenceStatus(int windowId, int serial,
 int WindowActivationState::liveWindowCount() const
 {
     return m_hasRegistry ? m_liveWindows.size() : 0;
+}
+
+int WindowActivationState::liveWindowFor(const QString &appId) const
+{
+    // No trusted snapshot, no live registry, or a hostile/non-approved id:
+    // there is no address, and 0 is the only honest answer.
+    if (!m_trusted || !m_hasRegistry || !isApprovedDockName(appId)) {
+        return 0;
+    }
+    // Lowest id wins so equal snapshots always resolve to the same window;
+    // the registry is bounded by kMaxLiveWindows, so this stays O(64).
+    int lowest = 0;
+    for (auto it = m_liveWindows.constBegin(); it != m_liveWindows.constEnd();
+         ++it) {
+        if (it->owner != appId) {
+            continue;
+        }
+        if (lowest == 0 || it->windowId < lowest) {
+            lowest = it->windowId;
+        }
+    }
+    return lowest;
 }

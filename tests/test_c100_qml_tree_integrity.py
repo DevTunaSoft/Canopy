@@ -29,8 +29,11 @@ What is reported but not failed (classification is heuristic):
   name could not be classified. The real tree asserts this report is empty, so
   the limit is visible instead of silently ignored.
 
-The analyzer lives in this test file on purpose: it is test-only scaffolding,
-not a shipped parser.
+The analyzer's text scanner — blanking comments and string literals without
+moving an offset — is ``tools/qa/qml_js_lexer.mask``: the same reader the
+cross-panel and quick-controls gates execute panel functions with. It lives
+under ``tools/qa/`` because it is a tool, not a test, and because the suite
+cost is measured over ``tests/test_*.py`` only.
 """
 from dataclasses import dataclass, field
 import os
@@ -38,6 +41,8 @@ from pathlib import Path
 import re
 import tempfile
 import unittest
+
+from tools.qa.qml_js_lexer import mask
 
 TESTS_DIR = Path(__file__).resolve().parent
 REPO_ROOT = TESTS_DIR.parent
@@ -85,7 +90,10 @@ HOST_CONTEXT_PROPERTIES = frozenset(
         "canopyIconFramingReview", "canopyLandscapeWallpaperUrl",
         "canopyLauncherCatalog", "canopyNativeDisplay", "canopyNativeHostEvents",
         "canopyNotificationSource", "canopyOwnerIconsPreview",
+        "canopyQuickControls",
+        "canopyDockPopulation",
         "canopyReducedMotion", "canopySettingsPreferences",
+        "canopySettingsTargetLauncher", "canopyStartupClock",
         "canopyStatusAnnouncer", "canopySystemLaunchEnabled",
         "canopySystemLauncher", "canopyWindowActivation",
         "canopyWindowActivationState",
@@ -230,50 +238,6 @@ def _tempdir():
     )
 
 
-def _blank_comments_and_strings(text):
-    """Replace comments and string bodies with spaces, keeping every offset.
-
-    Offsets are preserved so a match index still maps to the original line.
-    Newlines inside block comments are kept so line numbers stay correct.
-    """
-    out = list(text)
-    index, length = 0, len(text)
-    while index < length:
-        char = text[index]
-        if char == "/" and index + 1 < length and text[index + 1] == "/":
-            end = text.find("\n", index)
-            end = length if end == -1 else end
-            for position in range(index, end):
-                out[position] = " "
-            index = end
-        elif char == "/" and index + 1 < length and text[index + 1] == "*":
-            end = text.find("*/", index + 2)
-            end = length if end == -1 else end + 2
-            for position in range(index, end):
-                if out[position] != "\n":
-                    out[position] = " "
-            index = end
-        elif char in "\"'`":
-            quote, end = char, index + 1
-            while end < length:
-                if text[end] == "\\":
-                    end += 2
-                    continue
-                if text[end] == quote:
-                    end += 1
-                    break
-                if text[end] == "\n":
-                    break
-                end += 1
-            for position in range(index, min(end, length)):
-                if out[position] != "\n":
-                    out[position] = " "
-            index = end
-        else:
-            index += 1
-    return "".join(out)
-
-
 def _line_of(text, offset):
     return text.count("\n", 0, offset) + 1
 
@@ -346,7 +310,7 @@ def _parse_file(path, root, findings):
         )
         return None
 
-    masked = _blank_comments_and_strings(raw)
+    masked = mask(raw)
     parsed = ParsedFile(path=path, relpath=_rel(path, root))
     parsed.line_count = raw.count("\n") + 1
     parsed.imports = _parse_imports(raw, masked)
@@ -555,6 +519,14 @@ class _Fixture(unittest.TestCase):
         self.assertEqual(self.codes(report), [code], [str(f) for f in report.findings])
         self.assertEqual(report.findings[0].line, line, report.findings[0])
 
+    def clean(self, *files):
+        """Write fixture files, analyse the tree, assert no finding."""
+        for relative, text in files:
+            self.write(relative, text)
+        report = analyze_tree(self.root)
+        self.assertTrue(report.ok, [str(f) for f in report.findings])
+        return report
+
 
 CLEAN_THEME = """\
 import QtQuick
@@ -598,59 +570,29 @@ class CleanTreeTests(_Fixture):
         self.assertTrue(report.ok)
 
     def test_declared_id_reference_passes(self):
-        self.write(
-            "Main.qml",
-            "import QtQuick\n\nItem {\n    id: root\n    width: root.height\n}\n",
+        report = self.clean(
+            ("Main.qml", "import QtQuick\n\nItem {\n    id: root\n    width: root.height\n}\n")
         )
-        report = analyze_tree(self.root)
-        self.assertTrue(report.ok, [str(f) for f in report.findings])
         self.assertEqual(report.id_references, 1)
 
-    def test_property_signal_function_and_local_names_resolve(self):
-        self.write(
-            "Main.qml",
-            """\
-import QtQuick
+    PROPERTY_SIGNAL_FUNCTION_AND_LOCAL_NAMES_RESOLVE_ROWS = (
+        (
+            'test_property_signal_function_and_local_names_resolve',
+            'Main.qml',
+            'import QtQuick\n\nItem {\n    id: root\n    property var payload: ({ "alpha": 1 })\n    signal changed(string reason)\n\n    function apply(reason) {\n        let summary = payload.name\n        for (const entry of payload) {\n            if (entry.alpha === reason)\n                changed(reason)\n        }\n        return summary.length\n    }\n\n    onWidthChanged: apply("resize")\n}\n',
+        ),
+        (
+            'test_builtin_grouped_properties_and_parent_resolve',
+            'Main.qml',
+            'import QtQuick\n\nItem {\n    id: root\n    Rectangle {\n        anchors.fill: parent\n        font.pixelSize: 12\n        border.width: 1\n    }\n}\n',
+        ),
+    )
 
-Item {
-    id: root
-    property var payload: ({ "alpha": 1 })
-    signal changed(string reason)
-
-    function apply(reason) {
-        let summary = payload.name
-        for (const entry of payload) {
-            if (entry.alpha === reason)
-                changed(reason)
-        }
-        return summary.length
-    }
-
-    onWidthChanged: apply("resize")
-}
-""",
-        )
-        report = analyze_tree(self.root)
-        self.assertTrue(report.ok, [str(f) for f in report.findings])
-
-    def test_builtin_grouped_properties_and_parent_resolve(self):
-        self.write(
-            "Main.qml",
-            """\
-import QtQuick
-
-Item {
-    id: root
-    Rectangle {
-        anchors.fill: parent
-        font.pixelSize: 12
-        border.width: 1
-    }
-}
-""",
-        )
-        report = analyze_tree(self.root)
-        self.assertTrue(report.ok, [str(f) for f in report.findings])
+    def test_property_signal_function_and_local_names_resolve_rows(self):
+        for label, *row in self.PROPERTY_SIGNAL_FUNCTION_AND_LOCAL_NAMES_RESOLVE_ROWS:
+            with self.subTest(label):
+                self.setUp()
+                self.clean((row[0], row[1]))
 
 
 class UnknownIdTests(_Fixture):
@@ -673,62 +615,56 @@ Item {
         self.assertEqual(report.findings[0].path, "Main.qml")
         self.assertIn("ghost", report.findings[0].detail)
 
-    def test_unknown_id_in_binding_expression_fails(self):
-        self.write(
-            "Main.qml",
-            """\
-import QtQuick
-
-Item {
-    width: limit.availableWidth
-    height: 10
-}
-""",
-        )
-        report = analyze_tree(self.root)
-        self.assert_only(report, "unknown_id", 4)
-
-    def test_host_context_property_is_allowed(self):
-        self.write(
-            "Main.qml",
-            """\
-import QtQuick
-
-Item {
-    width: canopyApprovedMode ? 1 : 0
-    height: canopyLandscapeWallpaperUrl.length
-}
-""",
-        )
-        report = analyze_tree(self.root)
-        self.assertTrue(report.ok, [str(f) for f in report.findings])
-
-    def test_unregistered_canopy_name_still_fails(self):
+    UNKNOWN_ID_IN_BINDING_EXPRESSION_FAILS_ROWS = (
+        (
+            'test_unknown_id_in_binding_expression_fails',
+            'Main.qml',
+            'import QtQuick\n\nItem {\n    width: limit.availableWidth\n    height: 10\n}\n',
+            'unknown_id',
+            4,
+        ),
         # A blanket "canopy* is host-injected" skip would hide this typo.
-        self.write(
-            "Main.qml",
-            "import QtQuick\n\nItem {\n    width: canopyNotRegistered.value\n}\n",
-        )
-        report = analyze_tree(self.root)
-        self.assert_only(report, "unknown_id", 4)
+        (
+            'test_unregistered_canopy_name_still_fails',
+            'Main.qml',
+            'import QtQuick\n\nItem {\n    width: canopyNotRegistered.value\n}\n',
+            'unknown_id',
+            4,
+        ),
+    )
+
+    def test_unknown_id_in_binding_expression_fails_rows(self):
+        for label, *row in self.UNKNOWN_ID_IN_BINDING_EXPRESSION_FAILS_ROWS:
+            with self.subTest(label):
+                self.setUp()
+                self.write(row[0], row[1])
+                report = analyze_tree(self.root)
+                self.assert_only(report, row[2], row[3])
+
+    HOST_CONTEXT_PROPERTY_IS_ALLOWED_ROWS = (
+        (
+            'test_host_context_property_is_allowed',
+            'Main.qml',
+            'import QtQuick\n\nItem {\n    width: canopyApprovedMode ? 1 : 0\n    height: canopyLandscapeWallpaperUrl.length\n}\n',
+        ),
+        (
+            'test_id_reference_inside_line_comment_is_ignored',
+            'Main.qml',
+            'import QtQuick\n\nItem {\n    // ghost.width is only a comment\n    height: 3\n}\n',
+        ),
+    )
+
+    def test_host_context_property_is_allowed_rows(self):
+        for label, *row in self.HOST_CONTEXT_PROPERTY_IS_ALLOWED_ROWS:
+            with self.subTest(label):
+                self.setUp()
+                self.clean((row[0], row[1]))
 
     def test_dotted_text_inside_string_literal_is_ignored(self):
-        self.write(
-            "Main.qml",
-            'import QtQuick\n\nItem {\n    objectName: "ghost.property"\n}\n',
+        report = self.clean(
+            ("Main.qml", 'import QtQuick\n\nItem {\n    objectName: "ghost.property"\n}\n')
         )
-        report = analyze_tree(self.root)
-        self.assertTrue(report.ok, [str(f) for f in report.findings])
         self.assertEqual(report.id_references, 0)
-
-    def test_id_reference_inside_line_comment_is_ignored(self):
-        self.write(
-            "Main.qml",
-            "import QtQuick\n\nItem {\n    // ghost.width is only a comment\n"
-            "    height: 3\n}\n",
-        )
-        report = analyze_tree(self.root)
-        self.assertTrue(report.ok, [str(f) for f in report.findings])
 
 
 class IdDeclarationTests(_Fixture):
@@ -750,42 +686,28 @@ Item {
         self.assert_only(report, "duplicate_id", 6)
         self.assertIn("line 4", report.findings[0].detail)
 
-    def test_id_and_property_with_same_name_is_not_duplicate(self):
-        self.write(
-            "Main.qml",
-            """\
-import QtQuick
-
-Item {
-    id: panel
-    property int panelCount: 1
-    width: panelCount
-}
-""",
-        )
-        report = analyze_tree(self.root)
-        self.assertTrue(report.ok, [str(f) for f in report.findings])
-        self.assertEqual(report.ids_declared, 1)
-
-    def test_js_object_key_named_id_is_not_a_declaration(self):
+    ID_AND_PROPERTY_WITH_SAME_NAME_IS_NOT_DUPLICATE_ROWS = (
+        (
+            'test_id_and_property_with_same_name_is_not_duplicate',
+            'Main.qml',
+            'import QtQuick\n\nItem {\n    id: panel\n    property int panelCount: 1\n    width: panelCount\n}\n',
+            1,
+        ),
         # `id: item.id` is a record field, not a QML id.
-        self.write(
-            "Main.qml",
-            """\
-import QtQuick
+        (
+            'test_js_object_key_named_id_is_not_a_declaration',
+            'Main.qml',
+            'import QtQuick\n\nItem {\n    id: root\n    function copy(item) {\n        return { id: item.id, label: item.label }\n    }\n    width: root.height\n}\n',
+            1,
+        ),
+    )
 
-Item {
-    id: root
-    function copy(item) {
-        return { id: item.id, label: item.label }
-    }
-    width: root.height
-}
-""",
-        )
-        report = analyze_tree(self.root)
-        self.assertTrue(report.ok, [str(f) for f in report.findings])
-        self.assertEqual(report.ids_declared, 1)
+    def test_id_and_property_with_same_name_is_not_duplicate_rows(self):
+        for label, *row in self.ID_AND_PROPERTY_WITH_SAME_NAME_IS_NOT_DUPLICATE_ROWS:
+            with self.subTest(label):
+                self.setUp()
+                report = self.clean((row[0], row[1]))
+                self.assertEqual(report.ids_declared, row[2])
 
 
 class ImportTests(_Fixture):
@@ -807,25 +729,19 @@ class ImportTests(_Fixture):
         self.assert_only(report, "import_missing", 2)
 
     def test_existing_local_import_passes(self):
-        self.write("Widget.qml", "import QtQuick\n\nItem {\n    id: widget\n}\n")
-        self.write(
-            "Main.qml",
-            'import QtQuick\nimport "Widget.qml"\n\nItem {\n    Widget { }\n}\n',
+        self.clean(
+            ("Widget.qml", "import QtQuick\n\nItem {\n    id: widget\n}\n"),
+            ("Main.qml", 'import QtQuick\nimport "Widget.qml"\n\nItem {\n    Widget { }\n}\n'),
         )
-        report = analyze_tree(self.root)
-        self.assertTrue(report.ok, [str(f) for f in report.findings])
 
     def test_import_versions_and_aliases_are_recorded(self):
-        self.write("Theme.qml", CLEAN_THEME)
-        self.write(
-            "Main.qml",
-            'import QtQuick 2.15\n'
-            'import QtQuick.Controls 2.15 as Controls\n'
-            'import "Theme.qml"\n\n'
-            'Item {\n    Controls.Label { text: "hi" }\n    Theme { }\n}\n',
+        report = self.clean(
+            ("Theme.qml", CLEAN_THEME),
+            ("Main.qml", 'import QtQuick 2.15\n'
+                         'import QtQuick.Controls 2.15 as Controls\n'
+                         'import "Theme.qml"\n\n'
+                         'Item {\n    Controls.Label { text: "hi" }\n    Theme { }\n}\n'),
         )
-        report = analyze_tree(self.root)
-        self.assertTrue(report.ok, [str(f) for f in report.findings])
         self.assertEqual(report.unresolved_types, ())
         recorded = {(i.module, i.version, i.alias) for i in report.imports}
         self.assertIn(("QtQuick", "2.15", None), recorded)
@@ -833,13 +749,10 @@ class ImportTests(_Fixture):
         self.assertIn(("Theme.qml", None, None), recorded)
 
     def test_commented_out_import_is_ignored(self):
-        self.write(
-            "Main.qml",
-            'import QtQuick\n// import "Gone.qml"\n/* import "AlsoGone.qml" */\n'
-            "\nItem {\n}\n",
+        self.clean(
+            ("Main.qml", 'import QtQuick\n// import "Gone.qml"\n/* import "AlsoGone.qml" */\n'
+                         "\nItem {\n}\n"),
         )
-        report = analyze_tree(self.root)
-        self.assertTrue(report.ok, [str(f) for f in report.findings])
 
 
 class EncodingAndSizeTests(_Fixture):
@@ -881,33 +794,30 @@ class SingletonTests(_Fixture):
         self.assertIn("a/Theme.qml", report.findings[0].detail)
 
     def test_one_singleton_passes(self):
-        self.write(
-            "Theme.qml",
-            "pragma Singleton\nimport QtQuick\n\nQtObject {\n    id: theme\n}\n",
+        self.clean(
+            ("Theme.qml", "pragma Singleton\nimport QtQuick\n\nQtObject {\n    id: theme\n}\n")
         )
-        report = analyze_tree(self.root)
-        self.assertTrue(report.ok, [str(f) for f in report.findings])
 
     def test_same_stem_without_singleton_pragma_is_allowed(self):
-        self.write("a/Theme.qml", "import QtQuick\n\nQtObject {\n    id: a\n}\n")
-        self.write("b/Theme.qml", "import QtQuick\n\nQtObject {\n    id: b\n}\n")
-        report = analyze_tree(self.root)
-        self.assertTrue(report.ok, [str(f) for f in report.findings])
+        self.clean(
+            ("a/Theme.qml", "import QtQuick\n\nQtObject {\n    id: a\n}\n"),
+            ("b/Theme.qml", "import QtQuick\n\nQtObject {\n    id: b\n}\n"),
+        )
 
 
 class ComponentResolutionTests(_Fixture):
     def test_component_file_in_same_directory_resolves(self):
-        self.write("Widget.qml", "import QtQuick\n\nItem {\n    id: widget\n}\n")
-        self.write("Main.qml", "import QtQuick\n\nItem {\n    Widget { }\n}\n")
-        report = analyze_tree(self.root)
-        self.assertTrue(report.ok, [str(f) for f in report.findings])
+        report = self.clean(
+            ("Widget.qml", "import QtQuick\n\nItem {\n    id: widget\n}\n"),
+            ("Main.qml", "import QtQuick\n\nItem {\n    Widget { }\n}\n"),
+        )
         self.assertEqual(report.unresolved_types, ())
         self.assertEqual(report.component_types, 3)    # Item, Item, Widget
 
     def test_unclassified_component_is_reported_not_failed(self):
-        self.write("Main.qml", "import QtQuick\n\nItem {\n    Gizmo { }\n}\n")
-        report = analyze_tree(self.root)
-        self.assertTrue(report.ok, [str(f) for f in report.findings])
+        report = self.clean(
+            ("Main.qml", "import QtQuick\n\nItem {\n    Gizmo { }\n}\n")
+        )
         self.assertEqual(len(report.unresolved_types), 1)
         finding = report.unresolved_types[0]
         self.assertEqual((finding.path, finding.line), ("Main.qml", 4))
@@ -945,9 +855,8 @@ class ComponentResolutionTests(_Fixture):
         )
 
     def test_inline_component_resolves(self):
-        self.write(
-            "Main.qml",
-            """\
+        report = self.clean(
+            ("Main.qml", """\
 import QtQuick
 
 Item {
@@ -960,34 +869,25 @@ Item {
         width: root.width
     }
 }
-""",
+"""),
         )
-        report = analyze_tree(self.root)
-        self.assertTrue(report.ok, [str(f) for f in report.findings])
         self.assertEqual(report.unresolved_types, ())
 
     def test_instance_property_is_visible_in_its_own_body(self):
         # FolderTile-style: required property set outside, read unqualified
         # inside the same instance body.
-        self.write(
-            "Card.qml",
-            "import QtQuick\n\nItem {\n    required property string label\n"
-            "    width: label.length\n}\n",
+        self.clean(
+            ("Card.qml", "import QtQuick\n\nItem {\n    required property string label\n"
+                         "    width: label.length\n}\n"),
+            ("Main.qml", "import QtQuick\n\nItem {\n    Card {\n        label: \"a\"\n"
+                         "        height: label.length\n    }\n}\n"),
         )
-        self.write(
-            "Main.qml",
-            "import QtQuick\n\nItem {\n    Card {\n        label: \"a\"\n"
-            "        height: label.length\n    }\n}\n",
-        )
-        report = analyze_tree(self.root)
-        self.assertTrue(report.ok, [str(f) for f in report.findings])
 
 
 class CountingTests(_Fixture):
     def test_qt_enum_usages_and_completed_handlers_are_counted(self):
-        self.write(
-            "Main.qml",
-            """\
+        report = self.clean(
+            ("Main.qml", """\
 import QtQuick
 
 Item {
@@ -995,10 +895,8 @@ Item {
     height: Qt.application.font.pixelSize
     Component.onCompleted: console.log(Qt.binding(function () { return 1 }))
 }
-""",
+"""),
         )
-        report = analyze_tree(self.root)
-        self.assertTrue(report.ok, [str(f) for f in report.findings])
         self.assertEqual(report.qt_enum_usages, 3)
         self.assertEqual(report.component_on_completed, 1)
 
@@ -1090,7 +988,7 @@ class RealTreeTests(unittest.TestCase):
 def _all_type_usages(root):
     usages = []
     for path in sorted(root.glob("*.qml")):
-        masked = _blank_comments_and_strings(path.read_text(encoding="utf-8"))
+        masked = mask(path.read_text(encoding="utf-8"))
         usages.extend(
             (match.group(1), _line_of(masked, match.start()))
             for match in TYPE_USAGE.finditer(masked)
@@ -1100,4 +998,3 @@ def _all_type_usages(root):
 
 if __name__ == "__main__":
     unittest.main()
-

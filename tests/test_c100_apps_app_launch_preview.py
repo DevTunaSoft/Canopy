@@ -34,6 +34,8 @@ from canopy_features.launcher.launcher_intent_summary import (
     STATUS_NO_MATCH as INTENT_NO_MATCH,
     STATUS_READY as INTENT_READY,
 )
+from tools.qa.preview_contracts import (assert_fixed_negative_claims,
+                                       assert_terse_denial)
 
 CATALOG = (
     ("org.example.One.desktop", "One"),
@@ -58,20 +60,17 @@ def compose(query="One", **overrides):
     return compose_app_launch_preview(query, CATALOG, **options)
 
 
+_DENIAL_ZERO_FIELDS = ("match_count", "favorite_count", "env_count", "argv_length")
+
 class ApprovedTests(unittest.TestCase):
     def test_constants_are_fixed_negative_claims(self):
-        self.assertEqual(STATUS_READY, "READY")
-        self.assertEqual(STATUS_DENIED, "DENIED")
-        self.assertEqual(STATUS_NO_MATCH, "NO_MATCH")
-        self.assertEqual(STATUS_NOT_APPROVED, "NOT_APPROVED")
-        self.assertEqual(REASON_OK, "ok")
-        self.assertIsInstance(FIXED_CLAIMS, tuple)
-        self.assertTrue(FIXED_CLAIMS)
-        self.assertTrue(all(type(c) is str for c in FIXED_CLAIMS))
-        for claim in ("no_process_launched", "no_value_echo",
-                      "no_shell_metacharacters", "no_source_disagreement"):
-            with self.subTest(claim=claim):
-                self.assertIn(claim, FIXED_CLAIMS)
+        assert_fixed_negative_claims(
+            self, preview_mod,
+            (("STATUS_READY", "READY"), ("STATUS_DENIED", "DENIED"),
+             ("STATUS_NO_MATCH", "NO_MATCH"),
+             ("STATUS_NOT_APPROVED", "NOT_APPROVED"), ("REASON_OK", "ok")),
+            ("no_process_launched", "no_value_echo", "no_shell_metacharacters",
+             "no_source_disagreement"))
 
     def test_approved_preview_counts_only(self):
         result = compose()
@@ -116,33 +115,29 @@ class ApprovedTests(unittest.TestCase):
 
 
 class DenialTests(unittest.TestCase):
-    def assert_terse_denial(self, result, status, reason):
-        self.assertEqual(result.status, status)
-        self.assertEqual(result.reason, reason)
-        self.assertFalse(result.ready)
-        self.assertEqual(result.match_count, 0)
-        self.assertEqual(result.favorite_count, 0)
-        self.assertEqual(result.env_count, 0)
-        self.assertEqual(result.argv_length, 0)
-        self.assertEqual(result.claims, ())
-
     def test_no_match(self):
-        self.assert_terse_denial(compose("zzz"), STATUS_NO_MATCH, REASON_NO_MATCH)
+        assert_terse_denial(
+            self, compose("zzz"),
+            STATUS_NO_MATCH, REASON_NO_MATCH, _DENIAL_ZERO_FIELDS)
         self.assertEqual(compose("zzz").status, INTENT_NO_MATCH)
 
     def test_not_approved_by_host(self):
         result = compose(allowed_app_ids=("org.other.App.desktop",))
-        self.assert_terse_denial(result, STATUS_NOT_APPROVED, REASON_NOT_APPROVED)
+        assert_terse_denial(
+            self, result,
+            STATUS_NOT_APPROVED, REASON_NOT_APPROVED, _DENIAL_ZERO_FIELDS)
         self.assertEqual(result.status, INTENT_NOT_APPROVED)
 
     def test_policy_denied(self):
-        self.assert_terse_denial(
-            compose(env_allow=("GITHUB_TOKEN",)),
-            STATUS_DENIED, REASON_POLICY_DENIED)
+        assert_terse_denial(
+            self, compose(env_allow=("GITHUB_TOKEN",)),
+            STATUS_DENIED, REASON_POLICY_DENIED, _DENIAL_ZERO_FIELDS)
 
     def test_invalid_query_is_denied_without_echo(self):
         result = compose(7)
-        self.assert_terse_denial(result, STATUS_DENIED, REASON_INVALID_INPUT)
+        assert_terse_denial(
+            self, result,
+            STATUS_DENIED, REASON_INVALID_INPUT, _DENIAL_ZERO_FIELDS)
         self.assertNotIn("7", repr(result.to_dict()))
 
     def test_agreement_mismatch_is_fault_injected(self):
@@ -152,8 +147,9 @@ class DenialTests(unittest.TestCase):
         with patch.object(preview_mod, "compose_launch_policy_snapshot",
                           return_value=wrong):
             result = compose()
-        self.assert_terse_denial(
-            result, STATUS_DENIED, REASON_AGREEMENT_MISMATCH)
+        assert_terse_denial(
+            self, result,
+            STATUS_DENIED, REASON_AGREEMENT_MISMATCH, _DENIAL_ZERO_FIELDS)
 
     def test_denial_has_no_echo(self):
         payload = repr(compose(env_allow=("GITHUB_TOKEN",)).to_dict())

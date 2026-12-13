@@ -1,0 +1,7 @@
+CANOPY_APP_LAUNCH_REQUESTED: "Photos"
+CANOPY_REMAINING_DOCK_LAUNCH_REQUESTED "Photos"
+QPainter::begin: Paint device returned engine == 0, type: 2
+QPainter::setOpacity: Painter not active
+QPainter::end: Painter not active, aborted
+CANOPY_WINDOW_OBSERVER_APPLIED observed 7 attributed 3 owners 3 refs 3
+CANOPY_DOCK_ACTIVATED "Photos" launched launch_window=late window=56623117 raise=accepted latency_ms=5145

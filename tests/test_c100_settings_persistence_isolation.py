@@ -45,8 +45,10 @@ class _BoundedTempMixin:
 class PerUserIsolationTests(_BoundedTempMixin, unittest.TestCase):
     def test_state_path_for_user_is_distinct_and_rooted(self):
         root = self._root()
-        alice = source.state_path_for_user(root, "alice")
-        bob = source.state_path_for_user(root, "bob")
+        alice, bob = (
+            source.state_path_for_user(root, "alice"),
+            source.state_path_for_user(root, "bob"),
+        )
         self.assertNotEqual(alice, bob)
         self.assertEqual(alice.name, bob.name)
         for path in (alice, bob):
@@ -54,8 +56,10 @@ class PerUserIsolationTests(_BoundedTempMixin, unittest.TestCase):
 
     def test_for_user_stores_do_not_share_state(self):
         root = self._root()
-        alice = PersistedPreferences.for_user(root, "alice")
-        bob = PersistedPreferences.for_user(root, "bob")
+        alice, bob = (
+            PersistedPreferences.for_user(root, "alice"),
+            PersistedPreferences.for_user(root, "bob"),
+        )
         self.assertNotEqual(alice.path, bob.path)
         self.assertTrue(alice.set("reduced_motion", motion.FULL))
         self.assertEqual(alice.view("reduced_motion").value, motion.FULL)
@@ -115,8 +119,7 @@ class BoundaryRejectionTests(_BoundedTempMixin, unittest.TestCase):
             PersistedPreferences(bob, root=root)
 
     def test_symlinked_ancestor_escape_is_rejected(self):
-        root = self._root()
-        outside = self._root()
+        root, outside = self._root(), self._root()
         outside_state = outside / "users" / "alice" / "preferences.json"
         outside_state.parent.mkdir(parents=True, exist_ok=True)
         outside_state.write_text(json.dumps({
@@ -128,8 +131,7 @@ class BoundaryRejectionTests(_BoundedTempMixin, unittest.TestCase):
             PersistedPreferences(candidate, root=root)
 
     def test_escape_by_dotdot_or_absolute_outside_root_is_rejected(self):
-        root = self._root()
-        outside = self._root() / "preferences.json"
+        root, outside = self._root(), self._root() / "preferences.json"
         for candidate in (outside, root / "users" / ".." / "leak.json"):
             with self.subTest(candidate=candidate):
                 with self.assertRaises(PersistedPreferencesError):
@@ -239,8 +241,10 @@ class AtomicRollbackTests(_BoundedTempMixin, unittest.TestCase):
 
     def test_rolled_back_write_does_not_touch_the_other_profile(self):
         root = self._root()
-        alice = PersistedPreferences.for_user(root, "alice")
-        bob = PersistedPreferences.for_user(root, "bob")
+        alice, bob = (
+            PersistedPreferences.for_user(root, "alice"),
+            PersistedPreferences.for_user(root, "bob"),
+        )
         alice.set("reduced_motion", motion.FULL)
         with mock.patch("os.replace", side_effect=OSError("replace denied")):
             with self.assertRaises(PersistedPreferencesError):
@@ -272,9 +276,11 @@ class NoPrivilegedWriteTests(_BoundedTempMixin, unittest.TestCase):
         spec = importlib.util.spec_from_file_location(
             "_settings_isolation_probe", source.__file__)
         self.assertIsNotNone(spec)
-        module = importlib.util.module_from_spec(spec)
-        root = self._root()
-        outside = self._root() / "preferences.json"
+        module, root, outside = (
+            importlib.util.module_from_spec(spec),
+            self._root(),
+            self._root() / "preferences.json",
+        )
         with mock.patch("pathlib.Path.mkdir") as mkdir, \
                 mock.patch("os.replace") as replace, \
                 mock.patch("os.chmod") as chmod, \
@@ -373,8 +379,7 @@ class WindowsPrivilegedSeparatorTests(_BoundedTempMixin, unittest.TestCase):
                             self.assertFalse(call.called)
 
     def test_escape_and_symlink_attempts_with_mixed_separators_still_refuse(self):
-        root = self._root()
-        outside = self._root()
+        root, outside = self._root(), self._root()
         alias = root / "alias"
         self._link(outside, alias)
         attempts = (

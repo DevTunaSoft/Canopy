@@ -1,5 +1,4 @@
 """Offline unit tests for shortcut collision detection (no Qt, OS or Mint claims)."""
-import ast
 from dataclasses import FrozenInstanceError
 from pathlib import Path
 import unittest
@@ -9,6 +8,7 @@ from canopy_features.accessibility.shortcut_conflict_check import (
     MAX_REGISTRATIONS, RESERVED_COMBOS, ShortcutConflictError,
     SOURCE_SHELL, SOURCE_USER, detect_shortcut_conflicts, normalize_sequence,
 )
+from tools.qa.import_surface import assert_imports_equal
 
 MODULE = (Path(__file__).resolve().parents[1] /
           "canopy_features/accessibility/shortcut_conflict_check.py")
@@ -139,15 +139,7 @@ class DetectShortcutConflictsTests(unittest.TestCase):
             detect_shortcut_conflicts(user=[("a", "Ctrl+A")], reserved="Ctrl+A")
 
     def test_module_has_no_polling_threads_or_network(self):
-        # Source contract: pure in-memory checker, one stdlib import only.
-        tree = ast.parse(MODULE.read_text())
-        imported = set()
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Import):
-                imported.update(alias.name for alias in node.names)
-            elif isinstance(node, ast.ImportFrom):
-                imported.add(node.module or "")
-        self.assertEqual(imported, {"dataclasses"})
+        assert_imports_equal(self, MODULE, {"dataclasses"}, dotted=True)
 
 
 if __name__ == "__main__":

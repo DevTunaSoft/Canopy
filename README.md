@@ -8,7 +8,7 @@ quick controls, notification centre and settings. A user-scope Plasma applet
 package installs into a panel. Inside a Plasma 6 session, plasmashell and KWin
 keep ownership of the desktop; Canopy runs as a normal client window.
 
-This tree is trunk `integration/canopy-plasma6-20261127` at `40445b1c`. It is a
+This tree is trunk `integration/canopy-plasma6-20261127` at `6424af24`. It is a
 prototype: no release, visual approval or guest acceptance is claimed.
 
 ## What runs today
@@ -30,16 +30,22 @@ Classic Qt application (`prototype/classic`):
   backed by read-only host status (#857).
 
 Plasma applet (`tools/native/build_baseline.py`) packages
-`org.kde.plasma.canopyclassic` with the compiled binary. In this tree the
-applet's compact and full representations are empty: it installs and loads but
-paints nothing. PR #864, in review, replaces that placeholder with a panel
-launcher that starts the packaged binary.
+`org.kde.plasma.canopyclassic` with the compiled binary. Its compact and full
+representations paint the Canopy mark and label and start the packaged binary
+once per click, through one absolute path token with no arguments (#864). It is
+a panel launcher, not a containment: the package declares
+`PANEL_LAUNCHER_APPLET` and `build_baseline.py:284` refuses a metadata key that
+claims a containment type.
 
 Python: `canopy_core/` holds in-process host primitives (bounded event queue,
 trust boundary, capability allowlist, ShellHost lifecycle, focus adapter);
-`canopy_features/` holds 199 feature modules in 25 packages. Rust:
-`rust/canopy-core` is a std-only crate with two pure kernels, `uri_gate` and
-`path_jail` (#853).
+`canopy_features/` holds 222 feature modules in 27 packages. Rust: `rust/` is a
+four-member workspace — `canopy-core` (`uri_gate`, `path_jail`),
+`canopy-contracts` (focus order, pinned items, running indicators),
+`canopy-evidence` and `canopy-shellpack` — plus `canopy-launch` with its C face,
+and `canopy-status`, a standalone host-status binary. Nothing links Rust into a
+default build: `-DCANOPY_RUST_LAUNCH=ON` is what links the launch table into the
+Classic host.
 
 ## Build and run
 
@@ -72,9 +78,17 @@ python3 tools/native/build_baseline.py \
 
 ## Tests and gates
 
+One command is the whole `foundation` verdict: shape checks, FOSS evidence,
+asset pins and the full unittest suite, run through `tools/run_tests.py`'s
+shards. It prints `PASS` only when every one of those passed, and prints the
+suite's wall time and the shard count it used. `--shape-only` prints
+`SHAPE PASS (suite not run)` and is not a green verdict, never a merge
+argument.
+
 ```sh
-python tools/check_foundation.py
-python -m unittest discover -s tests
+python tools/check_foundation.py                    # ~11 min: the whole verdict
+python tools/check_foundation.py --shape-only       # seconds: shape only, not a verdict
+python tools/run_tests.py                           # the suite alone, sharded
 python tools/protected_asset_guard.py verify --root .
 python tools/protected_asset_guard.py selftest
 tools/ci/run_qt_tests.sh --require-toolchain
@@ -84,6 +98,26 @@ cargo test
 cargo fmt --all --check
 cargo clippy --all-targets -- -D warnings
 ```
+
+`python tools/run_tests.py` runs the complete Python suite — the same
+discovery, modules and test ids as `python -m unittest discover -s tests`,
+which stays the reference implementation — in parallel shards with a single
+verdict. It fails closed on a shard that dies or times out. Use
+`--jobs 1` for a serial rerun and see
+[docs/TEST_RUNNER.md](docs/TEST_RUNNER.md) for the shard rules and the
+modules that must stay serial.
+
+The gate is fast, not weaker. `PASS` still requires the suite to have run and
+every discovered test id to be accounted for; a shard with no verdict, a
+timed-out shard and a count shortfall each fail it by name. Because the serial
+modules use machine-wide resources (a fixed temp path, a bound port, the git
+state), the gate holds the merge train's lock
+(`tools/qa/integrator_lock.py`) and refuses to start beside another gate,
+naming the holder. The gate still names any unit on its load-sensitive list and
+reports a `LOAD_SENSITIVE` result as neither a pass nor a product failure; that
+list is empty, because the two modules and one class fixture that used to change
+outcome with host load now wait for a child's exit or output under a stated
+deadline instead of a fixed timeout.
 
 CI contexts: `foundation.yml` (contract, FOSS evidence, asset pins, full
 unittest suite), `classic-qt.yml` (CMake build, compiled Qt tests, screenshots),
@@ -101,9 +135,9 @@ tools/qa/visual_regression.py verify --shots DIR --baselines tools/qa/visual_bas
 
 - Classic is a standalone `ApplicationWindow`, not a containment. It is not a
   shell, which is issue #107.
-- The applet here is an empty placeholder. PR #864, in review, is a panel
-  launcher that starts the packaged binary as a separate window whose parent
-  is plasmashell; it is not a containment and does not draw the dock.
+- The applet is a panel launcher, not a containment: it starts the packaged
+  binary as a separate window whose parent is plasmashell. It does not draw the
+  dock, and plasmashell rejects any non-`PlasmoidItem` root as a containment.
 - Notifications have no daemon bridge. There is no D-Bus or
   `org.freedesktop.Notifications` call and no socket; the centre opens to an
   explicit unavailable state. Only a trusted host source can supply rows.

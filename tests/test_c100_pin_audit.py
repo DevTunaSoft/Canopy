@@ -15,13 +15,24 @@ import json
 import os
 import pprint
 import shutil
-import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
 from tools.qa import pin_audit
+
+try:  # direct execution: tests/ is sys.path[0], tests is not importable
+    from tests.test_c100_subprocess_bounds import run_required
+except ImportError:  # pragma: no cover - only the direct-script path
+    from test_c100_subprocess_bounds import run_required
+
+# Measured per site over three runs of this module at this tip (2026-12-04,
+# loaded host): the slowest child took 1.63 s, the median child
+# 0.56 s.  The bound is six times the median, never less than twice the
+# slowest observation, rounded up to a 30 s multiple; the per-site table is
+# pinned in tests/test_c100_subprocess_bounds.py (MEASUREMENTS).
+CHILD_TIMEOUT_SECONDS = 30
 
 REPO = Path(__file__).resolve().parents[1]
 GIT = shutil.which("git")
@@ -122,10 +133,14 @@ def _replace_assignment(source: str, name: str, value, scope: str = "") -> str:
 
 
 def _git(root: Path, *arguments: str) -> None:
-    subprocess.run(
+    completed = run_required(
         ["git", "-C", str(root), "-c", "user.name=Pin Audit QA",
          "-c", "user.email=qa@example.invalid", *arguments],
-        check=True, capture_output=True)
+        CHILD_TIMEOUT_SECONDS, label="git " + " ".join(arguments))
+    if completed.returncode != 0:
+        raise RuntimeError("%s failed rc=%d: %s"
+                           % (" ".join(arguments), completed.returncode,
+                              completed.stderr.strip()))
 
 
 def _commit(root: Path, message: str = "pin audit fixture") -> None:
@@ -152,6 +167,10 @@ def build_repo(root: Path) -> Path:
     _write(root, WALLPAPER, b"synthetic approved wallpaper\n")
     _write(root, PROTECTED_ICON, b"synthetic owner icon\n")
     _write(root, "prototype/classic/Theme.qml", b"import QtQuick\nItem {}\n")
+    # The dock-intent module pins main.cpp's bytes; the fixture needs its own
+    # copy of both so the whole-file and committed-blob kinds have something to
+    # recompute instead of failing closed on a missing table.
+    _write(root, "prototype/classic/main.cpp", b"// synthetic main.cpp\n")
     _write(root, "prototype/classic/assets/approved/manifest.json",
            json.dumps({
                "schema_version": 1,
@@ -207,6 +226,14 @@ def build_repo(root: Path) -> Path:
         {relative: _blob_sha1((root / relative).read_bytes())
          for relative in BLOB_FILES},
         pin_audit.KINDS[3].scope)
+
+    wiring_path = root / "tests/test_c100_dock_intent_wiring.py"
+    shutil.copyfile(REPO / "tests/test_c100_dock_intent_wiring.py", wiring_path)
+    payload = (root / "prototype/classic/main.cpp").read_bytes()
+    _replace_table(wiring_path, "MAIN_CPP_SHA256",
+                   {"prototype/classic/main.cpp": _sha256(payload)})
+    _replace_table(wiring_path, "MAIN_CPP_GIT_BLOB_SHA1",
+                   {"prototype/classic/main.cpp": _blob_sha1(payload)})
 
     guard_path = root / "tools/protected_asset_guard.py"
     guard_path.parent.mkdir(parents=True, exist_ok=True)
@@ -316,8 +343,8 @@ class DiscoveryTests(unittest.TestCase):
         self.assertEqual(counts, {
             "visual_projection": 5,
             "rendered_visual": 2,
-            "file_sha256": 8,
-            "git_blob_sha1": 12,
+            "file_sha256": 9,
+            "git_blob_sha1": 13,
             "protected_asset": 12,
             "manifest_asset": 9,
         })
@@ -346,7 +373,7 @@ class FixtureTests(TempRepoFixture):
         self.assertEqual(report.errors, [])
         self.assertEqual(report.stale, [])
         self.assertEqual(report.missing, [])
-        self.assertEqual(len(report.pins), 17)
+        self.assertEqual(len(report.pins), 19)
 
 
 @unittest.skipUnless(GIT, "git is required for committed-blob semantics")
@@ -375,45 +402,80 @@ class GitPinTests(TempRepoFixture):
         self.assertEqual(pin.status, pin_audit.MATCH)
         self.assertIn("working tree differs", pin.note)
 
-    def test_report_mode_exits_zero_for_match(self):
-        self.assertEqual(_run_cli("report", "--root", str(self.root)), 0)
+    REPORT_MODE_EXITS_ZERO_FOR_MATCH_ROWS = (
+        (
+            'test_report_mode_exits_zero_for_match',
+            'report',
+            '--root',
+            0,
+        ),
+        (
+            'test_check_mode_exits_zero_for_match',
+            'check',
+            '--root',
+            0,
+        ),
+    )
 
-    def test_check_mode_exits_zero_for_match(self):
-        self.assertEqual(_run_cli("check", "--root", str(self.root)), 0)
+    def test_report_mode_exits_zero_for_match_rows(self):
+        for label, *row in self.REPORT_MODE_EXITS_ZERO_FOR_MATCH_ROWS:
+            with self.subTest(label):
+                self.setUp()
+                self.assertEqual(_run_cli(row[0], row[1], str(self.root)), row[2])
 
-    def test_report_mode_still_exits_zero_when_stale(self):
-        self.mutate("prototype/classic/PreviewWindow.qml")
-        self.assertEqual(_run_cli("report", "--root", str(self.root)), 0)
+    REPORT_MODE_STILL_EXITS_ZERO_WHEN_STALE_ROWS = (
+        (
+            'test_report_mode_still_exits_zero_when_stale',
+            'prototype/classic/PreviewWindow.qml',
+            'report',
+            '--root',
+            0,
+        ),
+        (
+            'test_check_mode_exits_one_when_stale',
+            'prototype/classic/PreviewWindow.qml',
+            'check',
+            '--root',
+            1,
+        ),
+    )
 
-    def test_check_mode_exits_one_when_stale(self):
-        self.mutate("prototype/classic/PreviewWindow.qml")
-        self.assertEqual(_run_cli("check", "--root", str(self.root)), 1)
+    def test_report_mode_still_exits_zero_when_stale_rows(self):
+        for label, *row in self.REPORT_MODE_STILL_EXITS_ZERO_WHEN_STALE_ROWS:
+            with self.subTest(label):
+                self.setUp()
+                self.mutate(row[0])
+                self.assertEqual(_run_cli(row[1], row[2], str(self.root)), row[3])
 
 
 class StalePinTests(TempRepoFixture):
-    def test_stale_visual_projection_uses_projection_function(self):
-        mutated = self.mutate("prototype/classic/PreviewWindow.qml")
-        text = mutated.read_text(encoding="utf-8")
-        module = pin_audit._import_module(
-            REPO / "tests/test_classic_status_a11y.py")
-        expected = _sha256(module.visual_projection(text).encode("utf-8"))
-        pin = self.pin("visual_projection", "prototype/classic/PreviewWindow.qml")
-        self.assertEqual(pin.status, pin_audit.STALE)
-        self.assertEqual(pin.candidate, expected)
-        # The projection is not a raw whole-file hash.
-        self.assertNotEqual(pin.candidate, _sha256(text.encode("utf-8")))
+    STALE_PROJECTION_ROWS = (
+        ("test_stale_visual_projection_uses_projection_function",
+         "prototype/classic/PreviewWindow.qml",
+         "tests/test_classic_status_a11y.py",
+         "visual_projection", "visual_projection"),
+        ("test_stale_rendered_visual_uses_rendered_half",
+         "prototype/classic/SettingsPanel.qml",
+         "tests/test_nd041_native_settings_controls_wiring.py",
+         "rendered_visual_half", "rendered_visual"),
+    )
 
-    def test_stale_rendered_visual_uses_rendered_half(self):
-        mutated = self.mutate("prototype/classic/SettingsPanel.qml")
-        text = mutated.read_text(encoding="utf-8")
-        module = pin_audit._import_module(
-            REPO / "tests/test_nd041_native_settings_controls_wiring.py")
-        expected = _sha256(module.rendered_visual_half(text)
-                           .encode("utf-8"))
-        pin = self.pin("rendered_visual", "prototype/classic/SettingsPanel.qml")
-        self.assertEqual(pin.status, pin_audit.STALE)
-        self.assertEqual(pin.candidate, expected)
-        self.assertNotEqual(pin.candidate, _sha256(text.encode("utf-8")))
+    def test_stale_projection_rows(self):
+        for (label, relative, module_path, projector,
+             kind) in self.STALE_PROJECTION_ROWS:
+            with self.subTest(label):
+                self.setUp()
+                mutated = self.mutate(relative)
+                text = mutated.read_text(encoding="utf-8")
+                module = pin_audit._import_module(REPO / module_path)
+                expected = _sha256(getattr(module, projector)(text)
+                                   .encode("utf-8"))
+                pin = self.pin(kind, relative)
+                self.assertEqual(pin.status, pin_audit.STALE)
+                self.assertEqual(pin.candidate, expected)
+                # The projection is not a raw whole-file hash.
+                self.assertNotEqual(pin.candidate,
+                                    _sha256(text.encode("utf-8")))
 
     def test_stale_raw_sha256_is_whole_file_hash(self):
         relative = RAW_FILES[0]

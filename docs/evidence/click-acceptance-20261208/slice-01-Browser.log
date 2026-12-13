@@ -1,0 +1,12 @@
+CANOPY_APP_LAUNCH_REQUESTED: "Browser"
+CANOPY_BROWSER_DOCK_LAUNCH_REQUESTED
+[Parent 130125, Main Thread] WARNING: Theme parsing error: gtk.css:1:21: Failed to import: Error opening file /home/canopy/snap/firefox/8107/.config/gtk-3.0/colors.css: No such file or directory: 'glib warning', file /build/firefox/parts/firefox/build/toolkit/xre/nsSigHandlers.cpp:201
+
+(firefox_firefox:130125): Gtk-WARNING **: 07:22:55.761: Theme parsing error: gtk.css:1:21: Failed to import: Error opening file /home/canopy/snap/firefox/8107/.config/gtk-3.0/colors.css: No such file or directory
+Gtk-Message: 07:22:56.060: Failed to load module "colorreload-gtk-module"
+Gtk-Message: 07:22:56.068: Failed to load module "window-decorations-gtk-module"
+[Parent 130125, Main Thread] WARNING: Failed to mkdir /home/canopy/snap/firefox/8107/.config/ibus/bus: Not a directory: 'glib warning', file /build/firefox/parts/firefox/build/toolkit/xre/nsSigHandlers.cpp:201
+
+(firefox_firefox:130125): IBUS-WARNING **: 07:22:56.287: Failed to mkdir /home/canopy/snap/firefox/8107/.config/ibus/bus: Not a directory
+CANOPY_WINDOW_OBSERVER_APPLIED observed 4 attributed 1 owners 1 refs 1
+CANOPY_DOCK_ACTIVATED "Browser" launched launch_window=late window=56623125 raise=accepted latency_ms=20839

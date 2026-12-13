@@ -4,16 +4,26 @@ No runtime loader, trusted package installer or live switching is claimed.
 """
 import json
 from pathlib import Path
-import subprocess
 import sys
 import tempfile
 import unittest
 
 from tools.check_shell_pack import PackValidationError, validate_pack
 
+try:  # direct execution: tests/ is sys.path[0], tests is not importable
+    from tests.test_c100_subprocess_bounds import run_required
+except ImportError:  # pragma: no cover - only the direct-script path
+    from test_c100_subprocess_bounds import run_required
+
 ROOT = Path(__file__).resolve().parents[1]
 STARTER = ROOT / "examples" / "shell-pack-starter"
 CHECKER = ROOT / "tools" / "check_shell_pack.py"
+
+# Measured max for one checker run at this tip: 1.68 s (3 runs, loaded host,
+# 2026-12-04).  60 s is a ~35x margin: a cold interpreter on a loaded host
+# still fits, and a checker that never exits fails by name instead of hanging
+# the module.
+CHECKER_TIMEOUT_SECONDS = 60
 
 
 class ShellPackContractTests(unittest.TestCase):
@@ -52,47 +62,49 @@ class ShellPackContractTests(unittest.TestCase):
         self.write_manifest()
         self.assertEqual(validate_pack(self.root)["name"], "Calm Workspace")
 
-    def test_future_unsupported_host_api_fails_closed(self):
-        self.reject("shell_api", 2, "unsupported shell_api")
+    # One row per former sibling method; the label is that method's name.
+    REJECT_ROWS_CASES = (
+        # label, key, value, message
+        ('test_future_unsupported_host_api_fails_closed', 'shell_api', 2, 'unsupported shell_api'),
+        ('test_boolean_host_api_fails_closed', 'shell_api', True, 'unsupported shell_api'),
+        ('test_unknown_manifest_schema_fails_closed', 'manifest_version', 2, 'unsupported manifest_version'),
+        ('test_reject_invalid_permission_shape', 'permissions', 'none', 'permissions'),
+        ('test_reserved_core_identity_rejected', 'id', 'org.canopy.shell.classic', 'nonreserved'),
+        ('test_future_toolkit_not_implied_supported', 'ui_engine', 'gtk', 'only supports Qt'),
+        ('test_future_full_session_not_implied_supported', 'kind', 'compositor', 'presentation'),
+        ('test_entrypoint_path_traversal_rejected', 'entrypoint', 'ui/../../etc/passwd', 'safe relative'),
+        ('test_entrypoint_absolute_path_rejected', 'entrypoint', '/tmp/evil.qml', 'safe relative'),
+        ('test_entrypoint_uri_rejected', 'entrypoint', 'https://invalid.test/Main.qml', 'safe relative'),
+        ('test_missing_entrypoint_rejected', 'entrypoint', 'ui/Absent.qml', 'entrypoint QML file is missing'),
+        ('test_unknown_fields_rejected', 'execute_script', '/bin/sh', 'unexpected manifest fields'),
+        ('test_newline_in_display_name_rejected', 'name', 'Fake\nName', 'clean string'),
+    )
 
-    def test_boolean_host_api_fails_closed(self):
-        self.reject("shell_api", True, "unsupported shell_api")
-
-    def test_unknown_manifest_schema_fails_closed(self):
-        self.reject("manifest_version", 2, "unsupported manifest_version")
+    def test_reject_rows(self):
+        for label, key, value, message in self.REJECT_ROWS_CASES:
+            with self.subTest(label):
+                # The fixture is per-row: setUp() is what a method
+                # used to get from unittest, and the row mutates it.
+                self.setUp()
+                self.reject(key, value, message)
 
     def test_duplicates_in_capabilities_rejected(self):
         self.reject("capabilities", ["dock", "dock"], "capabilities")
 
-    def test_unknown_capability_rejected(self):
-        self.reject("capabilities", ["arbitrary-process-execution"], "capabilities")
+    # One row per former sibling method; the label is that method's name.
+    REJECT_ROWS_1_CASES = (
+        # label, key, message, v2
+        ('test_unknown_capability_rejected', 'capabilities', 'capabilities', 'arbitrary-process-execution'),
+        ('test_reject_nonempty_permissions', 'permissions', 'permissions', 'root'),
+    )
 
-    def test_reject_nonempty_permissions(self):
-        self.reject("permissions", ["root"], "permissions")
-
-    def test_reject_invalid_permission_shape(self):
-        self.reject("permissions", "none", "permissions")
-
-    def test_reserved_core_identity_rejected(self):
-        self.reject("id", "org.canopy.shell.classic", "nonreserved")
-
-    def test_future_toolkit_not_implied_supported(self):
-        self.reject("ui_engine", "gtk", "only supports Qt")
-
-    def test_future_full_session_not_implied_supported(self):
-        self.reject("kind", "compositor", "presentation")
-
-    def test_entrypoint_path_traversal_rejected(self):
-        self.reject("entrypoint", "ui/../../etc/passwd", "safe relative")
-
-    def test_entrypoint_absolute_path_rejected(self):
-        self.reject("entrypoint", "/tmp/evil.qml", "safe relative")
-
-    def test_entrypoint_uri_rejected(self):
-        self.reject("entrypoint", "https://invalid.test/Main.qml", "safe relative")
-
-    def test_missing_entrypoint_rejected(self):
-        self.reject("entrypoint", "ui/Absent.qml", "entrypoint QML file is missing")
+    def test_reject_rows_1(self):
+        for label, key, message, v2 in self.REJECT_ROWS_1_CASES:
+            with self.subTest(label):
+                # The fixture is per-row: setUp() is what a method
+                # used to get from unittest, and the row mutates it.
+                self.setUp()
+                self.reject(key, [v2], message)
 
     def test_symlinked_entrypoint_rejected(self):
         target = self.root / "ui" / "Main.qml"
@@ -117,30 +129,26 @@ class ShellPackContractTests(unittest.TestCase):
         with self.assertRaisesRegex(PackValidationError, "duplicate JSON key"):
             validate_pack(self.root)
 
-    def test_unknown_fields_rejected(self):
-        self.reject("execute_script", "/bin/sh", "unexpected manifest fields")
-
     def test_manifest_size_is_bounded(self):
         (self.root / "manifest.json").write_bytes(b" " * 16_385)
         with self.assertRaisesRegex(PackValidationError, "16 KiB"):
             validate_pack(self.root)
 
-    def test_newline_in_display_name_rejected(self):
-        self.reject("name", "Fake\nName", "clean string")
-
     def test_empty_capabilities_rejected(self):
         self.reject("capabilities", [], "capabilities")
 
     def test_cli_accepts_starter_and_rejects_missing_pack(self):
-        good = subprocess.run(
+        good = run_required(
             [sys.executable, str(CHECKER), str(STARTER)],
-            capture_output=True, text=True, check=False,
+            CHECKER_TIMEOUT_SECONDS,
+            label="check_shell_pack.py accepts the starter pack",
         )
         self.assertEqual(good.returncode, 0, good.stderr)
         self.assertIn("SHELL_PACK_MANIFEST_PASS", good.stdout)
-        bad = subprocess.run(
+        bad = run_required(
             [sys.executable, str(CHECKER), str(self.root / "missing")],
-            capture_output=True, text=True, check=False,
+            CHECKER_TIMEOUT_SECONDS,
+            label="check_shell_pack.py rejects a missing pack",
         )
         self.assertEqual(bad.returncode, 1)
         self.assertIn("SHELL_PACK_FAIL", bad.stderr)

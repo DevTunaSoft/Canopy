@@ -1,0 +1,13 @@
+# Follow-up landing pass, gnome-calendar, same artifact
+# sha256 cf22568b9cfb594146eef91ea90c3310ddaf3ef886dea878980c49ab8b28ff59
+# Fresh shell (offered=8 declared=8). The tile's centre came from the live
+# accessibility tree, not a constant; one click at that centre; the window is
+# the product's own reported id, read back with xprop.
+
+TILE_CENTRE=927,956
+CLICKED=927,956
+LINE=CANOPY_DOCK_ACTIVATED "Calendar" launched launch_window=late window=56623109 raise=accepted latency_ms=6167
+WINDOW=56623109
+TITLE="Calendar"
+WM_CLASS="gnome-calendar", "gnome-calendar"
+SHOT=02-calendar-launched-gnome-calendar.png

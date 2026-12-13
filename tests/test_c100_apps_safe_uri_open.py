@@ -244,35 +244,88 @@ class SafeUriOpenTests(GateTestBase):
 
 
 class LocalModeRefusalTests(GateTestBase):
-    """One test per hardened refusal code; every case runs with real roots."""
+    """One row per hardened refusal case; every case runs with real roots."""
 
-    def test_empty_input_is_refused(self):
-        self.assert_refused("", "empty", LOCAL_ALLOWED, ROOTS)
+    # input, the code it must carry, the allowlist this caller passed.
+    # One row per case the per-code methods held: they differed only in these
+    # three literals, and the label is the one their subTest already carried.
+    REFUSAL_ROWS = (
+        (" ", "whitespace", LOCAL_ALLOWED),
+        ("   ", "whitespace", LOCAL_ALLOWED),
+        ("\u00a0", "whitespace", LOCAL_ALLOWED),
+        ("ftp://example.com/x", "scheme_not_allowed", LOCAL_ALLOWED),
+        ("ssh://example.com", "scheme_not_allowed", LOCAL_ALLOWED),
+        ("smb://server/share/x", "scheme_not_allowed", LOCAL_ALLOWED),
+        ("javascript:alert(1)", "scheme_not_allowed", LOCAL_ALLOWED),
+        ("https://example.com/\r\nX-Evil: 1", "control_character", LOCAL_ALLOWED),
+        ("/home/user/a\x01b", "control_character", LOCAL_ALLOWED),
+        ("/home/user/a\x7fb", "control_character", LOCAL_ALLOWED),
+        ("file:///etc/passwd", "file_outside_root", LOCAL_ALLOWED),
+        ("file:///root/a", "file_outside_root", LOCAL_ALLOWED),
+        ("file:///home/user2/a", "file_outside_root", LOCAL_ALLOWED),
+        ("file:///home/userx/a", "file_outside_root", LOCAL_ALLOWED),
+        ("file:///C:/Windows/x", "file_outside_root", LOCAL_ALLOWED),
+        ("/etc/passwd", "outside_root", LOCAL_ALLOWED),
+        ("/root/a", "outside_root", LOCAL_ALLOWED),
+        ("/home/user2/a", "outside_root", LOCAL_ALLOWED),
+        ("C:/Windows/x", "outside_root", LOCAL_ALLOWED),
+        ("/home/user/../etc/passwd", "path_escapes_root", LOCAL_ALLOWED),
+        ("/home/user/../../etc/passwd", "path_escapes_root", LOCAL_ALLOWED),
+        ("/home/../etc/passwd", "path_escapes_root", LOCAL_ALLOWED),
+        ("/home/user/a/../../../x", "path_escapes_root", LOCAL_ALLOWED),
+        ("file:///home/user/../etc/passwd", "path_escapes_root", LOCAL_ALLOWED),
+        ("file:///home/user/../../etc/passwd", "path_escapes_root", LOCAL_ALLOWED),
+        ("file:///home/user/%2e%2e/etc/x", "path_escapes_root", LOCAL_ALLOWED),
+        ("file:///home/user/%252e%252e/etc/x", "path_escapes_root", LOCAL_ALLOWED),
+        ("file:///home/user/a%2F..%2F..%2Fetc", "path_escapes_root", LOCAL_ALLOWED),
+        ("//server/share/x", "unc_path", LOCAL_ALLOWED),
+        ("///server/share", "unc_path", LOCAL_ALLOWED),
+        (r"\\server\share\x", "unc_path", LOCAL_ALLOWED),
+        ("file://server/share/x", "unc_path", LOCAL_ALLOWED),
+        ("file:////server/share/x", "unc_path", LOCAL_ALLOWED),
+        ("/home/user/a ", "trailing_dot_space", LOCAL_ALLOWED),
+        ("/home/user/folder /a", "trailing_dot_space", LOCAL_ALLOWED),
+        ("file:///home/user/a%20", "trailing_dot_space", LOCAL_ALLOWED),
+        ("/home/user/a.", "trailing_dot_space", LOCAL_ALLOWED),
+        ("/home/user/a...", "trailing_dot_space", LOCAL_ALLOWED),
+        ("file:///home/user/a.", "trailing_dot_space", LOCAL_ALLOWED),
+        ("file:///home/user/folder./a", "trailing_dot_space", LOCAL_ALLOWED),
+        ("/home/user/a.txt", "scheme_not_allowed", DEFAULT_ALLOWED_SCHEMES),
+        ("file:///home/user/a.txt", "scheme_not_allowed", DEFAULT_ALLOWED_SCHEMES),
+    )
 
-    def test_whitespace_only_input_is_refused(self):
-        for uri in (" ", "   ", "\u00a0"):
-            with self.subTest(uri=repr(uri)):
-                self.assert_refused(uri, "whitespace", LOCAL_ALLOWED, ROOTS)
-
-    def test_scheme_outside_the_list_is_refused(self):
-        for uri in ("ftp://example.com/x", "ssh://example.com",
-                    "smb://server/share/x", "javascript:alert(1)"):
+    def test_each_refusal_case_carries_its_own_code(self):
+        for uri, reason, schemes in self.REFUSAL_ROWS:
             with self.subTest(uri=uri):
-                self.assert_refused(uri, "scheme_not_allowed", LOCAL_ALLOWED, ROOTS)
+                self.assert_refused(uri, reason, schemes, ROOTS)
 
-    def test_credentials_in_an_authority_are_refused(self):
-        self.assert_refused("https://user:secret@example.com/", "credentials",
-                            LOCAL_ALLOWED, ROOTS)
-        self.assert_refused("file://user:secret@localhost/home/user/a", "credentials",
-                            LOCAL_ALLOWED, ROOTS)
-        self.assert_refused("file://user@localhost/home/user/a", "credentials",
-                            LOCAL_ALLOWED, ROOTS)
+    # Cases whose body is a handful of unrelated uris, not one code: the old
+    # method name is the row label, so a failure still names the body it came
+    # from and each body's assertions run exactly as before.
+    WHOLE_BODY_ROWS = (
+        ("test_empty_input_is_refused", (("", "empty", LOCAL_ALLOWED),)),
+        ("test_credentials_in_an_authority_are_refused", (
+            ("https://user:secret@example.com/", "credentials", LOCAL_ALLOWED),
+            ("file://user:secret@localhost/home/user/a", "credentials", LOCAL_ALLOWED),
+            ("file://user@localhost/home/user/a", "credentials", LOCAL_ALLOWED),
+        )),
+        ("test_over_long_input_is_refused", (
+            ("/home/user/" + "a" * MAX_URI_BYTES, "too_long", LOCAL_ALLOWED),
+            ("https://example.com/" + "a" * MAX_URI_BYTES, "too_long", LOCAL_ALLOWED),
+        )),
+        ("test_file_uri_extras_are_refused", (
+            ("file:///home/user/a?x=1", "malformed", LOCAL_ALLOWED),
+            ("file:///home/user/a#frag", "malformed", LOCAL_ALLOWED),
+            ("file:///home/user/%zz", "invalid_percent_encoding", LOCAL_ALLOWED),
+            ("file://localhost:abc/home/user/a", "malformed", LOCAL_ALLOWED),
+        )),
+    )
 
-    def test_control_characters_are_refused(self):
-        for uri in ("https://example.com/\r\nX-Evil: 1",
-                    "/home/user/a\x01b", "/home/user/a\x7fb"):
-            with self.subTest(uri=repr(uri)):
-                self.assert_refused(uri, "control_character", LOCAL_ALLOWED, ROOTS)
+    def test_whole_body_cases_keep_their_name_and_body(self):
+        for label, cases in self.WHOLE_BODY_ROWS:
+            with self.subTest(label):
+                for uri, reason, schemes in cases:
+                    self.assert_refused(uri, reason, schemes, ROOTS)
 
     def test_nul_byte_is_refused_and_never_reaches_the_vector(self):
         # A NUL is a control character here: the pre-existing vector
@@ -284,59 +337,6 @@ class LocalModeRefusalTests(GateTestBase):
                 decision = self.assert_refused(uri, "control_character",
                                                LOCAL_ALLOWED, ROOTS)
                 self.assertNotIn("\x00", decision.normalized)
-
-    def test_over_long_input_is_refused(self):
-        self.assert_refused("/home/user/" + "a" * MAX_URI_BYTES, "too_long",
-                            LOCAL_ALLOWED, ROOTS)
-        self.assert_refused("https://example.com/" + "a" * MAX_URI_BYTES,
-                            "too_long", LOCAL_ALLOWED, ROOTS)
-
-    def test_file_uri_outside_the_roots_is_refused(self):
-        for uri in ("file:///etc/passwd", "file:///root/a", "file:///home/user2/a",
-                    "file:///home/userx/a", "file:///C:/Windows/x"):
-            with self.subTest(uri=uri):
-                self.assert_refused(uri, "file_outside_root", LOCAL_ALLOWED, ROOTS)
-
-    def test_bare_path_outside_the_roots_is_refused(self):
-        for uri in ("/etc/passwd", "/root/a", "/home/user2/a", "C:/Windows/x"):
-            with self.subTest(uri=uri):
-                self.assert_refused(uri, "outside_root", LOCAL_ALLOWED, ROOTS)
-
-    def test_dotdot_escape_is_refused_for_a_bare_path(self):
-        for uri in ("/home/user/../etc/passwd", "/home/user/../../etc/passwd",
-                    "/home/../etc/passwd", "/home/user/a/../../../x"):
-            with self.subTest(uri=uri):
-                self.assert_refused(uri, "path_escapes_root", LOCAL_ALLOWED, ROOTS)
-
-    def test_dotdot_escape_is_refused_for_a_file_uri(self):
-        for uri in ("file:///home/user/../etc/passwd",
-                    "file:///home/user/../../etc/passwd",
-                    "file:///home/user/%2e%2e/etc/x",
-                    "file:///home/user/%252e%252e/etc/x",
-                    "file:///home/user/a%2F..%2F..%2Fetc"):
-            with self.subTest(uri=uri):
-                self.assert_refused(uri, "path_escapes_root", LOCAL_ALLOWED, ROOTS)
-
-    def test_unc_share_is_refused(self):
-        for uri in ("//server/share/x", "///server/share",
-                    r"\\server\share\x"):
-            with self.subTest(uri=uri):
-                self.assert_refused(uri, "unc_path", LOCAL_ALLOWED, ROOTS)
-        for uri in ("file://server/share/x", "file:////server/share/x"):
-            with self.subTest(uri=uri):
-                self.assert_refused(uri, "unc_path", LOCAL_ALLOWED, ROOTS)
-
-    def test_trailing_space_segment_is_refused(self):
-        for uri in ("/home/user/a ", "/home/user/folder /a",
-                    "file:///home/user/a%20"):
-            with self.subTest(uri=uri):
-                self.assert_refused(uri, "trailing_dot_space", LOCAL_ALLOWED, ROOTS)
-
-    def test_trailing_dot_segment_is_refused(self):
-        for uri in ("/home/user/a.", "/home/user/a...",
-                    "file:///home/user/a.", "file:///home/user/folder./a"):
-            with self.subTest(uri=uri):
-                self.assert_refused(uri, "trailing_dot_space", LOCAL_ALLOWED, ROOTS)
 
     def test_reserved_device_names_are_refused_in_any_segment(self):
         names = (["con", "prn", "aux", "nul"]
@@ -356,54 +356,45 @@ class LocalModeRefusalTests(GateTestBase):
                 self.assert_refused(uri, "path_not_absolute", LOCAL_ALLOWED, ROOTS)
         self.assert_refused("file:notes.txt", "path_not_absolute", LOCAL_ALLOWED, ROOTS)
 
-    def test_local_targets_require_the_file_scheme(self):
-        for uri in ("/home/user/a.txt", "file:///home/user/a.txt"):
-            with self.subTest(uri=uri):
-                self.assert_refused(uri, "scheme_not_allowed", DEFAULT_ALLOWED_SCHEMES,
-                                    ROOTS)
 
-    def test_file_uri_extras_are_refused(self):
-        self.assert_refused("file:///home/user/a?x=1", "malformed", LOCAL_ALLOWED, ROOTS)
-        self.assert_refused("file:///home/user/a#frag", "malformed", LOCAL_ALLOWED, ROOTS)
-        self.assert_refused("file:///home/user/%zz", "invalid_percent_encoding",
-                            LOCAL_ALLOWED, ROOTS)
-        self.assert_refused("file://localhost:abc/home/user/a", "malformed",
-                            LOCAL_ALLOWED, ROOTS)
 
 
 class LocalModeAllowanceTests(GateTestBase):
     """The allowed shapes, and the argument vector each one returns."""
 
-    def test_a_file_under_a_root_is_allowed(self):
-        self.assert_allowed("/home/user/notes.txt", "/home/user/notes.txt")
-        self.assert_allowed("file:///home/user/notes.txt", "/home/user/notes.txt")
+    # One row per former sibling method: the label is that method's name and
+    # each pair is one (uri, resolved path) that method demanded be accepted.
+    ACCEPTED_LOCAL_URIS = (
+        ('test_a_file_under_a_root_is_allowed',
+         (("/home/user/notes.txt", "/home/user/notes.txt"),
+          ("file:///home/user/notes.txt", "/home/user/notes.txt"))),
+        ('test_a_folder_under_a_root_is_allowed',
+         (("/home/user/Documents", "/home/user/Documents"),
+          ("/home/user/Documents/", "/home/user/Documents"),
+          ("file:///home/user/Documents/", "/home/user/Documents"))),
+        ('test_the_root_itself_is_allowed',
+         (("/home/user", "/home/user"),
+          ("/home/user/", "/home/user"))),
+        ('test_nested_items_and_redundant_separators_are_normalised',
+         (("/home/user/a//b/./c.txt", "/home/user/a/b/c.txt"),
+          ("/home/user/a/../b.txt", "/home/user/b.txt"),
+          ("file:///home/user/./a/../b.txt", "/home/user/b.txt"))),
+        ('test_a_second_declared_root_is_accepted',
+         (("C:/Users/Public/note.txt", "C:/Users/Public/note.txt"),
+          ("file:///C:/Users/Public/note.txt", "C:/Users/Public/note.txt"))),
+        ('test_a_localhost_file_uri_is_accepted',
+         (("file://localhost/home/user/a.txt", "/home/user/a.txt"),)),
+        ('test_interior_spaces_and_percent_signs_are_not_special',
+         (("/home/user/a b.txt", "/home/user/a b.txt"),
+          ("/home/user/100%.txt", "/home/user/100%.txt"),
+          ("file:///home/user/a%20b.txt", "/home/user/a b.txt"))),
+    )
 
-    def test_a_folder_under_a_root_is_allowed(self):
-        self.assert_allowed("/home/user/Documents", "/home/user/Documents")
-        self.assert_allowed("/home/user/Documents/", "/home/user/Documents")
-        self.assert_allowed("file:///home/user/Documents/", "/home/user/Documents")
-
-    def test_the_root_itself_is_allowed(self):
-        self.assert_allowed("/home/user", "/home/user")
-        self.assert_allowed("/home/user/", "/home/user")
-
-    def test_nested_items_and_redundant_separators_are_normalised(self):
-        self.assert_allowed("/home/user/a//b/./c.txt", "/home/user/a/b/c.txt")
-        self.assert_allowed("/home/user/a/../b.txt", "/home/user/b.txt")
-        self.assert_allowed("file:///home/user/./a/../b.txt", "/home/user/b.txt")
-
-    def test_a_second_declared_root_is_accepted(self):
-        self.assert_allowed("C:/Users/Public/note.txt", "C:/Users/Public/note.txt")
-        self.assert_allowed("file:///C:/Users/Public/note.txt",
-                            "C:/Users/Public/note.txt")
-
-    def test_a_localhost_file_uri_is_accepted(self):
-        self.assert_allowed("file://localhost/home/user/a.txt", "/home/user/a.txt")
-
-    def test_interior_spaces_and_percent_signs_are_not_special(self):
-        self.assert_allowed("/home/user/a b.txt", "/home/user/a b.txt")
-        self.assert_allowed("/home/user/100%.txt", "/home/user/100%.txt")
-        self.assert_allowed("file:///home/user/a%20b.txt", "/home/user/a b.txt")
+    def test_local_uris_under_a_declared_root_are_allowed(self):
+        for label, pairs in self.ACCEPTED_LOCAL_URIS:
+            for uri, expected in pairs:
+                with self.subTest(label, uri=uri):
+                    self.assert_allowed(uri, expected)
 
     def test_links_are_allowed_with_the_fixed_prefix(self):
         for uri in ("https://example.com", "http://127.0.0.1:8080/x",

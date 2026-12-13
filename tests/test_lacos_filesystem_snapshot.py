@@ -8,7 +8,6 @@ from __future__ import annotations
 import io
 import json
 import os
-import subprocess
 import sys
 import tempfile
 import unittest
@@ -16,6 +15,17 @@ from contextlib import redirect_stdout
 from dataclasses import replace
 from pathlib import Path
 from unittest import mock
+
+try:  # direct execution: tests/ is sys.path[0], tests is not importable
+    from tests.test_c100_subprocess_bounds import run_required
+except ImportError:  # pragma: no cover - only the direct-script path
+    from test_c100_subprocess_bounds import run_required
+# Measured per site over three runs of this module at this tip (2026-12-04,
+# loaded host): the slowest child took 1.65 s, the median child
+# 0.90 s.  The bound is six times the median, never less than twice the
+# slowest observation, rounded up to a 30 s multiple; the per-site table is
+# pinned in tests/test_c100_subprocess_bounds.py (MEASUREMENTS).
+CHILD_TIMEOUT_SECONDS = 30
 
 from canopy_features.backup_recovery import checkpoint, snapshot_executor
 from canopy_features.backup_recovery.contract import (
@@ -49,8 +59,7 @@ from canopy_features.backup_recovery.snapshot_executor import (
     SnapshotExecutor,
 )
 
-DEPLOYMENT = "deploy_one"
-CAPTURED = "2026-11-28T00:00:00Z"
+DEPLOYMENT, CAPTURED = "deploy_one", "2026-11-28T00:00:00Z"
 
 
 class SnapshotExecutorTests(unittest.TestCase):
@@ -58,8 +67,7 @@ class SnapshotExecutorTests(unittest.TestCase):
         temporary = tempfile.TemporaryDirectory(prefix="agent56-lacos-")
         self.addCleanup(temporary.cleanup)
         root = Path(temporary.name)
-        source = root / "source"
-        store = root / "store"
+        source, store = root / "source", root / "store"
         source.mkdir()
         store.mkdir()
         (source / "notes.txt").write_bytes(b"owner notes, version 1\n")
@@ -75,13 +83,12 @@ class SnapshotExecutorTests(unittest.TestCase):
 
     def _refusing_cli(self, store, *arguments):
         """Run a subcommand and prove the CLI fails closed with bounded JSON."""
-        module = "canopy_features.backup_recovery.snapshot_executor"
-        env = dict(os.environ)
+        module, env = "canopy_features.backup_recovery.snapshot_executor", dict(os.environ)
         env["PYTHONPATH"] = str(Path(__file__).resolve().parents[1])
-        completed = subprocess.run(
+        completed = run_required(
             [sys.executable, "-m", module, "--store", str(store), *arguments],
-            cwd=str(Path(__file__).resolve().parents[1]), env=env,
-            capture_output=True, text=True, check=False)
+            CHILD_TIMEOUT_SECONDS, label="snapshot_executor refusing CLI",
+            cwd=str(Path(__file__).resolve().parents[1]), env=env)
         self.assertNotEqual(0, completed.returncode, completed.stdout)
         self.assertNotIn("Traceback", completed.stderr)
         self.assertLessEqual(len(completed.stdout), 4096, completed.stdout)
@@ -167,8 +174,7 @@ class SnapshotExecutorTests(unittest.TestCase):
 
     def test_interrupted_snapshot_is_visible_abortable_and_never_published(self):
         root, source, store, plan, provenance, executor = self._fixture()
-        original = snapshot_executor._copy_file_into
-        calls = []
+        original, calls = snapshot_executor._copy_file_into, []
 
         def fail_on_second(*args, **kwargs):
             calls.append(1)
@@ -316,21 +322,23 @@ class SnapshotExecutorTests(unittest.TestCase):
 
     def test_cli_roundtrip(self):
         root, source, store, plan, provenance, executor = self._fixture()
-        root_str = str(root)
-        plan_path = root / "plan.json"
-        provenance_path = root / "provenance.json"
+        root_str, plan_path, provenance_path = (
+            str(root),
+            root / "plan.json",
+            root / "provenance.json",
+        )
         plan_path.write_text(json.dumps(plan.to_document()), encoding="utf-8")
         provenance_path.write_text(
             json.dumps(provenance.to_document()), encoding="utf-8")
-        module = "canopy_features.backup_recovery.snapshot_executor"
-        env = dict(os.environ)
+        module, env = "canopy_features.backup_recovery.snapshot_executor", dict(os.environ)
         env["PYTHONPATH"] = str(Path(__file__).resolve().parents[1])
 
         def run(*arguments):
-            completed = subprocess.run(
+            completed = run_required(
                 [sys.executable, "-m", module, "--store", str(store), *arguments],
-                cwd=str(Path(__file__).resolve().parents[1]), env=env,
-                capture_output=True, text=True, check=False)
+                CHILD_TIMEOUT_SECONDS,
+                label="snapshot_executor " + (arguments[0] if arguments else "cli"),
+                cwd=str(Path(__file__).resolve().parents[1]), env=env)
             self.assertEqual(0, completed.returncode, completed.stderr)
             return json.loads(completed.stdout)
 

@@ -1,0 +1,38 @@
+PLAN ref=dc536bfa commit=dc536bfae371af3e31fb1881aadd6099c06043fa
+PLAN tiles=8 Browser,Mail,Files,Calendar,Photos,Music,Terminal,Settings
+PLAN source=Main.qml approved branch; compiled allowlist agrees
+PLAN build=existing artifact /home/canopy/canopy-click-accept-dc536bfae371/prototype/classic/build/canopy-classic-spike
+PLAN ssh=canopy@127.0.0.1 port=2223 key=set
+PLAN out=docs/evidence/dock-calendar-capability-20261210/removed
+ARTIFACT check /home/canopy/canopy-click-accept-dc536bfae371/prototype/classic/build/canopy-classic-spike
+ARTIFACT /home/canopy/canopy-click-accept-dc536bfae371/prototype/classic/build/canopy-classic-spike sha256=cf22568b9cfb594146eef91ea90c3310ddaf3ef886dea878980c49ab8b28ff59
+SHELL restart artifact=/home/canopy/canopy-click-accept-dc536bfae371/prototype/classic/build/canopy-classic-spike art=/home/canopy/canopy-click-accept-dc536bfae371/prototype/classic/assets/approved keep=0
+LAUNCHED pid=9153 log=/home/canopy/canopy-launch.log
+WINDOW_READY=1
+WITHHELD Calendar
+WINDOW id=54525964
+WINDOW_GEOMETRY WINDOW=54525964
+WINDOW_GEOMETRY X=360
+WINDOW_GEOMETRY Y=152
+WINDOW_GEOMETRY WIDTH=1200
+WINDOW_GEOMETRY HEIGHT=750
+WINDOW_GEOMETRY SCREEN=0
+TILES=Browser,Mail,Files,Photos,Music,Terminal,Settings
+CLICK tile=Browser centre=765,832
+CLICK tile=Mail centre=830,832
+CLICK tile=Files centre=895,832
+CLICK tile=Photos centre=960,832
+CLICK tile=Music centre=1025,832
+CLICK tile=Terminal centre=1090,832
+CLICK tile=Settings centre=1155,832
+ROUND_DONE tiles=7 withheld=1
+EVIDENCE pull /home/canopy/click-acceptance-dc536bfae371 -> docs/evidence/dock-calendar-capability-20261210/removed
+TILE Browser -> reported launched window=56623125 -> title Mozilla Firefox [Navigator, firefox_firefox] -> PASS (window=56623125)
+TILE Mail -> reported launched window=58720277 -> title Mozilla Thunderbird [Mail, thunderbird_thunderbird] -> PASS (window=58720277)
+TILE Files -> reported preview -> title - [-] -> PASS (in_window_preview)
+TILE Photos -> reported launched window=60817421 -> title Gwenview [gwenview, gwenview] -> PASS (window=60817421)
+TILE Music -> reported launched window=62914578 -> title Elisa [elisa, elisa] -> PASS (window=62914578)
+TILE Terminal -> reported launched window=65011725 -> title canopy-click-accept-dc536bfae371 : bash — Konsole [konsole, konsole] -> PASS (window=65011725)
+TILE Settings -> reported panel -> title - [-] -> PASS (in_window_panel)
+TILE Calendar -> withheld -> not-installed (reason stated by the shell)
+VERDICT: PASS offered=7 pass=7 fail=0 withheld=1

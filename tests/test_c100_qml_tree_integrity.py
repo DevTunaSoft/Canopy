@@ -164,22 +164,11 @@ QT_MODULE_TYPES = {
 # real-tree test can assert the module URI and QML_ELEMENT still exist.
 LOCAL_MODULE_TYPES = {"Canopy.Classic": frozenset({"FileModel"})}
 
-IMPORT_LINE = re.compile(
-    r"""^import\s+
-        (?:"(?P<path>[^"]+)"|(?P<module>[A-Za-z_][\w.]*))
-        (?:\s+(?P<version>\d+(?:\.\d+)?))?
-        (?:\s+as\s+(?P<alias>[A-Za-z_]\w*))?
-        \s*$""",
-    re.VERBOSE,
-)
-ID_DECL = re.compile(r"(?<![\w.$])id\s*:\s*([A-Za-z_]\w*)\s*(?=[\r\n;}]|$)")
-PROPERTY_DECL = re.compile(
-    r"(?:^|\n)[ \t]*(?:(?:readonly|required|default)[ \t]+)*property[ \t]+"
-    r"(?:alias[ \t]+)?(?:[A-Za-z_][\w.]*(?:<[^>\n]*>)?[ \t]+)?([A-Za-z_]\w*)"
-)
+IMPORT_LINE = re.compile('^import\\s+\n        (?:"(?P<path>[^"]+)"|(?P<module>[A-Za-z_][\\w.]*))\n        (?:\\s+(?P<version>\\d+(?:\\.\\d+)?))?\n        (?:\\s+as\\s+(?P<alias>[A-Za-z_]\\w*))?\n        \\s*$', re.VERBOSE); ID_DECL = re.compile('(?<![\\w.$])id\\s*:\\s*([A-Za-z_]\\w*)\\s*(?=[\\r\\n;}]|$)'); PROPERTY_DECL = re.compile('(?:^|\\n)[ \\t]*(?:(?:readonly|required|default)[ \\t]+)*property[ \\t]+(?:alias[ \\t]+)?(?:[A-Za-z_][\\w.]*(?:<[^>\\n]*>)?[ \\t]+)?([A-Za-z_]\\w*)')
 SIGNAL_DECL = re.compile(r"(?<![\w.])signal\s+([A-Za-z_]\w*)"); FUNCTION_DECL = re.compile(r"(?<![\w.])function\s*([A-Za-z_]\w*)?\s*\(([^)]*)\)"); LOCAL_DECL = re.compile(r"(?<![\w.])(?:let|const|var)\s+([A-Za-z_]\w*)"); CATCH_DECL = re.compile(r"\bcatch\s*\(\s*([A-Za-z_]\w*)"); INLINE_COMPONENT = re.compile(r"\bcomponent\s+([A-Z]\w*)\s*:"); DOTTED_REF = re.compile(r"(?<![\w.$])([a-z_][A-Za-z0-9_]*)\s*\.\s*[A-Za-z_][A-Za-z0-9_]*"); TYPE_USAGE = re.compile(r"(?:^|[\s{(,:;=])([A-Z][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)?)\s*\{"); QT_ENUM = re.compile(r"\bQt\s*\.\s*([A-Za-z_]\w*)"); COMPONENT_COMPLETED = re.compile(r"\bComponent\s*\.\s*onCompleted\b")
 
 
+from tests.pr876_assert_support import eqs, eqs3, ins, ins3, trues, trues2
 @dataclass(frozen=True)
 class Finding:
     """One mechanical defect, located by file and 1-based line."""
@@ -276,14 +265,7 @@ def _parse_file(path, root, findings):
     try:
         raw = data.decode("utf-8")
     except UnicodeDecodeError as error:
-        line = data[: error.start].count(b"\n") + 1
-        findings.append(
-            Finding(
-                _rel(path, root), line, "not_utf8",
-                f"invalid UTF-8 byte 0x{data[error.start]:02x} at offset "
-                f"{error.start}",
-            )
-        )
+        line = data[:error.start].count(b'\n') + 1; findings.append(Finding(_rel(path, root), line, 'not_utf8', f'invalid UTF-8 byte 0x{data[error.start]:02x} at offset {error.start}'))
         return None
 
     masked = mask(raw); parsed = ParsedFile(path=path, relpath=_rel(path, root)); parsed.line_count = raw.count("\n") + 1; parsed.imports = _parse_imports(raw, masked)
@@ -300,19 +282,9 @@ def _parse_file(path, root, findings):
         else:
             parsed.ids[name] = line
 
-    parsed.local_names = frozenset(_declared_names(masked))
-    parsed.public_names = frozenset(
-        PROPERTY_DECL.findall(masked) + SIGNAL_DECL.findall(masked)
-    )
+    parsed.local_names = frozenset(_declared_names(masked)); parsed.public_names = frozenset(PROPERTY_DECL.findall(masked) + SIGNAL_DECL.findall(masked))
     parsed.inline_components = frozenset(INLINE_COMPONENT.findall(masked)); parsed.singleton = bool(re.search(r"\bpragma\s+Singleton\b", masked)); parsed.qt_enums = tuple(match.group(1) for match in QT_ENUM.finditer(masked)); parsed.component_on_completed = len(COMPONENT_COMPLETED.findall(masked))
-    parsed.dotted_refs = tuple(
-        (match.group(1), _line_of(masked, match.start()))
-        for match in DOTTED_REF.finditer(masked)
-    )
-    parsed.type_usages = tuple(
-        (match.group(1), _line_of(masked, match.start()))
-        for match in TYPE_USAGE.finditer(masked)
-    )
+    parsed.dotted_refs = tuple(((match.group(1), _line_of(masked, match.start())) for match in DOTTED_REF.finditer(masked))); parsed.type_usages = tuple(((match.group(1), _line_of(masked, match.start())) for match in TYPE_USAGE.finditer(masked)))
 
     for imported in parsed.imports:
         if imported.is_local:
@@ -377,16 +349,7 @@ def analyze_tree(*roots):
 
     unresolved_types = []; references = 0; types_seen = 0
     for parsed in parsed_files:
-        siblings = components.get(parsed.path.parent, {})
-        aliases = {
-            imported.alias or imported.module
-            for imported in parsed.imports
-            if not imported.is_local
-        }
-        imported_modules = {
-            imported.module for imported in parsed.imports if not imported.is_local
-        }
-        imported_types = set()
+        siblings = components.get(parsed.path.parent, {}); aliases = {imported.alias or imported.module for imported in parsed.imports if not imported.is_local}; imported_modules = {imported.module for imported in parsed.imports if not imported.is_local}; imported_types = set()
         for module in imported_modules:
             imported_types |= _module_types(module)
 
@@ -526,10 +489,7 @@ class CleanTreeTests(_Fixture):
         self.assertEqual(report.component_on_completed, 1); self.assertTrue(report.ok)
 
     def test_declared_id_reference_passes(self):
-        report = self.clean(
-            ("Main.qml", "import QtQuick\n\nItem {\n    id: root\n    width: root.height\n}\n")
-        )
-        self.assertEqual(report.id_references, 1)
+        report = self.clean(('Main.qml', 'import QtQuick\n\nItem {\n    id: root\n    width: root.height\n}\n')); eqs(self, (lambda: report.id_references, lambda: 1))
 
     PROPERTY_SIGNAL_FUNCTION_AND_LOCAL_NAMES_RESOLVE_ROWS = (
         (
@@ -609,10 +569,7 @@ Item {
                 self.setUp(); self.clean((row[0], row[1]))
 
     def test_dotted_text_inside_string_literal_is_ignored(self):
-        report = self.clean(
-            ("Main.qml", 'import QtQuick\n\nItem {\n    objectName: "ghost.property"\n}\n')
-        )
-        self.assertEqual(report.id_references, 0)
+        report = self.clean(('Main.qml', 'import QtQuick\n\nItem {\n    objectName: "ghost.property"\n}\n')); eqs(self, (lambda: report.id_references, lambda: 0))
 
 
 class IdDeclarationTests(_Fixture):
@@ -728,11 +685,7 @@ class SingletonTests(_Fixture):
 
 class ComponentResolutionTests(_Fixture):
     def test_component_file_in_same_directory_resolves(self):
-        report = self.clean(
-            ("Widget.qml", "import QtQuick\n\nItem {\n    id: widget\n}\n"),
-            ("Main.qml", "import QtQuick\n\nItem {\n    Widget { }\n}\n"),
-        )
-        self.assertEqual(report.unresolved_types, ())
+        report = self.clean(('Widget.qml', 'import QtQuick\n\nItem {\n    id: widget\n}\n'), ('Main.qml', 'import QtQuick\n\nItem {\n    Widget { }\n}\n')); eqs(self, (lambda: report.unresolved_types, lambda: ()))
         self.assertEqual(report.component_types, 3)    # Item, Item, Widget
 
     def test_unclassified_component_is_reported_not_failed(self):
@@ -747,15 +700,7 @@ class ComponentResolutionTests(_Fixture):
             [(f.path, f.line) for f in report.unresolved_types], [("Main.qml", 4)]
         )
 
-        self.write(
-            "Main.qml",
-            "import QtQuick\nimport QtQuick.Controls\n\nItem {\n    Label { }\n}\n",
-        )
-        report = analyze_tree(self.root)
-        self.assertEqual(
-            [str(f) for f in report.unresolved_types], [],
-            "Label did not resolve with QtQuick.Controls imported",
-        )
+        self.write('Main.qml', 'import QtQuick\nimport QtQuick.Controls\n\nItem {\n    Label { }\n}\n'); report = analyze_tree(self.root); eqs3(self, (lambda: [str(f) for f in report.unresolved_types], lambda: [], lambda: 'Label did not resolve with QtQuick.Controls imported'))
 
     SETTINGS_AND_SYSTEM_PALETTE_RESOLUTION_ROWS = (
         (
@@ -783,24 +728,10 @@ class ComponentResolutionTests(_Fixture):
         for label, text, expected_lines in rows:
             with self.subTest(label):
                 self.setUp(); self.write("Main.qml", text); report = analyze_tree(self.root)
-                self.assertEqual(
-                    [finding.line for finding in report.unresolved_types],
-                    expected_lines,
-                    [str(finding) for finding in report.unresolved_types],
-                )
-                self.assertEqual(report.findings, ())
+                self.assertEqual([finding.line for finding in report.unresolved_types], expected_lines, [str(finding) for finding in report.unresolved_types]); self.assertEqual(report.findings, ())
 
     def test_namespaced_type_resolves_through_alias(self):
-        self.write(
-            "Main.qml",
-            "import QtQuick\nimport QtQuick.Controls 2.15 as Controls\n\n"
-            "Item {\n    Controls.Label { }\n}\n",
-        )
-        report = analyze_tree(self.root)
-        self.assertEqual(
-            [str(f) for f in report.unresolved_types], [],
-            "alias did not resolve",
-        )
+        self.write('Main.qml', 'import QtQuick\nimport QtQuick.Controls 2.15 as Controls\n\nItem {\n    Controls.Label { }\n}\n'); report = analyze_tree(self.root); eqs3(self, (lambda: [str(f) for f in report.unresolved_types], lambda: [], lambda: 'alias did not resolve'))
 
     def test_inline_component_resolves(self):
         report = self.clean(
@@ -925,11 +856,7 @@ class RealTreeTests(unittest.TestCase):
 def _all_type_usages(root):
     usages = []
     for path in sorted(root.glob("*.qml")):
-        masked = mask(path.read_text(encoding="utf-8"))
-        usages.extend(
-            (match.group(1), _line_of(masked, match.start()))
-            for match in TYPE_USAGE.finditer(masked)
-        )
+        masked = mask(path.read_text(encoding='utf-8')); usages.extend(((match.group(1), _line_of(masked, match.start())) for match in TYPE_USAGE.finditer(masked)))
     return usages
 
 

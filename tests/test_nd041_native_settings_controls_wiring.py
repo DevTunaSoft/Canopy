@@ -1,14 +1,5 @@
-"""ND-041: behavioural wiring of merged pure contracts into Classic panels.
-
-Static, source-level gates for the two owned QML panels. They prove that the
-registered host controllers are consumed through a bounded, fail-closed view
-gate, that no polling/transport/second service is introduced, and that the
-rendered visual half of both panels is byte-identical to the integration tip.
-
-SYNTHETIC / NOT_RUN: no Qt compilation, desktop session, native device read or
-Mint acceptance is claimed here.
-"""
-from __future__ import annotations
+'ND-041: behavioural wiring of merged pure contracts into Classic panels.\n\nStatic, source-level gates for the two owned QML panels. They prove that the\nregistered host controllers are consumed through a bounded, fail-closed view\ngate, that no polling/transport/second service is introduced, and that the\nrendered visual half of both panels is byte-identical to the integration tip.\n\nSYNTHETIC / NOT_RUN: no Qt compilation, desktop session, native device read or\nMint acceptance is claimed here.\n'; from __future__ import annotations
+from tests.pr876_assert_support import eqs, eqs3, ins, ins3, trues, trues2
 
 import hashlib; import unittest; from pathlib import Path
 
@@ -148,9 +139,7 @@ class RenderedVisualLockTests(unittest.TestCase):
         for name, source in (("SettingsPanel.qml", self.settings),
                              ("QuickControlsOverlay.qml", self.overlay)):
             with self.subTest(file=name):
-                digest = hashlib.sha256(
-                    rendered_visual_half(source).encode("utf-8")).hexdigest()
-                self.assertEqual(digest, RENDERED_VISUAL_SHA256[name])
+                digest = hashlib.sha256(rendered_visual_half(source).encode('utf-8')).hexdigest(); self.assertEqual(digest, RENDERED_VISUAL_SHA256[name])
 
     def test_only_state_binding_lives_above_visual_boundary(self):
         for name, source in (("SettingsPanel.qml", self.settings),
@@ -193,13 +182,7 @@ class SettingsWiringTests(unittest.TestCase):
                 self.assertIn(marker, self.qml)
 
     def test_key_order_and_value_domain_come_from_merged_contracts(self):
-        self.assertIn('readonly property var keys: [\n        '
-                      + ', '.join('"%s"' % key for key in list(KEYS)[:4]), self.qml)
-        self.assertEqual(list(KEYS), [
-            "reduced_motion", "network", "audio", "power",
-            "session", "shell_pack", "notifications", "theme",
-        ])
-        block = function_block(self.qml, "allowedValues")
+        ins(self, (lambda: 'readonly property var keys: [\n        ' + ', '.join(('"%s"' % key for key in list(KEYS)[:4])), lambda: self.qml)); eqs(self, (lambda: list(KEYS), lambda: ['reduced_motion', 'network', 'audio', 'power', 'session', 'shell_pack', 'notifications', 'theme'])); block = function_block(self.qml, 'allowedValues')
         for value in reduced_motion_contract.PREFERENCES:
             self.assertIn('"%s"' % value, block)
         self.assertIn('key === "reduced_motion"', block)
@@ -228,10 +211,7 @@ class QuickControlsWiringTests(unittest.TestCase):
         ):
             with self.subTest(marker=marker):
                 self.assertIn(marker, self.qml)
-        self.assertLess(self.qml.index("var supplied = trustedView(domain, hostState)"),
-                        self.qml.index("trustedView(domain, canopyHostState)"))
-        self.assertLess(self.qml.index("trustedView(domain, canopyHostState)"),
-                        self.qml.index("trustedView(domain, controller)"))
+        self.assertLess(self.qml.index('var supplied = trustedView(domain, hostState)'), self.qml.index('trustedView(domain, canopyHostState)')); self.assertLess(self.qml.index('trustedView(domain, canopyHostState)'), self.qml.index('trustedView(domain, controller)'))
 
     def test_view_gate_validates_the_whole_merged_view_contract(self):
         for marker in (

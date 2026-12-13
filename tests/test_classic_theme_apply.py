@@ -1,33 +1,12 @@
-"""Static gates for applying the stored theme and reduced-motion preference.
-
-These tests parse the checked-in QML. They do not compile Qt, capture a frame
-or claim owner visual acceptance. They guard the properties this change owns:
-
-* one palette indirection with a complete token set in light and dark;
-* the same complete token set in both modes, sourced from approved colours;
-* a theme preference that is read at startup and applied on notification;
-* every animation/transition duration going through the one motion policy;
-* reduced motion resolving unset -> native hint -> full;
-* Settings exposing the theme value domain and applying a pick immediately;
-* no component gaining a new hardcoded colour (negative control included).
-"""
-from __future__ import annotations
+'Static gates for applying the stored theme and reduced-motion preference.\n\nThese tests parse the checked-in QML. They do not compile Qt, capture a frame\nor claim owner visual acceptance. They guard the properties this change owns:\n\n* one palette indirection with a complete token set in light and dark;\n* the same complete token set in both modes, sourced from approved colours;\n* a theme preference that is read at startup and applied on notification;\n* every animation/transition duration going through the one motion policy;\n* reduced motion resolving unset -> native hint -> full;\n* Settings exposing the theme value domain and applying a pick immediately;\n* no component gaining a new hardcoded colour (negative control included).\n'; from __future__ import annotations
+from tests.pr876_assert_support import eqs, eqs3, ins, ins3, trues, trues2
 
 import re; import unittest; from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]; CLASSIC = ROOT / "prototype" / "classic"; THEME_PATH = CLASSIC / "Theme.qml"; SETTINGS_PATH = CLASSIC / "SettingsPanel.qml"; THEME = THEME_PATH.read_text(encoding="utf-8"); SETTINGS = SETTINGS_PATH.read_text(encoding="utf-8")
 
 HEX_RE = re.compile(r"#[0-9a-fA-F]{6,8}")
-ANIMATION_TYPES = (
-    "Behavior on", "NumberAnimation", "PropertyAnimation", "ColorAnimation",
-    "Vector3dAnimation", "RotationAnimation", "PathAnimation",
-    "SmoothedAnimation", "SpringAnimation", "PauseAnimation",
-    "SequentialAnimation", "ParallelAnimation", "ScaleAnimator",
-    "OpacityAnimator", "XAnimator", "YAnimator",
-)
-ANIMATION_RE = re.compile(
-    r"(?m)^\s*(Behavior on [\w.]+|(?:" + "|".join(ANIMATION_TYPES[1:])
-    + r"))\s*\{")
+ANIMATION_TYPES = ('Behavior on', 'NumberAnimation', 'PropertyAnimation', 'ColorAnimation', 'Vector3dAnimation', 'RotationAnimation', 'PathAnimation', 'SmoothedAnimation', 'SpringAnimation', 'PauseAnimation', 'SequentialAnimation', 'ParallelAnimation', 'ScaleAnimator', 'OpacityAnimator', 'XAnimator', 'YAnimator'); ANIMATION_RE = re.compile('(?m)^\\s*(Behavior on [\\w.]+|(?:' + '|'.join(ANIMATION_TYPES[1:]) + '))\\s*\\{')
 
 # Existing frozen component-local literals. This change does not own those
 # files, so they stay pinned rather than silently rewritten here. The gate
@@ -240,11 +219,7 @@ class ThemePreferenceTests(unittest.TestCase):
             function_body("normalizeTheme"))
 
     def test_a_change_notifies_and_applies_without_restart(self):
-        self.assertEqual(THEME.count("function onPreferenceChanged(key, value)"),
-                         2)
-        self.assertIn("themeRoot.consumePreference(key, value)", THEME)
-        self.assertIn("themePreference = normalizeTheme(value)",
-                      function_body("consumePreference"))
+        eqs(self, (lambda: THEME.count('function onPreferenceChanged(key, value)'), lambda: 2)); ins(self, (lambda: 'themeRoot.consumePreference(key, value)', lambda: THEME)); ins(self, (lambda: 'themePreference = normalizeTheme(value)', lambda: function_body('consumePreference')))
         self.assertNotIn("Timer {", THEME); self.assertNotIn("Qt.quit", THEME)
 
 
@@ -283,10 +258,7 @@ class SettingsPanelTests(unittest.TestCase):
         self.assertIsNone(HEX_RE.search(SETTINGS)); referenced = set(re.findall(r"focusTheme\.(\w+)", SETTINGS)); methods = {"themePreference", "applyThemePreference", "reloadPreferences"}; self.assertLessEqual(referenced - methods, token_names())
 
     def test_reduced_motion_domain_still_uses_the_host_store(self):
-        self.assertRegex(SETTINGS, r'if \(key === "reduced_motion"\)\s*'
-                                   r'return \["unset", "full", "reduce"\]')
-        self.assertIn("preferencesController().setPreference(key, value)",
-                      SETTINGS)
+        self.assertRegex(SETTINGS, 'if \\(key === "reduced_motion"\\)\\s*return \\["unset", "full", "reduce"\\]'); ins(self, (lambda: 'preferencesController().setPreference(key, value)', lambda: SETTINGS))
 
 
 class HardcodedColourGateTests(unittest.TestCase):

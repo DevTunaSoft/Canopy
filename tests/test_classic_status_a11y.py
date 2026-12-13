@@ -1,16 +1,5 @@
-"""PE-060 / QA005-004: offline gate for dynamic status accessibility.
-
-The five Classic status labels must expose their rendered text as the
-accessible name, use Accessible.AlertMessage (role 8, NOT Accessible.Alert,
-which is an Event enum of value 2), ignore an empty status node, and announce
-each new non-empty status exactly once through a Qt-version-guarded path.
-
-This gate is STATIC / SYNTHETIC. It reads checked-in sources, never compiles
-Qt, never launches a screen reader and makes no Mint or AT-SPI claim.
-A byte-level projection proves that no rendered text, geometry, colour, font,
-asset or component-order input changed.
-"""
-from __future__ import annotations
+'PE-060 / QA005-004: offline gate for dynamic status accessibility.\n\nThe five Classic status labels must expose their rendered text as the\naccessible name, use Accessible.AlertMessage (role 8, NOT Accessible.Alert,\nwhich is an Event enum of value 2), ignore an empty status node, and announce\neach new non-empty status exactly once through a Qt-version-guarded path.\n\nThis gate is STATIC / SYNTHETIC. It reads checked-in sources, never compiles\nQt, never launches a screen reader and makes no Mint or AT-SPI claim.\nA byte-level projection proves that no rendered text, geometry, colour, font,\nasset or component-order input changed.\n'; from __future__ import annotations
+from tests.pr876_assert_support import eqs, eqs3, ins, ins3, trues, trues2
 
 import hashlib; import re; import unittest; from pathlib import Path
 
@@ -489,9 +478,7 @@ def visual_projection(source: str) -> str:
 
 
 def label_block(source: str, object_name: str) -> str:
-    lines = normalized(source).split("\n")
-    hits = [i for i, line in enumerate(lines)
-            if 'objectName: "%s"' % object_name in line]
+    lines = normalized(source).split('\n'); hits = [i for i, line in enumerate(lines) if 'objectName: "%s"' % object_name in line]
     if len(hits) != 1:
         raise AssertionError("%s found %d times" % (object_name, len(hits)))
     start = None
@@ -599,17 +586,12 @@ def must_fail(case, check, *args):
 
 class ClassicStatusAccessibilityTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.sources = {name: (CLASSIC / name).read_text(encoding="utf-8")
-                        for name, _, _ in STATUS_LABELS}
-        self.main_src = MAIN_CPP.read_text(encoding="utf-8")
+        self.sources = {name: (CLASSIC / name).read_text(encoding='utf-8') for name, _, _ in STATUS_LABELS}; self.main_src = MAIN_CPP.read_text(encoding='utf-8')
 
     def test_visual_inputs_are_byte_frozen(self):
         for name, digest in BASE_VISUAL_PROJECTION_SHA256.items():
             with self.subTest(file=name):
-                actual = hashlib.sha256(
-                    visual_projection(self.sources[name]).encode("utf-8")
-                ).hexdigest()
-                self.assertEqual(actual, digest, "visual/geometry input changed")
+                actual = hashlib.sha256(visual_projection(self.sources[name]).encode('utf-8')).hexdigest(); self.assertEqual(actual, digest, 'visual/geometry input changed')
 
     def test_dynamic_accessible_name_on_every_status_label(self):
         for name, obj, label_id in STATUS_LABELS:
@@ -639,10 +621,7 @@ class ClassicStatusAccessibilityTests(unittest.TestCase):
         self.assertNotIn("#if QT_VERSION >= QT_VERSION_CHECK(6, 9, 0)", self.main_src)
 
     def test_exactly_one_announcement_for_new_nonempty_status(self):
-        self.assertEqual(announce_decision("", "Launching Files", True),
-                         ["Accessible.announce"])
-        self.assertEqual(announce_decision("", "Launching Files", False),
-                         ["QAccessibleEvent"])
+        eqs(self, (lambda: announce_decision('', 'Launching Files', True), lambda: ['Accessible.announce'])); eqs(self, (lambda: announce_decision('', 'Launching Files', False), lambda: ['QAccessibleEvent']))
         for native in (True, False):
             with self.subTest(native=native):
                 self.assertEqual(announce_decision("", "", native), []); self.assertEqual(announce_decision("Ready", "Ready", native), []); self.assertEqual(announce_decision("Ready", "   ", native), [])
@@ -652,18 +631,12 @@ class ClassicStatusAccessibilityTests(unittest.TestCase):
             announce_decision(None, "Ready", True)
 
     def test_negative_control_init_announce_fails(self):
-        raw = self.sources["NotificationCenter.qml"]
-        hostile = raw.replace('if (text === "" || !a11yAnnounceReady)',
-                              'if (text === "")', 1)
-        self.assertNotEqual(hostile, raw)
+        raw = self.sources['NotificationCenter.qml']; hostile = raw.replace('if (text === "" || !a11yAnnounceReady)', 'if (text === "")', 1); self.assertNotEqual(hostile, raw)
         with self.assertRaises(AssertionError):
             check_label(hostile, "canopyNotificationDisclosure", "disclosure")
 
     def test_negative_control_constant_name_fails(self):
-        raw = self.sources["PreviewWindow.qml"]
-        hostile = raw.replace("Accessible.name: fileManagerStatusLabel.text",
-                              CONSTANT_NAME, 1)
-        self.assertNotEqual(hostile, raw)
+        raw = self.sources['PreviewWindow.qml']; hostile = raw.replace('Accessible.name: fileManagerStatusLabel.text', CONSTANT_NAME, 1); self.assertNotEqual(hostile, raw)
         with self.assertRaises(AssertionError):
             check_label(hostile, "canopyFileManagerStatus", "fileManagerStatusLabel")
 
@@ -675,10 +648,7 @@ class ClassicStatusAccessibilityTests(unittest.TestCase):
             check_label(hostile, "canopyFileManagerStatus", "fileManagerStatusLabel")
 
     def test_negative_control_removed_announce_fails(self):
-        raw = self.sources["LauncherOverlay.qml"]
-        hostile = re.sub(ANNOUNCE_BEGIN + r".*?" + ANNOUNCE_END, "", raw,
-                         flags=re.DOTALL)
-        self.assertNotEqual(hostile, raw)
+        raw = self.sources['LauncherOverlay.qml']; hostile = re.sub(ANNOUNCE_BEGIN + '.*?' + ANNOUNCE_END, '', raw, flags=re.DOTALL); self.assertNotEqual(hostile, raw)
         with self.assertRaises(AssertionError):
             check_label(hostile, "canopyLauncherStatus", "footer")
 
@@ -686,13 +656,7 @@ class ClassicStatusAccessibilityTests(unittest.TestCase):
         raw = self.sources["SettingsPanel.qml"]
         # The panel is token-only after the theme work, so the probe moves a
         # token reference instead of a literal that no longer exists.
-        hostile = raw.replace("color: focusTheme.messageText",
-                              "color: focusTheme.muted", 1)
-        self.assertNotEqual(hostile, raw)
-        self.assertNotEqual(
-            hashlib.sha256(visual_projection(hostile).encode("utf-8")).hexdigest(),
-            BASE_VISUAL_PROJECTION_SHA256["SettingsPanel.qml"],
-        )
+        hostile = raw.replace('color: focusTheme.messageText', 'color: focusTheme.muted', 1); self.assertNotEqual(hostile, raw); self.assertNotEqual(hashlib.sha256(visual_projection(hostile).encode('utf-8')).hexdigest(), BASE_VISUAL_PROJECTION_SHA256['SettingsPanel.qml'])
 
     def test_negative_control_unguarded_announce_fails(self):
         raw = self.sources["QuickControlsOverlay.qml"]; hostile = raw.replace(NATIVE_GUARD, "true", 1); self.assertNotEqual(hostile, raw)

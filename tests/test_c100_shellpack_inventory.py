@@ -28,7 +28,7 @@ from canopy_features.shellpack.inventory import (
     inventory,
 )
 from canopy_features.shellpack.loader import MAX_FILE_BYTES, MAX_FILES
-from tests.subtest_tables_support import assert_rows
+from tests.subtest_tables_support import assert_one_rows, assert_rows
 
 QML = b"import QtQuick 2.15\nItem {}\n"
 CARD = b"import QtQuick\nRectangle {}\n"
@@ -150,9 +150,11 @@ class ShellPackInventoryTests(unittest.TestCase):
             ('record.file_count', self.assertEqual, lambda: record.file_count, lambda: 1),
             ('record.total_bytes', self.assertEqual, lambda: record.total_bytes, lambda: len(QML)),
         ))
-        self.assertIsNone(record.refusal_code)
-        self.assertIsNone(record.offending_path)
-        self.assertTrue(record.message)
+        assert_one_rows(self, (
+            ('record.refusal_code', self.assertIsNone, lambda: record.refusal_code),
+            ('record.offending_path', self.assertIsNone, lambda: record.offending_path),
+            ('record.message', self.assertTrue, lambda: record.message),
+        ))
         self.assertEqual(result.duplicates, ())
 
     def test_one_broken_pack_names_digest_mismatch_and_path(self):
@@ -173,26 +175,32 @@ class ShellPackInventoryTests(unittest.TestCase):
         root, _ = build_pack(self.base, "user")
         (root / "ui" / "Main.qml").unlink()
         record = self.probe(root).records[0]
-        self.assertIs(record.status, PackStatus.PRESENT_UNVERIFIED)
-        self.assertEqual(record.refusal_code, "INSTALL_VERIFY_MISSING")
-        self.assertEqual(record.offending_path, "ui/Main.qml")
+        assert_rows(self, (
+            ('record.status', self.assertIs, lambda: record.status, lambda: PackStatus.PRESENT_UNVERIFIED),
+            ('record.refusal_code', self.assertEqual, lambda: record.refusal_code, lambda: "INSTALL_VERIFY_MISSING"),
+            ('record.offending_path', self.assertEqual, lambda: record.offending_path, lambda: "ui/Main.qml"),
+        ))
 
     def test_extra_unowned_file_is_named(self):
         root, _ = build_pack(self.base, "user")
         (root / "ui" / "Extra.qml").write_bytes(CARD)
         record = self.probe(root).records[0]
-        self.assertIs(record.status, PackStatus.PRESENT_UNVERIFIED)
-        self.assertEqual(record.refusal_code, "INSTALL_VERIFY_EXTRA")
-        self.assertEqual(record.offending_path, "ui/Extra.qml")
+        assert_rows(self, (
+            ('record.status', self.assertIs, lambda: record.status, lambda: PackStatus.PRESENT_UNVERIFIED),
+            ('record.refusal_code', self.assertEqual, lambda: record.refusal_code, lambda: "INSTALL_VERIFY_EXTRA"),
+            ('record.offending_path', self.assertEqual, lambda: record.offending_path, lambda: "ui/Extra.qml"),
+        ))
 
     @unittest.skipUnless(os.name == "posix", "POSIX mode bits required")
     def test_changed_mode_is_refused(self):
         root, _ = build_pack(self.base, "user")
         os.chmod(root / "ui" / "Main.qml", 0o600)
         record = self.probe(root).records[0]
-        self.assertIs(record.status, PackStatus.PRESENT_UNVERIFIED)
-        self.assertEqual(record.refusal_code, "INSTALL_VERIFY_MODE")
-        self.assertEqual(record.offending_path, "ui/Main.qml")
+        assert_rows(self, (
+            ('record.status', self.assertIs, lambda: record.status, lambda: PackStatus.PRESENT_UNVERIFIED),
+            ('record.refusal_code', self.assertEqual, lambda: record.refusal_code, lambda: "INSTALL_VERIFY_MODE"),
+            ('record.offending_path', self.assertEqual, lambda: record.offending_path, lambda: "ui/Main.qml"),
+        ))
 
     # -- several roots and duplicates ------------------------------------
 
@@ -222,23 +230,21 @@ class ShellPackInventoryTests(unittest.TestCase):
         beta, _ = build_pack(self.base, "b", pack_id="org.example.beta")
         gamma, _ = build_pack(self.base, "c", pack_id="org.example.gamma")
         result = self.probe(gamma, alpha, beta)
-        self.assertEqual(len(result.records), 3)
-        self.assertEqual(
-            [record.pack_id for record in result.records],
-            ["org.example.alpha", "org.example.beta", "org.example.gamma"],
-        )
-        self.assertEqual(result.duplicates, ())
+        assert_rows(self, (
+            ('len(result.records)', self.assertEqual, lambda: len(result.records), lambda: 3),
+            ('[record.pack_id for record in result.records]', self.assertEqual, lambda: [record.pack_id for record in result.records], lambda: ["org.example.alpha", "org.example.beta", "org.example.gamma"]),
+            ('result.duplicates', self.assertEqual, lambda: result.duplicates, lambda: ()),
+        ))
 
     def test_same_id_with_a_different_version_is_not_a_duplicate(self):
         one, _ = build_pack(self.base, "one", version="1.0.0")
         two, _ = build_pack(self.base, "two", version="2.0.0")
         result = self.probe(one, two)
-        self.assertEqual(len(result.records), 2)
-        self.assertEqual(
-            sorted(record.version for record in result.records),
-            ["1.0.0", "2.0.0"],
-        )
-        self.assertEqual(result.duplicates, ())
+        assert_rows(self, (
+            ('len(result.records)', self.assertEqual, lambda: len(result.records), lambda: 2),
+            ('sorted(record.version for record in result.records)', self.assertEqual, lambda: sorted(record.version for record in result.records), lambda: ["1.0.0", "2.0.0"]),
+            ('result.duplicates', self.assertEqual, lambda: result.duplicates, lambda: ()),
+        ))
 
     def test_same_pack_at_three_roots_is_one_duplicate_with_three_roots(self):
         roots = [
@@ -246,9 +252,11 @@ class ShellPackInventoryTests(unittest.TestCase):
             for name in ("user", "system", "experimental")
         ]
         result = self.probe(*roots)
-        self.assertEqual(len(result.duplicates), 1)
-        self.assertEqual(result.duplicates[0].roots, tuple(sorted(map(fwd, roots))))
-        self.assertEqual(len(result.duplicates[0].roots), 3)
+        assert_rows(self, (
+            ('len(result.duplicates)', self.assertEqual, lambda: len(result.duplicates), lambda: 1),
+            ('result.duplicates[0].roots', self.assertEqual, lambda: result.duplicates[0].roots, lambda: tuple(sorted(map(fwd, roots)))),
+            ('len(result.duplicates[0].roots)', self.assertEqual, lambda: len(result.duplicates[0].roots), lambda: 3),
+        ))
 
     def test_a_broken_copy_still_participates_in_duplicate_reporting(self):
         sound, _ = build_pack(self.base, "sound")
@@ -313,9 +321,11 @@ class ShellPackInventoryTests(unittest.TestCase):
         except (OSError, NotImplementedError):
             self.skipTest("symlinks are not available")
         record = self.probe(link).records[0]
-        self.assertIs(record.status, PackStatus.PRESENT_BUT_UNREADABLE)
-        self.assertEqual(record.refusal_code, ProbeReason.ROOT_SYMLINK.value)
-        self.assertEqual(record.file_count, 0)
+        assert_rows(self, (
+            ('record.status', self.assertIs, lambda: record.status, lambda: PackStatus.PRESENT_BUT_UNREADABLE),
+            ('record.refusal_code', self.assertEqual, lambda: record.refusal_code, lambda: ProbeReason.ROOT_SYMLINK.value),
+            ('record.file_count', self.assertEqual, lambda: record.file_count, lambda: 0),
+        ))
 
     def test_empty_root_list_is_an_empty_inventory(self):
         result = inventory([], host_api_max=2)
@@ -529,9 +539,11 @@ class ShellPackInventoryTests(unittest.TestCase):
             self.base, "user", files=[("ui/Main.qml", large, 0o644)]
         )
         record = self.probe(root).records[0]
-        self.assertIs(record.status, PackStatus.PRESENT_BUT_UNREADABLE)
-        self.assertEqual(record.refusal_code, ProbeReason.FILE_TOO_LARGE.value)
-        self.assertEqual(record.offending_path, "ui/Main.qml")
+        assert_rows(self, (
+            ('record.status', self.assertIs, lambda: record.status, lambda: PackStatus.PRESENT_BUT_UNREADABLE),
+            ('record.refusal_code', self.assertEqual, lambda: record.refusal_code, lambda: ProbeReason.FILE_TOO_LARGE.value),
+            ('record.offending_path', self.assertEqual, lambda: record.offending_path, lambda: "ui/Main.qml"),
+        ))
 
     def test_total_size_bound_is_enforced(self):
         files = [
@@ -617,9 +629,11 @@ class ShellPackInventoryTests(unittest.TestCase):
         from canopy_features.shellpack import host as host_module
         from canopy_features.shellpack import inventory as inventory_module
 
-        self.assertIs(inventory_module.probe, host_module.probe)
-        self.assertIs(inventory_module.PackStatus, host_module.PackStatus)
-        self.assertIs(inventory_module.ProbeReason, host_module.ProbeReason)
+        assert_rows(self, (
+            ('inventory_module.probe', self.assertIs, lambda: inventory_module.probe, lambda: host_module.probe),
+            ('inventory_module.PackStatus', self.assertIs, lambda: inventory_module.PackStatus, lambda: host_module.PackStatus),
+            ('inventory_module.ProbeReason', self.assertIs, lambda: inventory_module.ProbeReason, lambda: host_module.ProbeReason),
+        ))
         for name in (
             "_scan",
             "_read_bounded",
@@ -635,9 +649,11 @@ class ShellPackInventoryTests(unittest.TestCase):
         second, _ = build_pack(self.base, "system")
         payload = self.probe(root, second).as_dict()
         encoded = json.dumps(payload)
-        self.assertIn("present-verified", encoded)
-        self.assertIn("duplicates", payload)
-        self.assertIn("records", payload)
+        assert_rows(self, (
+            ('"present-verified"', self.assertIn, lambda: "present-verified", lambda: encoded),
+            ('"duplicates"', self.assertIn, lambda: "duplicates", lambda: payload),
+            ('"records"', self.assertIn, lambda: "records", lambda: payload),
+        ))
 
     def test_record_is_a_frozen_dataclass(self):
         root, _ = build_pack(self.base, "user")

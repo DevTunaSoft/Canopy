@@ -15,7 +15,6 @@ Offline only: no Qt runtime, no desktop session, no network, no VM.
 """
 
 import json
-import os
 from pathlib import Path
 import tempfile
 import unittest

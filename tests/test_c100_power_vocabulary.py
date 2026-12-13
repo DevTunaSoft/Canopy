@@ -27,7 +27,6 @@ Run: python -m unittest tests.test_c100_power_vocabulary -v
 from __future__ import annotations
 
 import json
-import os
 import shutil
 import tempfile
 import unittest

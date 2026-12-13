@@ -47,10 +47,7 @@ it did. On a host without a compiler the behavioural class skips and says so.
 """
 from __future__ import annotations
 
-import os
 import re
-import shutil
-import subprocess
 import tempfile
 import unittest
 from pathlib import Path

@@ -8,7 +8,6 @@ fixed negative claims and fail-closed input validation.
 """
 
 from dataclasses import FrozenInstanceError
-import json
 import unittest
 
 from canopy_features.windows import focus_intents as focus

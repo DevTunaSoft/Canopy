@@ -10,7 +10,6 @@ import unittest
 from unittest import mock
 
 from canopy_features.security import privilege_boundary as priv
-from canopy_features.security import untrusted_uri_schemes as uri
 from canopy_features.security.security_decision_snapshot import (
     CAPABILITIES,
     MAX_MANIFEST_FIELDS,

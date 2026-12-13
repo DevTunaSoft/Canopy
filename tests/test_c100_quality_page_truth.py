@@ -34,8 +34,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from tools import doctor  # noqa: E402  # type: ignore[import-not-found]
 
-ROOT = Path(__file__).resolve().parents[1]
-PAGE = ROOT / "docs" / "QUALITY.md"
+ROOT = Path(__file__).resolve().parents[1]; PAGE = ROOT / "docs" / "QUALITY.md"
 
 # Summary rows this test can check against doctor. A row whose value is
 # ``unmeasured`` is allowed through: the page is saying it has no command.
@@ -106,8 +105,7 @@ def parse_inventory(text: str) -> dict:
     for header, rows in _tables(text):
         if "Gate" not in header or "Verdict" not in header:
             continue
-        gate_at = header.index("Gate")
-        verdict_at = header.index("Verdict")
+        gate_at = header.index("Gate"); verdict_at = header.index("Verdict")
         counts = [index for index in range(len(header))
                   if index not in (gate_at, verdict_at)]
         inventory = {}
@@ -159,9 +157,7 @@ def _comparable(value: str):
 
 def compare(page_text: str, gates) -> list:
     """Every disagreement between the page and the tool, each naming its row."""
-    problems = []
-    summary = parse_summary(page_text)
-    expected = _status_counts(gates)
+    problems = []; summary = parse_summary(page_text); expected = _status_counts(gates)
     for measure in MEASURES:
         if measure not in summary:
             problems.append("summary row '%s' is missing" % measure)
@@ -174,8 +170,7 @@ def compare(page_text: str, gates) -> list:
                 "summary row '%s': page says %s, doctor says %d"
                 % (measure, page_value, expected[measure]))
 
-    by_gate = {gate["gate"]: gate for gate in gates}
-    inventory = parse_inventory(page_text)
+    by_gate = {gate["gate"]: gate for gate in gates}; inventory = parse_inventory(page_text)
     for gate, (cells, verdict) in inventory.items():
         if gate not in by_gate:
             problems.append(
@@ -220,8 +215,7 @@ def _gate(path, status=doctor.PASS, foundation=(), workflow=(), tools=(), tests=
 
 def page_text(gates, measures=None, rows=6):
     """A minimal page with the same two tables the real page carries."""
-    counts = measures or _status_counts(gates)
-    lines = ["| Measure | Value | Command |", "|---|---|---|"]
+    counts = measures or _status_counts(gates); lines = ["| Measure | Value | Command |", "|---|---|---|"]
     for measure in MEASURES:
         lines.append("| %s | %s | `python tools/doctor.py --json` |"
                      % (measure, counts[measure]))
@@ -245,12 +239,7 @@ SAMPLE = (
 
 
 class PageContractTests(unittest.TestCase):
-    def test_parses_summary_and_inventory(self):
-        summary = parse_summary(page_text(SAMPLE))
-        inventory = parse_inventory(page_text(SAMPLE))
-        self.assertEqual(summary["gates under tools/"], "4")
-        self.assertEqual(inventory["tools/qa/alpha_gate.py"][0], ("0", "1", "0", "3"))
-        self.assertEqual(inventory["tools/qa/alpha_gate.py"][1], "PASS")
+    def test_parses_summary_and_inventory(self): summary = parse_summary(page_text(SAMPLE)); inventory = parse_inventory(page_text(SAMPLE)); self.assertEqual(summary["gates under tools/"], "4"); self.assertEqual(inventory["tools/qa/alpha_gate.py"][0], ("0", "1", "0", "3")); self.assertEqual(inventory["tools/qa/alpha_gate.py"][1], "PASS")
 
     def test_malformed_inventory_row_is_reported(self):
         text = page_text(SAMPLE).replace(
@@ -265,29 +254,23 @@ class PageContractTests(unittest.TestCase):
             parse_inventory("| Measure | Value | Command |\n|---|---|---|\n")
         self.assertIn("gate inventory", str(caught.exception))
 
-    def test_clean_page_has_no_problems(self):
-        self.assertEqual(compare(page_text(SAMPLE, rows=4), SAMPLE), [])
+    def test_clean_page_has_no_problems(self): self.assertEqual(compare(page_text(SAMPLE, rows=4), SAMPLE), [])
 
     def test_drifted_total_fails(self):
         text = page_text(SAMPLE, rows=4).replace(
             "| gates under tools/ | 4 |", "| gates under tools/ | 5 |")
-        problems = compare(text, SAMPLE)
-        self.assertTrue(problems)
-        self.assertIn("gates under tools/", problems[0])
+        problems = compare(text, SAMPLE); self.assertTrue(problems); self.assertIn("gates under tools/", problems[0])
 
     def test_drifted_orphan_count_fails(self):
         text = page_text(SAMPLE, rows=4).replace(
             "| gates with no caller | 1 |", "| gates with no caller | 0 |")
-        problems = compare(text, SAMPLE)
-        self.assertTrue(problems)
-        self.assertIn("gates with no caller", problems[0])
+        problems = compare(text, SAMPLE); self.assertTrue(problems); self.assertIn("gates with no caller", problems[0])
 
     def test_drift_message_names_the_summary_row(self):
         text = page_text(SAMPLE, rows=4).replace(
             "| gates reached only from tests | 1 |",
             "| gates reached only from tests | 9 |")
-        message = "\n".join(compare(text, SAMPLE))
-        self.assertIn("gates reached only from tests", message)
+        message = "\n".join(compare(text, SAMPLE)); self.assertIn("gates reached only from tests", message)
 
     def test_unmeasured_summary_row_is_allowed(self):
         text = page_text(SAMPLE, rows=4).replace(
@@ -310,39 +293,31 @@ class PageContractTests(unittest.TestCase):
         text = page_text(SAMPLE, rows=4).replace(
             "| `tools/qa/gamma_gate.py` | 0 | 1 | 0 | 2 | PASS |",
             "| `tools/qa/gamma_gate.py` | 0 | 1 | 0 | 1 | PASS |")
-        problems = compare(text, SAMPLE)
-        self.assertTrue(problems)
-        self.assertIn("tools/qa/gamma_gate.py", problems[0])
+        problems = compare(text, SAMPLE); self.assertTrue(problems); self.assertIn("tools/qa/gamma_gate.py", problems[0])
 
     def test_drift_message_names_the_gate_row(self):
         text = page_text(SAMPLE, rows=4).replace(
             "| `tools/qa/alpha_gate.py` | 0 | 1 | 0 | 3 | PASS |",
             "| `tools/qa/alpha_gate.py` | 1 | 1 | 0 | 3 | PASS |")
-        message = "\n".join(compare(text, SAMPLE))
-        self.assertIn("tools/qa/alpha_gate.py", message)
+        message = "\n".join(compare(text, SAMPLE)); self.assertIn("tools/qa/alpha_gate.py", message)
 
     def test_drifted_verdict_fails(self):
         text = page_text(SAMPLE, rows=4).replace(
             "| `tools/qa/beta_gate.py` | 0 | 0 | 0 | 1 | WARN |",
             "| `tools/qa/beta_gate.py` | 0 | 0 | 0 | 1 | PASS |")
-        problems = compare(text, SAMPLE)
-        self.assertTrue(problems)
-        self.assertIn("verdict", problems[0])
+        problems = compare(text, SAMPLE); self.assertTrue(problems); self.assertIn("verdict", problems[0])
 
     def test_added_gate_must_appear_in_the_total(self):
         gates = SAMPLE + (_gate("tools/qa/new_gate.py", doctor.WARN,
                                 tests=["tests/test_new_gate.py"]),)
-        problems = compare(page_text(SAMPLE, rows=4), gates)
-        self.assertTrue(problems)
-        self.assertIn("gates under tools/", "\n".join(problems))
+        problems = compare(page_text(SAMPLE, rows=4), gates); self.assertTrue(problems); self.assertIn("gates under tools/", "\n".join(problems))
 
     def test_added_gate_with_no_caller_must_have_a_row(self):
         gates = SAMPLE + (_gate("tools/qa/new_orphan.py", doctor.FAIL),)
         stale = page_text(SAMPLE, rows=4).replace(
             "| gates under tools/ | 4 |", "| gates under tools/ | 5 |").replace(
             "| gates with no caller | 1 |", "| gates with no caller | 2 |")
-        message = "\n".join(compare(stale, gates))
-        self.assertIn("tools/qa/new_orphan.py", message)
+        message = "\n".join(compare(stale, gates)); self.assertIn("tools/qa/new_orphan.py", message)
 
     def test_unknown_page_row_fails(self):
         text = page_text(SAMPLE, rows=4) + "\n"
@@ -350,9 +325,7 @@ class PageContractTests(unittest.TestCase):
             "| `tools/qa/beta_gate.py` | 0 | 0 | 0 | 1 | WARN |",
             "| `tools/qa/beta_gate.py` | 0 | 0 | 0 | 1 | WARN |\n"
             "| `tools/qa/gone.py` | 0 | 0 | 0 | 1 | WARN |")
-        problems = compare(text, SAMPLE)
-        self.assertTrue(problems)
-        self.assertIn("tools/qa/gone.py", problems[0])
+        problems = compare(text, SAMPLE); self.assertTrue(problems); self.assertIn("tools/qa/gone.py", problems[0])
 
     def test_page_publishes_every_checked_measure(self):
         """No table cell may carry a bare figure outside a checked table."""
@@ -381,8 +354,7 @@ class RealPageTests(unittest.TestCase):
         )
         cls.gates = [entry.as_dict() for entry in doctor.gate_inventory(context)]
 
-    def test_current_page_matches_doctor(self):
-        self.assertEqual(compare(self.text, self.gates), [])
+    def test_current_page_matches_doctor(self): self.assertEqual(compare(self.text, self.gates), [])
 
     def test_current_page_publishes_every_orphan_gate(self):
         inventory = parse_inventory(self.text)
@@ -392,9 +364,7 @@ class RealPageTests(unittest.TestCase):
         for gate in orphans:
             self.assertIn(gate, inventory)
 
-    def test_current_page_rows_are_real_gates(self):
-        known = {gate["gate"] for gate in self.gates}
-        self.assertTrue(set(parse_inventory(self.text)) <= known)
+    def test_current_page_rows_are_real_gates(self): known = {gate["gate"] for gate in self.gates}; self.assertTrue(set(parse_inventory(self.text)) <= known)
 
     def test_current_page_uses_only_the_three_verdicts(self):
         for gate, (_, verdict) in parse_inventory(self.text).items():

@@ -257,6 +257,16 @@ pub extern "C" fn canopy_launch_last_error() -> *const c_char {
 /// * `installed` — ids the resolver accepts *and* the session shows.
 /// * `hidden` — ids the resolver accepts but the session does not show, or
 ///   `NULL`.
+///
+/// A caller states the hidden fact from the desktop file itself:
+/// an id whose `.desktop` file exists but whose `[Desktop Entry]`
+/// group does not show it (`Hidden=true`, `NoDisplay`, an excluding
+/// `OnlyShowIn`/`NotShowIn`). `g_desktop_app_info_new()` returns
+/// `NULL` for a `Hidden=true` entry exactly like a missing file, so
+/// the file's existence is the only evidence. `NULL` for `hidden` is
+/// EMPTY per this entry's contract: it states nothing is hidden,
+/// and a present-but-non-UTF-8 list is still a failure (`-1`),
+/// never an empty list.
 /// * `out` — filled with the refusal code and its token.
 /// * `id_out`/`id_cap` — receives the first resolvable allowlisted id, NUL
 ///   terminated, when one fits; untouched when the answer has no id.
@@ -774,9 +784,7 @@ unsafe fn decide_guarded(
     // the two out-parameters, and `fail_closed` overwrites both before the
     // caller can read them.
     match catch_unwind(AssertUnwindSafe(|| {
-        decide_body(
-            label, enabled, supported, installed, hidden, out, id_out, id_cap,
-        )
+        decide_body(label, enabled, supported, installed, hidden, out, id_out, id_cap)
     })) {
         Ok(code) => code,
         Err(payload) => fail_closed(&*payload, out, id_out, id_cap),
@@ -1160,7 +1168,7 @@ mod tests {
             1,
             1,
             c"firefox.desktop".as_ptr(),
-            std::ptr::null(),
+            c"".as_ptr(),
             &mut out,
             std::ptr::null_mut(),
             0,
@@ -1188,6 +1196,7 @@ mod tests {
         enabled: c_int,
         supported: c_int,
         installed: &[u8],
+        hidden: &[u8],
         out: &mut CanopyLaunchRefusal,
         id: &mut [u8],
     ) -> c_int {
@@ -1199,7 +1208,7 @@ mod tests {
                 enabled,
                 supported,
                 installed.as_ptr().cast(),
-                std::ptr::null(),
+                hidden.as_ptr().cast(),
                 out,
                 id.as_mut_ptr().cast(),
                 id.len(),
@@ -1403,7 +1412,7 @@ mod tests {
         injected::arm(injected::BEFORE_DECISION);
         let mut out = refusal();
         let mut id = [0u8; 8];
-        let rc = call(b"Browser\0", 1, 1, b"firefox.desktop\0", &mut out, &mut id);
+        let rc = call(b"Browser\0", 1, 1, b"firefox.desktop\0", b"\0", &mut out, &mut id);
         injected::disarm();
 
         assert_eq!(rc, -1, "a caught panic must not report success");
@@ -1420,7 +1429,7 @@ mod tests {
         injected::arm(injected::AFTER_SUCCESS);
         let mut out = refusal();
         let mut id = [0u8; 64];
-        let rc = call(b"Browser\0", 1, 1, b"firefox.desktop\0", &mut out, &mut id);
+        let rc = call(b"Browser\0", 1, 1, b"firefox.desktop\0", b"\0", &mut out, &mut id);
         injected::disarm();
 
         assert_eq!(rc, -1, "the return code must not stay 0");
@@ -1439,6 +1448,7 @@ mod tests {
             1,
             1,
             b"org.kde.elisa.desktop\0",
+            b"\0",
             &mut out,
             &mut id,
         );
@@ -1452,11 +1462,11 @@ mod tests {
         injected::arm(injected::BEFORE_DECISION);
         let mut out = refusal();
         let mut id = [0u8; 64];
-        let _ = call(b"Browser\0", 1, 1, b"firefox.desktop\0", &mut out, &mut id);
+        let _ = call(b"Browser\0", 1, 1, b"firefox.desktop\0", b"\0", &mut out, &mut id);
         injected::disarm();
         assert!(last_error().is_some());
 
-        let rc = call(b"Browser\0", 1, 1, b"firefox.desktop\0", &mut out, &mut id);
+        let rc = call(b"Browser\0", 1, 1, b"firefox.desktop\0", b"\0", &mut out, &mut id);
 
         assert_eq!(rc, 0);
         assert_eq!(out.refusal, 0);
@@ -1467,10 +1477,33 @@ mod tests {
         );
     }
 
-    /// The three presence kinds, table-driven over every declared row: the C
-    /// face must answer each with its own code. Folding `hidden` into
-    /// `not-installed` would make code 4 unreachable and claim a present
-    /// program is missing, which is the failure #1252 is about.
+    #[test]
+    fn a_hidden_entry_answers_code_four_and_never_absence() {
+        // The claim #1217 was named after, on the C face: a desktop file that
+        // exists with Hidden=true is presence the session excludes. It is not
+        // absence, so neither the code nor the token may be `not-installed`.
+        let mut out = refusal();
+        let mut id = [0u8; 64];
+        let rc = call(
+            b"Photos\0",
+            1,
+            1,
+            b"\0",
+            b"pix.desktop\0",
+            &mut out,
+            &mut id,
+        );
+
+        assert_eq!(rc, 0, "a hidden entry is a decision, not a failure");
+        assert_eq!(
+            out.refusal, 4,
+            "CANOPY_LAUNCH_HIDDEN must be reachable, not reserved"
+        );
+        assert_eq!(token_text(out.token), "hidden");
+        assert_eq!(id[0], 0, "a hidden entry starts nothing, so it has no id");
+        assert_eq!(last_error(), None);
+    }
+
     #[test]
     fn every_presence_kind_round_trips_through_the_c_face() {
         for (label, ids) in crate::allowlist::CANDIDATE_IDS {
@@ -1639,6 +1672,65 @@ mod tests {
         assert_eq!(token_text(out.token), "invalid");
         assert_eq!(id[0], 0, "no id may be reported from a failed call");
     }
+
+    #[test]
+    fn the_hidden_list_does_not_make_an_absent_entry_present() {
+        // Negative control: the same label with an empty hidden list is the
+        // machine with no such file, and that one fact still answers absence.
+        let mut out = refusal();
+        let mut id = [0u8; 64];
+        let rc = call(b"Photos\0", 1, 1, b"\0", b"\0", &mut out, &mut id);
+
+        assert_eq!(rc, 0);
+        assert_eq!(out.refusal, 1);
+        assert_eq!(token_text(out.token), "not-installed");
+    }
+
+    #[test]
+    fn a_visible_id_outranks_the_same_id_in_the_hidden_list() {
+        // A caller that lists one id twice must still get the answer `decide()`
+        // acts on, otherwise a visible entry could be reported as hidden.
+        let mut out = refusal();
+        let mut id = [0u8; 64];
+        let rc = call(
+            b"Photos\0",
+            1,
+            1,
+            b"pix.desktop\0",
+            b"pix.desktop\0",
+            &mut out,
+            &mut id,
+        );
+
+        assert_eq!(rc, 0);
+        assert_eq!(out.refusal, 0);
+        assert_eq!(token_text(out.token), "available");
+        assert_eq!(&id[..11], b"pix.desktop");
+        assert_eq!(id[11], 0, "the id crosses NUL-terminated");
+    }
+
+    #[test]
+    fn a_hidden_entry_is_still_refused_when_the_launcher_is_disabled() {
+        // Order is part of the contract: "disabled" does not depend on what is
+        // installed, so it outranks a hidden entry exactly as it outranks a
+        // visible one.
+        let mut out = refusal();
+        let mut id = [0u8; 64];
+        let rc = call(
+            b"Photos\0",
+            0,
+            1,
+            b"\0",
+            b"pix.desktop\0",
+            &mut out,
+            &mut id,
+        );
+
+        assert_eq!(rc, 0);
+        assert_eq!(out.refusal, 2);
+        assert_eq!(token_text(out.token), "disabled");
+    }
+
 
     /// The plan entry is the decision entry plus the two values a caller must
     /// not recompute. This helper drives it the way C does.

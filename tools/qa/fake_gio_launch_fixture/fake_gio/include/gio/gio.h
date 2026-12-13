@@ -3,6 +3,8 @@
 // into the repo and never linked alongside real GLib/GIO.
 #pragma once
 
+#include <stddef.h>
+
 typedef int gboolean;
 #ifndef TRUE
 #define TRUE 1
@@ -11,6 +13,9 @@ typedef int gboolean;
 #define FALSE 0
 #endif
 
+typedef char gchar;
+typedef size_t gsize;
+
 typedef struct _GAppInfo GAppInfo;
 
 typedef struct _GError {
@@ -18,6 +23,17 @@ typedef struct _GError {
     int code;
     char *message;
 } GError;
+
+// GKeyFile is declared here because the launcher reads an entry's own
+// `[Desktop Entry]` group: GIO drops Hidden=true entries, so the file is the
+// only reader that can answer "present and hidden" instead of "absent".
+typedef struct _GKeyFile GKeyFile;
+
+typedef enum {
+    G_KEY_FILE_NONE = 0,
+    G_KEY_FILE_KEEP_COMMENTS = 1 << 0,
+    G_KEY_FILE_KEEP_TRANSLATIONS = 1 << 1
+} GKeyFileFlags;
 
 #ifdef __cplusplus
 extern "C" {
@@ -28,6 +44,22 @@ gboolean g_app_info_launch(GAppInfo *appinfo, void *files,
                            void *launch_context, GError **error);
 void g_object_unref(void *object);
 void g_error_free(GError *error);
+
+__attribute__((warn_unused_result)) gboolean g_key_file_load_from_file(
+    GKeyFile *file, const char *path, GKeyFileFlags flags, GError **error);
+GKeyFile *g_key_file_new(void);
+void g_key_file_free(GKeyFile *file);
+gboolean g_key_file_has_key(GKeyFile *file, const char *group,
+                            const char *key, GError **error);
+gboolean g_key_file_get_boolean(GKeyFile *file, const char *group,
+                                const char *key, GError **error);
+gchar **g_key_file_get_string_list(GKeyFile *file, const char *group,
+                                   const char *key, gsize *length,
+                                   GError **error);
+void g_strfreev(gchar **list);
+
+const gchar *g_get_user_data_dir(void);
+const gchar *const *g_get_system_data_dirs(void);
 
 typedef struct _GList GList;
 struct _GList {

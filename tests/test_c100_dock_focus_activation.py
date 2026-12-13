@@ -171,13 +171,30 @@ class DockFocusActuationTests(unittest.TestCase):
         call = self.raiser.index("QWindow::fromWinId")
         self.assertLess(gate, call)
 
-    def test_raise_reports_a_refused_wrapper_as_failure(self):
-        # fromWinId returns null with no display; that must be a failure, not
-        # a success path that claims the window was raised.
-        assert_rows(self, (
-            ("line 174", self.assertIn, lambda: 'if (!foreign)', lambda: self.raiser),
-            ("line 175", self.assertIn, lambda: 'return false;  // no display', lambda: self.raiser),
-        ))
+    def test_source_contract_rows_are_preserved(self):
+        # Folded from 3 same-setup siblings; each original body and
+        # scenario label is kept verbatim in its own subTest row.
+        with self.subTest(case="test_raise_reports_a_refused_wrapper_as_failure"):
+            # fromWinId returns null with no display; that must be a failure, not
+            # a success path that claims the window was raised.
+            assert_rows(self, (
+                ("line 174", self.assertIn, lambda: 'if (!foreign)', lambda: self.raiser),
+                ("line 175", self.assertIn, lambda: 'return false;  // no display', lambda: self.raiser),
+            ))
+        with self.subTest(case="test_ownership_evidence_is_the_gio_launch"):
+            # The app is a separate process, which is why its window is foreign.
+            assert_rows(self, (
+                ("line 383", self.assertIn, lambda: 'g_app_info_launch(', lambda: self.launcher),
+                ("line 384", self.assertIn, lambda: 'g_app_info_launch_uris(', lambda: self.launcher),
+            ))
+        with self.subTest(case="test_old_focus_disclosure_assertion_is_preserved"):
+            # The pre-existing fixture case (running, active, no registry) still
+            # demands the disclosure; it was not silently deleted to make the new
+            # path pass.
+            assert_rows(self, (
+                ("line 462", self.assertIn, lambda: 'WINDOW_ACTIVATION_HOST_FIXTURE_FAIL: focus disclosed', lambda: self.cpp),
+                ("line 464", self.assertIn, lambda: 'focus=raised no_window=disclosed', lambda: self.cpp),
+            ))
 
     def test_the_activation_request_is_pager_sourced(self):
         # Qt's requestActivate() sends _NET_ACTIVE_WINDOW with source
@@ -394,13 +411,6 @@ class DockFocusActuationTests(unittest.TestCase):
                 self.assertNotIn(forbidden, self.state_cpp)
                 self.assertNotIn(forbidden, self.state_h)
 
-    def test_ownership_evidence_is_the_gio_launch(self):
-        # The app is a separate process, which is why its window is foreign.
-        assert_rows(self, (
-            ("line 383", self.assertIn, lambda: 'g_app_info_launch(', lambda: self.launcher),
-            ("line 384", self.assertIn, lambda: 'g_app_info_launch_uris(', lambda: self.launcher),
-        ))
-
     def test_shell_owns_only_its_own_root_window(self):
         assert_rows(self, (
             ("line 387", self.assertIn, lambda: 'QQmlApplicationEngine engine;', lambda: self.cpp),
@@ -447,21 +457,23 @@ class DockFocusActuationTests(unittest.TestCase):
             with self.subTest(marker=marker):
                 self.assertIn(marker, fixture)
 
-    def test_compiled_fixture_proves_an_unsupported_backend_refuses(self):
-        fixture = self.fixture
-        for marker in ("recording.available = false;",
-                       "recording.calls != callsBeforeUnsupported",
-                       "SELF_TEST_PASS: unsupported backend refuses by name"):
-            with self.subTest(marker=marker):
-                self.assertIn(marker, fixture)
-
-    def test_compiled_fixture_reports_an_activation_failure(self):
-        fixture = self.fixture
-        for marker in ("recording.succeed = false;",
-                       "DOCK_FOCUS_FIXTURE_FAIL: raise failure not reported",
-                       '"is running; focus is unavailable"'):
-            with self.subTest(marker=marker):
-                self.assertIn(marker, fixture)
+    def test_compiled_fixture_markers(self):
+        # Folded from 2 same-setup siblings; each original body and
+        # scenario label is kept verbatim in its own subTest row.
+        with self.subTest(case="test_compiled_fixture_proves_an_unsupported_backend_refuses"):
+            fixture = self.fixture
+            for marker in ("recording.available = false;",
+                           "recording.calls != callsBeforeUnsupported",
+                           "SELF_TEST_PASS: unsupported backend refuses by name"):
+                with self.subTest(marker=marker):
+                    self.assertIn(marker, fixture)
+        with self.subTest(case="test_compiled_fixture_reports_an_activation_failure"):
+            fixture = self.fixture
+            for marker in ("recording.succeed = false;",
+                           "DOCK_FOCUS_FIXTURE_FAIL: raise failure not reported",
+                           '"is running; focus is unavailable"'):
+                with self.subTest(marker=marker):
+                    self.assertIn(marker, fixture)
 
     def test_compiled_fixture_keeps_the_disclosure_for_an_unaddressable_window(self):
         fixture = self.fixture
@@ -473,16 +485,6 @@ class DockFocusActuationTests(unittest.TestCase):
             ("line 455", self.assertIn, lambda: 'dockDisclosure.isOpen()', lambda: fixture),
             ("line 456", self.assertNotIn, lambda: 'status->property("text")', lambda: fixture),
         ))
-
-    def test_old_focus_disclosure_assertion_is_preserved(self):
-        # The pre-existing fixture case (running, active, no registry) still
-        # demands the disclosure; it was not silently deleted to make the new
-        # path pass.
-        assert_rows(self, (
-            ("line 462", self.assertIn, lambda: 'WINDOW_ACTIVATION_HOST_FIXTURE_FAIL: focus disclosed', lambda: self.cpp),
-            ("line 464", self.assertIn, lambda: 'focus=raised no_window=disclosed', lambda: self.cpp),
-        ))
-
 
 if __name__ == "__main__":
     unittest.main()

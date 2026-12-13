@@ -373,11 +373,13 @@ class CompiledDockActivationTests(HostSourceContract):
         cls.approved = approved_fixture_output()
         cls.six = run_dock_fixture("--enable-system-apps")
 
-    def test_fixture_passes_on_the_eight_tile_dock(self):
-        self.assert_fixture_passed(self.approved)
-
-    def test_fixture_passes_on_the_six_tile_dock(self):
-        self.assert_fixture_passed(self.six)
+    def test_fixture_passes_on_both_dock_arrangements(self):
+        # Folded from 2 same-setup siblings; each original body and
+        # scenario label is kept verbatim in its own subTest row.
+        with self.subTest(case="test_fixture_passes_on_the_eight_tile_dock"):
+            self.assert_fixture_passed(self.approved)
+        with self.subTest(case="test_fixture_passes_on_the_six_tile_dock"):
+            self.assert_fixture_passed(self.six)
 
     def test_exactly_one_activation_line_per_click(self):
         # The fixture fails on a tile that logs twice, so a pass plus one
@@ -823,56 +825,62 @@ class LauncherAllowlistResolutionTests(HostSourceContract):
             ("line 812", self.assertEqual, lambda: chosen, lambda: 'thunderbird_thunderbird.desktop'),
         ))
 
-    def test_the_deb_mail_entry_still_wins_where_it_exists(self):
-        # The snap id is an addition, not a reordering: where the distro deb
-        # entry exists it is still the one started.
-        can_launch, chosen = resolve_candidate(
-            self.table, "Mail",
-            {"thunderbird.desktop", "thunderbird_thunderbird.desktop"})
-        self.assertTrue(can_launch)
-        self.assertEqual(chosen, "thunderbird.desktop")
+    def test_installed_preferences_still_win(self):
+        # Folded from 2 same-setup siblings; each original body and
+        # scenario label is kept verbatim in its own subTest row.
+        with self.subTest(case="test_the_deb_mail_entry_still_wins_where_it_exists"):
+            # The snap id is an addition, not a reordering: where the distro deb
+            # entry exists it is still the one started.
+            can_launch, chosen = resolve_candidate(
+                self.table, "Mail",
+                {"thunderbird.desktop", "thunderbird_thunderbird.desktop"})
+            self.assertTrue(can_launch)
+            self.assertEqual(chosen, "thunderbird.desktop")
+        with self.subTest(case="test_the_existing_music_preference_order_is_kept"):
+            # The KDE entry is an addition, not a reordering: where Rhythmbox is
+            # installed it is still the one started.
+            can_launch, chosen = resolve_candidate(
+                self.table, "Music",
+                {"rhythmbox.desktop", "org.kde.elisa.desktop"})
+            self.assertTrue(can_launch)
+            self.assertEqual(chosen, "rhythmbox.desktop")
 
-    def test_photos_names_gwenview(self):
-        self.assert_text_contains(
-            self.table["Photos"], "org.kde.gwenview.desktop", "gwenview.desktop")
+    def test_named_default_handlers_are_in_the_tile_lists(self):
+        # Folded from 2 same-setup siblings; each original body and
+        # scenario label is kept verbatim in its own subTest row.
+        with self.subTest(case="test_photos_names_gwenview"):
+            self.assert_text_contains(
+                self.table["Photos"], "org.kde.gwenview.desktop", "gwenview.desktop")
+        with self.subTest(case="test_music_names_the_elisa_handler_the_guest_has"):
+            # The click round's third instance of the same bug: the Plasma 6 guest
+            # installs Elisa, `gio mime audio/mpeg` names org.kde.elisa.desktop as
+            # the default handler and `/usr/bin/elisa` exists, while the tile said
+            # "Music could not be launched" because the list named rhythmbox and
+            # lollypop - two players that guest does not have.
+            self.assert_text_contains(
+                self.table["Music"], "org.kde.elisa.desktop", "elisa.desktop")
 
-    def test_gwenview_satisfies_photos(self):
-        # The click round's machine: pix, loupe and gthumb absent, Gwenview
-        # installed from the KDE desktop.
-        for desktop_id in ("org.kde.gwenview.desktop", "gwenview.desktop"):
-            with self.subTest(desktop_id=desktop_id):
-                can_launch, chosen = resolve_candidate(
-                    self.table, "Photos", {desktop_id})
-                self.assertTrue(can_launch,
-                                "an installed Gwenview must satisfy Photos")
-                self.assertEqual(chosen, desktop_id)
-
-    def test_music_names_the_elisa_handler_the_guest_has(self):
-        # The click round's third instance of the same bug: the Plasma 6 guest
-        # installs Elisa, `gio mime audio/mpeg` names org.kde.elisa.desktop as
-        # the default handler and `/usr/bin/elisa` exists, while the tile said
-        # "Music could not be launched" because the list named rhythmbox and
-        # lollypop - two players that guest does not have.
-        self.assert_text_contains(
-            self.table["Music"], "org.kde.elisa.desktop", "elisa.desktop")
-
-    def test_elisa_satisfies_music(self):
-        for desktop_id in ("org.kde.elisa.desktop", "elisa.desktop"):
-            with self.subTest(desktop_id=desktop_id):
-                can_launch, chosen = resolve_candidate(
-                    self.table, "Music", {desktop_id})
-                self.assertTrue(can_launch,
-                                "the installed audio/mpeg handler must launch")
-                self.assertEqual(chosen, desktop_id)
-
-    def test_the_existing_music_preference_order_is_kept(self):
-        # The KDE entry is an addition, not a reordering: where Rhythmbox is
-        # installed it is still the one started.
-        can_launch, chosen = resolve_candidate(
-            self.table, "Music",
-            {"rhythmbox.desktop", "org.kde.elisa.desktop"})
-        self.assertTrue(can_launch)
-        self.assertEqual(chosen, "rhythmbox.desktop")
+    def test_installed_handlers_satisfy_photos_and_music(self):
+        # Folded from 2 same-setup siblings; each original body and
+        # scenario label is kept verbatim in its own subTest row.
+        with self.subTest(case="test_gwenview_satisfies_photos"):
+            # The click round's machine: pix, loupe and gthumb absent, Gwenview
+            # installed from the KDE desktop.
+            for desktop_id in ("org.kde.gwenview.desktop", "gwenview.desktop"):
+                with self.subTest(desktop_id=desktop_id):
+                    can_launch, chosen = resolve_candidate(
+                        self.table, "Photos", {desktop_id})
+                    self.assertTrue(can_launch,
+                                    "an installed Gwenview must satisfy Photos")
+                    self.assertEqual(chosen, desktop_id)
+        with self.subTest(case="test_elisa_satisfies_music"):
+            for desktop_id in ("org.kde.elisa.desktop", "elisa.desktop"):
+                with self.subTest(desktop_id=desktop_id):
+                    can_launch, chosen = resolve_candidate(
+                        self.table, "Music", {desktop_id})
+                    self.assertTrue(can_launch,
+                                    "the installed audio/mpeg handler must launch")
+                    self.assertEqual(chosen, desktop_id)
 
     def test_a_genuinely_absent_app_stays_refused(self):
         # The negative control: the same table, an empty machine. Nothing is

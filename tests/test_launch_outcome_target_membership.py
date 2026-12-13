@@ -129,16 +129,18 @@ class MembershipProbeTests(unittest.TestCase):
             CMAKE.write_bytes(original)
             self.assertEqual(hashlib.sha256(CMAKE.read_bytes()).hexdigest(), digest)
 
-    def test_probe_removing_the_observation_from_the_safe_uri_target_is_caught(self):
-        # The exact CI defect: LaunchObservation.cpp stays a member of the
-        # terminal-backend and spike targets, so a raw substring check over the
-        # file still passes. Only membership scoped to the target fails.
-        _routes, missing = self._run_with_dropped(("LaunchObservation.cpp",))
-        self.assertEqual(missing, {"canopy-safe-uri-open-test": ["LaunchObservation.cpp"]})
-
-    def test_probe_removing_the_outcome_header_is_caught(self):
-        _routes, missing = self._run_with_dropped(("LaunchOutcome.h",))
-        self.assertEqual(missing, {"canopy-safe-uri-open-test": ["LaunchOutcome.h"]})
+    def test_membership_probes_catch_dropped_sources(self):
+        # Folded from 2 same-setup siblings; each original body and
+        # scenario label is kept verbatim in its own subTest row.
+        with self.subTest(case="test_probe_removing_the_observation_from_the_safe_uri_target_is_caught"):
+            # The exact CI defect: LaunchObservation.cpp stays a member of the
+            # terminal-backend and spike targets, so a raw substring check over the
+            # file still passes. Only membership scoped to the target fails.
+            _routes, missing = self._run_with_dropped(("LaunchObservation.cpp",))
+            self.assertEqual(missing, {"canopy-safe-uri-open-test": ["LaunchObservation.cpp"]})
+        with self.subTest(case="test_probe_removing_the_outcome_header_is_caught"):
+            _routes, missing = self._run_with_dropped(("LaunchOutcome.h",))
+            self.assertEqual(missing, {"canopy-safe-uri-open-test": ["LaunchOutcome.h"]})
 
     def test_probe_commented_out_sources_are_not_members(self):
         # A commented-out source is not compiled, however visible it looks.

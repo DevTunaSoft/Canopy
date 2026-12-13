@@ -1,0 +1,55 @@
+{
+  "_comment": "Modules that could not be timed on the 2026-12-06 host. Each one aborts before doing its work for want of a build artifact, a working linker or a VM, so no duration was recorded and tools/ci/module_timings.json keeps estimating it from source size. probe_seconds is how long the aborted attempt took and is NOT a cost.",
+  "measured_on": "2026-12-06",
+  "modules": {
+    "test_c100_classic_startup_timing": {
+      "current_estimate_seconds": 0.17179,
+      "detail": "docs/evidence/module-timings-20261206.md#test_c100_classic_startup_timing",
+      "probe_seconds": 2.706,
+      "probe_status": "fail",
+      "reason": "toolchain: needs the built prototype/classic/canopy-classic-spike binary (cmake + Qt), which this host does not have; setUpClass raises \"measured artifact missing\""
+    },
+    "test_c100_notification_row_end_to_end": {
+      "current_estimate_seconds": 0.721234,
+      "detail": "docs/evidence/module-timings-20261206.md#test_c100_notification_row_end_to_end",
+      "probe_seconds": 61.881,
+      "probe_status": "fail",
+      "reason": "toolchain: builds a Qt fixture and the host's MinGW UCRT linker is broken (ld.exe: undefined reference to `_MINGW_INSTALL_DEBUG_MATHERR'); 6 of 27 tests error before the module can run its work"
+    },
+    "test_c100_probe_consumption": {
+      "current_estimate_seconds": 1.155883,
+      "detail": "docs/evidence/module-timings-20261206.md#test_c100_probe_consumption",
+      "probe_seconds": 26.974,
+      "probe_status": "fail",
+      "reason": "toolchain: needs rust/canopy-status/target/debug/canopy-status.exe; cargo is present but the crate was never built in this checkout"
+    },
+    "test_c100_status_probe_contract": {
+      "current_estimate_seconds": 0.473403,
+      "detail": "docs/evidence/module-timings-20261206.md#test_c100_status_probe_contract",
+      "probe_seconds": 0.588,
+      "probe_status": "fail",
+      "reason": "toolchain: needs the built canopy-status rust binary; cargo is present but the crate was never built in this checkout"
+    },
+    "test_c100_status_schema_version": {
+      "current_estimate_seconds": 0.109712,
+      "detail": "docs/evidence/module-timings-20261206.md#test_c100_status_schema_version",
+      "probe_seconds": 0.129,
+      "probe_status": "fail",
+      "reason": "toolchain: needs the built canopy-status rust binary; cargo is present but the crate was never built in this checkout"
+    },
+    "test_c100_volume_parity": {
+      "current_estimate_seconds": 0.547716,
+      "detail": "docs/evidence/module-timings-20261206.md#test_c100_volume_parity",
+      "probe_seconds": 0.405,
+      "probe_status": "fail",
+      "reason": "toolchain: needs the built canopy-status rust binary; cargo is present but the crate was never built in this checkout"
+    },
+    "test_classic_lazy_host_panels": {
+      "current_estimate_seconds": 0.591251,
+      "detail": "docs/evidence/module-timings-20261206.md#test_classic_lazy_host_panels",
+      "probe_seconds": 4.007,
+      "probe_status": "fail",
+      "reason": "toolchain: needs the built prototype/classic/canopy-classic-spike binary (cmake + Qt); setUpClass raises \"measured artifact missing\""
+    }
+  }
+}

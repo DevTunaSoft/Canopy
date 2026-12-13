@@ -26,6 +26,8 @@ from canopy_features.dock.dock_running_indicators import (
     empty_state,
 )
 from canopy_features.dock.notification_badges import NotificationBadges
+from tools.qa.preview_contracts import (assert_fixed_negative_claims,
+                                       assert_terse_denial)
 
 
 def indicators(*pairs):
@@ -50,18 +52,16 @@ def compose(intent=FOCUS, ind=IND, badge_store=BADGES):
     return compose_dock_presentation_intent(intent, ind, badge_store)
 
 
+_DENIAL_ZERO_FIELDS = ("running_tiles", "badge_tiles", "total_pids")
+
 class ApprovedTests(unittest.TestCase):
     def test_constants_are_fixed_negative_claims(self):
-        self.assertEqual(STATUS_READY, "READY")
-        self.assertEqual(STATUS_DENIED, "DENIED")
-        self.assertEqual(REASON_OK, "ok")
-        self.assertIsInstance(FIXED_CLAIMS, tuple)
-        self.assertTrue(FIXED_CLAIMS)
-        self.assertTrue(all(type(c) is str for c in FIXED_CLAIMS))
-        for claim in ("no_pids_echoed", "no_app_ids_echoed", "no_labels_echoed",
-                      "no_geometry_read", "no_process_launched", "no_value_echo"):
-            with self.subTest(claim=claim):
-                self.assertIn(claim, FIXED_CLAIMS)
+        assert_fixed_negative_claims(
+            self, preview_mod,
+            (("STATUS_READY", "READY"), ("STATUS_DENIED", "DENIED"),
+             ("REASON_OK", "ok")),
+            ("no_pids_echoed", "no_app_ids_echoed", "no_labels_echoed",
+             "no_geometry_read", "no_process_launched", "no_value_echo"))
 
     def test_approved_counts_only(self):
         result = compose()
@@ -102,45 +102,47 @@ class ApprovedTests(unittest.TestCase):
 
 
 class DenialTests(unittest.TestCase):
-    def assert_terse_denial(self, result, reason):
-        self.assertEqual(result.status, STATUS_DENIED)
-        self.assertEqual(result.reason, reason)
-        self.assertFalse(result.ready)
-        self.assertEqual(result.running_tiles, 0)
-        self.assertEqual(result.badge_tiles, 0)
-        self.assertEqual(result.total_pids, 0)
-        self.assertEqual(result.claims, ())
-
     def test_focus_on_non_running_tile_disagrees(self):
         result = compose(ClickIntent(IntentKind.FOCUS, "Mail", "running"))
-        self.assert_terse_denial(result, REASON_INTENT_DISAGREEMENT)
+        assert_terse_denial(
+            self, result,
+            STATUS_DENIED, REASON_INTENT_DISAGREEMENT, _DENIAL_ZERO_FIELDS)
 
     def test_launch_of_running_tile_disagrees(self):
         result = compose(ClickIntent(IntentKind.LAUNCH, "Files", "installed"))
-        self.assert_terse_denial(result, REASON_INTENT_DISAGREEMENT)
+        assert_terse_denial(
+            self, result,
+            STATUS_DENIED, REASON_INTENT_DISAGREEMENT, _DENIAL_ZERO_FIELDS)
 
     def test_untrusted_running_app_is_denied_without_echo(self):
         result = compose(FOCUS, indicators(("SECRET-APP", 424242)), BADGES)
-        self.assert_terse_denial(result, REASON_UNTRUSTED_SURFACE)
+        assert_terse_denial(
+            self, result,
+            STATUS_DENIED, REASON_UNTRUSTED_SURFACE, _DENIAL_ZERO_FIELDS)
         self.assertNotIn("SECRET-APP", repr(result.to_dict()))
         self.assertNotIn("424242", repr(result.to_dict()))
 
     def test_untrusted_badge_app_is_denied_without_echo(self):
         result = compose(FOCUS, IND, badges(("SECRET-APP", 7)))
-        self.assert_terse_denial(result, REASON_UNTRUSTED_SURFACE)
+        assert_terse_denial(
+            self, result,
+            STATUS_DENIED, REASON_UNTRUSTED_SURFACE, _DENIAL_ZERO_FIELDS)
         self.assertNotIn("SECRET-APP", repr(result.to_dict()))
 
     def test_wrong_source_types_are_denied(self):
         for args in ((7, IND, BADGES), (FOCUS, {}, BADGES), (FOCUS, IND, ())):
             with self.subTest(args=args):
-                self.assert_terse_denial(
-                    compose_dock_presentation_intent(*args), REASON_INVALID_INPUT)
+                assert_terse_denial(
+                    self, compose_dock_presentation_intent(*args),
+            STATUS_DENIED, REASON_INVALID_INPUT, _DENIAL_ZERO_FIELDS)
 
     def test_fault_injected_ids_are_not_echoed(self):
         with patch.object(preview_mod, "indicator_ids",
                           return_value=("SECRET-INJECTED",)):
             result = compose()
-        self.assert_terse_denial(result, REASON_UNTRUSTED_SURFACE)
+        assert_terse_denial(
+            self, result,
+            STATUS_DENIED, REASON_UNTRUSTED_SURFACE, _DENIAL_ZERO_FIELDS)
         self.assertNotIn("SECRET-INJECTED", repr(result.to_dict()))
 
 

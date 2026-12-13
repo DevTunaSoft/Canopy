@@ -4,7 +4,6 @@ import hashlib
 import json
 from pathlib import Path
 import struct
-import subprocess
 import sys
 import tempfile
 import unittest
@@ -14,6 +13,18 @@ from tools.audit_approved_icon_optics import (
     AuditError, audit_art, decode_rgba_png, edge_centroid,
 )
 
+
+try:  # direct execution: tests/ is sys.path[0], tests is not importable
+    from tests.test_c100_subprocess_bounds import run_required
+except ImportError:  # pragma: no cover - only the direct-script path
+    from test_c100_subprocess_bounds import run_required
+
+# Measured per site over three runs of this module at this tip (2026-12-04,
+# loaded host): the slowest child took 1.87 s, the median child
+# 1.08 s.  The bound is six times the median, never less than twice the
+# slowest observation, rounded up to a 30 s multiple; the per-site table is
+# pinned in tests/test_c100_subprocess_bounds.py (MEASUREMENTS).
+CHILD_TIMEOUT_SECONDS = 30
 
 ROOT = Path(__file__).resolve().parents[1]
 NAMES = ("Browser", "Mail", "Files", "Calendar",
@@ -27,8 +38,7 @@ def _chunk(kind, payload):
 
 def make_rgba_png(width=48, height=48, *, at_x=12, filter_type=0):
     """Create a valid sample with a concentrated foreground rectangle."""
-    rows = []
-    previous = bytearray(width * 4)
+    rows, previous = [], bytearray(width * 4)
     for y in range(height):
         row = bytearray()
         for x in range(width):
@@ -50,9 +60,7 @@ def make_rgba_png(width=48, height=48, *, at_x=12, filter_type=0):
         elif filter_type == 4:
             encoded = bytearray()
             for i in range(len(row)):
-                a = row[i - 4] if i >= 4 else 0
-                b = previous[i]
-                c = previous[i - 4] if i >= 4 else 0
+                a, b, c = row[i - 4] if i >= 4 else 0, previous[i], previous[i - 4] if i >= 4 else 0
                 p = a + b - c
                 distances = (abs(p - a), abs(p - b), abs(p - c))
                 encoded.append((row[i] - (a, b, c)[distances.index(min(distances))]) & 255)
@@ -76,11 +84,9 @@ class ApprovedOpticsTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name) / "approved"
         (self.root / "icons").mkdir(parents=True)
-        self.manifest_path = Path(self.temp.name) / "manifest.json"
-        self.rows = []
+        self.manifest_path, self.rows = Path(self.temp.name) / "manifest.json", []
         for name in NAMES:
-            path = self.root / "icons" / (name + ".png")
-            data = make_rgba_png()
+            path, data = self.root / "icons" / (name + ".png"), make_rgba_png()
             path.write_bytes(data)
             self.rows.append({
                 "name": name,
@@ -198,11 +204,11 @@ class ApprovedOpticsTests(unittest.TestCase):
             audit_art(self.root, self.manifest_path)
 
     def test_cli_emits_json_report(self):
-        proc = subprocess.run(
+        proc = run_required(
             [sys.executable, str(ROOT / "tools" / "audit_approved_icon_optics.py"),
              "--approved-art-dir", str(self.root),
              "--manifest", str(self.manifest_path)],
-            capture_output=True, text=True, check=False,
+            CHILD_TIMEOUT_SECONDS, label="audit_approved_icon_optics pass case",
             cwd=ROOT,
         )
         self.assertEqual(proc.returncode, 0, proc.stderr)
@@ -210,11 +216,11 @@ class ApprovedOpticsTests(unittest.TestCase):
 
     def test_cli_bad_input_does_not_write_report(self):
         output = Path(self.temp.name) / "no-report.json"
-        proc = subprocess.run(
+        proc = run_required(
             [sys.executable, str(ROOT / "tools" / "audit_approved_icon_optics.py"),
              "--approved-art-dir", str(self.root / "missing"),
              "--manifest", str(self.manifest_path), "--output", str(output)],
-            capture_output=True, text=True, check=False,
+            CHILD_TIMEOUT_SECONDS, label="audit_approved_icon_optics bad input",
         )
         self.assertEqual(proc.returncode, 1)
         self.assertIn("CANOPY_ICON_OPTICS_FAIL", proc.stderr)

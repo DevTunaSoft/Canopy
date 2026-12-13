@@ -1,214 +1,139 @@
-# Canopy Shell Packs — extensible desktop experience contract
+# Shell Packs: the loader contract
 
-**Status: DESIGN CONTRACT + OFFLINE MANIFEST VALIDATOR ONLY.** Neither a
-runtime plugin loader, cross-shell hot swap nor a plugin marketplace is
-implemented. This design does not replace the existing Classic prototype,
-and does not authorize a LacOS release claim.
+Status: `canopy_features/shellpack/loader.py` is the implemented policy half of
+ROADMAP milestone 4. It is not wired to the Qt host yet. This page states what
+it decides and what it leaves to the caller; the trust argument is in
+[ADR-0002](decisions/ADR-0002-shellpack-trust.md).
 
-## Current direction (2026-11-27)
-The [master owner directive](MASTER_OWNER_DIRECTIVE.md) governs. Eight initial planned packs (Classic, Modern, Heritage, Flow, Lite, Studio, Cloud, Touch), multiple variations and unlimited future packs, all first-party free and open source. Native Plasma 6/KWin owns desktop services; the shared Canopy host coordinates presentation and recovery, not a second service stack. Legacy metadata and lifecycle evidence remains scoped to its original environment; no native runtime acceptance is implied.
+## Where the policy lives
 
-## Product promise: more than two desktops
+`canopy_features.shellpack.loader` exports `parse_manifest`, `prepare`,
+`apply`, `verify`, `rollback`, `RefusalReason`, `Operation`, `Manifest`,
+`ManifestFile`, `PreparedPack`, `EntryFact`, `EntryKind` and six bounds. It
+opens no file, hashes nothing, changes no mode, imports no QML and uses no
+subprocess, clock, socket or random source. A refusal is one `RefusalReason`
+member plus one printable sentence of at most 160 characters.
 
-Classic and Modern are the first two **Shell Packs**, not hardcoded limits.
-Future contributors should be able to build a wholly new desktop experience
-(e.g. minimal, accessibility-focused, creator-focused) without forking Canopy,
-rewriting the app launcher, replacing the supported upstream base, or starting a second compositor.
-Let Linux newcomers select a familiar interface and later explore others.
+## Manifest schema
 
-A Shell Pack is a **presentation adapter** for the Canopy host. It is *not*
-an independent Linux distribution, window manager, Wayland compositor or a
-new Linux desktop session unless explicitly categorized otherwise.
+One JSON object encoded as UTF-8, at most 65536 bytes. Exactly five fields,
+and every one is required.
 
-## Proposed architecture
+| Field | JSON type | Rule |
+| --- | --- | --- |
+| `id` | string | Lowercase reverse-DNS, at least three labels. Max 128 characters. Each label starts with a lowercase letter, ends alphanumeric, and uses only `a-z`, `0-9` and `-`. |
+| `version` | string | Numeric `MAJOR.MINOR.PATCH`, each part without a leading zero and at most six digits. |
+| `api_minimum` | integer | 1 to 10000 inclusive. Booleans and floats are refused. |
+| `trust` | string | Exactly `first-party` or `third-party`. |
+| `files` | array | Non-empty, at most 256 entries of the object shape below. |
 
-```text
-     Canopy settings: choose/switch Shell Pack
-                     |
-          Session + Shell Host (one active)
-         /           |             \
-   Classic Pack   Modern Pack    Future Pack(s)
-         \           |             /
-      stable versioned Shell Host API
-          |             |            |
-   app launcher      windows      notifications / settings
-          \             |            /
-     shared system services and compositor/session integration
-                  Supported Plasma base / LacOS
-```
+Each file entry has exactly three fields:
 
-The **host** alone owns the compositor/window-management integration, session
-lifecycle, service access, app/window identity, central settings and recovery.
-A pack owns its UI layout, original artwork, component-specific preferences
-and permitted visual behavior. A pack may request service data and perform
-permitted user actions via host capabilities, but must not reimplement or
-launch a parallel system tray, notification daemon, compositor or app index.
+| Field | JSON type | Rule |
+| --- | --- | --- |
+| `path` | string | Relative, at most 240 characters, printable ASCII `0x21` to `0x7e`. No backslash, no colon, no leading or trailing `/`. Components match `[A-Za-z0-9_][A-Za-z0-9._-]{0,63}`; empty, `.` and `..` components are refused. |
+| `sha256` | string | Exactly 64 lowercase hexadecimal characters. |
+| `mode` | string | Octal text matching `0[0-7]{3}`, for example `0644`. Parsed to permission bits. |
 
-A pack can be made with Qt/QML (current prototype path). A non-QML adapter
-may be supported through an **explicit versioned IPC bridge** later, only
-after resource, accessibility, safety and performance acceptance. Do not
-pretend GTK or third-party desktop environments are hot-swappable through
-the QML loader.
+Rules that apply to the document as a whole:
 
-## Shell Pack v1 draft manifest
+* A missing top-level field is `MISSING_FIELD`; a missing `sha256` in a file
+  entry is `DIGEST_MISSING`; a missing `mode` is `MODE_INVALID`.
+* Unknown fields are refused. The field name is folded to tokens first
+  (`shellApi`, `shell_api` and `shell-api` all yield `shell`, `api`). If any
+  token is a capability word such as `capabilities`, `permissions`, `exec`,
+  `hooks`, `shell`, `signature`, `key`, `env`, `socket`, `binary` or `launch`,
+  the result is `CAPABILITY_FIELD_CLAIM`. Any other unknown name is
+  `UNKNOWN_FIELD`. This applies at top level and inside file entries.
+* Duplicate JSON keys are `DUPLICATE_FIELD`; the parser hook refuses them
+  instead of keeping the last value. `NaN` and `Infinity` are malformed.
+  Duplicate `path` values are `DUPLICATE_PATH`.
+* A `.qml` path with any execute bit in `mode` is `EXECUTABLE_QML_UNTRUSTED`
+  unless `trust` is `first-party`. The check is on the declared mode, not on
+  file content. Execute bits on non-QML paths are not inspected.
 
-Each standalone pack contains `manifest.json` and a UI entrypoint. The
-initial offline checker in `tools/check_shell_pack.py` enforces the draft
-metadata contract; the runner does **not load or execute** UI code.
+## Pack contents
 
-```json
-{
-  "manifest_version": 1,
-  "id": "org.example.canopy.minimal",
-  "name": "Minimal Example",
-  "description": "Starter for a new Canopy desktop layout",
-  "shell_api": 1,
-  "kind": "presentation",
-  "ui_engine": "qt-qml",
-  "entrypoint": "ui/Main.qml",
-  "capabilities": ["app-launcher", "workspace-list"],
-  "switch_strategy": "same-session",
-  "permissions": []
-}
-```
+`prepare` never reads the pack. The caller passes `pack_entries`, an inventory
+of `EntryFact(path, kind, size, sha256, mode)` read from disk. Any entry,
+declared or not, fails the pack if it is a symlink (`PACK_SYMLINK`) or neither
+a regular file nor a directory (`PACK_ENTRY_NOT_REGULAR`). A declared path must
+be present as a regular file of at most 1048576 bytes with a matching digest,
+and the declared total is at most 8388608 bytes. Unlisted regular files are
+allowed and are not installed. `pack_root` and `install_root` must be absolute
+and normal-form, and the install root must not equal or sit inside the pack
+root.
 
-- `manifest_version`: version of metadata shape; reject unknown versions.
-- `id`: unique reverse-DNS-style identity used for settings, upgrades and
-  persisted selection; cannot impersonate reserved built-in identities.
-- `shell_api`: required stable host API major version. Reject mismatches,
-  never silently assume compatibility; minor capabilities are negotiated.
-- `kind`: `presentation` only in v1. New compositor/session packs need a
-  separate trust model, install flow and explicit logout-only semantics.
-- `ui_engine`: `qt-qml` in this first contract, **not** a final decision
-  to forbid other toolkits or IPC adapters.
-- `entrypoint`: relative, in-pack, real file; never an absolute path,
-  external URI or symlink.
-- `capabilities`: requested host UI affordances; allowlisted and uniquely
-  specified. These are **not system permissions**.
-- `switch_strategy`: `same-session` is the pack's intended mode only; it
-  is **not proof** switching works. The host decides using the actual
-  compositor/session compatibility matrix.
-- `permissions`: empty in v1. No pack gets root, shell process execution,
-  arbitrary filesystem access or system DBus permissions via this manifest.
-  Future non-empty permissions require a separate reviewed specification.
+## Phases
 
-Malformed, unsupported, oversized, duplicate-key or path-escaping manifests
-fail closed. Manifest validation is **not equivalent to code signature
-verification, sandboxing or permission enforcement**. Never install or execute
-untrusted third-party QML based only on a valid JSON file.
+| Phase | Input | Decision |
+| --- | --- | --- |
+| `parse_manifest` | manifest text or bytes | Structural validity only. No host, root or digest comparison. |
+| `prepare` | manifest, `host_api_max`, roots, pack inventory | A `PreparedPack`, or a refusal. Applies the API gate, trust policy, path rules, digests, sizes and root separation. |
+| `apply` | `PreparedPack` | Ordered `Operation` data only: `CREATE_DIRECTORY` parent-first, then `WRITE_FILE` in lexical path order. Each write carries source path, destination path, digest and mode. |
+| `verify` | `PreparedPack`, installed inventory | Ok only if every owned path is a regular file with the declared digest and `mode & 0o7777`. Directories are ignored; any other unowned entry is refused. |
+| `rollback` | `PreparedPack`, applied-path journal, installed inventory | Inverse `Operation` data: `REMOVE_FILE` in reverse lexical order, then `REMOVE_DIRECTORY` deepest first. Only journal paths the manifest owns are considered. |
 
-## Host API boundaries (design, not yet implemented)
+`PreparedPack`, `Manifest` and `ManifestFile` are public frozen dataclasses, so
+a caller can construct one. `apply`, `verify` and `rollback` therefore
+re-validate the prepared value, and a hand-built pack cannot bypass the API
+gate, executable-QML rule, path rules or root separation.
 
-A future `ShellHost v1` should provide versioned, typed, capability-gated,
-asynchronous interfaces: `Apps.list/search/launch`,
-`Windows.list/focus/minimize`, `Workspaces.list/select`,
-`Notifications.summary`, `SystemStatus.snapshot`,
-`Settings.read/update`, and `Accessibility.preferences`.
-No pack receives private tokens or global unrestricted DBus access.
-The host owns event subscriptions with explicit unsubscribe on deactivation.
+`rollback` skips an absent journal path and refuses the whole plan with
+`ROLLBACK_MODIFIED_FILE` if a present path is not a regular file or its digest
+changed. It never plans removal outside the manifest. Directory removal is the
+caller's job and only when empty.
 
-The mode transition is **transactional**:
-1. Validate installed pack, compatible API, provenance and capabilities.
-2. Save current mode's presentation preferences, prepare target *offscreen*
-   within a bounded memory/time budget (never initialize a second desktop).
-3. Transfer UI ownership to target only when healthy; leave running
-   applications and their compositor-owned windows untouched.
-4. Unsubscribe and release old UI, measure retained memory and wakeups,
-   persist new mode and confirm accessibility/focus correctness.
-5. On any failure, reactivate the original shell without losing active
-   windows or user data. After repeated failure, offer recovery UI.
+## Refusals by phase
 
-If a proposed pack requires changing compositors or desktop sessions, offer
-a **clearly warned logout/login route**, never a fake seamless live switch.
-No mode switcher is implemented yet.
+All 36 members, grouped by where they are raised. Groups overlap because
+`apply`, `verify` and `rollback` re-validate the prepared value; `PATH_ESCAPE`
+and `INVENTORY_INVALID` recur.
 
-## Developer experience: how to add a shell
+* Parsing and schema (`parse_manifest`, also reached through `prepare`):
+  `MANIFEST_TOO_LARGE`, `MANIFEST_MALFORMED`, `DUPLICATE_FIELD`,
+  `MISSING_FIELD`, `UNKNOWN_FIELD`, `CAPABILITY_FIELD_CLAIM`, `ID_INVALID`,
+  `VERSION_INVALID`, `API_MINIMUM_INVALID`, `TRUST_INVALID`, `FILES_INVALID`,
+  `FILE_ENTRY_INVALID`, `DUPLICATE_PATH`, `PATH_ESCAPE`, `DIGEST_MISSING`,
+  `DIGEST_INVALID`, `MODE_INVALID`.
+* `prepare` (after parsing): `HOST_API_INVALID`, `ROOT_INVALID`, `API_TOO_NEW`,
+  `EXECUTABLE_QML_UNTRUSTED`, `PACK_SYMLINK`, `PACK_ENTRY_NOT_REGULAR`,
+  `PACK_FILE_MISSING`, `PACK_FILE_TOO_LARGE`, `PACK_TOO_LARGE`,
+  `DIGEST_MISMATCH`, `INVENTORY_INVALID`.
+* Shared prepared-value set, reached from `apply`, `verify` and `rollback`:
+  `INVENTORY_INVALID`, `API_MINIMUM_INVALID`, `TRUST_INVALID`,
+  `HOST_API_INVALID`, `API_TOO_NEW`, `ROOT_INVALID`, `FILES_INVALID`,
+  `FILE_ENTRY_INVALID`, `PATH_ESCAPE`, `DUPLICATE_PATH`, `DIGEST_INVALID`,
+  `MODE_INVALID`, `EXECUTABLE_QML_UNTRUSTED`. `apply` has no other refusal.
+* `verify` adds `INSTALL_VERIFY_MISSING`, `INSTALL_VERIFY_EXTRA`,
+  `INSTALL_VERIFY_DIGEST`, `INSTALL_VERIFY_MODE`, `INSTALL_VERIFY_SYMLINK`,
+  `INSTALL_VERIFY_KIND`.
+* `rollback` adds `ROLLBACK_UNOWNED_PATH`, `ROLLBACK_MODIFIED_FILE`.
 
-1. Copy `examples/shell-pack-starter` into a new local pack directory.
-2. Change `manifest.json` ID, display name and declared capabilities.
-3. Replace only the starter `ui/Main.qml` with an original, accessible,
-   responsive interface that consumes the shared host APIs once available.
-4. Run `python3 tools/check_shell_pack.py path/to/new-pack`.
-5. Run `python3 -m unittest tests.test_shell_pack -v`, source lint,
-   actual Qt screenshot and performance checks, and native Plasma 6 guest acceptance.
-6. Publish as a versioned, audited, properly licensed package when secure
-   install/discovery and signing are actually built.
+## Decisions and I/O
 
-A starter pack's successful validation **does not make it installable**.
-Current Classic is a standalone Qt demo and **has not been migrated** to
-this pack protocol. Modern is planned, not a second running shell. This
-separation avoids misleading users about existing functionality.
+The loader returns decisions. The caller owns every side effect: read the
+manifest and pack bytes and compute each SHA-256; re-check the source digest
+immediately before each write, since `prepare` is only a snapshot; stage,
+fsync and rename atomically; create directories parent-first, write with the
+declared mode, and remove directories only when empty; journal the paths
+actually written and pass that journal to `rollback`. None of this is
+enforced here or implied by a successful phase.
 
-## Non-negotiable acceptance for every additional shell
+## What the loader cannot decide
 
-- Premium, coherent, original/licensed icons, wallpaper, typography,
-  responsive layouts, HiDPI, light/dark/high contrast, keyboard-only and
-  screen-reader accessibility, reduced motion.
-- Zero extra always-on desktop services for inactive packs; lazy load UI,
-  bounded caches, resource measurements against the Classic baseline.
-- App and window state preserved for supported live switches; repeated
-  A→B→A stress tests, crash injection and rollback evidence.
-- Explicit version compatibility, safe upgrades, no privileges by default,
-  signed package verification *before* any community-code execution.
-- native Plasma 6 and future LacOS end-to-end tests, clear PASS/FAIL/BLOCKED
-  reporting, human visual approval, and no changes to previously approved
-  Classic artwork without fresh authorization.
+`trust` is a declaration. The loader applies policy to the value the manifest
+states, so `first-party` unlocks executable QML, but it cannot prove the claim.
+A caller must authenticate it by signature or equivalent provenance; a caller
+that does not makes the rule meaningless. See
+[ADR-0002](decisions/ADR-0002-shellpack-trust.md).
 
-## Roadmap boundary
+## Not the v1 draft contract
 
-**Now:** document versioned boundaries, build the offline validator and
-starter, continue finishing Canopy Classic. **Later:** implement host service
-interfaces, adapt Classic, make Modern as the *second* pack, introduce the
-switcher and compatibility testing, then test third-party pack loading.
-**Much later:** LacOS distribution packaging and optional trusted pack
-catalog. No plugin marketplace, hot-swap runtime or distribution exists yet.
-
-## Bounded offline registry (implemented building block)
-
-`canopy_core.registry.scan_shell_packs(catalog)` enumerates a bounded local
-catalog, validates each direct pack folder against the v1 manifest contract,
-rejects symlinks, unsafe manifests and **all instances of duplicate IDs**, and
-returns immutable metadata plus separately reported errors. It does **not**
-import or instantiate UI code. `python3 -m canopy_core examples --json`
-emits a structured report with `trusted: false` and
-`runtime_loading_enabled: false`; errors cause a nonzero exit status.
-
-The registry is a tested **metadata discovery component**, not a shell loader,
-installer, trust evaluator, live mode switcher or authorization to execute
-third-party QML. A future host must verify packages and isolate/authorize
-execution before ever consuming catalog entries as runnable components.
-
-## Trusted-host lifecycle coordinator (prototype, no Qt integration)
-
-`canopy_core.shell_host.ShellHost` now implements an **in-memory lifecycle
-state machine for explicitly host-registered, reviewed presenters only**.
-It validates target metadata and requested capabilities against the catalog
-and host allowlist, prepares a candidate, deactivates the old view before
-activating the new one, disposes the old view, and attempts rollback if
-activation fails. Three distinct mock presentations are tested without
-hardcoding Classic/Modern. Reentrant transitions are rejected. Unknown or
-untrusted metadata entries **cannot** make the host load arbitrary code.
-
-A failed partial activation or failed rollback sets a recovery-required
-state rather than pretending a seamless switch worked; failure to dispose
-an old presenter is surfaced as a cleanup failure, not a false green result.
-
-**Limits:** this is a pure-Python prototype with inert test presenters. It is
-not connected to the compiled Qt application or Plasma session; it does not
-own real compositor windows or preserve app state, sandbox plugins, verify
-signed packages, execute QML or deliver end-user live switching. The future
-Qt host will need an equivalent verified lifecycle/API implementation with
-real crash/restart, window, display and memory tests.
-
-## Local starter generation (implemented developer tool)
-
-`python3 -m canopy_core.scaffold CATALOG --id com.example.focus
---name "Focus Desktop"` safely creates a local sample pack folder from the
-repository's checked-in Qt/QML starter. It validates identity, naming,
-capabilities, existing catalog health and output manifest, refuses
-overwrites and symlinked catalogs, and cleans up partial output if a file
-write fails. The template and existing Classic art are unchanged.
-
-A new directory is **not** a signed package, trusted installation,
-sandboxed plugin, live running shell, or evidence that Qt windows will
-survive switching. No runtime loader is enabled by this tool.
+The older draft manifest handled by `tools/check_shell_pack.py` is a different
+schema. That checker expects `manifest_version`, `name`, `description`,
+`shell_api`, `kind`, `ui_engine`, `entrypoint`, `capabilities`,
+`switch_strategy` and `permissions`. The loader refuses it: `capabilities`,
+`permissions` and `shell_api` are `CAPABILITY_FIELD_CLAIM`, the rest
+`UNKNOWN_FIELD`. No pack is valid under both schemas, and the checker remains
+an offline shape check for the draft tree only.

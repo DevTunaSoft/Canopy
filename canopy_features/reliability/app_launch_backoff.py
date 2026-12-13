@@ -310,10 +310,3 @@ def reset(state: BackoffState, key: Optional[str] = None) -> BackoffState:
     key = _require_key(key)
     return replace(state, keys=tuple(
         (name, value) for name, value in state.keys if name != key))
-
-
-def tracked_keys(state: BackoffState) -> Tuple[str, ...]:
-    """Return tracked keys in least-recently-used to most-recent order."""
-    if not isinstance(state, BackoffState):
-        raise LaunchBackoffError("state must be a BackoffState")
-    return tuple(name for name, _ in state.keys)

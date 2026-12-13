@@ -107,8 +107,7 @@ class ContractSurfaceTests(_ContractTestCase):
             contract.RecoveryObservation("restart", 1, "Bad Source")
 
     def test_outcome_transition_flags(self):
-        reconciler = contract.Reconciler()
-        restart = observed(capability())
+        reconciler, restart = contract.Reconciler(), observed(capability())
         outcome = reconciler.observe(restart)
         self.assertTrue(outcome.transitioned)
         self.assertEqual(outcome.current, contract.AWAITING_SESSION)
@@ -352,8 +351,10 @@ class ReconcilerTests(_ContractTestCase):
         reconciler = contract.Reconciler()
         for event in (capability(), session("active"), windows(2)):
             reconciler.observe(observed(event))
-        ready = reconciler.view()
-        outcome = reconciler.observe(observed(emit(contract.SESSION_TOPIC, {})))
+        ready, outcome = (
+            reconciler.view(),
+            reconciler.observe(observed(emit(contract.SESSION_TOPIC, {}))),
+        )
         self.assertEqual(outcome.status, contract.REDUNDANT)
         self.assertEqual(reconciler.view().status, ready.status)
         self.assertEqual(reconciler.view().transition_count,
@@ -378,8 +379,7 @@ class ReconcilerTests(_ContractTestCase):
         self.assertEqual(reconciler.view().decision, contract.NO_RESTORE)
 
     def test_duplicate_fingerprint_is_ignored(self):
-        reconciler = contract.Reconciler()
-        observation = observed(capability())
+        reconciler, observation = contract.Reconciler(), observed(capability())
         self.assertEqual(reconciler.observe(observation).status,
                          contract.TRANSITION)
         second = reconciler.observe(observation)
@@ -399,10 +399,11 @@ class ReconcilerTests(_ContractTestCase):
         self.assertEqual(reconciler.view().status, contract.RESTORE_READY)
 
     def test_reordered_input_never_unlocks_restore(self):
-        reconciler = contract.Reconciler()
-        events = [capability(), session("active"), windows(1)]
-        observations = [observed(event) for event in events]
-        reversed_reconciler = contract.Reconciler()
+        reconciler, events = contract.Reconciler(), [capability(), session("active"), windows(1)]
+        observations, reversed_reconciler = (
+            [observed(event) for event in events],
+            contract.Reconciler(),
+        )
         for observation in reversed(observations):
             reversed_reconciler.observe(observation)
         self.assertEqual(reversed_reconciler.view().decision,
@@ -437,8 +438,7 @@ class ReconcilerTests(_ContractTestCase):
             for event in (capability(), session("active"), windows(2)):
                 reconciler.observe(observed(event))
             return reconciler.view().to_dict()
-        first = dict(replay())
-        second = dict(replay())
+        first, second = dict(replay()), dict(replay())
         self.assertEqual(first, second)
 
     def test_invalid_observe_argument_fails_closed(self):

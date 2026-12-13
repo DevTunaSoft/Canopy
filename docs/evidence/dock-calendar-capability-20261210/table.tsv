@@ -1,0 +1,5 @@
+run	calendar_application	desktop_entry	entry_path	declared_categories	declared_mimetype	offered	pass	fail	withheld	calendar_tile_outcome	calendar_window	calendar_title	calendar_wm_class	verdict
+installed	gnome-calendar 50.0-1 (apt)	org.gnome.Calendar.desktop	approved id: first row of the closed table for Calendar	GNOME;GTK;Office;Calendar;Core;	text/calendar;	8	8	0	0	launched	60817413	Calendar	gnome-calendar	PASS offered=8 pass=8 fail=0 withheld=0
+capability-korganizer	korganizer 4:25.12.3-0ubuntu1 (apt)	org.kde.korganizer.desktop	capability row: id appears nowhere in the closed table	Qt;KDE;Office;Calendar;	text/calendar;	8	8	0	0	launched	60817421	Calendar  — KOrganizer	korganizer	PASS offered=8 pass=8 fail=0 withheld=0
+removed	none (gnome-calendar removed)	-	-	-	-	7	7	0	1	withheld:not-installed	-	-	-	PASS offered=7 pass=7 fail=0 withheld=1
+baseline-restored	none (korganizer removed)	-	-	-	-	7	-	-	1	withheld:not-installed	-	-	-	startup observation: CANOPY_DOCK_TILE_WITHHELD Calendar not-installed, offered=7 declared=8

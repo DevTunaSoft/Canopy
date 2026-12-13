@@ -8,6 +8,7 @@ argv, path or URL ever reaching the launcher.
 import re
 from pathlib import Path
 import unittest
+from tests.subtest_tables_support import assert_rows
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "prototype" / "classic"
@@ -56,14 +57,15 @@ class ClassicFilesFileManagerLaunchSourceTests(unittest.TestCase):
         self.assertNotIn("fileManagerPath", self.header)
 
     def test_action_is_clearly_labeled_and_accessible(self):
-        self.assertIn('objectName: "canopyOpenInFileManager"', self.window)
-        self.assertIn('text: "Open in file manager"', self.window)
-        self.assertIn('Accessible.name: "Open in file manager"', self.window)
-        self.assertIn('ToolTip.text: "Open in file manager"', self.window)
-        self.assertIn('onClicked: preview.openInFileManager(preview.fileManagerDockName)',
-                      self.window)
-        self.assertRegex(self.window, r"function openInFileManager\(dockName\)")
-        self.assertRegex(self.window, r"function canOpenInFileManager\(\)")
+        assert_rows(self, (
+            ("'objectName: 'canopyOpenInFileManager''", self.assertIn, lambda: 'objectName: "canopyOpenInFileManager"', lambda: self.window),
+            ("'text: 'Open in file manager''", self.assertIn, lambda: 'text: "Open in file manager"', lambda: self.window),
+            ("'Accessible.name: 'Open in file manager''", self.assertIn, lambda: 'Accessible.name: "Open in file manager"', lambda: self.window),
+            ("'ToolTip.text: 'Open in file manager''", self.assertIn, lambda: 'ToolTip.text: "Open in file manager"', lambda: self.window),
+            ("'onClicked: preview.openInFileManager(previ...", self.assertIn, lambda: 'onClicked: preview.openInFileManager(preview.fileManagerDockName)', lambda: self.window),
+            ('self.window', self.assertRegex, lambda: self.window, lambda: 'function openInFileManager\\(dockName\\)'),
+            ('self.window', self.assertRegex, lambda: self.window, lambda: 'function canOpenInFileManager\\(\\)'),
+        ))
         # The action lives in the always-visible footer, not the toolbar that
         # is hidden in condensed mode at small resolutions.
         status_bar = self.window[self.window.index("id: statusBar"):]
@@ -72,10 +74,12 @@ class ClassicFilesFileManagerLaunchSourceTests(unittest.TestCase):
     def test_only_exact_dock_label_can_reach_the_bridge(self):
         # Reject non-strings and every string except the model-owned literal
         # before any bridge method is called.
-        self.assertIn('typeof dockName !== "string"', self.window)
-        self.assertIn('!fileModel.isFileManagerDockName(dockName)', self.window)
-        self.assertIn('dockName !== preview.fileManagerDockName', self.window)
-        self.assertIn('fileManagerDockName !== "Files"', self.window)
+        assert_rows(self, (
+            ("'typeof dockName !== 'string''", self.assertIn, lambda: 'typeof dockName !== "string"', lambda: self.window),
+            ("'!fileModel.isFileManagerDockName(dockName)'", self.assertIn, lambda: '!fileModel.isFileManagerDockName(dockName)', lambda: self.window),
+            ("'dockName !== preview.fileManagerDockName'", self.assertIn, lambda: 'dockName !== preview.fileManagerDockName', lambda: self.window),
+            ("'fileManagerDockName !== 'Files''", self.assertIn, lambda: 'fileManagerDockName !== "Files"', lambda: self.window),
+        ))
         launch_args = re.findall(r"canopySystemLauncher\.launch\(([^)]*)\)", self.window)
         self.assertEqual(launch_args, ["dockName"])
         can_launch_args = re.findall(r"canopySystemLauncher\.canLaunch\(([^)]*)\)",
@@ -99,14 +103,23 @@ class ClassicFilesFileManagerLaunchSourceTests(unittest.TestCase):
 
     def test_fail_closed_status_never_claims_false_success(self):
         for status in ('File manager not opened — invalid target',
-                       'File manager not opened — bridge unavailable',
-                       'File manager could not be launched',
-                       'File manager unavailable'):
+                       'File manager could not be launched'):
             with self.subTest(status=status):
                 self.assertIn('"' + status + '"', self.window)
-        self.assertIn('objectName: "canopyFileManagerStatus"', self.window)
-        self.assertIn(DYNAMIC_STATUS_NAME, self.window)
-        self.assertNotIn(LEGACY_STATUS_NAME, self.window)
+        # The unavailable line is derived from the host's answer. The two old
+        # constants named a cause the footer never checked: "bridge unavailable"
+        # was printed with a working bridge and a missing file manager, and
+        # "File manager unavailable" was printed for a disabled launcher too.
+        # Pin the quoted *sentences*, not the words: the explanation above
+        # names the old text on purpose.
+        assert_rows(self, (
+            ("'preview.fileManagerUnavailableLine'", self.assertIn, lambda: 'preview.fileManagerUnavailableLine', lambda: self.window),
+            ("''File manager not opened — bridge unavaila...", self.assertNotIn, lambda: '"File manager not opened — bridge unavailable"', lambda: self.window),
+            ("''File manager unavailable''", self.assertNotIn, lambda: '"File manager unavailable"', lambda: self.window),
+            ("'objectName: 'canopyFileManagerStatus''", self.assertIn, lambda: 'objectName: "canopyFileManagerStatus"', lambda: self.window),
+            ('DYNAMIC_STATUS_NAME', self.assertIn, lambda: DYNAMIC_STATUS_NAME, lambda: self.window),
+            ('LEGACY_STATUS_NAME', self.assertNotIn, lambda: LEGACY_STATUS_NAME, lambda: self.window),
+        ))
         assert_status_a11y(self.window)
         # The success message is reachable only inside the launch() success
         # branch; refusal messages are the failure branches.

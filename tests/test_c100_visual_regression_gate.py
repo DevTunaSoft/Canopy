@@ -50,6 +50,18 @@ def shift_right(width, height, pixels, distance=1, channels=3):
     return bytes(out)
 
 
+def _encoded_png():
+    """The canonical fixture PNG the decoder refusal rows corrupt."""
+    return gate.encode_png(8, 8, "RGB", rgb_pixels(8, 8))
+
+
+def _crc_mismatch_png():
+    """A valid PNG with one IDAT payload byte flipped."""
+    raw = bytearray(_encoded_png())
+    raw[45] ^= 0xFF  # inside the IDAT payload
+    return bytes(raw)
+
+
 def mutate_ihdr(data, *, depth=None, colour_type=None, interlace=None):
     """Rewrite IHDR fields and its CRC, leaving the rest of the PNG intact."""
     raw = bytearray(data)
@@ -93,15 +105,38 @@ class Fixture(unittest.TestCase):
             self.shots, self.baselines, {state: filename}, grid_cols=grid_cols
         )
 
-    def status_for(self, filename, pixels, width=64, height=64, grid_cols=8,
-                   state="state"):
-        self.write(filename, gate.encode_png(width, height, "RGB", pixels))
-        self.record(filename=filename, state=state, grid_cols=grid_cols)
-        self.write(filename, gate.encode_png(width, height, "RGB", pixels))
-        return gate.verify(self.shots, self.baselines)
-
 
 class DecoderTests(Fixture):
+    # One row per former sibling method; the label is that method's name and the
+    # row body is that method's own call with the differing bytes bound.
+    REJECTED_PNG_ROWS = (
+        # label, expected error class, call that must be refused
+        ('test_decode_rejects_missing_signature', gate.PNGFormatError,
+         lambda: gate.decode_png(b"not a png at all")),
+        ('test_decode_rejects_truncated_file', gate.PNGFormatError,
+         lambda: gate.decode_png(
+             (lambda data: data[: len(data) // 2])(_encoded_png()))),
+        ('test_decode_rejects_truncated_idat_without_iend', gate.PNGFormatError,
+         lambda: gate.decode_png(_encoded_png()[:-12])),
+        ('test_decode_rejects_crc_mismatch', gate.PNGFormatError,
+         lambda: gate.decode_png(_crc_mismatch_png())),
+        ('test_decode_rejects_sixteen_bit_depth_with_named_error',
+         gate.UnsupportedPNGError,
+         lambda: gate.decode_png(mutate_ihdr(_encoded_png(), depth=16))),
+        ('test_decode_rejects_palette_image_with_named_error',
+         gate.UnsupportedPNGError,
+         lambda: gate.decode_png(mutate_ihdr(_encoded_png(), colour_type=3))),
+        ('test_decode_rejects_interlaced_image_with_named_error',
+         gate.UnsupportedPNGError,
+         lambda: gate.decode_png(mutate_ihdr(_encoded_png(), interlace=1))),
+    )
+
+    def test_rejected_png_rows(self):
+        for label, error, decode in self.REJECTED_PNG_ROWS:
+            with self.subTest(label):
+                with self.assertRaises(error):
+                    decode()
+
     def test_writer_decoder_roundtrip_rgb(self):
         pixels = paint(4, 3, [(0, 0, (255, 0, 0)), (3, 2, (0, 128, 255))])
         image = gate.decode_png(gate.encode_png(4, 3, "RGB", pixels))
@@ -113,45 +148,6 @@ class DecoderTests(Fixture):
         image = gate.decode_png(gate.encode_png(3, 2, "RGBA", pixels))
         self.assertEqual((image.mode, image.channels), ("RGBA", 4))
         self.assertEqual(image.data, pixels)
-
-    def test_decode_rejects_missing_signature(self):
-        with self.assertRaises(gate.PNGFormatError):
-            gate.decode_png(b"not a png at all")
-
-    def test_decode_rejects_truncated_file(self):
-        data = gate.encode_png(8, 8, "RGB", rgb_pixels(8, 8))
-        with self.assertRaises(gate.PNGFormatError):
-            gate.decode_png(data[: len(data) // 2])
-
-    def test_decode_rejects_truncated_idat_without_iend(self):
-        data = gate.encode_png(8, 8, "RGB", rgb_pixels(8, 8))
-        with self.assertRaises(gate.PNGFormatError):
-            gate.decode_png(data[:-12])
-
-    def test_decode_rejects_crc_mismatch(self):
-        raw = bytearray(gate.encode_png(8, 8, "RGB", rgb_pixels(8, 8)))
-        raw[45] ^= 0xFF  # inside the IDAT payload
-        with self.assertRaises(gate.PNGFormatError):
-            gate.decode_png(bytes(raw))
-
-    def test_decode_rejects_sixteen_bit_depth_with_named_error(self):
-        data = mutate_ihdr(gate.encode_png(8, 8, "RGB", rgb_pixels(8, 8)), depth=16)
-        with self.assertRaises(gate.UnsupportedPNGError):
-            gate.decode_png(data)
-
-    def test_decode_rejects_palette_image_with_named_error(self):
-        data = mutate_ihdr(
-            gate.encode_png(8, 8, "RGB", rgb_pixels(8, 8)), colour_type=3
-        )
-        with self.assertRaises(gate.UnsupportedPNGError):
-            gate.decode_png(data)
-
-    def test_decode_rejects_interlaced_image_with_named_error(self):
-        data = mutate_ihdr(
-            gate.encode_png(8, 8, "RGB", rgb_pixels(8, 8)), interlace=1
-        )
-        with self.assertRaises(gate.UnsupportedPNGError):
-            gate.decode_png(data)
 
     def test_record_fails_closed_on_unsupported_capture(self):
         data = mutate_ihdr(gate.encode_png(8, 8, "RGB", rgb_pixels(8, 8)), depth=16)

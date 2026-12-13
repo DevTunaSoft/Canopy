@@ -20,10 +20,12 @@ from canopy_features.windows import window_state_capabilities as wsc
 
 ROOT = Path(__file__).resolve().parents[1]
 CLASSIC = ROOT / "prototype" / "classic"
-HEADER = CLASSIC / "WindowActivationState.h"
-SOURCE = CLASSIC / "WindowActivationState.cpp"
-ADAPTER = CLASSIC / "WindowActivationIndicators.qml"
-CMAKE = CLASSIC / "CMakeLists.txt"
+HEADER, SOURCE, ADAPTER, CMAKE = (
+    CLASSIC / "WindowActivationState.h",
+    CLASSIC / "WindowActivationState.cpp",
+    CLASSIC / "WindowActivationIndicators.qml",
+    CLASSIC / "CMakeLists.txt",
+)
 
 
 def _text(path: Path) -> str:
@@ -33,10 +35,12 @@ def _text(path: Path) -> str:
 class ND037CompiledWiringTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.header = _text(HEADER)
-        cls.source = _text(SOURCE)
-        cls.adapter = _text(ADAPTER)
-        cls.cmake = _text(CMAKE)
+        cls.header, cls.source, cls.adapter, cls.cmake = (
+            _text(HEADER),
+            _text(SOURCE),
+            _text(ADAPTER),
+            _text(CMAKE),
+        )
 
     def test_bounds_mirror_merged_pr688_contract(self):
         self.assertEqual(
@@ -100,12 +104,11 @@ class ND037CompiledWiringTests(unittest.TestCase):
 
     def test_qml_face_stays_nonvisual(self):
         adapter = self.adapter
-        for marker in (
-                "readonly property int liveWindowCount",
-                "function referenceStatus(windowId, serial, owner)",
-                "function activationForWindow(appId, originApp, windowId, serial, owner)",
-                'return "UNVALIDATED"', 'return "REJECT"',
-                "resolveActivationWithReference("):
+        # The two surfaces the compiled host reads by string
+        # (main.cpp:3799-3800).  The host derives running/active/intent from
+        # WindowActivationState itself; the adapter is a data projection.
+        for marker in ("readonly property bool indicatorsAvailable",
+                       "readonly property int sequence"):
             with self.subTest(marker=marker):
                 self.assertIn(marker, adapter)
         for forbidden in ("Rectangle", "Image", "Timer", "Animation", "Item {",

@@ -20,6 +20,7 @@ from canopy_features.quick_controls import (
 )
 from canopy_features.reliability.lock_session_events import SessionState
 from canopy_features.system.quick_controls_state import DOMAINS
+from tests.subtest_tables_support import assert_rows
 
 ROOT = Path(__file__).resolve().parents[1]
 QML = (ROOT / "prototype" / "classic" / "QuickControlsOverlay.qml").read_text(
@@ -78,13 +79,15 @@ class HostStateMappingTests(unittest.TestCase):
             "settings_bridge": True,
         })
         payload = snapshot.to_dict()
-        self.assertEqual(payload["network"]["status_label"], "Connected")
-        self.assertEqual(payload["audio"]["status_label"], "Sound on")
-        self.assertEqual(payload["power"]["status_label"], "On battery")
-        self.assertEqual(payload["audio"]["detail_kind"], "volume")
-        self.assertEqual(payload["audio"]["detail_value"], 42)
-        self.assertEqual(payload["power"]["detail_kind"], "brightness")
-        self.assertEqual(payload["power"]["detail_value"], 68)
+        assert_rows(self, (
+            ("payload['network']['status_label']", self.assertEqual, lambda: payload['network']['status_label'], lambda: 'Connected'),
+            ("payload['audio']['status_label']", self.assertEqual, lambda: payload['audio']['status_label'], lambda: 'Sound on'),
+            ("payload['power']['status_label']", self.assertEqual, lambda: payload['power']['status_label'], lambda: 'On battery'),
+            ("payload['audio']['detail_kind']", self.assertEqual, lambda: payload['audio']['detail_kind'], lambda: 'volume'),
+            ("payload['audio']['detail_value']", self.assertEqual, lambda: payload['audio']['detail_value'], lambda: 42),
+            ("payload['power']['detail_kind']", self.assertEqual, lambda: payload['power']['detail_kind'], lambda: 'brightness'),
+            ("payload['power']['detail_value']", self.assertEqual, lambda: payload['power']['detail_value'], lambda: 68),
+        ))
         self.assertTrue(payload["network"]["observed"])
         self.assertTrue(payload["network"]["settings"]["allowed"])
         self.assertFalse(payload["network"]["control"]["allowed"])
@@ -118,10 +121,12 @@ class HostStateMappingTests(unittest.TestCase):
         self.assertEqual(len(delivered), 1)
         controller = HostStateController.from_host_event(result.event)
         payload = controller.to_dict()
-        self.assertEqual(payload["network"]["status_label"], "Not connected")
-        self.assertEqual(payload["audio"]["status_label"], "Muted")
-        self.assertEqual(payload["audio"]["detail_value"], 0)
-        self.assertEqual(payload["power"]["detail_value"], 100)
+        assert_rows(self, (
+            ("payload['network']['status_label']", self.assertEqual, lambda: payload['network']['status_label'], lambda: 'Not connected'),
+            ("payload['audio']['status_label']", self.assertEqual, lambda: payload['audio']['status_label'], lambda: 'Muted'),
+            ("payload['audio']['detail_value']", self.assertEqual, lambda: payload['audio']['detail_value'], lambda: 0),
+            ("payload['power']['detail_value']", self.assertEqual, lambda: payload['power']['detail_value'], lambda: 100),
+        ))
         bus.close()
 
     def test_host_event_on_any_allowlisted_topic_is_read_only(self):
@@ -151,11 +156,13 @@ class HostStateMappingTests(unittest.TestCase):
 class FailClosedValidationTests(unittest.TestCase):
     def test_missing_fields_never_become_false_or_zero(self):
         views = HostStateSnapshot(volume_percent=0).to_dict()
-        self.assertEqual(views["network"]["status"], "unknown")
-        self.assertEqual(views["audio"]["status"], "unknown")
-        self.assertEqual(views["power"]["status"], "unknown")
-        self.assertEqual(views["audio"]["detail_kind"], "volume")
-        self.assertEqual(views["network"]["detail_kind"], "")
+        assert_rows(self, (
+            ("views['network']['status']", self.assertEqual, lambda: views['network']['status'], lambda: 'unknown'),
+            ("views['audio']['status']", self.assertEqual, lambda: views['audio']['status'], lambda: 'unknown'),
+            ("views['power']['status']", self.assertEqual, lambda: views['power']['status'], lambda: 'unknown'),
+            ("views['audio']['detail_kind']", self.assertEqual, lambda: views['audio']['detail_kind'], lambda: 'volume'),
+            ("views['network']['detail_kind']", self.assertEqual, lambda: views['network']['detail_kind'], lambda: ''),
+        ))
 
     def test_bool_fields_require_exact_bool_or_none(self):
         for name in ("network_connected", "audio_muted", "battery_charging"):
@@ -251,18 +258,21 @@ class NoPrivilegedWriteTests(unittest.TestCase):
 
 class QmlContractTests(unittest.TestCase):
     def test_overlay_consumes_host_state_adapter(self):
-        self.assertIn("property var hostState: null", QML)
-        self.assertIn("function trustedView(domain, adapter)", QML)
-        self.assertIn("var supplied = trustedView(domain, hostState)", QML)
-        self.assertIn('kind !== "volume"', QML)
-        self.assertIn('kind !== "brightness"', QML)
+        assert_rows(self, (
+            ("'property var hostState: null'", self.assertIn, lambda: 'property var hostState: null', lambda: QML),
+            ("'function trustedView(domain, adapter)'", self.assertIn, lambda: 'function trustedView(domain, adapter)', lambda: QML),
+            ("'var supplied = trustedView(domain, hostSta...", self.assertIn, lambda: 'var supplied = trustedView(domain, hostState)', lambda: QML),
+            ("'kind !== 'volume''", self.assertIn, lambda: 'kind !== "volume"', lambda: QML),
+            ("'kind !== 'brightness''", self.assertIn, lambda: 'kind !== "brightness"', lambda: QML),
+        ))
 
     def test_detail_label_is_composed_from_fixed_tokens_only(self):
-        self.assertIn('kind === "volume" ? " · Volume " : " · Brightness "',
-                      QML)
-        self.assertIn("Math.floor(value) === value", QML)
-        self.assertIn('label.length > 64', QML)
-        self.assertIn("return label + prefix + value + \"%\"", QML)
+        assert_rows(self, (
+            ("'kind === 'volume' ? ' · Volume ' : ' · Bri...", self.assertIn, lambda: 'kind === "volume" ? " · Volume " : " · Brightness "', lambda: QML),
+            ("'Math.floor(value) === value'", self.assertIn, lambda: 'Math.floor(value) === value', lambda: QML),
+            ("'label.length > 64'", self.assertIn, lambda: 'label.length > 64', lambda: QML),
+            ("'return label + prefix + value + '%''", self.assertIn, lambda: 'return label + prefix + value + "%"', lambda: QML),
+        ))
 
     def test_no_new_io_or_process_path_in_qml(self):
         for forbidden in ("Qt.createQmlObject", "Process {", "QProcess",
@@ -272,14 +282,15 @@ class QmlContractTests(unittest.TestCase):
                 self.assertNotIn(forbidden, QML)
 
     def test_previous_fail_closed_contract_is_preserved(self):
-        self.assertIn('readonly property var domains: ["network", "audio", '
-                      '"power", "session"]', QML)
-        self.assertIn("property var controller: null", QML)
-        self.assertIn("property var actionBridge: null", QML)
-        self.assertIn('objectName: "canopyQuickControlsOverlay"', QML)
-        self.assertIn("Unknown — no host status", QML)
-        self.assertIn("Unavailable — no host control interface", QML)
-        self.assertIn("Keys.onEscapePressed: quickControls.closeControls()", QML)
+        assert_rows(self, (
+            ("'readonly property var domains: ['network',...", self.assertIn, lambda: 'readonly property var domains: ["network", "audio", "power", "session"]', lambda: QML),
+            ("'property var controller: null'", self.assertIn, lambda: 'property var controller: null', lambda: QML),
+            ("'property var actionBridge: null'", self.assertIn, lambda: 'property var actionBridge: null', lambda: QML),
+            ("'objectName: 'canopyQuickControlsOverlay''", self.assertIn, lambda: 'objectName: "canopyQuickControlsOverlay"', lambda: QML),
+            ("'Unknown — no host status'", self.assertIn, lambda: 'Unknown — no host status', lambda: QML),
+            ("'Unavailable — no host control interface'", self.assertIn, lambda: 'Unavailable — no host control interface', lambda: QML),
+            ("'Keys.onEscapePressed: quickControls.closeC...", self.assertIn, lambda: 'Keys.onEscapePressed: quickControls.closeControls()', lambda: QML),
+        ))
 
 
 if __name__ == "__main__":

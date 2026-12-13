@@ -1,8 +1,6 @@
 #pragma once
 
 #include <QAbstractListModel>
-#include <QDir>
-#include <QFileInfo>
 #include <QHash>
 #include <QString>
 #include <QStringList>

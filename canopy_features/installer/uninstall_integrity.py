@@ -338,13 +338,19 @@ def plan_uninstall(root, manifest):
             if _symlinked_ancestor(root, parts):
                 blockers.append("symlinked parent directory for " + _display_path(rel))
                 continue
-            if candidate.is_symlink():
-                blockers.append("owned path is a symlink: " + _display_path(rel))
-                continue
-            if not candidate.exists():
+            # ``is_symlink``/``exists``/``is_file`` all answer False when the
+            # probe itself fails, so an unreadable parent would be reported as
+            # an absent file. ``lstat`` keeps "absent" (ENOENT) distinct from
+            # "could not be probed", which the handler below names.
+            try:
+                mode = os.lstat(candidate).st_mode
+            except FileNotFoundError:
                 blockers.append("MISSING owned file: " + _display_path(rel))
                 continue
-            if not candidate.is_file():
+            if stat.S_ISLNK(mode):
+                blockers.append("owned path is a symlink: " + _display_path(rel))
+                continue
+            if not stat.S_ISREG(mode):
                 blockers.append("owned path is not a regular file: " + _display_path(rel))
                 continue
         except OSError as exc:

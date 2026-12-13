@@ -1,0 +1,87 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<testsuite name="FileManagerBackendTest" timestamp="2026&#x002D;12&#x002D;06T14:44:09" hostname="DESKTOP&#x002D;7418K9K" tests="10" failures="0" errors="0" skipped="0" time="1.235">
+  <properties>
+    <property name="QTestVersion" value="6.12.0"/>
+    <property name="QtVersion" value="6.12.0"/>
+    <property name="QtBuild" value="Qt 6.12.0 (x86_64&#x002D;little_endian&#x002D;llp64 shared (dynamic) release build; by GCC 16.2.0)"/>
+  </properties>
+  <testcase name="initTestCase" classname="FileManagerBackendTest" time="0.000"/>
+  <testcase name="orderedProbeIsExplicitAndStartsWithDolphin" classname="FileManagerBackendTest" time="0.009">
+    <system-out>
+      <![CDATA[QCOMPARE(names.first(), QStringLiteral("dolphin"))]]>
+      <![CDATA[QCOMPARE(names.last(), QStringLiteral("xdg-open"))]]>
+      <![CDATA[QCOMPARE(names, QStringList({QStringLiteral("dolphin"), QStringLiteral("nautilus"), QStringLiteral("nemo"), QStringLiteral("thunar"), QStringLiteral("caja"), QStringLiteral("pcmanfm-qt"), QStringLiteral("pcmanfm"), QStringLiteral("spacefm"), QStringLiteral("xdg-open")}))]]>
+    </system-out>
+  </testcase>
+  <testcase name="availableWhenBackendIsPresent" classname="FileManagerBackendTest" time="0.052">
+    <system-out>
+      <![CDATA[QVERIFY(directory.isValid())]]>
+      <![CDATA[QVERIFY(!writeFake(directory.path(), commandFileName(QStringLiteral("dolphin")), true) .isEmpty())]]>
+      <![CDATA[QVERIFY(backend.available())]]>
+      <![CDATA[QCOMPARE(backend.backendLabel(), QStringLiteral("Dolphin"))]]>
+      <![CDATA[QCOMPARE(backend.reason(), QStringLiteral("File manager backend ready: Dolphin"))]]>
+    </system-out>
+  </testcase>
+  <testcase name="unavailableWhenNoBackendExists" classname="FileManagerBackendTest" time="0.022">
+    <system-out>
+      <![CDATA[QVERIFY(directory.isValid())]]>
+      <![CDATA[QVERIFY(!backend.available())]]>
+      <![CDATA[QVERIFY(backend.backendLabel().isEmpty())]]>
+      <![CDATA[QVERIFY(reason.startsWith(QStringLiteral("No file manager backend found")))]]>
+    </system-out>
+  </testcase>
+  <testcase name="presentButNotExecutableIsRefusedAndReported" classname="FileManagerBackendTest" time="0.024">
+    <system-out>
+      <![CDATA[QVERIFY(directory.isValid())]]>
+      <![CDATA[QVERIFY(!writeFake(directory.path(), QStringLiteral("dolphin"), false).isEmpty())]]>
+      <![CDATA[QVERIFY(!backend.available())]]>
+      <![CDATA[QVERIFY(reason.contains(QStringLiteral("dolphin is present but not executable")))]]>
+    </system-out>
+  </testcase>
+  <testcase name="probePrefersTheFirstCandidateInOrder" classname="FileManagerBackendTest" time="0.033">
+    <system-out>
+      <![CDATA[QVERIFY(directory.isValid())]]>
+      <![CDATA[QVERIFY(!writeFake(directory.path(), commandFileName(QStringLiteral("nemo")), true) .isEmpty())]]>
+      <![CDATA[QVERIFY(!writeFake(directory.path(), commandFileName(QStringLiteral("dolphin")), true) .isEmpty())]]>
+      <![CDATA[QVERIFY(backend.available())]]>
+      <![CDATA[QCOMPARE(backend.backendLabel(), QStringLiteral("Dolphin"))]]>
+    </system-out>
+  </testcase>
+  <testcase name="disabledBackendIsNeverAvailableAndRefusesToOpen" classname="FileManagerBackendTest" time="0.021">
+    <system-out>
+      <![CDATA[QVERIFY(directory.isValid())]]>
+      <![CDATA[QVERIFY(!writeFake(directory.path(), commandFileName(QStringLiteral("dolphin")), true) .isEmpty())]]>
+      <![CDATA[QVERIFY(!backend.available())]]>
+      <![CDATA[QVERIFY(!backend.open())]]>
+      <![CDATA[QVERIFY(backend.reason().contains(QStringLiteral("--enable-system-apps")))]]>
+    </system-out>
+    <system-err>
+      <![CDATA[CANOPY_FILE_MANAGER_DISABLED]]>
+    </system-err>
+  </testcase>
+  <testcase name="reasonNamesEveryProbedProgram" classname="FileManagerBackendTest" time="0.019">
+    <system-out>
+      <![CDATA[QVERIFY(directory.isValid())]]>
+      <![CDATA[QVERIFY(reason.contains(name))]]>
+      <![CDATA[QVERIFY(reason.contains(name))]]>
+      <![CDATA[QVERIFY(reason.contains(name))]]>
+      <![CDATA[QVERIFY(reason.contains(name))]]>
+      <![CDATA[QVERIFY(reason.contains(name))]]>
+      <![CDATA[QVERIFY(reason.contains(name))]]>
+      <![CDATA[QVERIFY(reason.contains(name))]]>
+      <![CDATA[QVERIFY(reason.contains(name))]]>
+      <![CDATA[QVERIFY(reason.contains(name))]]>
+    </system-out>
+  </testcase>
+  <testcase name="nonExecutableCandidateNeverBecomesTheBackend" classname="FileManagerBackendTest" time="0.051">
+    <system-out>
+      <![CDATA[QVERIFY(directory.isValid())]]>
+      <![CDATA[QVERIFY(!writeFake(directory.path(), QStringLiteral("dolphin"), false).isEmpty())]]>
+      <![CDATA[QVERIFY(!writeFake(directory.path(), commandFileName(QStringLiteral("nemo")), true) .isEmpty())]]>
+      <![CDATA[QVERIFY(backend.available())]]>
+      <![CDATA[QCOMPARE(backend.backendLabel(), QStringLiteral("Files"))]]>
+      <![CDATA[QCOMPARE(backend.reason(), QStringLiteral("File manager backend ready: Files"))]]>
+    </system-out>
+  </testcase>
+  <testcase name="cleanupTestCase" classname="FileManagerBackendTest" time="0.006"/>
+</testsuite>

@@ -1,0 +1,244 @@
+diff --git a/.github/workflows/classic-launch-fixture.yml b/.github/workflows/classic-launch-fixture.yml
+index 3471a89c..9acb9bc4 100644
+--- a/.github/workflows/classic-launch-fixture.yml
++++ b/.github/workflows/classic-launch-fixture.yml
+@@ -56,15 +56,26 @@ jobs:
+           python3 tools/qa/fake_gio_evidence_gate.py \
+             --log-dir "$OUTPUT_DIR" \
+             --output test-artifacts/fake-gio-launch-evidence.json
+-          grep -q 'SUMMARY: cases=11 result=ALL_PASS' "$OUTPUT_DIR/gio-fixture.log"
+-          grep -q 'SUMMARY: cases=1 result=ALL_PASS' "$OUTPUT_DIR/gio-fallback.log"
++          # `grep -q` prints nothing on either branch, so a renamed case, a
++          # missing log and a partial run all read the same: exit 1 with no
++          # text. Each requirement now names its pattern and its file, and
++          # prints the tail of the file it looked in.
++          require_line() {
++            if ! grep -q "$1" "$2"; then
++              echo "FAIL: $2 does not contain: $1" >&2
++              tail -n 20 "$2" >&2 || true
++              exit 1
++            fi
++          }
++          require_line 'SUMMARY: cases=11 result=ALL_PASS' "$OUTPUT_DIR/gio-fixture.log"
++          require_line 'SUMMARY: cases=1 result=ALL_PASS' "$OUTPUT_DIR/gio-fallback.log"
+           for name in Browser Terminal Calendar Photos Mail Files; do
+-            grep -q "CASE_PASS: mapping:$name |" "$OUTPUT_DIR/gio-fixture.log"
++            require_line "CASE_PASS: mapping:$name |" "$OUTPUT_DIR/gio-fixture.log"
+           done
+           for name in opt-in-disabled unknown-action unavailable launch-failure-no-fallback; do
+-            grep -q "CASE_PASS: refusal:$name |" "$OUTPUT_DIR/gio-fixture.log"
++            require_line "CASE_PASS: refusal:$name |" "$OUTPUT_DIR/gio-fixture.log"
+           done
+-          grep -q 'CASE_PASS: refusal:no-gio-fallback-build |' "$OUTPUT_DIR/gio-fallback.log"
++          require_line 'CASE_PASS: refusal:no-gio-fallback-build |' "$OUTPUT_DIR/gio-fallback.log"
+           grep -q '"classification": "SYNTHETIC"' test-artifacts/fake-gio-launch-evidence.json
+           grep -q '"linux_mint": false' test-artifacts/fake-gio-launch-evidence.json
+           mkdir -p test-artifacts/fake-gio-fixture-logs
+@@ -83,5 +94,5 @@ jobs:
+         with:
+           name: canopy-fake-gio-launch-evidence
+           path: test-artifacts/
+-          if-no-files-found: warn
++          if-no-files-found: error
+           retention-days: 14
+diff --git a/.github/workflows/classic-qt.yml b/.github/workflows/classic-qt.yml
+index 0c5ddb81..1d6b8f48 100644
+--- a/.github/workflows/classic-qt.yml
++++ b/.github/workflows/classic-qt.yml
+@@ -238,7 +238,10 @@ jobs:
+           set -e
+           capability=$(xvfb-run -a ./build/classic/canopy-classic-spike --self-test-system-apps-capability)
+           echo "$capability"
+-          echo "$capability" | grep -q 'CANOPY_GIO_ENABLED'
++          if ! printf '%s\n' "$capability" | grep -q 'CANOPY_GIO_ENABLED'; then
++            echo "FAIL: --self-test-system-apps-capability did not report CANOPY_GIO_ENABLED; it said: ${capability:-<no output>}" >&2
++            exit 1
++          fi
+           xvfb-run -a ./build/classic/canopy-classic-spike --enable-system-apps --self-test-system-apps
+           mkdir -p test-artifacts/gio-xdg/applications
+           marker="$PWD/test-artifacts/gio-launch-marker"
+@@ -246,7 +249,10 @@ jobs:
+           printf '[Desktop Entry]\nType=Application\nName=Canopy GIO Fixture\nExec=/bin/sh -c "touch %s"\nNoDisplay=false\nTerminal=false\n' "$marker" > test-artifacts/gio-xdg/applications/nemo.desktop
+           XDG_DATA_HOME="$PWD/test-artifacts/gio-xdg" XDG_DATA_DIRS="$PWD/test-artifacts/gio-xdg:/usr/share/applications" \
+             xvfb-run -a ./build/classic/canopy-classic-spike --enable-system-apps --self-test-system-apps-fixture
+-          test -f "$marker"
++          if [ ! -f "$marker" ]; then
++            echo "FAIL: GIO reported the launch but started nothing: $marker was not created" >&2
++            exit 1
++          fi
+ 
+       - name: Verify the Files dock leads to the preview, not a process
+         timeout-minutes: 3
+@@ -313,9 +319,18 @@ jobs:
+           mail_marker="$PWD/test-artifacts/mail-dock-launch-marker"
+           rm -f "$mail_marker"
+           printf '[Desktop Entry]\nType=Application\nName=Canopy Mail Dock Fixture\nExec=/bin/sh -c "touch %s"\nNoDisplay=false\nTerminal=false\n' "$mail_marker" > test-artifacts/mail-gio-xdg/applications/thunderbird.desktop
++          set +e
+           XDG_DATA_HOME="$PWD/test-artifacts/mail-gio-xdg" XDG_DATA_DIRS="$PWD/test-artifacts/mail-gio-xdg" \
+-            xvfb-run -a ./build/classic/canopy-classic-spike --enable-system-apps --approved-art-dir prototype/classic/assets/approved --self-test-mail-dock-fixture
+-          test -f "$mail_marker"
++            xvfb-run -a ./build/classic/canopy-classic-spike --enable-system-apps --approved-art-dir prototype/classic/assets/approved --self-test-mail-dock-fixture \
++            > test-artifacts/mail-dock-fixture.log 2>&1
++          fixture_rc=$?
++          set -e
++          cat test-artifacts/mail-dock-fixture.log
++          test "$fixture_rc" -eq 0
++          if [ ! -f "$mail_marker" ]; then
++            echo "FAIL: the Mail dock self-test said PASS but GIO started nothing: $mail_marker is absent" >&2
++            exit 1
++          fi
+ 
+       - name: Verify Mail dock refusal is visible without a mail app
+         timeout-minutes: 3
+@@ -333,9 +348,18 @@ jobs:
+           marker="$PWD/test-artifacts/calendar-dock-launch-marker"
+           rm -f "$marker"
+           printf '[Desktop Entry]\nType=Application\nName=Canopy Calendar Dock Fixture\nExec=/bin/sh -c "touch %s"\nNoDisplay=false\nTerminal=false\n' "$marker" > test-artifacts/calendar-gio-xdg/applications/org.gnome.Calendar.desktop
++          set +e
+           XDG_DATA_HOME="$PWD/test-artifacts/calendar-gio-xdg" XDG_DATA_DIRS="$PWD/test-artifacts/calendar-gio-xdg" \
+-            xvfb-run -a ./build/classic/canopy-classic-spike --enable-system-apps --approved-art-dir prototype/classic/assets/approved --self-test-calendar-dock-fixture
+-          test -f "$marker"
++            xvfb-run -a ./build/classic/canopy-classic-spike --enable-system-apps --approved-art-dir prototype/classic/assets/approved --self-test-calendar-dock-fixture \
++            > test-artifacts/calendar-dock-fixture.log 2>&1
++          fixture_rc=$?
++          set -e
++          cat test-artifacts/calendar-dock-fixture.log
++          test "$fixture_rc" -eq 0
++          if [ ! -f "$marker" ]; then
++            echo "FAIL: the Calendar dock self-test said PASS but GIO started nothing: $marker is absent" >&2
++            exit 1
++          fi
+ 
+       - name: Verify Calendar dock refusal is visible without the app
+         timeout-minutes: 3
+@@ -353,9 +377,18 @@ jobs:
+           marker="$PWD/test-artifacts/photos-dock-launch-marker"
+           rm -f "$marker"
+           printf '[Desktop Entry]\nType=Application\nName=Canopy Photos Dock Fixture\nExec=/bin/sh -c "touch %s"\nNoDisplay=false\nTerminal=false\n' "$marker" > test-artifacts/photos-gio-xdg/applications/org.gnome.Loupe.desktop
++          set +e
+           XDG_DATA_HOME="$PWD/test-artifacts/photos-gio-xdg" XDG_DATA_DIRS="$PWD/test-artifacts/photos-gio-xdg" \
+-            xvfb-run -a ./build/classic/canopy-classic-spike --enable-system-apps --approved-art-dir prototype/classic/assets/approved --self-test-photos-dock-fixture
+-          test -f "$marker"
++            xvfb-run -a ./build/classic/canopy-classic-spike --enable-system-apps --approved-art-dir prototype/classic/assets/approved --self-test-photos-dock-fixture \
++            > test-artifacts/photos-dock-fixture.log 2>&1
++          fixture_rc=$?
++          set -e
++          cat test-artifacts/photos-dock-fixture.log
++          test "$fixture_rc" -eq 0
++          if [ ! -f "$marker" ]; then
++            echo "FAIL: the Photos dock self-test said PASS but GIO started nothing: $marker is absent" >&2
++            exit 1
++          fi
+ 
+       - name: Verify Photos dock refusal is visible without the app
+         timeout-minutes: 3
+@@ -373,9 +406,18 @@ jobs:
+           marker="$PWD/test-artifacts/terminal-dock-launch-marker"
+           rm -f "$marker"
+           printf '[Desktop Entry]\nType=Application\nName=Canopy Terminal Dock Fixture\nExec=/bin/sh -c "touch %s"\nNoDisplay=false\nTerminal=false\n' "$marker" > test-artifacts/terminal-gio-xdg/applications/gnome-terminal.desktop
++          set +e
+           XDG_DATA_HOME="$PWD/test-artifacts/terminal-gio-xdg" XDG_DATA_DIRS="$PWD/test-artifacts/terminal-gio-xdg" \
+-            xvfb-run -a ./build/classic/canopy-classic-spike --enable-system-apps --approved-art-dir prototype/classic/assets/approved --self-test-terminal-dock-fixture
+-          test -f "$marker"
++            xvfb-run -a ./build/classic/canopy-classic-spike --enable-system-apps --approved-art-dir prototype/classic/assets/approved --self-test-terminal-dock-fixture \
++            > test-artifacts/terminal-dock-fixture.log 2>&1
++          fixture_rc=$?
++          set -e
++          cat test-artifacts/terminal-dock-fixture.log
++          test "$fixture_rc" -eq 0
++          if [ ! -f "$marker" ]; then
++            echo "FAIL: the Terminal dock self-test said PASS but GIO started nothing: $marker is absent" >&2
++            exit 1
++          fi
+ 
+       - name: Verify Terminal dock refusal is visible without the app
+         timeout-minutes: 3
+@@ -411,13 +453,27 @@ jobs:
+           LIBGL_ALWAYS_SOFTWARE: "1"
+         run: |
+           set -euo pipefail
+-          test -s build/classic/production-icons/manifest.json
++          # `test -s` prints nothing on either branch and the runtime's output
++          # is redirected, so a bare exit status cannot say which command
++          # refused, and the only line that explains a self-test failure
++          # (`SELF_TEST_FAIL:` in the runtime log) never reached the log.
++          if [ ! -s build/classic/production-icons/manifest.json ]; then
++            echo "FAIL: build/classic/production-icons/manifest.json missing or empty; the staging step left no verified pack" >&2
++            ls -l build/classic/production-icons >&2 || echo "FAIL: build/classic/production-icons does not exist" >&2
++            exit 1
++          fi
++          runtime_rc=0
+           xvfb-run -a ./build/classic/canopy-classic-spike \
+             --approved-art-dir prototype/classic/assets/approved \
+             --require-five-production-icons \
+             --self-test-approved --self-test-size 1200x750 \
+             --self-test-screenshot test-artifacts/five-pack-runtime-1200x750.png \
+-            > test-artifacts/five-production-runtime.log 2>&1
++            > test-artifacts/five-production-runtime.log 2>&1 || runtime_rc=$?
++          if [ "$runtime_rc" -ne 0 ]; then
++            echo "FAIL: the runtime exited $runtime_rc under --require-five-production-icons; captured output:" >&2
++            tail -n 40 test-artifacts/five-production-runtime.log >&2
++            exit 1
++          fi
+           python3 tools/check_five_dock_centering.py \
+             --pack-log test-artifacts/five-production-runtime.log \
+             --output test-artifacts/five-production-activation.json \
+@@ -499,5 +555,7 @@ jobs:
+         with:
+           name: canopy-classic-qt-evidence
+           path: test-artifacts/
+-          if-no-files-found: warn
++          # An evidence job whose evidence directory is empty is not a green
++          # run with a warning; it is a run that produced no evidence.
++          if-no-files-found: error
+           retention-days: 14
+diff --git a/.github/workflows/classic-user-menu.yml b/.github/workflows/classic-user-menu.yml
+index bec2302c..3a8a0d8f 100644
+--- a/.github/workflows/classic-user-menu.yml
++++ b/.github/workflows/classic-user-menu.yml
+@@ -3,12 +3,8 @@ name: Classic preview user-menu registration
+ # This is an Ubuntu CI validation of an application menu shortcut ONLY.
+ # No Mint session, approved artwork, compositor or production install.
+ on:
++  # No `paths:` filter: a skipped required check counts as success.
+   pull_request:
+-    paths:
+-      - 'tools/register_classic_preview.py'
+-      - 'tests/test_classic_preview_menu.py'
+-      - '.github/workflows/classic-user-menu.yml'
+-      - 'docs/archive/DO_NOT_USE_HISTORICAL_ONLY/CLASSIC_USER_MENU_PREVIEW.md'
+   workflow_dispatch:
+ 
+ permissions:
+diff --git a/.github/workflows/foundation.yml b/.github/workflows/foundation.yml
+index 91fdc4b0..6e3f37ff 100644
+--- a/.github/workflows/foundation.yml
++++ b/.github/workflows/foundation.yml
+@@ -22,4 +22,8 @@ jobs:
+         # test ids as `python -m unittest discover -s tests`), from this root.
+         # Run the same command locally. `--shape-only` is a fast shape check
+         # and is never the green verdict.
+-        run: python tools/check_foundation.py
++        # `--verbose` echoes each step's own output. Without it the gate
++        # prints only its synthesised `STEP` lines, and the sharded runner's
++        # per-shard counts -- the only place a zero-test shard is visible --
++        # stay in a temporary directory nothing uploads.
++        run: python tools/check_foundation.py --verbose
+diff --git a/.github/workflows/rust.yml b/.github/workflows/rust.yml
+index 3a608bc4..1703ac10 100644
+--- a/.github/workflows/rust.yml
++++ b/.github/workflows/rust.yml
+@@ -5,10 +5,10 @@ name: Rust (canopy-core, canopy-contracts, canopy-evidence)
+ # The toolchain is read from rust/rust-toolchain.toml and the running compiler
+ # is checked against it before anything is built.
+ on:
++  # No `paths:` filter on pull_request: a required check that a filter skips
++  # is reported as skipped, and GitHub counts a skipped required check as
++  # success (the same rule pins.yml states for its own workflow).
+   pull_request:
+-    paths:
+-      - "rust/**"
+-      - ".github/workflows/rust.yml"
+   push:
+     paths:
+       - "rust/**"

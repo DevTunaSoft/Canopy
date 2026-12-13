@@ -12,19 +12,14 @@ import unittest
 
 from canopy_features.installer import preview_install_plan as plan
 
+from tests.hostile_values_support import WrongReturnPathLike
+
 
 class HostilePathLike:
     """A bounded caller object whose __fspath__ refuses to cooperate."""
 
     def __fspath__(self):
         raise TypeError("hostile fspath")
-
-
-class WrongReturnPathLike:
-    """A bounded caller object whose __fspath__ returns a non-path value."""
-
-    def __fspath__(self):
-        return 7
 
 
 # ``None`` is the documented "use the caller default" sentinel for the

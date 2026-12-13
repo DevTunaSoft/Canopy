@@ -22,10 +22,13 @@ message; no caller value is echoed into an error or into the report.
 import argparse
 from dataclasses import dataclass
 import json
+# ``os`` stays bound even though only ``bounded_json_io`` opens files: the
+# reader tests patch ``gate.os.open``/``gate.os.fdopen`` to simulate POSIX
+# failures on Windows, and that patches the one ``os`` module every caller
+# of ``os.open`` in this process sees, the shared reader included.
 import os
 from pathlib import Path
 import re
-import stat
 import sys
 
 # Support direct script execution (``python tools/qa/<this file>.py``) as well
@@ -37,6 +40,7 @@ if __package__ in (None, ""):
 
 from tools.qa import perf_evidence_gate as evidence_gate
 from tools.qa import perf_snapshot_artifact_validator as snapshot_validator
+from tools.qa import bounded_json_io as _json_io
 
 SCHEMA = 1
 MAX_BUNDLE_BYTES = 65_536
@@ -164,48 +168,17 @@ def _nonfinite(token):
 
 def validate_bundle_json(text):
     """Decode bounded UTF-8 JSON text into a bundle and validate it."""
-    if isinstance(text, bytes):
-        data = text
-    elif type(text) is str:
-        try:
-            data = text.encode("utf-8")
-        except UnicodeError as exc:
-            raise BundleError("bundle text cannot be encoded") from exc
-    else:
-        raise BundleError("bundle JSON must be text or bytes")
-    if not data or len(data) > MAX_BUNDLE_BYTES:
-        raise BundleError("bundle JSON is missing or oversized")
-    try:
-        parsed = json.loads(data.decode("utf-8"), parse_constant=_nonfinite)
-    except (UnicodeError, ValueError, RecursionError) as exc:
-        raise BundleError("bundle JSON could not be parsed") from exc
-    return evaluate_bundle(parsed)
+    return evaluate_bundle(
+        _json_io.parse_json_text(
+            text, error=BundleError, noun="bundle",
+            max_bytes=MAX_BUNDLE_BYTES, parse_constant=_nonfinite))
 
 
 def validate_bundle_file(path):
     """Read a bounded, symlink-safe regular file and validate its bundle."""
-    p = Path(path)
-    if not p.is_absolute():
-        raise BundleError("absolute bundle path required")
-    current = Path(p.anchor)
-    for part in p.parts[1:]:
-        current /= part
-        if current.is_symlink():
-            raise BundleError("symlinked bundle path rejected")
-    try:
-        fd = os.open(p, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
-        # POSIX allows os.open() on a directory and only fails at fdopen();
-        # Windows fails at os.open() instead. Keep the whole read path inside
-        # one OSError boundary so either host fails closed with BundleError.
-        with os.fdopen(fd, "rb") as handle:
-            if not stat.S_ISREG(os.fstat(handle.fileno()).st_mode):
-                raise BundleError("bundle path is not a regular file")
-            data = handle.read(MAX_BUNDLE_BYTES + 1)
-    except OSError as exc:
-        raise BundleError("bundle file missing or unsafe") from exc
-    if not data or len(data) > MAX_BUNDLE_BYTES:
-        raise BundleError("bundle JSON is missing or oversized")
-    return validate_bundle_json(data)
+    return _json_io.read_json_file(
+        path, error=BundleError, noun="bundle", max_bytes=MAX_BUNDLE_BYTES,
+        decode=validate_bundle_json)
 
 
 def main(argv=None):

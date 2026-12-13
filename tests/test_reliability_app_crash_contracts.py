@@ -5,7 +5,6 @@ Every signal in these tests travels through the existing
 signals or kills a process.
 """
 import ast
-import subprocess
 import sys
 import unittest
 from dataclasses import FrozenInstanceError
@@ -22,6 +21,11 @@ from canopy_features.reliability.app_crash_contracts import (
     CrashContractError,
     TrustedCrashEventSource,
 )
+
+try:  # direct execution: tests/ is sys.path[0], tests is not importable
+    from tests.test_c100_subprocess_bounds import run_required
+except ImportError:  # pragma: no cover - only the direct-script path
+    from test_c100_subprocess_bounds import run_required
 
 APP = "org.example.Mail.desktop"
 
@@ -310,9 +314,9 @@ class SyntheticChildTests(unittest.TestCase):
     def test_bounded_synthetic_child_exit_drives_one_crash_contract(self):
         # The only child in this suite exits by itself. No signal or kill is
         # sent to any process; the contract module never sees the child.
-        completed = subprocess.run(
-            [sys.executable, "-c", "import sys; sys.exit(7)"],
-            capture_output=True, timeout=5, check=False)
+        completed = run_required(
+            [sys.executable, "-c", "import sys; sys.exit(7)"], 5,
+            label="python -c sys.exit(7)")
         self.assertEqual(completed.returncode, 7)
         source = TrustedCrashEventSource()
         try:

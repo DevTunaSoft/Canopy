@@ -22,15 +22,16 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 CLASSIC = ROOT / "prototype" / "classic"
-PREVIEW = (CLASSIC / "PreviewWindow.qml").read_text(encoding="utf-8")
-MAIN = (CLASSIC / "Main.qml").read_text(encoding="utf-8")
-THEME = (CLASSIC / "Theme.qml").read_text(encoding="utf-8")
-QUICK = (CLASSIC / "QuickControlsOverlay.qml").read_text(encoding="utf-8")
-LAUNCHER = (CLASSIC / "LauncherOverlay.qml").read_text(encoding="utf-8")
-
-FIXED_STATUS = '? "Home · " + preview.sampleFolders.length + " places"'
-OLD_STATUS = '? "Home · " + fileModel.entryCount + " places · browse under home"'
-HINT = "Check availability, then try again"
+PREVIEW, MAIN, THEME, QUICK, LAUNCHER, FIXED_STATUS, OLD_STATUS, HINT = (
+    (CLASSIC / "PreviewWindow.qml").read_text(encoding="utf-8"),
+    (CLASSIC / "Main.qml").read_text(encoding="utf-8"),
+    (CLASSIC / "Theme.qml").read_text(encoding="utf-8"),
+    (CLASSIC / "QuickControlsOverlay.qml").read_text(encoding="utf-8"),
+    (CLASSIC / "LauncherOverlay.qml").read_text(encoding="utf-8"),
+    '? "Home · " + preview.sampleFolders.length + " places"',
+    '? "Home · " + fileModel.entryCount + " places · browse under home"',
+    "Check availability, then try again",
+)
 DISCLOSURE = "File manager unavailable · " + HINT
 EXPECTED_TILES = ("Desktop", "Documents", "Downloads", "Music", "Pictures",
                   "Public", "Templates", "Videos")
@@ -86,7 +87,14 @@ class FailClosedBoundaryTests(unittest.TestCase):
         self.assertIn('readonly property string retryHint: "' + HINT + '"',
                       PREVIEW)
         self.assertIn("return preview.feedback(status)", PREVIEW)
-        self.assertIn('"File manager unavailable"', PREVIEW)
+        # The footer names the condition the host reported. The old constant
+        # "File manager unavailable" was printed for a missing file manager, a
+        # disabled launcher and an absent probe alike - a cause the footer had
+        # not checked - so it is gone and the derived line is pinned instead.
+        self.assertIn("preview.fileManagerUnavailableLine", PREVIEW)
+        self.assertNotIn('"File manager unavailable"', PREVIEW)
+        self.assertNotIn('"File manager not opened — bridge unavailable"',
+                         PREVIEW)
         self.assertIn("Accessible.name: fileManagerStatusLabel.text", PREVIEW)
         self.assertIn("Accessible.role: Accessible.AlertMessage", PREVIEW)
         self.assertIn("elide: Text.ElideRight", PREVIEW)

@@ -10,12 +10,14 @@ assert _SPEC is not None and _SPEC.loader is not None
 provenance_gate = importlib.util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(provenance_gate)
 
-EXPECTED_NAMES = provenance_gate.EXPECTED_NAMES
-LINKED_DOCS = provenance_gate.LINKED_DOCS
-PROVENANCE_DOC = provenance_gate.PROVENANCE_DOC
-ROOT = provenance_gate.ROOT
-check_all = provenance_gate.check_all
-check_links = provenance_gate.check_links
+EXPECTED_NAMES, LINKED_DOCS, PROVENANCE_DOC, ROOT, check_all, check_links = (
+    provenance_gate.EXPECTED_NAMES,
+    provenance_gate.LINKED_DOCS,
+    provenance_gate.PROVENANCE_DOC,
+    provenance_gate.ROOT,
+    provenance_gate.check_all,
+    provenance_gate.check_links,
+)
 sha256_file = provenance_gate.sha256_file
 
 
@@ -55,8 +57,7 @@ class ProvenanceLinkGateTests(unittest.TestCase):
 
     def test_outside_repo_link_fails_closed(self):
         with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp) / "repo"
-            outside = Path(tmp) / "outside.md"
+            root, outside = Path(tmp) / "repo", Path(tmp) / "outside.md"
             outside.write_text("outside", encoding="utf-8")
             for relative in LINKED_DOCS:
                 path = root / relative

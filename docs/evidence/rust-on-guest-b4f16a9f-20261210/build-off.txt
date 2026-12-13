@@ -1,0 +1,37 @@
+== the same tree, configured OFF: the control for the round
+
+$ cmake -S prototype/classic -B prototype/classic/build-off -G Ninja \
+      -DCMAKE_BUILD_TYPE=Release -DCANOPY_RUST_LAUNCH=OFF
+  (run twice; see two-pass.txt — pass 1 drops the request, pass 2 keeps it)
+$ cmake --build prototype/classic/build-off -j1 --target canopy-classic-spike
+
+wall          709.36s (11m49s)   exit=0   steps=63   jobs=1   cpus=1
+              contended: the previous shell and five of its launched
+              applications (Firefox, Thunderbird, Gwenview, Elisa, Konsole)
+              were still resident on the same single vCPU
+
+The two wall times are not an ON/OFF comparison and must not be read as one.
+The OFF build ran on a busy guest and the ON build on an idle one. What the
+option costs in build time is one edge: the cargo step, 2.16s (build-on.txt).
+The rest of the difference is the machine, not the option.
+
+== the C++ mirror IS built into this ship
+
+[62/63] Building CXX object CMakeFiles/canopy-classic-spike.dir/DockActivationMirror.cpp.o
+[63/63] Linking CXX executable canopy-classic-spike
+
+== no Rust edge at all
+
+No cargo process, no imported target, no link flag, no staticlib.
+
+== the artifact
+
+sha256  29ff95dc080fc9a3fbb12c56a85d5c42c0dd8dabd07654d6ce668fee8ee06df3
+bytes   4477616
+cache   CANOPY_RUST_LAUNCH:BOOL=OFF
+
+The ON artifact is 2.2x the size (9 891 864 vs 4 477 616 bytes). That is the
+cost of linking Rust's std into a staticlib that is then statically linked into
+the executable; nothing is stripped in either build. It is measured here
+because it is a real consequence of the ON default, not to argue for or against
+it.

@@ -43,6 +43,28 @@ def desktop(exec_line: str) -> bytes:
 
 
 class DesktopEntryParserTests(unittest.TestCase):
+    # One row per former sibling method; the label is that method's name and the
+    # row body is that method's own parse() call with the differing bytes bound.
+    MALFORMED_ENTRY_ROWS = (
+        # label, message fragment, document that must be refused
+        ('test_exec_unterminated_quote_is_malformed', "quote",
+         lambda: desktop('Exec=/usr/bin/app "oops')),
+        ('test_missing_group_is_malformed', "outside any group",
+         lambda: b"Name=App\n"),
+        ('test_line_without_equals_is_malformed', "without '='",
+         lambda: SAMPLE + b"BrokenLine\n"),
+        ('test_invalid_group_header_is_malformed', "group header",
+         lambda: b"[]\n" + SAMPLE),
+        ('test_duplicate_group_is_malformed', "duplicate group",
+         lambda: SAMPLE + b"[Desktop Entry]\n"),
+    )
+
+    def test_malformed_entry_rows(self):
+        for label, message, document in self.MALFORMED_ENTRY_ROWS:
+            with self.subTest(label):
+                with self.assertRaisesRegex(MalformedEntryError, message):
+                    parse(document())
+
     def test_valid_application_metadata(self):
         entry = parse(SAMPLE)
         self.assertEqual(entry.type, "Application")
@@ -76,10 +98,6 @@ class DesktopEntryParserTests(unittest.TestCase):
         self.assertEqual(parse(data).exec_argv(),
                          ["/usr/bin/app", "a b", "c d", 'say"hi"', "%f"])
 
-    def test_exec_unterminated_quote_is_malformed(self):
-        with self.assertRaisesRegex(MalformedEntryError, "quote"):
-            parse(desktop('Exec=/usr/bin/app "oops'))
-
     def test_exec_dangling_escape_is_malformed(self):
         # A trailing backslash in a file is a line continuation, so drive the
         # tokenizer directly for this case.
@@ -95,18 +113,6 @@ class DesktopEntryParserTests(unittest.TestCase):
         data = ("[Desktop Entry]\nType=Application\nName=App\n"
                 "Exec=/usr/bin/app \\\n    --flag\n").encode("utf-8")
         self.assertEqual(parse(data).exec_argv(), ["/usr/bin/app", "--flag"])
-
-    def test_missing_group_is_malformed(self):
-        with self.assertRaisesRegex(MalformedEntryError, "outside any group"):
-            parse(b"Name=App\n")
-
-    def test_line_without_equals_is_malformed(self):
-        with self.assertRaisesRegex(MalformedEntryError, "without '='"):
-            parse(SAMPLE + b"BrokenLine\n")
-
-    def test_invalid_group_header_is_malformed(self):
-        with self.assertRaisesRegex(MalformedEntryError, "group header"):
-            parse(b"[]\n" + SAMPLE)
 
     def test_missing_required_fields_are_malformed(self):
         for key in ("Type", "Name", "Exec"):
@@ -141,10 +147,6 @@ class DesktopEntryParserTests(unittest.TestCase):
     def test_duplicate_localized_key_is_rejected(self):
         with self.assertRaisesRegex(DuplicateKeyError, "duplicate key"):
             parse(SAMPLE + b"Name[fr]=Encore\n")
-
-    def test_duplicate_group_is_malformed(self):
-        with self.assertRaisesRegex(MalformedEntryError, "duplicate group"):
-            parse(SAMPLE + b"[Desktop Entry]\n")
 
     def test_other_groups_and_comments_are_ignored(self):
         data = SAMPLE + (

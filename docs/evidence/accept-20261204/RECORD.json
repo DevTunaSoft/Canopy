@@ -1,0 +1,50 @@
+{
+  "schema": "canopy.acceptance-record/1",
+  "host_sha": "c470bccfdc31b7d9d9938b652d9d63cae6abdfd4",
+  "installed_from": [],
+  "guest": {
+    "name": "Canopy-Test-Plasma6",
+    "resolution": "1920x1080",
+    "os": "Ubuntu 26.04 LTS (Kubuntu), kernel 7.0.0-44-generic, X11 session"
+  },
+  "window_seconds": 900,
+  "gates": [
+    {
+      "name": "host_doctor",
+      "outcome": "not-run",
+      "evidence": null
+    },
+    {
+      "name": "vm_preflight",
+      "outcome": "not-run",
+      "evidence": null
+    },
+    {
+      "name": "launch",
+      "outcome": "passed",
+      "evidence": "trunk-run-c470bccf.log"
+    },
+    {
+      "name": "capture",
+      "outcome": "passed",
+      "evidence": "guest-08-trunk-desktop.png"
+    },
+    {
+      "name": "bundle",
+      "outcome": "not-run",
+      "evidence": null
+    }
+  ],
+  "not_observed": [
+    "quick controls overlay: no shortcut was found and no dock affordance was located",
+    "launcher overlay: not opened during this run",
+    "menu overlay: not opened during this run",
+    "dock tile hover, drag, keyboard focus on a tile",
+    "locked-session state and active input method",
+    "any notification row: the centre reports its empty state because no service is connected",
+    "dock badge counts: the badge view is registered absent and no producer is wired",
+    "that the guest build equals the trunk: two builds were run, the second cloned from integration/canopy-plasma6-20261127 at c470bcc and built in the guest (75/75 targets, exit 0), but no diff of the resulting binary against a CI artifact exists",
+    "that the first run's binary had any known provenance: guest-01 to guest-06 were captured before any build in the guest, and no install or build step produced that binary",
+    "that any observation here distinguishes the window from the desktop it covers: the client area is a viewport into a screen-sized wallpaper (Main.qml:32, Wallpaper.qml header), so body pixels equal desktop pixels by construction and this run cannot show the window's own colour"
+  ]
+}

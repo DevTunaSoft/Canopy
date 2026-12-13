@@ -60,8 +60,10 @@ class SymlinkComponentDefenseTests(unittest.TestCase):
 
     def test_two_nested_links_in_one_path_are_rejected(self):
         (self.base / "d1").mkdir()
-        first = self.make_link("d1/a", self.real)
-        second = self.make_link("d1/a/b", self.real / "child")
+        first, second = (
+            self.make_link("d1/a", self.real),
+            self.make_link("d1/a/b", self.real / "child"),
+        )
         guarded = second / "leaf"
         self.assertTrue(guarded.is_dir())
         self.assertEqual(
@@ -78,8 +80,7 @@ class SymlinkComponentDefenseTests(unittest.TestCase):
         self.assertIsNone(defense.find_symlink_component(self.clean))
 
     def test_relative_path_is_normalised_then_checked(self):
-        alias = self.make_link("rel", self.clean)
-        cwd = os.getcwd()
+        alias, cwd = self.make_link("rel", self.clean), os.getcwd()
         os.chdir(self.base)
         self.addCleanup(os.chdir, cwd)
         with self.assertRaises(defense.UnsafePathError):
@@ -98,9 +99,7 @@ class SymlinkComponentDefenseTests(unittest.TestCase):
 
     def test_fd_walk_simulation_uses_nofollow_and_rejects_flagged_component(self):
         nofollow, directory, rdonly = 1, 2, 4
-        symlinks = set()
-        open_fds = {}
-        seen = []
+        symlinks, open_fds, seen = set(), {}, []
 
         def fake_open(path, flags, dir_fd=None):
             seen.append((os.fspath(path), flags))
@@ -150,8 +149,7 @@ class SymlinkComponentDefenseTests(unittest.TestCase):
 
     @unittest.skipUnless(defense._POSIX_FD, "needs POSIX dir_fd/O_NOFOLLOW")
     def test_every_component_open_uses_nofollow_and_directory(self):
-        real_open = os.open
-        seen = []
+        real_open, seen = os.open, []
 
         def spy(path, flags, *args, **kwargs):
             seen.append(flags)
@@ -193,8 +191,7 @@ class SymlinkComponentDefenseTests(unittest.TestCase):
 
     def test_race_component_vanishing_midwalk_fails_closed(self):
         primitive = "open" if defense._POSIX_FD else "lstat"
-        original = getattr(os, primitive)
-        state = {"calls": 0}
+        original, state = getattr(os, primitive), {"calls": 0}
 
         def flaky(path, *args, **kwargs):
             state["calls"] += 1
@@ -208,8 +205,10 @@ class SymlinkComponentDefenseTests(unittest.TestCase):
         self.assertGreaterEqual(state["calls"], 2)
 
     def test_guard_creates_or_modifies_no_files(self):
-        alias = self.make_link("probe", self.clean)
-        before = sorted(str(p) for p in self.base.rglob("*"))
+        alias, before = (
+            self.make_link("probe", self.clean),
+            sorted(str(p) for p in self.base.rglob("*")),
+        )
         with self.assertRaises(defense.UnsafePathError):
             defense.reject_symlink_components(alias)
         self.assertEqual(before, sorted(str(p) for p in self.base.rglob("*")))

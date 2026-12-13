@@ -31,8 +31,13 @@ class ClassicDesktopIntegrationTests(unittest.TestCase):
         self.assertIn("g_app_info_launch", cpp)
         self.assertIn("m_enabled", header)
         self.assertNotIn("QProcess", header + cpp)
-        self.assertNotIn("QProcess", (SOURCE / "main.cpp").read_text(encoding="utf-8"))
-        self.assertIn("SYSTEM_APP_LAUNCH_TEST_PASS", (SOURCE / "main.cpp").read_text(encoding="utf-8"))
+        # One child exists in the shell, and it is the argv-only status probe
+        # (tests/test_c100_probe_consumption.py): no dock launch spawns.
+        main_cpp = (SOURCE / "main.cpp").read_text(encoding="utf-8")
+        self.assertEqual(main_cpp.count("QProcess probe;"), 1)
+        self.assertNotIn("startDetached", main_cpp,
+                         "the one probe child is never detached")
+        self.assertIn("SYSTEM_APP_LAUNCH_TEST_PASS", main_cpp)
 
     def test_fixed_allowlist_only(self):
         cpp = (SOURCE / "SystemAppLauncher.cpp").read_text(encoding="utf-8")
@@ -69,7 +74,7 @@ class ClassicDesktopIntegrationTests(unittest.TestCase):
                        "--self-test-files-dock-status",
                        "--self-test-files-dock-fixture",
                        "FILES_DOCK_STATUS_FIXTURE_PASS",
-                       "FILES_DOCK_LAUNCH_FIXTURE_PASS"):
+                       "FILES_DOCK_PREVIEW_FIXTURE_PASS"):
             with self.subTest(marker=marker):
                 self.assertIn(marker, cpp)
 
@@ -77,7 +82,10 @@ class ClassicDesktopIntegrationTests(unittest.TestCase):
         overlay = (SOURCE / "LauncherOverlay.qml").read_text(encoding="utf-8")
         self.assertIn("canopySystemLaunchEnabled && canopySystemLauncher.launch(name)", overlay)
         self.assertIn("applicationSelected(name)", overlay)
-        self.assertIn('selectionMessage = name + " is not connected in this preview"', overlay)
+        # The no-bridge sentence is one arm of the derived line, not a constant
+        # printed after a failed canLaunch() lookup.
+        self.assertIn("return name + \" is not connected in this preview\"", overlay)
+        self.assertIn("selectionMessage = launchRefusalLine(name)", overlay)
 
     def test_frozen_visual_dock_unchanged(self):
         # read_text() uses universal newlines, so this holds on both LF CI and
@@ -99,7 +107,12 @@ class ClassicDesktopIntegrationTests(unittest.TestCase):
         self.assertIn("m_launcher.launch(name)", cpp)
         self.assertIn('setProperty("selectionMessage"', cpp)
         self.assertIn('"openLauncher"', cpp)
-        self.assertNotIn("QProcess", cpp)
+        # One child exists in the shell, and it is the argv-only status probe
+        # (tests/test_c100_probe_consumption.py): the Files dock calls the host
+        # launcher in process and still has no argv builder or GIO of its own.
+        self.assertEqual(cpp.count("QProcess probe;"), 1)
+        self.assertNotIn("startDetached", cpp,
+                         "the one probe child is never detached")
         self.assertNotIn("build_launch_argv", cpp)
         self.assertNotIn("gio launch", cpp)
         overlay = (SOURCE / "LauncherOverlay.qml").read_text(encoding="utf-8")

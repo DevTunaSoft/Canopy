@@ -1,0 +1,12 @@
+FAIL tiles=8 pass=7 fail=1 failed=Calendar
+commit=adf556fb6e8444987848a2e5deabe3ff78690d20
+artifact=/home/canopy/canopy-adf556fb/prototype/classic/build/canopy-classic-spike sha256=616cad138067e450fe5149e554515c2ae7b3aa0c4583e6acb5557fb30db1b266
+tile	outcome	reported_window	window_title	status	detail
+Browser	launched	56623125	Mozilla Firefox	PASS	window=56623125
+Mail	launched	58720277	Mozilla Thunderbird	PASS	window=58720277
+Files	preview	-	-	PASS	in_window_preview
+Calendar	refused:unavailable	-	-	FAIL	refused:unavailable missing=org.gnome.Calendar.desktop,org.gnome.Evolution.desktop
+Photos	launched	60817421	Gwenview	PASS	window=60817421
+Music	launched	62914578	Elisa	PASS	window=62914578
+Terminal	launched	65011725	canopy-adf556fb : bash — Konsole	PASS	window=65011725
+Settings	panel	-	-	PASS	in_window_panel

@@ -1,0 +1,37 @@
+[package]
+name = "canopy-status"
+description = "Bounded, total host-status reader for Canopy quick controls"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+repository = "https://github.com/DevTunaSoft/Canopy"
+publish = false
+
+# This crate is deliberately its own workspace root. The canopy-core /
+# canopy-contracts workspace pins a CI dependency allowlist that only knows
+# those two package names, so joining it needs a one-line change to
+# .github/workflows/rust.yml that is outside this change's ownership.
+# `cargo test` inside this directory is self-contained and dependency-free.
+[workspace]
+
+[lib]
+name = "canopy_status"
+path = "src/lib.rs"
+
+[[bin]]
+name = "canopy-status"
+path = "src/main.rs"
+
+# std only: no serde, no regex, no libc. The bounded reader is hand-written so
+# that the "limit + 1 bytes actually read" rule is visible and testable.
+[dependencies]
+
+# The installer (tools/qa/rust_status_install.sh) and README quote these; a
+# contract test compares the three so the documented path cannot drift from
+# what the script writes. This is metadata, not a packaging format.
+[package.metadata.canopy-status]
+install-prefix = "/usr/local"
+install-manifest = "lib/canopy-status/install-manifest"
+
+[profile.release]
+overflow-checks = true

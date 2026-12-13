@@ -8,8 +8,6 @@ I/O; the CLI helper reads caller paths only.
 
 import ast
 import copy
-import json
-import os
 from pathlib import Path
 import tempfile
 import unittest

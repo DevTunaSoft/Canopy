@@ -1,7 +1,6 @@
 """Offline startup checkpoint tests: crashes, partial state, fail-closed reads."""
 
 import json
-import os
 from pathlib import Path
 import tempfile
 import unittest

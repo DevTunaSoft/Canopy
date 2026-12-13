@@ -28,7 +28,6 @@ derives ``z`` and the host still applies it by ``objectName``.
 from __future__ import annotations
 
 from itertools import permutations
-from pathlib import Path
 import re
 import unittest
 from tests.qml_source_support import (

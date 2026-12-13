@@ -7,7 +7,6 @@ production module ``tools/qa/stale_base_gate.py`` performs no I/O beyond
 reading its snapshot file and never mutates a repository.
 """
 import hashlib
-import os
 from pathlib import Path
 import subprocess
 

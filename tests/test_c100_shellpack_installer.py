@@ -5,22 +5,7 @@ them without ever showing a partial install, without losing the ability to
 roll back, and without deciding trust for itself.
 """
 
-from __future__ import annotations
-
-import ast
-import contextlib
-import errno
-import hashlib
-import io
-import json
-import os
-from pathlib import Path
-import tempfile
-import unittest
-from unittest import mock
-
-from canopy_features.shellpack import RefusalReason
-from canopy_features.shellpack import installer as installer_module
+from __future__ import annotations; import ast; import contextlib; import errno; import hashlib; import io; import json; import os; from pathlib import Path; import tempfile; import unittest; from unittest import mock; from canopy_features.shellpack import RefusalReason; from canopy_features.shellpack import installer as installer_module
 from canopy_features.shellpack.installer import (
     JOURNAL_VERSION,
     InstallFailure,
@@ -34,15 +19,7 @@ from canopy_features.shellpack.installer import (
     recover,
     rollback,
 )
-from tests.subtest_tables_support import assert_rows, assert_one_rows
-
-ROOT = Path(__file__).resolve().parents[1]
-INSTALLER_SOURCE = ROOT / "canopy_features" / "shellpack" / "installer.py"
-
-QML = b"import QtQuick 2.15\nItem {}\n"
-CARD = b"import QtQuick\nRectangle {}\n"
-PACK_ID = "org.example.shell.demo"
-VERSION = "1.0.0"
+from tests.pr900_assert_support import eqs, eqs3, ins, ins3, trues, trues2; from tests.subtest_tables_support import assert_rows, assert_one_rows; ROOT = Path(__file__).resolve().parents[1]; INSTALLER_SOURCE = ROOT / "canopy_features" / "shellpack" / "installer.py"; QML = b"import QtQuick 2.15\nItem {}\n"; CARD = b"import QtQuick\nRectangle {}\n"; PACK_ID = "org.example.shell.demo"; VERSION = "1.0.0"
 
 
 def digest(data: bytes) -> str:
@@ -53,23 +30,13 @@ class InstallerCase(unittest.TestCase):
     """Shared fixture: a pack tree, an empty pool and real temporary files."""
 
     def setUp(self) -> None:
-        self._temporary = tempfile.TemporaryDirectory(prefix="shellpack-")
-        self.addCleanup(self._temporary.cleanup)
-        self.base = Path(self._temporary.name)
-        self.pack = self.base / "pack"
-        self.pool = self.base / "pool"
-        self.pack.mkdir()
-        self.pool.mkdir()
-        self.files = {"ui/Main.qml": QML, "ui/widgets/Card.qml": CARD}
-        self.modes = {path: "0644" for path in self.files}
+        self._temporary = tempfile.TemporaryDirectory(prefix="shellpack-"); self.addCleanup(self._temporary.cleanup); self.base = Path(self._temporary.name); self.pack = self.base / "pack"; self.pool = self.base / "pool"; self.pack.mkdir(); self.pool.mkdir(); self.files = {"ui/Main.qml": QML, "ui/widgets/Card.qml": CARD}; self.modes = {path: "0644" for path in self.files}
 
     # -- fixture builders ------------------------------------------------
 
     def write_pack(self) -> None:
         for relative, data in self.files.items():
-            target = self.pack / relative
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes(data)
+            target = self.pack / relative; target.parent.mkdir(parents=True, exist_ok=True); target.write_bytes(data)
 
     def manifest_document(
         self,
@@ -126,37 +93,24 @@ class InstallerCase(unittest.TestCase):
         return Path(str(self.target()) + ".journal")
 
     def assertRefused(self, result, failure: InstallFailure) -> None:
-        self.assertFalse(result.ok, result.message)
-        self.assertIs(result.failure, failure, result.message)
-        self.assertIs(result.outcome, Outcome.REFUSED)
-        self.assertTrue(result.message)
-        self.assertLessEqual(len(result.message), 160)
-        self.assertNotIn("\n", result.message)
+        self.assertFalse(result.ok, result.message); self.assertIs(result.failure, failure, result.message); self.assertIs(result.outcome, Outcome.REFUSED); self.assertTrue(result.message); self.assertLessEqual(len(result.message), 160); self.assertNotIn("\n", result.message)
 
     def assertNoInstallArtifacts(self) -> None:
-        self.assertFalse(self.target().exists(), "install root must not exist")
-        self.assertFalse(Path(str(self.target()) + ".staging").exists())
-        self.assertFalse(self.journal().exists())
+        self.assertFalse(self.target().exists(), "install root must not exist"); self.assertFalse(Path(str(self.target()) + ".staging").exists()); self.assertFalse(self.journal().exists())
 
     def assertInstalledTree(self) -> None:
         for relative, data in self.files.items():
-            installed = self.target() / relative
-            self.assertTrue(installed.is_file(), relative)
-            self.assertEqual(installed.read_bytes(), data)
+            installed = self.target() / relative; self.assertTrue(installed.is_file(), relative); self.assertEqual(installed.read_bytes(), data)
 
 
 class InstallerTestCase(InstallerCase):
     """The installer's own contract: install, refuse, interrupt, roll back."""
 
     def install_ok(self):
-        """Write the declared pack, then assert the install succeeded."""
-        result = self.install_declared_pack()
-        self.assertTrue(result.ok)
-        return result
+        """Write the declared pack, then assert the install succeeded."""; result = self.install_declared_pack(); self.assertTrue(result.ok); return result
 
     def install_declared_pack(self):
-        self.write_pack()
-        return install(self.request())
+        self.write_pack(); return install(self.request())
 
     def interrupt_copy(self, before_crash=None):
         """Patch the staging copy so the second file dies like a power cut.
@@ -164,8 +118,7 @@ class InstallerTestCase(InstallerCase):
         ``before_crash`` is handed the destination path first, so a test can
         leave the scratch file behind that the real interrupted child left.
         """
-        real_copy = installer_module._copy_to_staging
-        calls = {"count": 0}
+        real_copy = installer_module._copy_to_staging; calls = {"count": 0}
 
         def dying_copy(source, destination, expected_sha256, mode):
             calls["count"] += 1
@@ -197,9 +150,7 @@ class InstallerTestCase(InstallerCase):
         ))
 
     def test_journal_has_the_documented_bounded_shape(self):
-        result = self.install_declared_pack()
-        self.assertTrue(result.ok, result.message)
-        document = json.loads(self.journal().read_text(encoding="utf-8"))
+        result = self.install_declared_pack(); trues2(self, (lambda: result.ok, lambda: result.message)); document = json.loads(self.journal().read_text(encoding="utf-8"))
         assert_rows(self, (
             ('assertEqual#1', self.assertEqual, lambda: set(document), lambda: {'journal_version', 'pack_id', 'version', 'install_root', 'staging_root', 'pack_root', 'journal_path', 'state', 'seq', 'mode_enforced', 'applied', 'pending', 'pending_kind', 'tree_digest', 'manifest'}),
             ('assertEqual#2', self.assertEqual, lambda: document['journal_version'], lambda: JOURNAL_VERSION),
@@ -217,20 +168,14 @@ class InstallerTestCase(InstallerCase):
         ))
 
     def test_second_install_of_the_same_pack_is_a_no_op(self):
-        self.install_ok()
-        again = install(self.request())
+        self.install_ok(); again = install(self.request())
         assert_rows(self, (
             ('assertTrue#1', self.assertTrue, lambda: again.ok, lambda: again.message),
             ('assertIs#2', self.assertIs, lambda: again.outcome, lambda: Outcome.ALREADY_INSTALLED),
         ))
 
     def test_journal_bytes_are_deterministic_for_the_same_inputs(self):
-        self.write_pack()
-        first = install(self.request())
-        self.assertTrue(first.ok, first.message)
-        before = self.journal().read_bytes()
-        self.assertTrue(rollback(self.request()).ok)
-        second = install(self.request())
+        self.write_pack(); first = install(self.request()); trues2(self, (lambda: first.ok, lambda: first.message)); before = self.journal().read_bytes(); trues(self, lambda: rollback(self.request()).ok); second = install(self.request())
         assert_rows(self, (
             ('assertTrue#1', self.assertTrue, lambda: second.ok, lambda: second.message),
             ('assertEqual#2', self.assertEqual, lambda: self.journal().read_bytes(), lambda: before),
@@ -239,23 +184,17 @@ class InstallerTestCase(InstallerCase):
     # -- trust is the caller's decision ----------------------------------
 
     def test_install_refuses_executable_qml_from_third_party_provenance(self):
-        self.modes["ui/Main.qml"] = "0755"
-        result = self.install_declared_pack()
-        self.assertRefused(result, InstallFailure.EXECUTABLE_QML_UNVERIFIED)
-        self.assertNoInstallArtifacts()
+        self.modes["ui/Main.qml"] = "0755"; result = self.install_declared_pack(); self.assertRefused(result, InstallFailure.EXECUTABLE_QML_UNVERIFIED); self.assertNoInstallArtifacts()
 
     def test_install_refuses_first_party_claim_without_first_party_provenance(self):
-        self.write_pack()
-        document = self.manifest_document(trust="first-party")
-        result = install(self.request(document=document))
+        self.write_pack(); document = self.manifest_document(trust="first-party"); result = install(self.request(document=document))
         self.assertRefused(
             result, InstallFailure.PROVENANCE_CONTRADICTS_DECLARATION
         )
         self.assertNoInstallArtifacts()
 
     def test_install_refuses_unverified_provenance_for_a_first_party_claim(self):
-        self.write_pack()
-        document = self.manifest_document(trust="first-party")
+        self.write_pack(); document = self.manifest_document(trust="first-party")
         result = install(
             self.request(document=document, provenance=ProvenanceDecision.UNVERIFIED)
         )
@@ -264,46 +203,29 @@ class InstallerTestCase(InstallerCase):
         )
 
     def test_install_accepts_first_party_executable_qml_when_the_caller_says_so(self):
-        self.modes["ui/Main.qml"] = "0755"
-        self.write_pack()
-        document = self.manifest_document(trust="first-party")
+        self.modes["ui/Main.qml"] = "0755"; self.write_pack(); document = self.manifest_document(trust="first-party")
         result = install(
             self.request(document=document, provenance=ProvenanceDecision.FIRST_PARTY)
         )
-        self.assertTrue(result.ok, result.message)
-        self.assertInstalledTree()
+        trues2(self, (lambda: result.ok, lambda: result.message)); self.assertInstalledTree()
         if os.name != "nt":
-            mode = (self.target() / "ui/Main.qml").stat().st_mode & 0o777
-            self.assertEqual(mode, 0o755)
+            mode = (self.target() / "ui/Main.qml").stat().st_mode & 0o777; eqs(self, (lambda: mode, lambda: 493))
 
     def test_install_refuses_a_provenance_value_it_did_not_receive(self):
-        self.write_pack()
-        result = install(self.request(provenance="first-party"))
-        self.assertRefused(result, InstallFailure.PROVENANCE_INVALID)
-        self.assertNoInstallArtifacts()
+        self.write_pack(); result = install(self.request(provenance="first-party")); self.assertRefused(result, InstallFailure.PROVENANCE_INVALID); self.assertNoInstallArtifacts()
 
     # -- staged bytes and the manifest -----------------------------------
 
     def test_pack_byte_that_differs_from_the_manifest_is_refused(self):
-        self.write_pack()
-        document = self.manifest_document(digests={"ui/Main.qml": digest(QML)})
-        (self.pack / "ui/Main.qml").write_bytes(b"import QtQuick 2.15\nItem { }\n")
-        result = install(self.request(document=document))
-        self.assertRefused(result, InstallFailure.LOADER_REFUSED)
-        self.assertIs(result.reason, RefusalReason.DIGEST_MISMATCH)
-        self.assertNoInstallArtifacts()
+        self.write_pack(); document = self.manifest_document(digests={"ui/Main.qml": digest(QML)}); (self.pack / "ui/Main.qml").write_bytes(b"import QtQuick 2.15\nItem { }\n"); result = install(self.request(document=document)); self.assertRefused(result, InstallFailure.LOADER_REFUSED); self.assertIs(result.reason, RefusalReason.DIGEST_MISMATCH); self.assertNoInstallArtifacts()
 
     def test_staged_byte_that_differs_from_the_manifest_is_refused(self):
-        self.write_pack()
-        real_copy = installer_module._copy_to_staging
+        self.write_pack(); real_copy = installer_module._copy_to_staging
 
         def corrupting_copy(source, destination, expected_sha256, mode):
-            real_copy(source, destination, expected_sha256, mode)
-            handle = open(destination, "r+b")
+            real_copy(source, destination, expected_sha256, mode); handle = open(destination, "r+b")
             try:
-                first = handle.read(1)
-                handle.seek(0)
-                handle.write(bytes([first[0] ^ 0x01]))
+                first = handle.read(1); handle.seek(0); handle.write(bytes([first[0] ^ 0x01]))
             finally:
                 handle.close()
 
@@ -311,9 +233,7 @@ class InstallerTestCase(InstallerCase):
             installer_module, "_copy_to_staging", corrupting_copy
         ):
             result = install(self.request())
-        self.assertRefused(result, InstallFailure.STAGED_VERIFY_FAILED)
-        self.assertIs(result.reason, RefusalReason.INSTALL_VERIFY_DIGEST)
-        self.assertNoInstallArtifacts()
+        self.assertRefused(result, InstallFailure.STAGED_VERIFY_FAILED); self.assertIs(result.reason, RefusalReason.INSTALL_VERIFY_DIGEST); self.assertNoInstallArtifacts()
 
     # -- interruption and resume -----------------------------------------
 
@@ -323,9 +243,7 @@ class InstallerTestCase(InstallerCase):
             with self.assertRaises(KeyboardInterrupt):
                 install(self.request())
 
-        self.assertFalse(self.target().exists(), "no partial install may appear")
-        journal = read_journal(str(self.journal()))
-        self.assertIsNotNone(journal)
+        self.assertFalse(self.target().exists(), "no partial install may appear"); journal = read_journal(str(self.journal())); self.assertIsNotNone(journal)
         assert journal is not None  # narrowing for the type checker
         assert_rows(self, (
             ('assertIs#1', self.assertIs, lambda: journal.state, lambda: JournalState.STAGING),
@@ -340,8 +258,7 @@ class InstallerTestCase(InstallerCase):
             ('assertTrue#1', self.assertTrue, lambda: resumed.ok, lambda: resumed.message),
             ('assertIs#2', self.assertIs, lambda: resumed.outcome, lambda: Outcome.INSTALLED),
         ))
-        self.assertInstalledTree()
-        self.assertFalse(Path(str(self.target()) + ".staging").exists())
+        self.assertInstalledTree(); self.assertFalse(Path(str(self.target()) + ".staging").exists())
 
     def test_resume_sweeps_a_scratch_file_left_by_the_crash(self):
         self.write_pack()
@@ -362,9 +279,7 @@ class InstallerTestCase(InstallerCase):
         self.assertInstalledTree()
 
     def test_a_failed_copy_never_publishes_a_partial_tree(self):
-        self.write_pack()
-        real_copy = installer_module._copy_to_staging
-        observed = {"root_visible": 0, "calls": 0}
+        self.write_pack(); real_copy = installer_module._copy_to_staging; observed = {"root_visible": 0, "calls": 0}
 
         def failing_copy(source, destination, expected_sha256, mode):
             observed["calls"] += 1
@@ -376,13 +291,10 @@ class InstallerTestCase(InstallerCase):
 
         with mock.patch.object(installer_module, "_copy_to_staging", failing_copy):
             result = install(self.request())
-        self.assertRefused(result, InstallFailure.IO_ERROR)
-        self.assertEqual(observed["root_visible"], 0)
-        self.assertNoInstallArtifacts()
+        self.assertRefused(result, InstallFailure.IO_ERROR); eqs(self, (lambda: observed['root_visible'], lambda: 0)); self.assertNoInstallArtifacts()
 
     def test_journal_names_each_mutation_before_it_happens(self):
-        self.write_pack()
-        real_mkdir = installer_module._make_directory
+        self.write_pack(); real_mkdir = installer_module._make_directory
 
         def dying_mkdir(path, mode):
             if path.endswith("/ui/widgets"):
@@ -393,8 +305,7 @@ class InstallerTestCase(InstallerCase):
             with self.assertRaises(KeyboardInterrupt):
                 install(self.request())
 
-        journal = read_journal(str(self.journal()))
-        self.assertIsNotNone(journal)
+        journal = read_journal(str(self.journal())); self.assertIsNotNone(journal)
         assert journal is not None  # narrowing for the type checker
         assert_rows(self, (
             ('assertIs#1', self.assertIs, lambda: journal.state, lambda: JournalState.STAGING),
@@ -406,17 +317,12 @@ class InstallerTestCase(InstallerCase):
         ))
 
     def test_journal_path_that_is_a_symlink_is_refused(self):
-        self.write_pack()
-        elsewhere = self.base / "elsewhere.json"
-        elsewhere.write_bytes(b"{}")
-        journal_path = Path(str(self.target()) + ".journal")
-        journal_path.parent.mkdir(parents=True, exist_ok=True)
+        self.write_pack(); elsewhere = self.base / "elsewhere.json"; elsewhere.write_bytes(b"{}"); journal_path = Path(str(self.target()) + ".journal"); journal_path.parent.mkdir(parents=True, exist_ok=True)
         try:
             os.symlink(elsewhere, journal_path)
         except (OSError, NotImplementedError):
             self.skipTest("symlinks are not available to this user")
-        result = install(self.request())
-        self.assertRefused(result, InstallFailure.SYMLINK_REFUSED)
+        result = install(self.request()); self.assertRefused(result, InstallFailure.SYMLINK_REFUSED)
         assert_rows(self, (
             ('assertEqual#1', self.assertEqual, lambda: elsewhere.read_bytes(), lambda: b'{}'),
         ))
@@ -425,85 +331,52 @@ class InstallerTestCase(InstallerCase):
         ))
 
     def test_a_crash_between_rename_and_journal_write_is_recovered(self):
-        self.install_ok()
-        self._tamper(lambda journal: journal.__setitem__("state", "commit"))
-
-        result = install(self.request())
+        self.install_ok(); self._tamper(lambda journal: journal.__setitem__("state", "commit")); result = install(self.request())
         assert_rows(self, (
             ('assertTrue#1', self.assertTrue, lambda: result.ok, lambda: result.message),
             ('assertIs#2', self.assertIs, lambda: result.outcome, lambda: Outcome.RECOVERED),
         ))
-        self.assertInstalledTree()
-        self.assertEqual(read_journal(str(self.journal())).state, JournalState.COMMITTED)
+        self.assertInstalledTree(); eqs(self, (lambda: read_journal(str(self.journal())).state, lambda: JournalState.COMMITTED))
 
     def test_recovery_refuses_a_tree_that_changed_in_that_window(self):
-        self.install_ok()
-        self._tamper(lambda journal: journal.__setitem__("state", "commit"))
-        (self.target() / "ui/Main.qml").write_bytes(b"someone else was here\n")
-
-        result = install(self.request())
-        self.assertRefused(result, InstallFailure.TREE_CHANGED_BEFORE_PUBLISH)
-        self.assertEqual(
-            (self.target() / "ui/Main.qml").read_bytes(),
-            b"someone else was here\n",
-        )
+        self.install_ok(); self._tamper(lambda journal: journal.__setitem__("state", "commit")); (self.target() / "ui/Main.qml").write_bytes(b"someone else was here\n"); result = install(self.request()); self.assertRefused(result, InstallFailure.TREE_CHANGED_BEFORE_PUBLISH); eqs(self, (lambda: (self.target() / 'ui/Main.qml').read_bytes(), lambda: b'someone else was here\n'))
 
     def test_commit_journal_with_a_verified_staging_tree_is_published(self):
-        self.install_ok()
-        staging = Path(str(self.target()) + ".staging")
-        os.rename(self.target(), staging)
-        self._tamper(lambda journal: journal.__setitem__("state", "commit"))
-
-        result = install(self.request())
+        self.install_ok(); staging = Path(str(self.target()) + ".staging"); os.rename(self.target(), staging); self._tamper(lambda journal: journal.__setitem__("state", "commit")); result = install(self.request())
         assert_rows(self, (
             ('assertTrue#1', self.assertTrue, lambda: result.ok, lambda: result.message),
             ('assertIs#2', self.assertIs, lambda: result.outcome, lambda: Outcome.RESUMED),
         ))
-        self.assertInstalledTree()
-        self.assertFalse(staging.exists())
+        self.assertInstalledTree(); self.assertFalse(staging.exists())
 
     def test_install_settles_a_half_finished_removal_before_installing(self):
-        self.install_ok()
-        self._tamper(lambda journal: journal.__setitem__("state", "removing"))
-
-        result = install(self.request())
+        self.install_ok(); self._tamper(lambda journal: journal.__setitem__("state", "removing")); result = install(self.request())
         assert_rows(self, (
             ('assertTrue#1', self.assertTrue, lambda: result.ok, lambda: result.message),
             ('assertIs#2', self.assertIs, lambda: result.outcome, lambda: Outcome.INSTALLED),
         ))
-        self.assertInstalledTree()
-        self.assertEqual(read_journal(str(self.journal())).state, JournalState.COMMITTED)
+        self.assertInstalledTree(); eqs(self, (lambda: read_journal(str(self.journal())).state, lambda: JournalState.COMMITTED))
 
     # -- journal identity ------------------------------------------------
 
     def _tamper(self, mutate) -> None:
-        document = json.loads(self.journal().read_text(encoding="utf-8"))
-        mutate(document)
-        self.journal().write_text(json.dumps(document), encoding="utf-8")
+        document = json.loads(self.journal().read_text(encoding="utf-8")); mutate(document); self.journal().write_text(json.dumps(document), encoding="utf-8")
 
     def test_journal_from_another_pack_version_is_refused(self):
         self.install_ok()
 
         def bump(document):
-            document["version"] = "2.0.0"
-            document["manifest"]["version"] = "2.0.0"
+            document["version"] = "2.0.0"; document["manifest"]["version"] = "2.0.0"
 
-        self._tamper(bump)
-        result = rollback(self.request())
-        self.assertRefused(result, InstallFailure.JOURNAL_FOREIGN_PACK)
-        self.assertInstalledTree()
+        self._tamper(bump); result = rollback(self.request()); self.assertRefused(result, InstallFailure.JOURNAL_FOREIGN_PACK); self.assertInstalledTree()
 
     def test_journal_from_another_pack_id_is_refused(self):
         self.install_ok()
 
         def rename(document):
-            document["pack_id"] = "org.example.shell.other"
-            document["manifest"]["id"] = "org.example.shell.other"
+            document["pack_id"] = "org.example.shell.other"; document["manifest"]["id"] = "org.example.shell.other"
 
-        self._tamper(rename)
-        result = rollback(self.request())
-        self.assertRefused(result, InstallFailure.JOURNAL_FOREIGN_PACK)
-        self.assertInstalledTree()
+        self._tamper(rename); result = rollback(self.request()); self.assertRefused(result, InstallFailure.JOURNAL_FOREIGN_PACK); self.assertInstalledTree()
 
     def test_journal_written_against_another_manifest_is_refused(self):
         self.install_ok()
@@ -511,34 +384,19 @@ class InstallerTestCase(InstallerCase):
         def swap_digest(document):
             document["manifest"]["files"][0]["sha256"] = digest(b"something else")
 
-        self._tamper(swap_digest)
-        result = rollback(self.request())
-        self.assertRefused(result, InstallFailure.JOURNAL_MANIFEST_MISMATCH)
-        self.assertInstalledTree()
+        self._tamper(swap_digest); result = rollback(self.request()); self.assertRefused(result, InstallFailure.JOURNAL_MANIFEST_MISMATCH); self.assertInstalledTree()
 
     def test_journal_that_claims_another_location_is_refused(self):
-        self.install_ok()
-        self._tamper(lambda document: document.__setitem__("journal_path", "/elsewhere"))
-        result = rollback(self.request())
-        self.assertRefused(result, InstallFailure.JOURNAL_MALFORMED)
+        self.install_ok(); self._tamper(lambda document: document.__setitem__("journal_path", "/elsewhere")); result = rollback(self.request()); self.assertRefused(result, InstallFailure.JOURNAL_MALFORMED)
 
     def test_journal_recording_an_uncontained_path_is_refused(self):
-        self.install_ok()
-        self._tamper(lambda document: document.__setitem__("applied", ["../escape"]))
-        result = rollback(self.request())
-        self.assertRefused(result, InstallFailure.JOURNAL_MALFORMED)
-        self.assertInstalledTree()
+        self.install_ok(); self._tamper(lambda document: document.__setitem__("applied", ["../escape"])); result = rollback(self.request()); self.assertRefused(result, InstallFailure.JOURNAL_MALFORMED); self.assertInstalledTree()
 
     def test_oversized_journal_is_refused_without_reading_it_all(self):
-        self.install_ok()
-        self.journal().write_bytes(b"{" + b" " * (installer_module.MAX_JOURNAL_BYTES + 8))
-        result = rollback(self.request())
-        self.assertRefused(result, InstallFailure.JOURNAL_TOO_LARGE)
-        self.assertInstalledTree()
+        self.install_ok(); self.journal().write_bytes(b"{" + b" " * (installer_module.MAX_JOURNAL_BYTES + 8)); result = rollback(self.request()); self.assertRefused(result, InstallFailure.JOURNAL_TOO_LARGE); self.assertInstalledTree()
 
     def test_journal_replacement_is_atomic_when_the_swap_fails(self):
-        self.install_ok()
-        before = self.journal().read_bytes()
+        self.install_ok(); before = self.journal().read_bytes()
         with mock.patch.object(
             installer_module, "_replace_path", side_effect=OSError(errno.EIO, "boom")
         ):
@@ -549,14 +407,12 @@ class InstallerTestCase(InstallerCase):
         assert_rows(self, (
             ('assertEqual#1', self.assertEqual, lambda: self.journal().read_bytes(), lambda: before),
         ))
-        self.assertInstalledTree()
-        self.assertEqual(read_journal(str(self.journal())).state, JournalState.COMMITTED)
+        self.assertInstalledTree(); eqs(self, (lambda: read_journal(str(self.journal())).state, lambda: JournalState.COMMITTED))
 
     # -- rollback --------------------------------------------------------
 
     def test_rollback_removes_the_installed_tree_and_marks_the_journal(self):
-        self.install_ok()
-        result = rollback(self.request())
+        self.install_ok(); result = rollback(self.request())
         assert_rows(self, (
             ('assertTrue#1', self.assertTrue, lambda: result.ok, lambda: result.message),
             ('assertIs#2', self.assertIs, lambda: result.outcome, lambda: Outcome.ROLLED_BACK),
@@ -569,10 +425,7 @@ class InstallerTestCase(InstallerCase):
         ))
 
     def test_rollback_refuses_a_file_modified_after_install(self):
-        self.install_ok()
-        (self.target() / "ui/Main.qml").write_bytes(b"edited by the user\n")
-        result = rollback(self.request())
-        self.assertRefused(result, InstallFailure.LOADER_REFUSED)
+        self.install_ok(); (self.target() / "ui/Main.qml").write_bytes(b"edited by the user\n"); result = rollback(self.request()); self.assertRefused(result, InstallFailure.LOADER_REFUSED)
         assert_rows(self, (
             ('assertIs#1', self.assertIs, lambda: result.reason, lambda: RefusalReason.ROLLBACK_MODIFIED_FILE),
             ('assertEqual#2', self.assertEqual, lambda: (self.target() / 'ui/Main.qml').read_bytes(), lambda: b'edited by the user\n'),
@@ -589,16 +442,10 @@ class InstallerTestCase(InstallerCase):
         self._tamper(
             lambda document: document["applied"].append("notes.txt")
         )
-        result = rollback(self.request())
-        self.assertRefused(result, InstallFailure.LOADER_REFUSED)
-        self.assertIs(result.reason, RefusalReason.ROLLBACK_UNOWNED_PATH)
-        self.assertInstalledTree()
+        result = rollback(self.request()); self.assertRefused(result, InstallFailure.LOADER_REFUSED); self.assertIs(result.reason, RefusalReason.ROLLBACK_UNOWNED_PATH); self.assertInstalledTree()
 
     def test_rollback_keeps_a_foreign_file_inside_an_owned_directory(self):
-        self.install_ok()
-        foreign = self.target() / "ui/extra.txt"
-        foreign.write_bytes(b"mine")
-        result = rollback(self.request())
+        self.install_ok(); foreign = self.target() / "ui/extra.txt"; foreign.write_bytes(b"mine"); result = rollback(self.request())
         assert_rows(self, (
             ('assertTrue#1', self.assertTrue, lambda: result.ok, lambda: result.message),
             ('assertEqual#2', self.assertEqual, lambda: foreign.read_bytes(), lambda: b'mine'),
@@ -609,14 +456,10 @@ class InstallerTestCase(InstallerCase):
         ))
 
     def test_rollback_without_a_journal_is_refused(self):
-        self.write_pack()
-        result = rollback(self.request())
-        self.assertRefused(result, InstallFailure.JOURNAL_MISSING)
+        self.write_pack(); result = rollback(self.request()); self.assertRefused(result, InstallFailure.JOURNAL_MISSING)
 
     def test_rollback_after_a_completed_rollback_is_a_no_op(self):
-        self.install_ok()
-        self.assertTrue(rollback(self.request()).ok)
-        again = rollback(self.request())
+        self.install_ok(); trues(self, lambda: rollback(self.request()).ok); again = rollback(self.request())
         assert_rows(self, (
             ('assertTrue#1', self.assertTrue, lambda: again.ok, lambda: again.message),
             ('assertIs#2', self.assertIs, lambda: again.outcome, lambda: Outcome.NOTHING_TO_DO),
@@ -638,31 +481,14 @@ class InstallerTestCase(InstallerCase):
         ))
 
     def test_host_api_below_the_manifest_minimum_is_refused(self):
-        self.write_pack()
-        result = install(self.request(host_api_max=0))
-        self.assertRefused(result, InstallFailure.LOADER_REFUSED)
-        self.assertIs(result.reason, RefusalReason.HOST_API_INVALID)
-        self.assertNoInstallArtifacts()
+        self.write_pack(); result = install(self.request(host_api_max=0)); self.assertRefused(result, InstallFailure.LOADER_REFUSED); self.assertIs(result.reason, RefusalReason.HOST_API_INVALID); self.assertNoInstallArtifacts()
 
     def test_capability_claiming_manifest_field_is_refused_by_the_loader(self):
-        self.write_pack()
-        document = self.manifest_document()
-        document["permissions"] = ["network"]
-        result = install(self.request(document=document))
-        self.assertRefused(result, InstallFailure.LOADER_REFUSED)
-        self.assertIs(result.reason, RefusalReason.CAPABILITY_FIELD_CLAIM)
-        self.assertNoInstallArtifacts()
+        self.write_pack(); document = self.manifest_document(); document["permissions"] = ["network"]; result = install(self.request(document=document)); self.assertRefused(result, InstallFailure.LOADER_REFUSED); self.assertIs(result.reason, RefusalReason.CAPABILITY_FIELD_CLAIM); self.assertNoInstallArtifacts()
 
     @unittest.skipIf(os.name == "nt", "POSIX permission bits only")
     def test_unwritable_parent_directory_is_refused(self):
-        self.write_pack()
-        lockable = self.base / "locked"
-        lockable.mkdir()
-        os.chmod(lockable, 0o500)
-        self.addCleanup(os.chmod, lockable, 0o700)
-        result = install(self.request(install_root=lockable / "pack"))
-        self.assertRefused(result, InstallFailure.TARGET_NOT_WRITABLE)
-        self.assertEqual(list(lockable.iterdir()), [])
+        self.write_pack(); lockable = self.base / "locked"; lockable.mkdir(); os.chmod(lockable, 0o500); self.addCleanup(os.chmod, lockable, 0o700); result = install(self.request(install_root=lockable / "pack")); self.assertRefused(result, InstallFailure.TARGET_NOT_WRITABLE); eqs(self, (lambda: list(lockable.iterdir()), lambda: []))
 
     # -- filesystem refusals ---------------------------------------------
 
@@ -674,8 +500,7 @@ class InstallerTestCase(InstallerCase):
 
         with mock.patch.object(installer_module, "_open_write", refuse):
             result = install(self.request())
-        self.assertRefused(result, InstallFailure.TARGET_NOT_WRITABLE)
-        self.assertNoInstallArtifacts()
+        self.assertRefused(result, InstallFailure.TARGET_NOT_WRITABLE); self.assertNoInstallArtifacts()
 
     def test_rename_across_filesystems_is_refused_without_a_corrupt_tree(self):
         self.write_pack()
@@ -685,64 +510,39 @@ class InstallerTestCase(InstallerCase):
 
         with mock.patch.object(installer_module, "_rename_path", cross_device):
             result = install(self.request())
-        self.assertRefused(result, InstallFailure.RENAME_CROSS_FILESYSTEM)
-        self.assertNoInstallArtifacts()
+        self.assertRefused(result, InstallFailure.RENAME_CROSS_FILESYSTEM); self.assertNoInstallArtifacts()
 
     def test_staging_on_a_foreign_filesystem_is_refused_before_staging(self):
-        self.write_pack()
-        devices = {"calls": 0}
+        self.write_pack(); devices = {"calls": 0}
 
         def device(path):
-            devices["calls"] += 1
-            return 7 if devices["calls"] == 1 else 9
+            devices["calls"] += 1; return 7 if devices["calls"] == 1 else 9
 
         with mock.patch.object(installer_module, "_device_of", device):
             result = install(self.request())
-        self.assertRefused(result, InstallFailure.STAGING_FOREIGN_FILESYSTEM)
-        self.assertNoInstallArtifacts()
+        self.assertRefused(result, InstallFailure.STAGING_FOREIGN_FILESYSTEM); self.assertNoInstallArtifacts()
 
     def test_existing_install_root_is_refused_and_left_untouched(self):
-        self.write_pack()
-        self.target().mkdir(parents=True)
-        marker = self.target() / "keep.txt"
-        marker.write_bytes(b"existing")
-        result = install(self.request())
-        self.assertRefused(result, InstallFailure.TARGET_EXISTS)
-        self.assertEqual(marker.read_bytes(), b"existing")
+        self.write_pack(); self.target().mkdir(parents=True); marker = self.target() / "keep.txt"; marker.write_bytes(b"existing"); result = install(self.request()); self.assertRefused(result, InstallFailure.TARGET_EXISTS); eqs(self, (lambda: marker.read_bytes(), lambda: b'existing'))
 
     def test_install_root_under_a_file_component_is_refused(self):
-        self.write_pack()
-        blocker = self.pool / "blocker"
-        blocker.write_bytes(b"not a directory")
-        request = self.request(install_root=blocker / "pack")
-        result = install(request)
-        self.assertRefused(result, InstallFailure.TARGET_NOT_DIRECTORY)
-        self.assertEqual(blocker.read_bytes(), b"not a directory")
+        self.write_pack(); blocker = self.pool / "blocker"; blocker.write_bytes(b"not a directory"); request = self.request(install_root=blocker / "pack"); result = install(request); self.assertRefused(result, InstallFailure.TARGET_NOT_DIRECTORY); eqs(self, (lambda: blocker.read_bytes(), lambda: b'not a directory'))
 
     def test_symlink_inside_the_pack_is_refused(self):
-        self.write_pack()
-        link = self.pack / "ui/link.qml"
+        self.write_pack(); link = self.pack / "ui/link.qml"
         try:
             os.symlink(self.pack / "ui/Main.qml", link)
         except (OSError, NotImplementedError):
             self.skipTest("symlinks are not available to this user")
-        result = install(self.request())
-        self.assertRefused(result, InstallFailure.LOADER_REFUSED)
-        self.assertIs(result.reason, RefusalReason.PACK_SYMLINK)
-        self.assertNoInstallArtifacts()
+        result = install(self.request()); self.assertRefused(result, InstallFailure.LOADER_REFUSED); self.assertIs(result.reason, RefusalReason.PACK_SYMLINK); self.assertNoInstallArtifacts()
 
     def test_symlinked_install_path_is_refused_not_followed(self):
-        self.write_pack()
-        outside = self.base / "outside"
-        outside.mkdir()
-        link = self.pool / "link"
+        self.write_pack(); outside = self.base / "outside"; outside.mkdir(); link = self.pool / "link"
         try:
             os.symlink(outside, link, target_is_directory=True)
         except (OSError, NotImplementedError):
             self.skipTest("symlinks are not available to this user")
-        result = install(self.request(install_root=link / PACK_ID / VERSION))
-        self.assertRefused(result, InstallFailure.SYMLINK_REFUSED)
-        self.assertEqual(list(outside.iterdir()), [])
+        result = install(self.request(install_root=link / PACK_ID / VERSION)); self.assertRefused(result, InstallFailure.SYMLINK_REFUSED); eqs(self, (lambda: list(outside.iterdir()), lambda: []))
 
     def test_unusable_request_is_refused(self):
         self.assertRefused(
@@ -777,13 +577,10 @@ class InstallerTestCase(InstallerCase):
             provenance=ProvenanceDecision.THIRD_PARTY,
             journal_path=(self.pack / "journal.json").as_posix(),
         )
-        result = install(request)
-        self.assertRefused(result, InstallFailure.REQUEST_INVALID)
+        result = install(request); self.assertRefused(result, InstallFailure.REQUEST_INVALID)
 
     def test_rollback_is_not_gated_by_the_host_api_version(self):
-        self.write_pack()
-        document = self.manifest_document(api_minimum=2)
-        self.assertTrue(install(self.request(document=document, host_api_max=2)).ok)
+        self.write_pack(); document = self.manifest_document(api_minimum=2); trues(self, lambda: install(self.request(document=document, host_api_max=2)).ok)
         result = install(
             self.request(document=document, host_api_max=1)
         )
@@ -805,21 +602,16 @@ class InstallerTestCase(InstallerCase):
         ))
 
     def test_interrupted_install_for_a_newer_api_still_resumes(self):
-        self.write_pack()
-        document = self.manifest_document(api_minimum=2)
-        request = self.request(document=document, host_api_max=2)
+        self.write_pack(); document = self.manifest_document(api_minimum=2); request = self.request(document=document, host_api_max=2)
         with self.interrupt_copy():
             with self.assertRaises(KeyboardInterrupt):
                 install(request)
-        resumed = install(request)
-        self.assertTrue(resumed.ok, resumed.message)
-        self.assertInstalledTree()
+        resumed = install(request); trues2(self, (lambda: resumed.ok, lambda: resumed.message)); self.assertInstalledTree()
 
     # -- module hygiene --------------------------------------------------
 
     def test_module_uses_no_shell_process_clock_network_or_random(self):
-        tree = ast.parse(INSTALLER_SOURCE.read_text(encoding="utf-8"))
-        imported = set()
+        tree = ast.parse(INSTALLER_SOURCE.read_text(encoding="utf-8")); imported = set()
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):
                 imported.update(alias.name.split(".")[0] for alias in node.names)
@@ -860,12 +652,7 @@ class CrashWindowTestCase(InstallerCase):
     # -- fixture helpers -------------------------------------------------
 
     def recorded_publish(self) -> dict:
-        """Install this pack once in a private pool; return its journal."""
-
-        install_root = self.base / "baseline" / PACK_ID / VERSION
-        self.write_pack()
-        result = install(self.request(install_root=install_root))
-        self.assertTrue(result.ok, result.message)
+        """Install this pack once in a private pool; return its journal."""; install_root = self.base / "baseline" / PACK_ID / VERSION; self.write_pack(); result = install(self.request(install_root=install_root)); self.assertTrue(result.ok, result.message)
         return json.loads(
             Path(str(install_root) + ".journal").read_text(encoding="utf-8")
         )
@@ -876,10 +663,7 @@ class CrashWindowTestCase(InstallerCase):
         for relative, data in self.files.items():
             if only is not None and relative not in only:
                 continue
-            target = root / relative
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes(data)
-            os.chmod(target, 0o644)
+            target = root / relative; target.parent.mkdir(parents=True, exist_ok=True); target.write_bytes(data); os.chmod(target, 0o644)
         for child in sorted(root.rglob("*")):
             if child.is_dir():
                 os.chmod(child, 0o700)
@@ -898,9 +682,7 @@ class CrashWindowTestCase(InstallerCase):
         applied: list | None = None,
         **overrides,
     ) -> dict:
-        """Write a journal document (and any trees it names) straight to disk."""
-
-        document = dict(self.recorded_publish())
+        """Write a journal document (and any trees it names) straight to disk."""; document = dict(self.recorded_publish())
         document.update({
             "install_root": self.target().as_posix(),
             "staging_root": self.staging().as_posix(),
@@ -916,20 +698,13 @@ class CrashWindowTestCase(InstallerCase):
             self.materialize(self.target())
         if stage:
             self.materialize(self.staging(), only=stage_only)
-        self.journal().parent.mkdir(parents=True, exist_ok=True)
-        self.journal().write_text(json.dumps(document), encoding="utf-8")
-        return document
+        self.journal().parent.mkdir(parents=True, exist_ok=True); self.journal().write_text(json.dumps(document), encoding="utf-8"); return document
 
     def assertRecoveryRefused(self, report, failure: InstallFailure) -> None:
-        self.assertFalse(report.ok, report.message)
-        self.assertIs(report.failure, failure, report.message)
-        self.assertIs(report.outcome, Outcome.REFUSED)
-        self.assertLessEqual(len(report.message), 160)
-        self.assertNotIn("\n", report.message)
+        self.assertFalse(report.ok, report.message); self.assertIs(report.failure, failure, report.message); self.assertIs(report.outcome, Outcome.REFUSED); self.assertLessEqual(len(report.message), 160); self.assertNotIn("\n", report.message)
 
     def digest_of(self, root: Path) -> str:
-        journal = read_journal(str(self.journal()))
-        assert journal is not None
+        journal = read_journal(str(self.journal())); assert journal is not None
         return installer_module._observed_digest(
             root.as_posix(),
             journal.manifest,
@@ -939,9 +714,7 @@ class CrashWindowTestCase(InstallerCase):
     # -- crash point 1: before the journal write -------------------------
 
     def test_crash_before_the_journal_write_leaves_nothing_to_recover(self):
-        self.write_pack()
-        report = recover(str(self.journal()))
-        self.assertRecoveryRefused(report, InstallFailure.JOURNAL_MISSING)
+        self.write_pack(); report = recover(str(self.journal())); self.assertRecoveryRefused(report, InstallFailure.JOURNAL_MISSING)
         assert_rows(self, (
             ('assertEqual#1', self.assertEqual, lambda: report.journal_path, lambda: self.journal().as_posix()),
         ))
@@ -960,66 +733,47 @@ class CrashWindowTestCase(InstallerCase):
     # -- crash point 2: after the journal write, before the rename -------
 
     def test_crash_after_the_journal_write_before_the_rename_publishes(self):
-        self.write_pack()
-        document = self.write_state(state="commit", stage=True)
-        result = install(self.request())
+        self.write_pack(); document = self.write_state(state="commit", stage=True); result = install(self.request())
         assert_rows(self, (
             ('assertTrue#1', self.assertTrue, lambda: result.ok, lambda: result.message),
             ('assertIs#2', self.assertIs, lambda: result.outcome, lambda: Outcome.RESUMED),
         ))
-        self.assertInstalledTree()
-        self.assertFalse(self.staging().exists())
-        journal = read_journal(str(self.journal()))
-        assert journal is not None
+        self.assertInstalledTree(); self.assertFalse(self.staging().exists()); journal = read_journal(str(self.journal())); assert journal is not None
         assert_rows(self, (
             ('assertIs#1', self.assertIs, lambda: journal.state, lambda: JournalState.COMMITTED),
             ('assertEqual#2', self.assertEqual, lambda: journal.tree_digest, lambda: document['tree_digest']),
         ))
 
     def test_recover_publishes_a_staged_tree_that_matches_the_record(self):
-        self.write_pack()
-        self.write_state(state="commit", stage=True)
-        report = recover(str(self.journal()))
+        self.write_pack(); self.write_state(state="commit", stage=True); report = recover(str(self.journal()))
         assert_rows(self, (
             ('assertTrue#1', self.assertTrue, lambda: report.ok, lambda: report.message),
             ('assertIs#2', self.assertIs, lambda: report.outcome, lambda: Outcome.RESUMED),
             ('assertIs#3', self.assertIs, lambda: report.state_found, lambda: JournalState.COMMIT),
         ))
-        self.assertInstalledTree()
-        self.assertFalse(self.staging().exists())
-        journal = read_journal(str(self.journal()))
-        assert journal is not None
-        self.assertIs(journal.state, JournalState.COMMITTED)
+        self.assertInstalledTree(); self.assertFalse(self.staging().exists()); journal = read_journal(str(self.journal())); assert journal is not None; self.assertIs(journal.state, JournalState.COMMITTED)
 
     def test_a_staged_tree_that_changes_after_the_record_is_refused(self):
-        self.write_pack()
-        real_fsync = installer_module._fsync_directory
-        meddled = {"done": False}
+        self.write_pack(); real_fsync = installer_module._fsync_directory; meddled = {"done": False}
 
         def meddling_fsync(path, *, strict=False):
             if strict and not meddled["done"]:
-                meddled["done"] = True
-                (self.staging() / "ui/Main.qml").write_bytes(b"swapped bytes\n")
+                meddled["done"] = True; (self.staging() / "ui/Main.qml").write_bytes(b"swapped bytes\n")
             return real_fsync(path, strict=strict)
 
         with mock.patch.object(installer_module, "_fsync_directory", meddling_fsync):
             result = install(self.request())
-        self.assertRefused(result, InstallFailure.TREE_CHANGED_BEFORE_PUBLISH)
-        self.assertNoInstallArtifacts()
+        self.assertRefused(result, InstallFailure.TREE_CHANGED_BEFORE_PUBLISH); self.assertNoInstallArtifacts()
 
     # -- crash point 3: after the rename, before the advance -------------
 
     def test_crash_after_the_rename_before_the_advance_is_recovered(self):
-        self.write_pack()
-        document = self.write_state(state="commit", publish=True)
-        result = install(self.request())
+        self.write_pack(); document = self.write_state(state="commit", publish=True); result = install(self.request())
         assert_rows(self, (
             ('assertTrue#1', self.assertTrue, lambda: result.ok, lambda: result.message),
             ('assertIs#2', self.assertIs, lambda: result.outcome, lambda: Outcome.RECOVERED),
         ))
-        self.assertInstalledTree()
-        journal = read_journal(str(self.journal()))
-        assert journal is not None
+        self.assertInstalledTree(); journal = read_journal(str(self.journal())); assert journal is not None
         assert_rows(self, (
             ('assertIs#1', self.assertIs, lambda: journal.state, lambda: JournalState.COMMITTED),
             ('assertEqual#2', self.assertEqual, lambda: journal.tree_digest, lambda: document['tree_digest']),
@@ -1027,9 +781,7 @@ class CrashWindowTestCase(InstallerCase):
         ))
 
     def test_recover_advances_a_publish_that_already_happened_twice_safely(self):
-        self.write_pack()
-        self.write_state(state="commit", publish=True)
-        first = recover(str(self.journal()))
+        self.write_pack(); self.write_state(state="commit", publish=True); first = recover(str(self.journal()))
         assert_rows(self, (
             ('assertTrue#1', self.assertTrue, lambda: first.ok, lambda: first.message),
             ('assertIs#2', self.assertIs, lambda: first.outcome, lambda: Outcome.RECOVERED),
@@ -1051,22 +803,10 @@ class CrashWindowTestCase(InstallerCase):
         ))
 
     def test_a_published_tree_that_differs_from_the_record_is_refused(self):
-        self.write_pack()
-        self.write_state(state="commit", publish=True)
-        (self.target() / "ui/Main.qml").write_bytes(b"someone else was here\n")
-        result = install(self.request())
-        self.assertRefused(result, InstallFailure.TREE_CHANGED_BEFORE_PUBLISH)
-        self.assertEqual(
-            (self.target() / "ui/Main.qml").read_bytes(), b"someone else was here\n"
-        )
+        self.write_pack(); self.write_state(state="commit", publish=True); (self.target() / "ui/Main.qml").write_bytes(b"someone else was here\n"); result = install(self.request()); self.assertRefused(result, InstallFailure.TREE_CHANGED_BEFORE_PUBLISH); eqs(self, (lambda: (self.target() / 'ui/Main.qml').read_bytes(), lambda: b'someone else was here\n'))
 
     def test_recover_refuses_a_published_tree_that_differs_from_the_record(self):
-        self.write_pack()
-        self.write_state(state="commit", publish=True)
-        (self.target() / "ui/widgets/Card.qml").unlink()
-        before = self.journal().read_bytes()
-        report = recover(str(self.journal()))
-        self.assertRecoveryRefused(report, InstallFailure.TREE_CHANGED_BEFORE_PUBLISH)
+        self.write_pack(); self.write_state(state="commit", publish=True); (self.target() / "ui/widgets/Card.qml").unlink(); before = self.journal().read_bytes(); report = recover(str(self.journal())); self.assertRecoveryRefused(report, InstallFailure.TREE_CHANGED_BEFORE_PUBLISH)
         assert_rows(self, (
             ('assertEqual#1', self.assertEqual, lambda: self.journal().read_bytes(), lambda: before),
         ))
@@ -1077,10 +817,7 @@ class CrashWindowTestCase(InstallerCase):
     # -- crash point 4: after the advance --------------------------------
 
     def test_crash_after_the_advance_is_already_installed(self):
-        self.write_pack()
-        self.write_state(state="committed", publish=True)
-        before = self.journal().read_bytes()
-        result = install(self.request())
+        self.write_pack(); self.write_state(state="committed", publish=True); before = self.journal().read_bytes(); result = install(self.request())
         assert_rows(self, (
             ('assertTrue#1', self.assertTrue, lambda: result.ok, lambda: result.message),
             ('assertIs#2', self.assertIs, lambda: result.outcome, lambda: Outcome.ALREADY_INSTALLED),
@@ -1089,10 +826,7 @@ class CrashWindowTestCase(InstallerCase):
         self.assertInstalledTree()
 
     def test_recover_after_the_advance_reports_nothing_to_do(self):
-        self.write_pack()
-        self.write_state(state="committed", publish=True)
-        before = self.journal().read_bytes()
-        report = recover(str(self.journal()))
+        self.write_pack(); self.write_state(state="committed", publish=True); before = self.journal().read_bytes(); report = recover(str(self.journal()))
         assert_rows(self, (
             ('assertTrue#1', self.assertTrue, lambda: report.ok, lambda: report.message),
             ('assertIs#2', self.assertIs, lambda: report.outcome, lambda: Outcome.NOTHING_TO_DO),
@@ -1102,19 +836,10 @@ class CrashWindowTestCase(InstallerCase):
         ))
 
     def test_a_committed_tree_that_lost_its_digest_agreement_is_modified(self):
-        self.write_pack()
-        self.write_state(state="committed", publish=True)
-        (self.target() / "ui/Main.qml").write_bytes(b"edited after install\n")
-        result = install(self.request())
-        self.assertRefused(result, InstallFailure.INSTALLED_TREE_MODIFIED)
-        report = recover(str(self.journal()))
-        self.assertRecoveryRefused(report, InstallFailure.INSTALLED_TREE_MODIFIED)
+        self.write_pack(); self.write_state(state="committed", publish=True); (self.target() / "ui/Main.qml").write_bytes(b"edited after install\n"); result = install(self.request()); self.assertRefused(result, InstallFailure.INSTALLED_TREE_MODIFIED); report = recover(str(self.journal())); self.assertRecoveryRefused(report, InstallFailure.INSTALLED_TREE_MODIFIED)
 
     def test_an_unowned_empty_directory_does_not_break_attestation(self):
-        self.write_pack()
-        self.write_state(state="committed", publish=True)
-        (self.target() / "ui/cache").mkdir()
-        result = install(self.request())
+        self.write_pack(); self.write_state(state="committed", publish=True); (self.target() / "ui/cache").mkdir(); result = install(self.request())
         assert_rows(self, (
             ('assertTrue#1', self.assertTrue, lambda: result.ok, lambda: result.message),
             ('assertIs#2', self.assertIs, lambda: result.outcome, lambda: Outcome.ALREADY_INSTALLED),
@@ -1126,24 +851,15 @@ class CrashWindowTestCase(InstallerCase):
     # -- crash point 5: during rollback ----------------------------------
 
     def test_crash_during_rollback_is_completed_before_a_new_install(self):
-        self.write_pack()
-        self.write_state(state="removing", publish=True)
-        (self.target() / "ui/Main.qml").unlink()
-        result = install(self.request())
+        self.write_pack(); self.write_state(state="removing", publish=True); (self.target() / "ui/Main.qml").unlink(); result = install(self.request())
         assert_rows(self, (
             ('assertTrue#1', self.assertTrue, lambda: result.ok, lambda: result.message),
             ('assertIs#2', self.assertIs, lambda: result.outcome, lambda: Outcome.INSTALLED),
         ))
-        self.assertInstalledTree()
-        journal = read_journal(str(self.journal()))
-        assert journal is not None
-        self.assertIs(journal.state, JournalState.COMMITTED)
+        self.assertInstalledTree(); journal = read_journal(str(self.journal())); assert journal is not None; self.assertIs(journal.state, JournalState.COMMITTED)
 
     def test_crash_during_rollback_is_completed_by_recover(self):
-        self.write_pack()
-        self.write_state(state="removing", publish=True)
-        (self.target() / "ui/Main.qml").unlink()
-        report = recover(str(self.journal()))
+        self.write_pack(); self.write_state(state="removing", publish=True); (self.target() / "ui/Main.qml").unlink(); report = recover(str(self.journal()))
         assert_rows(self, (
             ('assertTrue#1', self.assertTrue, lambda: report.ok, lambda: report.message),
             ('assertIs#2', self.assertIs, lambda: report.outcome, lambda: Outcome.ROLLED_BACK),
@@ -1152,8 +868,7 @@ class CrashWindowTestCase(InstallerCase):
         assert_one_rows(self, (
             ('assertFalse#1', self.assertFalse, lambda: self.target().exists()),
         ))
-        journal = read_journal(str(self.journal()))
-        assert journal is not None
+        journal = read_journal(str(self.journal())); assert journal is not None
         assert_rows(self, (
             ('assertIs#1', self.assertIs, lambda: journal.state, lambda: JournalState.REMOVED),
         ))
@@ -1171,13 +886,10 @@ class CrashWindowTestCase(InstallerCase):
     # -- ordering: the record exists before the tree does ----------------
 
     def test_the_publish_record_is_on_disk_before_the_rename(self):
-        self.write_pack()
-        seen: dict = {}
-        real_rename = installer_module._rename_path
+        self.write_pack(); seen: dict = {}; real_rename = installer_module._rename_path
 
         def watched(source, destination):
-            seen.update(json.loads(Path(self.journal()).read_text(encoding="utf-8")))
-            real_rename(source, destination)
+            seen.update(json.loads(Path(self.journal()).read_text(encoding="utf-8"))); real_rename(source, destination)
 
         with mock.patch.object(installer_module, "_rename_path", watched):
             result = install(self.request())
@@ -1189,23 +901,16 @@ class CrashWindowTestCase(InstallerCase):
         ))
 
     def test_the_journal_file_and_directory_are_flushed_before_the_rename(self):
-        self.write_pack()
-        trace: list = []
-        real_rename = installer_module._rename_path
-        real_fsync_file = installer_module._fsync_file
-        real_fsync_directory = installer_module._fsync_directory
+        self.write_pack(); trace: list = []; real_rename = installer_module._rename_path; real_fsync_file = installer_module._fsync_file; real_fsync_directory = installer_module._fsync_directory
 
         def fsync_file(path):
-            trace.append(("file", path))
-            real_fsync_file(path)
+            trace.append(("file", path)); real_fsync_file(path)
 
         def fsync_directory(path, *, strict=False):
-            trace.append(("dir", path, strict))
-            real_fsync_directory(path, strict=strict)
+            trace.append(("dir", path, strict)); real_fsync_directory(path, strict=strict)
 
         def rename(source, destination):
-            trace.append(("rename", source, destination))
-            real_rename(source, destination)
+            trace.append(("rename", source, destination)); real_rename(source, destination)
 
         with mock.patch.object(installer_module, "_fsync_file", fsync_file), \
                 mock.patch.object(
@@ -1213,9 +918,7 @@ class CrashWindowTestCase(InstallerCase):
                 ), \
                 mock.patch.object(installer_module, "_rename_path", rename):
             result = install(self.request())
-        self.assertTrue(result.ok, result.message)
-        kinds = [entry[0] for entry in trace]
-        flushes = [index for index, entry in enumerate(trace) if entry[0] == "file"]
+        trues2(self, (lambda: result.ok, lambda: result.message)); kinds = [entry[0] for entry in trace]; flushes = [index for index, entry in enumerate(trace) if entry[0] == "file"]
         assert_rows(self, (
             ('assertTrue#1', self.assertTrue, lambda: flushes, lambda: 'the journal file must be flushed'),
             ('assertEqual#2', self.assertEqual, lambda: trace[flushes[0]][1], lambda: self.journal().as_posix()),
@@ -1226,8 +929,7 @@ class CrashWindowTestCase(InstallerCase):
             index for index, entry in enumerate(trace)
             if entry[0] == "dir" and entry[2]
         ]
-        self.assertTrue(strict_flushes, "the journal directory must be flushed")
-        rename_at = kinds.index("rename")
+        trues2(self, (lambda: strict_flushes, lambda: 'the journal directory must be flushed')); rename_at = kinds.index("rename")
         assert_rows(self, (
             ('assertLess#1', self.assertLess, lambda: flushes[0], lambda: rename_at),
             ('assertLess#2', self.assertLess, lambda: max(strict_flushes), lambda: rename_at),
@@ -1242,9 +944,7 @@ class CrashWindowTestCase(InstallerCase):
             publish=True,
             install_root=(self.pool / "org.example.shell.other" / VERSION).as_posix(),
         )
-        report = recover(str(self.journal()))
-        self.assertRecoveryRefused(report, InstallFailure.JOURNAL_FOREIGN_TARGET)
-        self.assertInstalledTree()
+        report = recover(str(self.journal())); self.assertRecoveryRefused(report, InstallFailure.JOURNAL_FOREIGN_TARGET); self.assertInstalledTree()
 
     def test_recover_refuses_a_staging_root_outside_the_journals_directory(self):
         self.write_pack()
@@ -1252,24 +952,13 @@ class CrashWindowTestCase(InstallerCase):
             state="commit",
             staging_root=(self.base / "elsewhere" / "stage").as_posix(),
         )
-        (self.base / "elsewhere" / "stage").mkdir(parents=True)
-        report = recover(str(self.journal()))
-        self.assertRecoveryRefused(report, InstallFailure.RECOVER_LAYOUT_UNSUPPORTED)
-        self.assertFalse(self.target().exists())
+        (self.base / "elsewhere" / "stage").mkdir(parents=True); report = recover(str(self.journal())); self.assertRecoveryRefused(report, InstallFailure.RECOVER_LAYOUT_UNSUPPORTED); self.assertFalse(self.target().exists())
 
     def test_recover_refuses_a_publish_record_with_no_tree_at_all(self):
-        self.write_pack()
-        self.write_state(state="commit")
-        report = recover(str(self.journal()))
-        self.assertRecoveryRefused(report, InstallFailure.PUBLISH_STATE_AMBIGUOUS)
-        self.assertTrue(self.journal().is_file())
+        self.write_pack(); self.write_state(state="commit"); report = recover(str(self.journal())); self.assertRecoveryRefused(report, InstallFailure.PUBLISH_STATE_AMBIGUOUS); trues(self, lambda: self.journal().is_file())
 
     def test_recover_refuses_when_both_roots_exist(self):
-        self.write_pack()
-        self.write_state(state="commit", publish=True, stage=True)
-        report = recover(str(self.journal()))
-        self.assertRecoveryRefused(report, InstallFailure.PUBLISH_STATE_AMBIGUOUS)
-        self.assertInstalledTree()
+        self.write_pack(); self.write_state(state="commit", publish=True, stage=True); report = recover(str(self.journal())); self.assertRecoveryRefused(report, InstallFailure.PUBLISH_STATE_AMBIGUOUS); self.assertInstalledTree()
 
     def test_recover_of_an_unstarted_staging_tree_discards_it(self):
         self.write_pack()
@@ -1279,9 +968,7 @@ class CrashWindowTestCase(InstallerCase):
             stage_only=["ui/Main.qml"],
             applied=["ui/Main.qml"],
         )
-        scratch = self.staging() / "ui/Main.qml.partial"
-        scratch.write_bytes(b"half a file")
-        report = recover(str(self.journal()))
+        scratch = self.staging() / "ui/Main.qml.partial"; scratch.write_bytes(b"half a file"); report = recover(str(self.journal()))
         assert_rows(self, (
             ('assertTrue#1', self.assertTrue, lambda: report.ok, lambda: report.message),
             ('assertIs#2', self.assertIs, lambda: report.outcome, lambda: Outcome.STAGING_DISCARDED),
@@ -1291,69 +978,32 @@ class CrashWindowTestCase(InstallerCase):
             ('assertFalse#1', self.assertFalse, lambda: self.staging().exists()),
             ('assertFalse#2', self.assertFalse, lambda: self.target().exists()),
         ))
-        journal = read_journal(str(self.journal()))
-        assert journal is not None
-        self.assertIs(journal.state, JournalState.REMOVED)
+        journal = read_journal(str(self.journal())); assert journal is not None; self.assertIs(journal.state, JournalState.REMOVED)
 
     # -- the record itself -----------------------------------------------
 
     def test_a_publish_record_without_a_tree_digest_is_refused(self):
-        self.write_pack()
-        self.write_state(state="commit", stage=True, digest="")
-        result = install(self.request())
-        self.assertRefused(result, InstallFailure.JOURNAL_MALFORMED)
-        report = recover(str(self.journal()))
-        self.assertRecoveryRefused(report, InstallFailure.JOURNAL_MALFORMED)
+        self.write_pack(); self.write_state(state="commit", stage=True, digest=""); result = install(self.request()); self.assertRefused(result, InstallFailure.JOURNAL_MALFORMED); report = recover(str(self.journal())); self.assertRecoveryRefused(report, InstallFailure.JOURNAL_MALFORMED)
     def test_a_publish_record_with_a_null_tree_digest_is_refused(self):
-        self.write_pack()
-        document = self.write_state(state="commit", publish=True)
-        document["tree_digest"] = None
-        self.journal().write_text(json.dumps(document), encoding="utf-8")
-        report = recover(str(self.journal()))
-        self.assertRecoveryRefused(report, InstallFailure.JOURNAL_MALFORMED)
-        self.assertInstalledTree()
+        self.write_pack(); document = self.write_state(state="commit", publish=True); document["tree_digest"] = None; self.journal().write_text(json.dumps(document), encoding="utf-8"); report = recover(str(self.journal())); self.assertRecoveryRefused(report, InstallFailure.JOURNAL_MALFORMED); self.assertInstalledTree()
 
 
     def test_a_publish_record_with_a_malformed_digest_is_refused(self):
-        self.write_pack()
-        self.write_state(state="commit", publish=True, digest="not-a-digest")
-        report = recover(str(self.journal()))
-        self.assertRecoveryRefused(report, InstallFailure.JOURNAL_MALFORMED)
+        self.write_pack(); self.write_state(state="commit", publish=True, digest="not-a-digest"); report = recover(str(self.journal())); self.assertRecoveryRefused(report, InstallFailure.JOURNAL_MALFORMED)
 
     def test_the_published_tree_digest_matches_the_record_after_install(self):
-        self.write_pack()
-        result = install(self.request())
-        self.assertTrue(result.ok, result.message)
-        journal = read_journal(str(self.journal()))
-        assert journal is not None
-        self.assertEqual(self.digest_of(self.target()), journal.tree_digest)
+        self.write_pack(); result = install(self.request()); trues2(self, (lambda: result.ok, lambda: result.message)); journal = read_journal(str(self.journal())); assert journal is not None; eqs(self, (lambda: self.digest_of(self.target()), lambda: journal.tree_digest))
 
     def test_one_changed_byte_changes_the_recorded_digest(self):
-        self.write_pack()
-        self.assertTrue(install(self.request()).ok)
-        first = read_journal(str(self.journal()))
-        assert first is not None
-
-        other = self.pool / "org.example.shell.copy" / VERSION
-        self.files["ui/Main.qml"] = b"import QtQuick 2.15\nItem { }\n"
-        document = self.manifest_document(pack_id="org.example.shell.copy")
-        self.write_pack()
-        result = install(self.request(document=document, install_root=other))
-        self.assertTrue(result.ok, result.message)
-        second = read_journal(str(other) + ".journal")
-        assert second is not None
-        self.assertNotEqual(first.tree_digest, second.tree_digest)
+        self.write_pack(); trues(self, lambda: install(self.request()).ok); first = read_journal(str(self.journal())); assert first is not None; other = self.pool / "org.example.shell.copy" / VERSION; self.files["ui/Main.qml"] = b"import QtQuick 2.15\nItem { }\n"; document = self.manifest_document(pack_id="org.example.shell.copy"); self.write_pack(); result = install(self.request(document=document, install_root=other)); trues2(self, (lambda: result.ok, lambda: result.message)); second = read_journal(str(other) + ".journal"); assert second is not None; self.assertNotEqual(first.tree_digest, second.tree_digest)
 
     # -- the command line ------------------------------------------------
 
     def test_recover_command_line_prints_a_bounded_report(self):
-        self.write_pack()
-        self.write_state(state="commit", publish=True)
-        output = io.StringIO()
+        self.write_pack(); self.write_state(state="commit", publish=True); output = io.StringIO()
         with contextlib.redirect_stdout(output):
             code = main(["--recover", str(self.journal())])
-        self.assertEqual(code, 0)
-        text = output.getvalue()
+        eqs(self, (lambda: code, lambda: 0)); text = output.getvalue()
         assert_rows(self, (
             ('assertIn#1', self.assertIn, lambda: 'state=commit', lambda: text),
             ('assertIn#2', self.assertIn, lambda: 'outcome=RECOVERED', lambda: text),
@@ -1365,10 +1015,7 @@ class CrashWindowTestCase(InstallerCase):
         ))
 
     def test_recover_command_line_exits_nonzero_on_a_refusal(self):
-        self.write_pack()
-        self.write_state(state="committed", publish=True)
-        (self.target() / "ui/Main.qml").write_bytes(b"edited after install\n")
-        output = io.StringIO()
+        self.write_pack(); self.write_state(state="committed", publish=True); (self.target() / "ui/Main.qml").write_bytes(b"edited after install\n"); output = io.StringIO()
         with contextlib.redirect_stdout(output):
             code = main(["--recover", str(self.journal())])
         assert_rows(self, (

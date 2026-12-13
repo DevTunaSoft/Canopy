@@ -16,6 +16,7 @@ from pathlib import Path
 from canopy_features.apps import launch_argv
 from canopy_features.system import app_launcher as launcher
 from canopy_features.system import settings_targets as targets
+from tests.subtest_tables_support import assert_one_rows, assert_rows
 
 
 REPORTED = tuple(entry.module for entry in targets.DOMAIN_TARGETS.values())
@@ -89,9 +90,11 @@ class MissingModuleFallsBackToTheCentreTests(unittest.TestCase):
 
     def test_absent_module_reason_is_module_not_installed(self):
         launch = launcher.settings_launch_for_domain("power", ("kcm_other",))
-        self.assertEqual(launch.reason, targets.REASON_MODULE_NOT_INSTALLED)
-        self.assertEqual(launch.row_reason, "module-not-installed")
-        self.assertNotEqual(launch.row_reason, "failed")
+        assert_rows(self, (
+            ('launch.reason', self.assertEqual, lambda: launch.reason, lambda: targets.REASON_MODULE_NOT_INSTALLED),
+            ('launch.row_reason', self.assertEqual, lambda: launch.row_reason, lambda: "module-not-installed"),
+            ('launch.row_reason #2', self.assertNotEqual, lambda: launch.row_reason, lambda: "failed"),
+        ))
 
     def test_absent_module_keeps_the_row_title_in_its_disclosure(self):
         launch = launcher.settings_launch_for_domain("audio", ("kcm_other",))
@@ -100,9 +103,11 @@ class MissingModuleFallsBackToTheCentreTests(unittest.TestCase):
 
     def test_no_module_list_also_falls_back_to_the_centre(self):
         launch = launcher.settings_launch_for_domain("network", None)
-        self.assertEqual(launch.argv, ("systemsettings",))
-        self.assertEqual(launch.reason, targets.REASON_MODULE_LIST_UNAVAILABLE)
-        self.assertEqual(launch.status, targets.STATUS_CONTROL_CENTRE)
+        assert_rows(self, (
+            ('launch.argv', self.assertEqual, lambda: launch.argv, lambda: ("systemsettings",)),
+            ('launch.reason', self.assertEqual, lambda: launch.reason, lambda: targets.REASON_MODULE_LIST_UNAVAILABLE),
+            ('launch.status', self.assertEqual, lambda: launch.status, lambda: targets.STATUS_CONTROL_CENTRE),
+        ))
 
     def test_empty_module_list_is_not_treated_as_absence_evidence(self):
         launch = launcher.settings_launch_for_domain("session", ())
@@ -129,9 +134,11 @@ class MissingModuleFallsBackToTheCentreTests(unittest.TestCase):
             "network", REPORTED, registry=broken
         )
         launch = launcher.request_settings_launch(decision)
-        self.assertEqual(launch.status, targets.STATUS_CONTROL_CENTRE)
-        self.assertEqual(launch.argv, ("systemsettings",))
-        self.assertEqual(launch.reason, targets.REASON_INVALID_ENTRY)
+        assert_rows(self, (
+            ('launch.status', self.assertEqual, lambda: launch.status, lambda: targets.STATUS_CONTROL_CENTRE),
+            ('launch.argv', self.assertEqual, lambda: launch.argv, lambda: ("systemsettings",)),
+            ('launch.reason', self.assertEqual, lambda: launch.reason, lambda: targets.REASON_INVALID_ENTRY),
+        ))
 
 
 class UnknownDomainIsRefusedByNameTests(unittest.TestCase):
@@ -151,9 +158,11 @@ class UnknownDomainIsRefusedByNameTests(unittest.TestCase):
 
     def test_missing_domain_is_refused(self):
         launch = launcher.settings_launch_for_domain(None, REPORTED)
-        self.assertEqual(launch.status, targets.STATUS_REFUSED)
-        self.assertEqual(launch.reason, targets.REASON_UNKNOWN_DOMAIN)
-        self.assertEqual(launch.argv, ())
+        assert_rows(self, (
+            ('launch.status', self.assertEqual, lambda: launch.status, lambda: targets.STATUS_REFUSED),
+            ('launch.reason', self.assertEqual, lambda: launch.reason, lambda: targets.REASON_UNKNOWN_DOMAIN),
+            ('launch.argv', self.assertEqual, lambda: launch.argv, lambda: ()),
+        ))
 
     # One row per former sibling method; the label is that method's name.
     NON_STRING_DOMAIN_ROWS_CASES = (
@@ -176,9 +185,11 @@ class UnknownDomainIsRefusedByNameTests(unittest.TestCase):
 
     def test_malformed_decision_is_refused_with_its_own_reason(self):
         launch = launcher.request_settings_launch(object())
-        self.assertEqual(launch.status, targets.STATUS_REFUSED)
-        self.assertEqual(launch.reason, launcher.REASON_INVALID_DECISION)
-        self.assertEqual(launch.argv, ())
+        assert_rows(self, (
+            ('launch.status', self.assertEqual, lambda: launch.status, lambda: targets.STATUS_REFUSED),
+            ('launch.reason', self.assertEqual, lambda: launch.reason, lambda: launcher.REASON_INVALID_DECISION),
+            ('launch.argv', self.assertEqual, lambda: launch.argv, lambda: ()),
+        ))
 
 
 class ArgvShapeIsEnforcedTests(unittest.TestCase):
@@ -257,9 +268,11 @@ class ArgvShapeIsEnforcedTests(unittest.TestCase):
             provenance=None,
         )
         launch = launcher.request_settings_launch(smuggled)
-        self.assertEqual(launch.status, targets.STATUS_REFUSED)
-        self.assertEqual(launch.argv, ())
-        self.assertEqual(launch.reason, launcher.REASON_INVALID_ARGV)
+        assert_rows(self, (
+            ('launch.status', self.assertEqual, lambda: launch.status, lambda: targets.STATUS_REFUSED),
+            ('launch.argv', self.assertEqual, lambda: launch.argv, lambda: ()),
+            ('launch.reason', self.assertEqual, lambda: launch.reason, lambda: launcher.REASON_INVALID_ARGV),
+        ))
 
     def test_decision_module_must_match_its_argv(self):
         mismatched = targets.SettingsTarget(
@@ -371,12 +384,11 @@ class NoNewExecSurfaceTests(unittest.TestCase):
     def test_reuses_the_tested_argv_builder(self):
         self.assertTrue(hasattr(launch_argv, "build_launch_argv"))
         source = SOURCE_PATH.read_text(encoding="utf-8")
-        self.assertRegex(
-            source,
-            r"from canopy_features\.apps\.launch_argv import [^\n]*build_launch_argv",
-        )
-        self.assertIn("build_launch_argv(", source)
-        self.assertIn("allowed_executables=ALLOWED_EXECUTABLES", source)
+        assert_rows(self, (
+            ('source', self.assertRegex, lambda: source, lambda: r"from canopy_features\.apps\.launch_argv import [^\n]*build_launch_argv"),
+            ('"build_launch_argv("', self.assertIn, lambda: "build_launch_argv(", lambda: source),
+            ('"allowed_executables=ALLOWED_EXECUTABLES"', self.assertIn, lambda: "allowed_executables=ALLOWED_EXECUTABLES", lambda: source),
+        ))
 
     def test_allowlist_is_the_resolvers_single_program(self):
         self.assertEqual(launcher.ALLOWED_EXECUTABLES,
@@ -397,23 +409,27 @@ class NoNewExecSurfaceTests(unittest.TestCase):
     def test_dock_label_entry_is_still_declared_argv_incapable(self):
         capability = launcher.launcher_capability()
         dock_label = capability.entry("dock-label")
-        self.assertFalse(dock_label.accepts_argv)
-        self.assertFalse(dock_label.arguments_delivered)
-        self.assertFalse(dock_label.can_carry_module)
-        self.assertEqual(dock_label.accepts, "dock-label")
-        self.assertEqual(capability.entry("settings-argv").accepts_argv, True)
-        self.assertEqual(capability.settings_label, "Settings")
-        self.assertEqual(capability.bridge, "gio")
-        self.assertEqual(capability.settings_candidates,
-                         launcher.SETTINGS_CANDIDATES)
+        assert_one_rows(self, (
+            ('dock_label.accepts_argv', self.assertFalse, lambda: dock_label.accepts_argv),
+            ('dock_label.arguments_delivered', self.assertFalse, lambda: dock_label.arguments_delivered),
+            ('dock_label.can_carry_module', self.assertFalse, lambda: dock_label.can_carry_module),
+        ))
+        assert_rows(self, (
+            ('dock_label.accepts', self.assertEqual, lambda: dock_label.accepts, lambda: "dock-label"),
+            ('capability.entry("settings-argv").accepts_argv', self.assertEqual, lambda: capability.entry("settings-argv").accepts_argv, lambda: True),
+            ('capability.settings_label', self.assertEqual, lambda: capability.settings_label, lambda: "Settings"),
+            ('capability.bridge', self.assertEqual, lambda: capability.bridge, lambda: "gio"),
+            ('capability.settings_candidates', self.assertEqual, lambda: capability.settings_candidates, lambda: launcher.SETTINGS_CANDIDATES),
+        ))
 
     def test_capability_bridge_is_plain_data(self):
         capability = launcher.launcher_capability().to_dict()
-        self.assertIs(capability["can_carry_module"], True)
-        self.assertIs(capability["entries"]["dock-label"]["can_carry_module"],
-                      False)
-        self.assertIs(capability["entries"]["settings-argv"]
-                      ["can_carry_module"], True)
+        assert_rows(self, (
+            ('capability["can_carry_module"]', self.assertIs, lambda: capability["can_carry_module"], lambda: True),
+            ('capability["entries"]["dock-label"]["can_carry_module"]', self.assertIs, lambda: capability["entries"]["dock-label"]["can_carry_module"], lambda: False),
+            ('capability["entries"]["settings-argv"]\n                      ["can_carry_module"]', self.assertIs, lambda: capability["entries"]["settings-argv"]
+                      ["can_carry_module"], lambda: True),
+        ))
         self.assertTrue(launcher.LAUNCHER_ARGV_CAPABLE)
         self.assertTrue(launcher.LAUNCHER_ARGUMENTS_DELIVERED)
         self.assertEqual(launcher.LAUNCHER_ACCEPTS, "argv+dock-label")

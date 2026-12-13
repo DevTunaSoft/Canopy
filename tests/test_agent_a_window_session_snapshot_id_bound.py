@@ -6,10 +6,8 @@ truncated in the projection (as it already is for names, reasons and focus
 targets), and repeated stale/stale-newer generations must not leak it.
 """
 
-import json
 from pathlib import Path
 import unittest
-from types import MappingProxyType
 
 from canopy_features.windows import switcher_state as switcher
 from canopy_features.windows import wayland_portal_capabilities as portal

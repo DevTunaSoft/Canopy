@@ -14,6 +14,7 @@ import tempfile
 import unittest
 
 from tools.qa import classic_keyboard_accessibility_gate as gate
+from tests.subtest_tables_support import assert_rows
 
 try:  # direct execution: tests/ is sys.path[0], tests is not importable
     from tests.test_c100_subprocess_bounds import run_required
@@ -164,9 +165,11 @@ class KeyboardAccessibilityGateTests(unittest.TestCase):
         self.assertEqual(verdict["steps_verified"], len(gate.STEPS))
         for field in ("screen_reader", "mint_acceptance", "visual_owner_approval"):
             self.assertEqual(verdict[field], gate.NOT_RUN)
-        self.assertEqual(len(self.report["binary_sha256"]), 64)
-        self.assertEqual(self.report["platform"], "offscreen")
-        self.assertEqual(self.report["input_mode"], "keyboard-only")
+        assert_rows(self, (
+            ('len(self.report["binary_sha256"])', self.assertEqual, lambda: len(self.report["binary_sha256"]), lambda: 64),
+            ('self.report["platform"]', self.assertEqual, lambda: self.report["platform"], lambda: "offscreen"),
+            ('self.report["input_mode"]', self.assertEqual, lambda: self.report["input_mode"], lambda: "keyboard-only"),
+        ))
 
     def test_report_rejects_wrong_sha_pins(self):
         with self.assertRaisesRegex(gate.GateError, "source SHA"):
@@ -222,13 +225,14 @@ class KeyboardAccessibilityGateTests(unittest.TestCase):
     def test_positive_fixture_has_no_real_subprocess_launch(self):
         report, calls = _positive_report_with_mocked_driver(
             self.driver, self.binary)
-        self.assertEqual(report, self.report)
-        self.assertEqual(len(calls), 1)
-        self.assertEqual(calls[0][0][0], [sys.executable, str(self.driver)])
-        self.assertEqual((calls[0][1]["timeout"], calls[0][1]["shell"],
-                          calls[0][1]["stdout"], calls[0][1]["stderr"]),
-                         (10, False, subprocess.PIPE, subprocess.PIPE))
-        self.assertEqual(len(self.report["steps"]), len(gate.STEPS))
+        assert_rows(self, (
+            ('report', self.assertEqual, lambda: report, lambda: self.report),
+            ('len(calls)', self.assertEqual, lambda: len(calls), lambda: 1),
+            ('calls[0][0][0]', self.assertEqual, lambda: calls[0][0][0], lambda: [sys.executable, str(self.driver)]),
+            ('(calls[0][1]["timeout"], calls[0][1]["shell"],\n                          calls[0][1]["stdout"], calls[0][1]["stderr"])', self.assertEqual, lambda: (calls[0][1]["timeout"], calls[0][1]["shell"],
+                          calls[0][1]["stdout"], calls[0][1]["stderr"]), lambda: (10, False, subprocess.PIPE, subprocess.PIPE)),
+            ('len(self.report["steps"])', self.assertEqual, lambda: len(self.report["steps"]), lambda: len(gate.STEPS)),
+        ))
 
     def test_negative_controls_still_launch_a_real_subprocess(self):
         import unittest.mock as mock
@@ -265,15 +269,13 @@ class KeyboardAccessibilityGateTests(unittest.TestCase):
     def test_gate_bounds_and_defaults_are_unchanged(self):
         import inspect
 
-        self.assertEqual((gate.MIN_TIMEOUT, gate.MAX_TIMEOUT, gate.MAX_DRIVER_ATTEMPTS),
-                         (2, 90, 2))
-        self.assertEqual(
-            {name: inspect.signature(fn).parameters["timeout_seconds"].default
+        assert_rows(self, (
+            ('(gate.MIN_TIMEOUT, gate.MAX_TIMEOUT, gate.MAX_DRIVER_ATTEMPTS)', self.assertEqual, lambda: (gate.MIN_TIMEOUT, gate.MAX_TIMEOUT, gate.MAX_DRIVER_ATTEMPTS), lambda: (2, 90, 2)),
+            ('{name: inspect.signature(fn).parameters["timeout_seconds"].default\n             for name, fn in (("run_driver", gate.run_driver),\n                              ("run_compiled_self_test", gate.run_compiled_self_test))}', self.assertEqual, lambda: {name: inspect.signature(fn).parameters["timeout_seconds"].default
              for name, fn in (("run_driver", gate.run_driver),
-                              ("run_compiled_self_test", gate.run_compiled_self_test))},
-            {"run_driver": 25, "run_compiled_self_test": 30})
-        self.assertIn('parser.add_argument("--timeout", type=int, default=30)',
-                      Path(gate.__file__).read_text(encoding="utf-8"))
+                              ("run_compiled_self_test", gate.run_compiled_self_test))}, lambda: {"run_driver": 25, "run_compiled_self_test": 30}),
+            ('\'parser.add_argument("--timeout", type=int, default=30)\'', self.assertIn, lambda: 'parser.add_argument("--timeout", type=int, default=30)', lambda: Path(gate.__file__).read_text(encoding="utf-8")),
+        ))
 
     def test_driver_negative_controls_never_become_pass(self):
         for mode, expected in (
@@ -312,10 +314,12 @@ class KeyboardAccessibilityGateTests(unittest.TestCase):
 
     def test_evaluate_without_evidence_is_not_run(self):
         outcome = gate.evaluate(REPO_ROOT, None, expected_source_sha=SHA)
-        self.assertEqual(outcome["source_contract"], "PASS")
-        self.assertEqual(outcome["compiled_qt_offscreen"]["status"], gate.NOT_RUN)
-        self.assertEqual(outcome["verdict"], gate.NOT_RUN)
-        self.assertEqual(outcome["screen_reader"], gate.NOT_RUN)
+        assert_rows(self, (
+            ('outcome["source_contract"]', self.assertEqual, lambda: outcome["source_contract"], lambda: "PASS"),
+            ('outcome["compiled_qt_offscreen"]["status"]', self.assertEqual, lambda: outcome["compiled_qt_offscreen"]["status"], lambda: gate.NOT_RUN),
+            ('outcome["verdict"]', self.assertEqual, lambda: outcome["verdict"], lambda: gate.NOT_RUN),
+            ('outcome["screen_reader"]', self.assertEqual, lambda: outcome["screen_reader"], lambda: gate.NOT_RUN),
+        ))
 
     def test_cli_exit_codes_for_not_run_and_valid_evidence(self):
         command = [sys.executable, "-m",
@@ -439,9 +443,11 @@ class CompiledSelfTestHarnessTests(unittest.TestCase):
              "visual_approval": gate.NOT_RUN},
             expected_source_sha=SHA,
             expected_binary_sha256=BINARY, compiled_evidence=evidence)
-        self.assertEqual(verdict["status"], "PASS")
-        self.assertEqual(verdict["compiled_self_test"], evidence)
-        self.assertIn("source contracts", verdict["scope"])
+        assert_rows(self, (
+            ('verdict["status"]', self.assertEqual, lambda: verdict["status"], lambda: "PASS"),
+            ('verdict["compiled_self_test"]', self.assertEqual, lambda: verdict["compiled_self_test"], lambda: evidence),
+            ('"source contracts"', self.assertIn, lambda: "source contracts", lambda: verdict["scope"]),
+        ))
 
     def test_missing_duplicate_and_source_drift_fail_closed(self):
         key = "SELF_TEST_PASS: launcher reopens after the dismissal"
@@ -497,12 +503,14 @@ class CompiledSelfTestHarnessTests(unittest.TestCase):
                 binary=self.binary, approved_art_dir=self.art,
                 source_root=REPO_ROOT, source_sha=SHA,
                 artifact_dir=self.artifacts, timeout_seconds=12)
-        self.assertEqual(len(calls), 3)
-        self.assertEqual(report["driver"], gate.COMPILED_DRIVER)
-        self.assertEqual(len(report["steps"]), len(gate.STEPS))
-        self.assertEqual(evidence["invocations"], 3)
-        self.assertEqual(evidence["execution"], "compiled-binary-self-test")
-        self.assertEqual(len(evidence["screenshots_sha256"]), 2)
+        assert_rows(self, (
+            ('len(calls)', self.assertEqual, lambda: len(calls), lambda: 3),
+            ('report["driver"]', self.assertEqual, lambda: report["driver"], lambda: gate.COMPILED_DRIVER),
+            ('len(report["steps"])', self.assertEqual, lambda: len(report["steps"]), lambda: len(gate.STEPS)),
+            ('evidence["invocations"]', self.assertEqual, lambda: evidence["invocations"], lambda: 3),
+            ('evidence["execution"]', self.assertEqual, lambda: evidence["execution"], lambda: "compiled-binary-self-test"),
+            ('len(evidence["screenshots_sha256"])', self.assertEqual, lambda: len(evidence["screenshots_sha256"]), lambda: 2),
+        ))
         self.assertTrue(evidence["observed_marker_lines"]["launcher"])
         self.assertTrue(evidence["observed_marker_lines"]["activation"])
         for command, kwargs in calls:
@@ -511,10 +519,12 @@ class CompiledSelfTestHarnessTests(unittest.TestCase):
             self.assertNotIn("DISPLAY", kwargs["env"])
             self.assertFalse(kwargs["shell"])
             self.assertEqual(kwargs["timeout"], 12)
-        self.assertIn("--self-test-window-activation-fixture", calls[1][0])
-        self.assertIn("--self-test-files-escape-at-home", calls[2][0])
-        self.assertNotIn("--self-test-files-escape-at-home", calls[0][0])
-        self.assertIn("--self-test-launcher-screenshot", calls[0][0])
+        assert_rows(self, (
+            ('"--self-test-window-activation-fixture"', self.assertIn, lambda: "--self-test-window-activation-fixture", lambda: calls[1][0]),
+            ('"--self-test-files-escape-at-home"', self.assertIn, lambda: "--self-test-files-escape-at-home", lambda: calls[2][0]),
+            ('"--self-test-files-escape-at-home" #2', self.assertNotIn, lambda: "--self-test-files-escape-at-home", lambda: calls[0][0]),
+            ('"--self-test-launcher-screenshot"', self.assertIn, lambda: "--self-test-launcher-screenshot", lambda: calls[0][0]),
+        ))
         self.assertTrue((self.artifacts / "canopy-keyboard-desktop.png").is_file())
         self.assertTrue((self.artifacts / "canopy-keyboard-launcher.png").is_file())
         outcome = gate.evaluate(REPO_ROOT, report, expected_source_sha=SHA,
@@ -580,11 +590,13 @@ class CompiledSelfTestHarnessTests(unittest.TestCase):
                     "--expected-binary-sha256", BINARY,
                     "--json-out", str(output)]), 0)
         payload = json.loads(output.read_text(encoding="utf-8"))
-        self.assertEqual(payload["execution"], "compiled-binary-self-test")
-        self.assertEqual(payload["compiled_qt_offscreen"]["status"], "PASS")
-        self.assertEqual(gate.main(base + [
+        assert_rows(self, (
+            ('payload["execution"]', self.assertEqual, lambda: payload["execution"], lambda: "compiled-binary-self-test"),
+            ('payload["compiled_qt_offscreen"]["status"]', self.assertEqual, lambda: payload["compiled_qt_offscreen"]["status"], lambda: "PASS"),
+            ('gate.main(base + [\n            "--compiled-binary", str(self.binary),\n            "--approved-art-dir", str(self.art), "--report", str(output)])', self.assertEqual, lambda: gate.main(base + [
             "--compiled-binary", str(self.binary),
-            "--approved-art-dir", str(self.art), "--report", str(output)]), 1)
+            "--approved-art-dir", str(self.art), "--report", str(output)]), lambda: 1),
+        ))
 
 
 if __name__ == "__main__":

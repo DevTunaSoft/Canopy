@@ -9,7 +9,6 @@ fail-closed guard on that cross-field contract.
 
 import unittest
 
-from canopy_features.windows import focus_intents as focus
 from canopy_features.windows import window_close_intents as close
 from tests.snapshot_support import (
     close_intent_model as _close_model,

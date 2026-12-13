@@ -6,13 +6,11 @@ come from the already-validated in-memory policy module.
 from dataclasses import FrozenInstanceError, replace
 import ast
 from pathlib import Path
-import subprocess
 import sys
 import unittest
 
 from canopy_features.windows.focus_intents import PermissionPolicy
 
-from canopy_core import window_focus_adapter as adapter_module
 from canopy_core.window_focus_adapter import (
     ADAPTER_VERSION, DENIED, GRANTED, REJECTED, REPLAYED, STALE_TARGET,
     UNKNOWN_TARGET, AdapterInputError, AdapterTrustError, FocusDecisionView,

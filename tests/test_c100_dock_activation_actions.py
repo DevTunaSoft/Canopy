@@ -1615,11 +1615,13 @@ class ApprovedDockArrangementTests(HostSourceContract):
     ``ApprovedDockActivationTests`` below.
     """
 
-    def test_approved_mode_list_is_the_eight_names(self):
-        self.assertEqual(approved_qml_tiles(self.qml), APPROVED_TILES)
-
-    def test_non_approved_mode_list_is_the_six_names(self):
-        self.assertEqual(six_qml_tiles(self.qml), SIX_TILES)
+    def test_dock_arrangement_tile_lists(self):
+        # Both arrangement lists keep their own scenario label; each is a
+        # single read-and-compare with no shared mutable state.
+        with self.subTest(case="test_approved_mode_list_is_the_eight_names"):
+            self.assertEqual(approved_qml_tiles(self.qml), APPROVED_TILES)
+        with self.subTest(case="test_non_approved_mode_list_is_the_six_names"):
+            self.assertEqual(six_qml_tiles(self.qml), SIX_TILES)
 
     def test_approved_mode_adds_three_names_and_drops_trash(self):
         # The two arrangements are not the same six renamed: approved mode

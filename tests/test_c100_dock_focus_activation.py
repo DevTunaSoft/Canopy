@@ -377,15 +377,15 @@ class DockFocusActuationTests(unittest.TestCase):
             ("line 362", self.assertIn, lambda: 'return 0;', lambda: body),
         ))
 
-    def test_live_window_requires_the_owner_to_match(self):
+    def test_live_window_source_contracts(self):
         body = method_body(
             self.state_cpp, "int WindowActivationState::liveWindowFor(")
-        self.assertIn("if (it->owner != appId)", body)
-
-    def test_live_window_selection_is_deterministic(self):
-        body = method_body(
-            self.state_cpp, "int WindowActivationState::liveWindowFor(")
-        self.assertIn("if (lowest == 0 || it->windowId < lowest)", body)
+        # The two original scenarios keep their own labels; the shared source
+        # read is performed once because both assert against the same body.
+        with self.subTest(case="test_live_window_requires_the_owner_to_match"):
+            self.assertIn("if (it->owner != appId)", body)
+        with self.subTest(case="test_live_window_selection_is_deterministic"):
+            self.assertIn("if (lowest == 0 || it->windowId < lowest)", body)
 
     def test_state_still_never_actuates(self):
         # The decision class must not grow a window handler.

@@ -21,6 +21,7 @@ struct Case {
     int enabled;
     int supported;
     const char *installed;
+    const char *hidden;
     int want_rc;
     int want_refusal;
     const char *want_token;
@@ -35,7 +36,8 @@ void check(const Case &c) {
     canopy_launch_refusal out{};
     char id[128] = {0};
     const int rc = canopy_launch_decide_with_hidden(
-        c.label, c.enabled, c.supported, c.installed, nullptr, &out, id, sizeof id);
+        c.label, c.enabled, c.supported, c.installed, c.hidden, &out, id,
+        sizeof id);
     // The boundary's separate failure channel: a decision - including a
     // refusal, and including bad input - never leaves a reason behind, so a
     // non-null answer here would mean a panic was swallowed into a result that
@@ -146,18 +148,21 @@ int main() {
 
     const Case cases[] = {
         // Table order decides which id a launch would use.
-        {"Browser", 1, 1, machine, 0, CANOPY_LAUNCH_AVAILABLE, "available", "firefox_firefox.desktop"},
-        {"Music", 1, 1, machine, 0, CANOPY_LAUNCH_AVAILABLE, "available", "org.kde.elisa.desktop"},
+        {"Browser", 1, 1, machine, "", 0, CANOPY_LAUNCH_AVAILABLE, "available", "firefox_firefox.desktop"},
+        {"Music", 1, 1, machine, "", 0, CANOPY_LAUNCH_AVAILABLE, "available", "org.kde.elisa.desktop"},
         // Named by the table, absent from the machine.
-        {"Photos", 1, 1, machine, 0, CANOPY_LAUNCH_NOT_INSTALLED, "not-installed", ""},
+        {"Photos", 1, 1, machine, "", 0, CANOPY_LAUNCH_NOT_INSTALLED, "not-installed", ""},
+        // Present but hidden: the file exists and this session does not show
+        // it. Code 4 is a decision, and the sentence may not say "missing".
+        {"Photos", 1, 1, "", "pix.desktop", 0, CANOPY_LAUNCH_HIDDEN, "hidden", ""},
         // Not opted in outranks installed: the answer must not depend on the machine.
-        {"Browser", 0, 1, machine, 0, CANOPY_LAUNCH_DISABLED, "disabled", ""},
+        {"Browser", 0, 1, machine, "", 0, CANOPY_LAUNCH_DISABLED, "disabled", ""},
         // Not a dock label at all.
-        {"Trash", 1, 1, machine, 0, CANOPY_LAUNCH_NOT_INSTALLED, "not-installed", ""},
+        {"Trash", 1, 1, machine, "", 0, CANOPY_LAUNCH_NOT_INSTALLED, "not-installed", ""},
         // A build without desktop entries must say so, not "not installed".
-        {"Browser", 1, 0, machine, 0, CANOPY_LAUNCH_UNSUPPORTED, "unsupported", ""},
+        {"Browser", 1, 0, machine, "", 0, CANOPY_LAUNCH_UNSUPPORTED, "unsupported", ""},
         // Bad input is refused, not guessed.
-        {nullptr, 1, 1, machine, -1, CANOPY_LAUNCH_INVALID, "invalid", ""},
+        {nullptr, 1, 1, machine, "", -1, CANOPY_LAUNCH_INVALID, "invalid", ""},
     };
     for (const Case &c : cases)
         check(c);

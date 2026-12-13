@@ -546,7 +546,9 @@ class LaunchWindowTests(unittest.TestCase):
     def test_the_launch_takes_a_snapshot_before_the_launcher_runs(self):
         body = self._body(self.cpp, "class FilesDockLaunchBridge")
         snapshot = body.index("windowIds()")
-        launch = body.index("m_launcher.launch(name)")
+        # The observation PR routes this bridge through the outcome-returning
+        # call; the snapshot must still precede the launcher call itself.
+        launch = body.index("m_launcher.launchOutcome(name)")
         self.assertLess(snapshot, launch)
 
     def test_a_launch_names_three_different_outcomes(self):
@@ -601,7 +603,10 @@ class LaunchWindowTests(unittest.TestCase):
         labels = re.findall(r'\{\s*QStringLiteral\("([A-Za-z]+)"\),\s*\{',
                             launcher)
         self.assertEqual(set(labels), set(APPROVED_DOCK_NAMES))
-        body = _function(launcher, "bool SystemAppLauncher::launch(")
+        # The observation PR moved the allowlist guard, the plan lookup and the
+        # GIO call into launchOutcome(); launch() is now a thin accepted() wrapper
+        # around it. Assert the same ordering on the body that owns the call.
+        body = _function(launcher, "LaunchOutcome SystemAppLauncher::launchOutcome(")
         # Unknown-label guard first; the plan names the one program after it.
         self.assertLess(body.index("approved.isEmpty()"),
                         body.index("g_app_info_launch("))
@@ -611,10 +616,14 @@ class LaunchWindowTests(unittest.TestCase):
             r'logDockActivated\([^,]+,\s*QStringLiteral\("([^"]+)"\)',
             self.cpp))
         self.assertTrue(tokens)
+        # The Python owner's BARE_OUTCOMES includes `requested`: an accepted
+        # GIO request with no observed process logs that token and raises no
+        # card. Mirror the documented vocabulary here, not the pre-observation
+        # four-token subset.
         for token in tokens:
             with self.subTest(token=token):
                 self.assertTrue(token in ("launched", "focused", "preview",
-                                          "panel")
+                                          "panel", "requested")
                                 or token.startswith("refused:"))
 
     def test_the_click_bound_is_one_constant_and_is_not_extended(self):

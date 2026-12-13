@@ -4,11 +4,11 @@ MERGED_SHA256 = {
     "canopy_features/dock/display_geometry_contract.py": "1114a532f7b2173d7482ab7e3b8adf8f815ea8980fb84cae5d3fcc9c749016b2",
     "canopy_features/dock/display_scaling_contract.py": "a1b67e2865142b009f760a1243f3d4d1306f10a3d98fa5fa255e0a981ef6010f",
     "canopy_features/quick_controls/native_display_contract.py": "921ab64eaea12920d517948985328ccf8ec39e358b7d70b4e00f11c2b0f81f6e",
-    # Pin refreshed by tools/qa/pin_refresh.py: Carry #1252 hidden-entry
-    # bridges onto trunk with #1003 badge publisher: main.cpp now carries both
-    # halves, so its three pins move to the merged bytes; no display,
-    # geometry, QML or approved-art byte changed.
-    "prototype/classic/main.cpp": "dfe2c1b55db255b40299887f157a23db7fcb459cf2f38aac7da85d44f5c96481",
+    # Pin refreshed after merging trunk b111d422 (PR #1252 hidden-entry):
+    # main.cpp now carries the dock-launch observation, the #1003 badge
+    # publisher and the hidden-entry guard, so this digest names the
+    # merged bytes. No display, geometry, QML or approved-art byte changed.
+    "prototype/classic/main.cpp": "e8cfa0a6b117cedcdb5a0d7fa67b3ab0be539acd107cc20da6128e82f1b46df4",
     "tests/test_native_display_contract.py": "440118874a8c53a8817d2f161101b97d5e717b1eb1a1e9b6c0f4cd3e15e24432",
     "scratch/native_host_wiring/canonical_vectors.json": "0898e5748a54238244561e176300ee52d564ce8baae88dd704683adebc424d97",
     "docs/NATIVE_DISPLAY_RESPONSE.md": "ad44c3db448ded7285eba16e9a38106ca7e3702ad715aa0dfa269a922c343b31",

@@ -32,13 +32,11 @@ from canopy_features.notifications.badge_service import (
     BadgeService,
 )
 from canopy_features.notifications.badge_tick import document_bytes
+from tests.pr1032_assert_support import eqs, eqs3, ins, ins3, trues, trues2, false, false2, isnone, isin, is_, nes
 
-DOCUMENT_NAME = "canopy-classic-notification-badges.json"
-FOREIGN = b'{"reason":"another-writer","status":"absent"}\n'
+DOCUMENT_NAME = "canopy-classic-notification-badges.json"; FOREIGN = b'{"reason":"another-writer","status":"absent"}\n'
 
-UNSET = object()
-MAIL = "org.canopy.mail"
-CHAT = "org.canopy.chat"
+UNSET = object(); MAIL = "org.canopy.mail"; CHAT = "org.canopy.chat"
 
 
 def ident(label):
@@ -71,8 +69,7 @@ class Clock:
     """A clock the test controls; it counts how often the service reads it."""
 
     def __init__(self, now=100.0):
-        self.now = now
-        self.reads = 0
+        self.now = now; self.reads = 0
 
     def __call__(self):
         self.reads += 1
@@ -83,17 +80,13 @@ class AtomicWriter:
     """A writer that publishes the document's bytes the way #1006 does."""
 
     def __init__(self):
-        self.calls = []
-        self.writes = 0
+        self.calls = []; self.writes = 0
 
     def __call__(self, document, path):
-        self.calls.append((document, path))
-        data = document_bytes(document)
-        seed = "%s.%d.seed" % (path, len(self.calls))
+        self.calls.append((document, path)); data = document_bytes(document); seed = "%s.%d.seed" % (path, len(self.calls))
         with open(seed, "wb") as handle:
             handle.write(data)
-        os.replace(seed, path)
-        self.writes += 1
+        os.replace(seed, path); self.writes += 1
         return None
 
     @property
@@ -109,8 +102,7 @@ class FlakyWriter(AtomicWriter):
     """An atomic writer that raises on selected (1-based) calls."""
 
     def __init__(self, fail_calls=()):
-        super().__init__()
-        self.fail_calls = set(fail_calls)
+        super().__init__(); self.fail_calls = set(fail_calls)
 
     def __call__(self, document, path):
         number = len(self.calls) + 1
@@ -136,11 +128,7 @@ class RecordingWriter:
 
 class OutOfBandTestCase(unittest.TestCase):
     def setUp(self):
-        self.directory = tempfile.mkdtemp(prefix="canopy-badge-oob-")
-        self.addCleanup(shutil.rmtree, self.directory, True)
-        self.path = os.path.join(self.directory, DOCUMENT_NAME)
-        self.clock = Clock()
-        self.writer = AtomicWriter()
+        self.directory = tempfile.mkdtemp(prefix="canopy-badge-oob-"); self.addCleanup(shutil.rmtree, self.directory, True); self.path = os.path.join(self.directory, DOCUMENT_NAME); self.clock = Clock(); self.writer = AtomicWriter()
         self.service = BadgeService(clock=self.clock, writer=self.writer,
                                     path=self.path)
 
@@ -179,70 +167,51 @@ class OutOfBandTestCase(unittest.TestCase):
 
 class MissingFileTests(OutOfBandTestCase):
     def test_a_deleted_file_is_republished(self):
-        self.publish()
-        os.unlink(self.path)
+        self.publish(); os.unlink(self.path)
 
         result = self.publish()
 
-        self.assertEqual(result.reason, REASON_FILE_MISSING)
-        self.assertEqual(result.written, 1)
-        self.assertEqual(self.writer.count, 2)
-        self.assertTrue(os.path.exists(self.path))
+        eqs(self, (lambda: result.reason, lambda: REASON_FILE_MISSING), (lambda: result.written, lambda: 1), (lambda: self.writer.count, lambda: 2)); self.assertTrue(os.path.exists(self.path))
 
     def test_the_repaired_file_holds_the_document_that_was_published(self):
-        first = self.publish()
-        os.unlink(self.path)
+        first = self.publish(); os.unlink(self.path)
 
         self.publish()
 
-        self.assertEqual(self.read_bytes(),
-                         document_bytes(self.writer.calls[0][0]))
-        self.assertEqual(self.service.last_digest, first.digest)
+        eqs(self, (lambda: self.read_bytes(), lambda: document_bytes(self.writer.calls[0][0])), (lambda: self.service.last_digest, lambda: first.digest))
 
     def test_a_repair_keeps_the_same_digest(self):
-        first = self.publish()
-        os.unlink(self.path)
+        first = self.publish(); os.unlink(self.path)
 
         result = self.publish()
 
         self.assertEqual(result.digest, first.digest)
 
     def test_a_repair_counts_as_one_write_and_no_skip(self):
-        self.publish()
-        os.unlink(self.path)
+        self.publish(); os.unlink(self.path)
 
         result = self.publish()
 
-        self.assertEqual(counts(result), (1, 1, 0, 0, 0))
-        self.assertEqual(result.outcome, "written")
-        self.assertEqual(result.contended, 0)
+        eqs(self, (lambda: counts(result), lambda: (1, 1, 0, 0, 0)), (lambda: result.outcome, lambda: "written"), (lambda: result.contended, lambda: 0))
 
     def test_a_missing_file_is_named_in_the_log_line(self):
-        self.publish()
-        os.unlink(self.path)
+        self.publish(); os.unlink(self.path)
 
         line = self.publish().log_line()
 
-        self.assertIn("reason=file-missing", line)
-        self.assertIn("contended=0", line)
+        ins(self, (lambda: "reason=file-missing", lambda: line), (lambda: "contended=0", lambda: line))
 
 
 class IdenticalBytesTests(OutOfBandTestCase):
     def test_a_replacement_with_identical_bytes_is_not_rewritten(self):
-        self.publish()
-        ours = self.read_bytes()
-        self.replace_with(ours)
+        self.publish(); ours = self.read_bytes(); self.replace_with(ours)
 
         result = self.publish()
 
-        self.assertEqual(self.writer.count, 1)
-        self.assertEqual(result.reason, REASON_UNCHANGED)
-        self.assertEqual(result.skipped, 1)
-        self.assertEqual(result.contended, 0)
+        eqs(self, (lambda: self.writer.count, lambda: 1), (lambda: result.reason, lambda: REASON_UNCHANGED), (lambda: result.skipped, lambda: 1), (lambda: result.contended, lambda: 0))
 
     def test_an_identical_replacement_is_adopted_for_the_fast_path(self):
-        self.publish()
-        self.replace_with(self.read_bytes())
+        self.publish(); self.replace_with(self.read_bytes())
         self.publish()  # adopts the replacement's identity
 
         with mock.patch.object(
@@ -250,23 +219,17 @@ class IdenticalBytesTests(OutOfBandTestCase):
                 wraps=badge_service_module._read_bytes) as read:
             result = self.publish()
 
-        self.assertEqual(read.call_count, 0)
-        self.assertEqual(result.skipped, 1)
-        self.assertEqual(self.writer.count, 1)
+        eqs(self, (lambda: read.call_count, lambda: 0), (lambda: result.skipped, lambda: 1), (lambda: self.writer.count, lambda: 1))
 
     def test_an_identical_replacement_keeps_the_digest(self):
-        first = self.publish()
-        self.replace_with(self.read_bytes())
+        first = self.publish(); self.replace_with(self.read_bytes())
 
         result = self.publish()
 
-        self.assertEqual(result.digest, first.digest)
-        self.assertEqual(self.service.last_digest, first.digest)
+        eqs(self, (lambda: result.digest, lambda: first.digest), (lambda: self.service.last_digest, lambda: first.digest))
 
     def test_an_identical_replacement_does_not_lose_the_file(self):
-        self.publish()
-        ours = self.read_bytes()
-        self.replace_with(ours)
+        self.publish(); ours = self.read_bytes(); self.replace_with(ours)
 
         self.publish()
 
@@ -274,124 +237,87 @@ class IdenticalBytesTests(OutOfBandTestCase):
 
 
 class MtimeOnlyTests(OutOfBandTestCase):
-    def test_a_touched_file_is_not_rewritten(self):
-        self.publish()
-        self.advance_mtime()
-
-        result = self.publish()
-
-        self.assertEqual(self.writer.count, 1)
-        self.assertEqual(result.reason, REASON_UNCHANGED)
-        self.assertEqual(result.skipped, 1)
-
-    def test_a_touched_file_is_adopted_for_the_fast_path(self):
-        self.publish()
-        self.advance_mtime()
-        self.publish()  # reads once, sees identical bytes, adopts the mtime
-
-        with mock.patch.object(
-                badge_service_module, "_read_bytes",
-                wraps=badge_service_module._read_bytes) as read:
+    def test_mtime_only_observations(self):
+        with self.subTest(case="test_a_touched_file_is_not_rewritten"):
+            self.setUp()
+            self.publish(); self.advance_mtime()
+            result = self.publish()
+            eqs(self, (lambda: self.writer.count, lambda: 1), (lambda: result.reason, lambda: REASON_UNCHANGED), (lambda: result.skipped, lambda: 1))
+        with self.subTest(case="test_a_touched_file_is_adopted_for_the_fast_path"):
+            self.setUp()
+            self.publish(); self.advance_mtime(); self.publish()  # reads once, sees identical bytes, adopts the mtime
+            with mock.patch.object(badge_service_module, "_read_bytes", wraps=badge_service_module._read_bytes) as read:
+                self.publish()
+            self.assertEqual(read.call_count, 0)
+        with self.subTest(case="test_a_touch_alone_never_calls_the_writer"):
+            self.setUp()
             self.publish()
-
-        self.assertEqual(read.call_count, 0)
-
-    def test_a_touch_alone_never_calls_the_writer(self):
-        self.publish()
-        for _ in range(3):
-            self.advance_mtime(0.5)
-            self.publish()
-
-        self.assertEqual(self.writer.count, 1)
+            for _ in range(3):
+                self.advance_mtime(0.5); self.publish()
+            self.assertEqual(self.writer.count, 1)
 
 
 class ReplacedFileTests(OutOfBandTestCase):
     def test_a_different_document_at_the_path_is_replaced(self):
-        self.publish()
-        self.replace_with(FOREIGN)
+        self.publish(); self.replace_with(FOREIGN)
 
         result = self.publish()
 
-        self.assertEqual(result.reason, REASON_FILE_REPLACED)
-        self.assertEqual(result.written, 1)
-        self.assertEqual(self.read_bytes(),
-                         document_bytes(self.writer.calls[0][0]))
+        eqs(self, (lambda: result.reason, lambda: REASON_FILE_REPLACED), (lambda: result.written, lambda: 1), (lambda: self.read_bytes(), lambda: document_bytes(self.writer.calls[0][0])))
 
     def test_a_same_length_foreign_document_is_replaced(self):
-        self.publish()
-        ours = self.read_bytes()
-        foreign = b"X" * len(ours)
-        self.replace_with(foreign)
+        self.publish(); ours = self.read_bytes(); foreign = b"X" * len(ours); self.replace_with(foreign)
 
         result = self.publish()
 
-        self.assertEqual(result.reason, REASON_FILE_REPLACED)
-        self.assertEqual(self.writer.count, 2)
-        self.assertEqual(self.read_bytes(), ours)
+        eqs(self, (lambda: result.reason, lambda: REASON_FILE_REPLACED), (lambda: self.writer.count, lambda: 2), (lambda: self.read_bytes(), lambda: ours))
 
     def test_a_replacement_is_named_in_the_log_line(self):
-        self.publish()
-        self.replace_with(FOREIGN)
+        self.publish(); self.replace_with(FOREIGN)
 
         self.assertIn("reason=file-replaced", self.publish().log_line())
 
     def test_a_replacement_that_arrives_with_a_row_change_writes_once(self):
-        self.publish()
-        self.replace_with(FOREIGN)
+        self.publish(); self.replace_with(FOREIGN)
 
         result = self.publish(two_rows())
 
-        self.assertEqual(self.writer.count, 2)
-        self.assertEqual(result.reason, "changed")
-        self.assertEqual(result.written, 1)
-        self.assertEqual(self.read_bytes(),
-                         document_bytes(self.writer.last_document))
+        eqs(self, (lambda: self.writer.count, lambda: 2), (lambda: result.reason, lambda: "changed"), (lambda: result.written, lambda: 1), (lambda: self.read_bytes(), lambda: document_bytes(self.writer.last_document)))
 
 
 class ModifiedFileTests(OutOfBandTestCase):
     def test_a_truncated_file_is_modified_and_repaired(self):
-        self.publish()
-        self.write_in_place(b'{"status":')
+        self.publish(); self.write_in_place(b'{"status":')
 
         result = self.publish()
 
-        self.assertEqual(result.reason, REASON_FILE_MODIFIED)
-        self.assertEqual(result.written, 1)
+        eqs(self, (lambda: result.reason, lambda: REASON_FILE_MODIFIED), (lambda: result.written, lambda: 1))
 
     def test_a_truncated_file_is_restored_whole(self):
-        self.publish()
-        ours = self.read_bytes()
-        self.write_in_place(ours[: len(ours) // 3])
+        self.publish(); ours = self.read_bytes(); self.write_in_place(ours[: len(ours) // 3])
 
         self.publish()
 
         self.assertEqual(self.read_bytes(), ours)
 
     def test_a_same_size_in_place_edit_is_detected(self):
-        self.publish()
-        ours = self.read_bytes()
-        self.write_in_place(b"Y" * len(ours))
+        self.publish(); ours = self.read_bytes(); self.write_in_place(b"Y" * len(ours))
 
         result = self.publish()
 
-        self.assertEqual(result.reason, REASON_FILE_MODIFIED)
-        self.assertEqual(self.writer.count, 2)
-        self.assertEqual(self.read_bytes(), ours)
+        eqs(self, (lambda: result.reason, lambda: REASON_FILE_MODIFIED), (lambda: self.writer.count, lambda: 2), (lambda: self.read_bytes(), lambda: ours))
 
     def test_an_in_place_edit_is_named_in_the_log_line(self):
-        self.publish()
-        self.write_in_place(FOREIGN)
+        self.publish(); self.write_in_place(FOREIGN)
 
         self.assertIn("reason=file-modified", self.publish().log_line())
 
     def test_an_empty_file_is_modified_and_repaired(self):
-        self.publish()
-        self.write_in_place(b"")
+        self.publish(); self.write_in_place(b"")
 
         result = self.publish()
 
-        self.assertEqual(result.reason, REASON_FILE_MODIFIED)
-        self.assertTrue(self.read_bytes())
+        self.assertEqual(result.reason, REASON_FILE_MODIFIED); self.assertTrue(self.read_bytes())
 
 
 class FastPathTests(OutOfBandTestCase):
@@ -403,9 +329,7 @@ class FastPathTests(OutOfBandTestCase):
                 wraps=badge_service_module._read_bytes) as read:
             result = self.publish()
 
-        self.assertEqual(read.call_count, 0)
-        self.assertEqual(self.writer.count, 1)
-        self.assertEqual(result.skipped, 1)
+        eqs(self, (lambda: read.call_count, lambda: 0), (lambda: self.writer.count, lambda: 1), (lambda: result.skipped, lambda: 1))
 
     def test_an_unchanged_refresh_hashes_no_bytes(self):
         self.publish()
@@ -426,24 +350,21 @@ class FastPathTests(OutOfBandTestCase):
         self.assertEqual(self.writer.count, 1)
 
     def test_a_clock_change_does_not_perturb_the_fast_path(self):
-        self.publish()
-        self.clock.now = 999.0
+        self.publish(); self.clock.now = 999.0
 
         with mock.patch.object(
                 badge_service_module, "_read_bytes",
                 wraps=badge_service_module._read_bytes) as read:
             result = self.publish()
 
-        self.assertEqual(read.call_count, 0)
-        self.assertEqual(result.reason, REASON_UNCHANGED)
+        eqs(self, (lambda: read.call_count, lambda: 0), (lambda: result.reason, lambda: REASON_UNCHANGED))
 
     def test_a_file_larger_than_the_watcher_ceiling_is_replaced_unread(self):
         self.publish()
 
         self.replace_with(b"Z" * (MAX_PROBE_BYTES + 1))
 
-        sizes = []
-        original = badge_service_module._read_bytes
+        sizes = []; original = badge_service_module._read_bytes
 
         def guarded_read(path):
             sizes.append(os.path.getsize(path))
@@ -455,34 +376,24 @@ class FastPathTests(OutOfBandTestCase):
 
         # The oversized file is rejected by the size gate; the only read is the
         # post-write verification, and by then the file holds our document.
-        self.assertEqual([size for size in sizes if size > MAX_PROBE_BYTES], [])
-        self.assertEqual(result.reason, REASON_FILE_REPLACED)
-        self.assertEqual(self.writer.count, 2)
+        eqs(self, (lambda: [size for size in sizes if size > MAX_PROBE_BYTES], lambda: []), (lambda: result.reason, lambda: REASON_FILE_REPLACED), (lambda: self.writer.count, lambda: 2))
 
 
 class ContentionTests(OutOfBandTestCase):
     def fight(self, rounds):
         """Let a foreign writer take the file, then refresh once per round."""
         for _ in range(rounds):
-            self.write_in_place(FOREIGN)
-            self.publish()
+            self.write_in_place(FOREIGN); self.publish()
 
     def test_repairs_are_bounded_then_reported_contended(self):
-        self.publish()
-        self.fight(MAX_CONTENDED_REWRITES)
+        self.publish(); self.fight(MAX_CONTENDED_REWRITES)
 
-        self.write_in_place(FOREIGN)
-        result = self.publish()
+        self.write_in_place(FOREIGN); result = self.publish()
 
-        self.assertEqual(result.reason, REASON_CONTENDED)
-        self.assertEqual(result.contended, 1)
-        self.assertEqual(result.attempted, 0)
-        self.assertEqual(result.skipped, 1)
+        eqs(self, (lambda: result.reason, lambda: REASON_CONTENDED), (lambda: result.contended, lambda: 1), (lambda: result.attempted, lambda: 0), (lambda: result.skipped, lambda: 1))
 
     def test_a_contended_service_stops_writing(self):
-        self.publish()
-        self.fight(MAX_CONTENDED_REWRITES)
-        writes_before = self.writer.writes
+        self.publish(); self.fight(MAX_CONTENDED_REWRITES); writes_before = self.writer.writes
 
         self.write_in_place(FOREIGN)
         for _ in range(4):
@@ -491,96 +402,61 @@ class ContentionTests(OutOfBandTestCase):
         self.assertEqual(self.writer.writes, writes_before)
 
     def test_contended_leaves_the_foreign_file_untouched(self):
-        self.publish()
-        self.fight(MAX_CONTENDED_REWRITES)
-        self.write_in_place(FOREIGN)
-        before = self.read_bytes()
-        before_stat = os.stat(self.path)
+        self.publish(); self.fight(MAX_CONTENDED_REWRITES); self.write_in_place(FOREIGN); before = self.read_bytes(); before_stat = os.stat(self.path)
 
         self.publish()
 
-        self.assertEqual(self.read_bytes(), before)
-        self.assertEqual(os.stat(self.path).st_mtime_ns,
-                         before_stat.st_mtime_ns)
+        eqs(self, (lambda: self.read_bytes(), lambda: before), (lambda: os.stat(self.path).st_mtime_ns, lambda: before_stat.st_mtime_ns))
 
     def test_the_bound_is_exact(self):
-        self.publish()
-        self.fight(MAX_CONTENDED_REWRITES)
-        self.assertEqual(self.writer.writes, 1 + MAX_CONTENDED_REWRITES)
+        self.publish(); self.fight(MAX_CONTENDED_REWRITES); self.assertEqual(self.writer.writes, 1 + MAX_CONTENDED_REWRITES)
 
-        self.write_in_place(FOREIGN)
-        self.publish()
+        self.write_in_place(FOREIGN); self.publish()
 
         self.assertEqual(self.writer.writes, 1 + MAX_CONTENDED_REWRITES)
 
     def test_a_clean_observation_clears_contention(self):
-        self.publish()
-        ours = self.read_bytes()
-        self.fight(MAX_CONTENDED_REWRITES)
-        self.write_in_place(FOREIGN)
-        self.assertEqual(self.publish().reason, REASON_CONTENDED)
+        self.publish(); ours = self.read_bytes(); self.fight(MAX_CONTENDED_REWRITES); self.write_in_place(FOREIGN); self.assertEqual(self.publish().reason, REASON_CONTENDED)
 
         self.replace_with(ours)      # the file is ours again
         recovered = self.publish()   # observes it, clears the count
 
-        self.assertEqual(recovered.reason, REASON_UNCHANGED)
-        writes_before = self.writer.writes
-        self.write_in_place(FOREIGN)
-        repaired = self.publish()
+        self.assertEqual(recovered.reason, REASON_UNCHANGED); writes_before = self.writer.writes; self.write_in_place(FOREIGN); repaired = self.publish()
 
-        self.assertEqual(repaired.reason, REASON_FILE_MODIFIED)
-        self.assertEqual(self.writer.writes, writes_before + 1)
+        eqs(self, (lambda: repaired.reason, lambda: REASON_FILE_MODIFIED), (lambda: self.writer.writes, lambda: writes_before + 1))
 
     def test_a_row_change_still_writes_while_contended(self):
-        self.publish()
-        self.fight(MAX_CONTENDED_REWRITES)
-        self.write_in_place(FOREIGN)
-        self.assertEqual(self.publish().reason, REASON_CONTENDED)
-        writes_before = self.writer.writes
+        self.publish(); self.fight(MAX_CONTENDED_REWRITES); self.write_in_place(FOREIGN); self.assertEqual(self.publish().reason, REASON_CONTENDED); writes_before = self.writer.writes
 
         result = self.publish(two_rows())
 
-        self.assertEqual(result.reason, "changed")
-        self.assertEqual(result.written, 1)
-        self.assertEqual(self.writer.writes, writes_before + 1)
+        eqs(self, (lambda: result.reason, lambda: "changed"), (lambda: result.written, lambda: 1), (lambda: self.writer.writes, lambda: writes_before + 1))
 
     def test_contended_is_named_in_the_log_line(self):
-        self.publish()
-        self.fight(MAX_CONTENDED_REWRITES)
-        self.write_in_place(FOREIGN)
+        self.publish(); self.fight(MAX_CONTENDED_REWRITES); self.write_in_place(FOREIGN)
 
         line = self.publish().log_line()
 
-        self.assertIn("reason=contended", line)
-        self.assertIn("contended=1", line)
-        self.assertIn("attempted=0", line)
+        ins(self, (lambda: "reason=contended", lambda: line), (lambda: "contended=1", lambda: line), (lambda: "attempted=0", lambda: line))
 
 
 class SafetyTests(OutOfBandTestCase):
     def test_a_writer_that_never_persists_keeps_the_digest_only_behaviour(self):
-        path = "mem://badge/" + hashlib.sha256(b"x").hexdigest()
-        writer = RecordingWriter()
-        service = BadgeService(clock=self.clock, writer=writer, path=path)
+        path = "mem://badge/" + hashlib.sha256(b"x").hexdigest(); writer = RecordingWriter(); service = BadgeService(clock=self.clock, writer=writer, path=path)
 
-        service.refresh(one_row(), None)
-        result = service.refresh(one_row(), None)
+        service.refresh(one_row(), None); result = service.refresh(one_row(), None)
 
-        self.assertEqual(writer.count, 1)
-        self.assertEqual(result.reason, REASON_UNCHANGED)
-        self.assertIsNone(result.failure)
+        eqs(self, (lambda: writer.count, lambda: 1), (lambda: result.reason, lambda: REASON_UNCHANGED)); self.assertIsNone(result.failure)
 
     def test_an_unreadable_file_is_not_rewritten(self):
-        self.publish()
-        self.write_in_place(b"Q" * len(self.read_bytes()))
+        self.publish(); self.write_in_place(b"Q" * len(self.read_bytes()))
 
         with mock.patch.object(
                 badge_service_module, "_read_bytes",
                 side_effect=PermissionError(errno.EACCES, "denied")):
             result = self.publish()
 
-        self.assertEqual(self.writer.count, 1)
-        self.assertEqual(result.skipped, 1)
-        self.assertIsNone(result.failure)
+        eqs(self, (lambda: self.writer.count, lambda: 1), (lambda: result.skipped, lambda: 1)); self.assertIsNone(result.failure)
 
     def test_an_unstatable_path_is_not_rewritten(self):
         self.publish()
@@ -590,46 +466,31 @@ class SafetyTests(OutOfBandTestCase):
                 side_effect=PermissionError(errno.EACCES, "denied")):
             result = self.publish()
 
-        self.assertEqual(self.writer.count, 1)
-        self.assertEqual(result.skipped, 1)
-        self.assertIsNone(result.failure)
+        eqs(self, (lambda: self.writer.count, lambda: 1), (lambda: result.skipped, lambda: 1)); self.assertIsNone(result.failure)
 
     def test_a_failed_repair_write_keeps_the_digest(self):
-        writer = FlakyWriter(fail_calls={2})
-        service = BadgeService(clock=self.clock, writer=writer, path=self.path)
-        first = service.refresh(one_row(), None)
-        os.unlink(self.path)
+        writer = FlakyWriter(fail_calls={2}); service = BadgeService(clock=self.clock, writer=writer, path=self.path); first = service.refresh(one_row(), None); os.unlink(self.path)
 
         failed = service.refresh(one_row(), None)
 
-        self.assertEqual(failed.failed, 1)
-        self.assertEqual(failed.digest, first.digest)
-        self.assertFalse(os.path.exists(self.path))
+        eqs(self, (lambda: failed.failed, lambda: 1), (lambda: failed.digest, lambda: first.digest)); self.assertFalse(os.path.exists(self.path))
 
     def test_failed_repairs_do_not_consume_the_contention_bound(self):
-        writer = FlakyWriter(fail_calls={2, 3, 4})
-        service = BadgeService(clock=self.clock, writer=writer, path=self.path)
-        service.refresh(one_row(), None)
+        writer = FlakyWriter(fail_calls={2, 3, 4}); service = BadgeService(clock=self.clock, writer=writer, path=self.path); service.refresh(one_row(), None)
 
         for _ in range(MAX_CONTENDED_REWRITES):
-            self.ensure_missing()
-            self.assertEqual(service.refresh(one_row(), None).failed, 1)
+            self.ensure_missing(); self.assertEqual(service.refresh(one_row(), None).failed, 1)
 
-        self.ensure_missing()
-        recovered = service.refresh(one_row(), None)
+        self.ensure_missing(); recovered = service.refresh(one_row(), None)
 
-        self.assertEqual(recovered.reason, REASON_FILE_MISSING)
-        self.assertEqual(recovered.written, 1)
-        self.assertEqual(recovered.contended, 0)
+        eqs(self, (lambda: recovered.reason, lambda: REASON_FILE_MISSING), (lambda: recovered.written, lambda: 1), (lambda: recovered.contended, lambda: 0))
 
     def test_a_repair_returns_a_result_and_never_raises(self):
-        self.publish()
-        os.unlink(self.path)
+        self.publish(); os.unlink(self.path)
 
         result = self.publish()
 
-        self.assertIsInstance(result, BadgeRefreshResult)
-        self.assertTrue(result.ok)
+        self.assertIsInstance(result, BadgeRefreshResult); self.assertTrue(result.ok)
 
 
 class TwoServiceTests(OutOfBandTestCase):
@@ -640,31 +501,21 @@ class TwoServiceTests(OutOfBandTestCase):
         self.publish()
         service_b.refresh(one_row(), None)   # same bytes, new inode
 
-        first_again = self.publish()
-        second_again = service_b.refresh(one_row(), None)
+        first_again = self.publish(); second_again = service_b.refresh(one_row(), None)
 
-        self.assertEqual(first_again.skipped, 1)
-        self.assertEqual(second_again.skipped, 1)
-        self.assertEqual(self.writer.count, 1)
-        self.assertEqual(writer_b.count, 1)
+        eqs(self, (lambda: first_again.skipped, lambda: 1), (lambda: second_again.skipped, lambda: 1), (lambda: self.writer.count, lambda: 1), (lambda: writer_b.count, lambda: 1))
 
     def test_a_second_service_publishing_a_different_document_is_repaired(self):
         writer_b = AtomicWriter()
         service_b = BadgeService(clock=self.clock, writer=writer_b,
                                  path=self.path)
-        self.publish()
-        service_b.refresh(two_rows(), None)
+        self.publish(); service_b.refresh(two_rows(), None)
 
         result = self.publish()
 
         # This is the case #1027 pinned as a known hole: the first service
         # used to skip and leave the second service's count on the dock.
-        self.assertEqual(result.reason, REASON_FILE_REPLACED)
-        self.assertEqual(result.written, 1)
-        self.assertEqual(self.writer.count, 2)
-        self.assertEqual(self.read_bytes(),
-                         document_bytes(self.writer.calls[0][0]))
-        self.assertEqual(self.writer.last_document["total"], 1)
+        eqs(self, (lambda: result.reason, lambda: REASON_FILE_REPLACED), (lambda: result.written, lambda: 1), (lambda: self.writer.count, lambda: 2), (lambda: self.read_bytes(), lambda: document_bytes(self.writer.calls[0][0])), (lambda: self.writer.last_document["total"], lambda: 1))
 
 
 if __name__ == "__main__":

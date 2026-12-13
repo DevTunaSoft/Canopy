@@ -1,6 +1,5 @@
 """Tests for the bounded window/topology recovery snapshot composition."""
 
-import pathlib
 import unittest
 from dataclasses import FrozenInstanceError
 from types import MappingProxyType

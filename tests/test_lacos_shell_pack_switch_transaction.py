@@ -6,7 +6,6 @@ process or compositor is started, and no real host path is touched.
 """
 from __future__ import annotations
 
-import hashlib
 import json
 import shutil
 import tempfile

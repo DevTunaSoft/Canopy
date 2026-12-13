@@ -1,5 +1,4 @@
 """Regression tests for reversible, unprivileged Classic application-menu entry."""
-import json
 import os
 from pathlib import Path
 import sys

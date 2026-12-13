@@ -25,14 +25,44 @@ explicitly that nothing was observed.
 
 What is refused
 ---------------
-* a ``passed`` gate with no evidence path, or a path that does not exist or is
-  not a regular file;
+* a ``passed`` gate with no evidence path, or a path that does not exist, is
+  not a regular file, is empty (zero bytes), or cannot be read;
 * a record that omits any of the five gates, reports one twice, or invents a
   sixth;
 * a gate reported ``passed`` while ``not_observed`` names the same gate;
+* an empty ``not_observed`` list on a record where all five gates passed,
+  unless the record also carries ``not_observed_reviewed: true``;
+* a ``host_sha`` with no ``built_from`` naming the command or record that
+  produced the binary, or a ``built_from`` with no ``host_sha``;
 * a host SHA that is not exactly 40 hexadecimal characters;
 * an observation window of zero (or negative) seconds;
 * malformed top-level fields, outcomes, PR numbers or guest identity.
+
+What this schema cannot check
+-----------------------------
+Every check above is a check on the record, not on the guest. A verification
+pass does not establish any of the following, and must not be read as if it
+did:
+
+* **Whether an artefact is relevant.** A gate's evidence must exist, be a
+  regular file, be non-empty and be readable. Nothing checks that the file was
+  produced by this run or this build, or that it shows what the gate claims.
+  Any non-empty file at the named path passes.
+* **Whether the observation window was long enough.** ``window_seconds`` is a
+  claim about the operator's clock. There is no start, end, event log or
+  recording to measure it against, so one second and forty minutes are the
+  same value to this tool.
+* **Whether the binary is the one CI built.** ``built_from`` names the command
+  or record that produced the binary and ``host_sha`` names the commit, but
+  neither is a digest. A record can name a build that was never run and a
+  commit that was never checked out; the tool cannot compare the binary the
+  guest executed with a CI artefact or an attestation.
+* **Whether a human actually watched.** A record can be written from
+  artefacts alone. There is no operator identity, timestamp or signature, so a
+  record can describe a run nobody sat through.
+
+Naming a build in ``built_from`` is a statement a reviewer can check against
+the log it names; it is not proof that the statement is true.
 
 Evidence paths
 --------------
@@ -57,6 +87,7 @@ Usage
         --guest-name Canopy-Test-Plasma6 \
         --guest-resolution 1920x1080 \
         --guest-os "Ubuntu 26.04 LTS, Plasma 6.6.7, X11" \
+        --built-from "guest: cmake --build build --target canopy-classic" \
         --window-seconds 1800 \
         --gate host_doctor=not-run \
         --gate vm_preflight=passed:preflight.json \
@@ -72,6 +103,7 @@ import json
 import os
 from pathlib import Path
 import re
+import stat as stat_module
 import sys
 from typing import TypeGuard
 
@@ -101,6 +133,49 @@ def _is_nonempty_string(value) -> TypeGuard[str]:
     return isinstance(value, str) and bool(value.strip())
 
 
+def _evidence_problem(path: Path, evidence: str) -> str | None:
+    """Return why *path* cannot carry a passed gate, or None if it can.
+
+    Existence alone was not enough: a zero-byte file, a directory and a file
+    the process cannot open all passed the old check. ``path`` has already been
+    resolved against the record directory. The reported size is the size on
+    disk, so an operator can tell a truncation from a wrong path.
+    """
+    try:
+        details = path.stat()
+    except OSError as exc:
+        return "evidence %r cannot be inspected: %s" % (
+            evidence,
+            exc.strerror or exc,
+        )
+    size = details.st_size
+    if not stat_module.S_ISREG(details.st_mode):
+        return "evidence %r is not a regular file (size %d bytes)" % (
+            evidence,
+            size,
+        )
+    if size == 0:
+        return (
+            "evidence %r is empty (0 bytes); a zero-byte file carries no"
+            " gate result" % (evidence,)
+        )
+    if not os.access(path, os.R_OK):
+        return "evidence %r is not readable by this process (%d bytes)" % (
+            evidence,
+            size,
+        )
+    try:
+        with path.open("rb"):
+            pass
+    except OSError as exc:
+        return "evidence %r cannot be opened for reading (%d bytes): %s" % (
+            evidence,
+            size,
+            exc.strerror or exc,
+        )
+    return None
+
+
 def validate_record(record, base_dir: str | os.PathLike[str] = "."):
     """Return every false or malformed claim in *record*.
 
@@ -124,6 +199,31 @@ def validate_record(record, base_dir: str | os.PathLike[str] = "."):
     if not isinstance(host_sha, str) or not SHA_RE.match(host_sha):
         errors.append(
             "host_sha %r is not 40 hex characters" % (host_sha,)
+        )
+
+    # built_from is optional-but-paired: a record that names a SHA must also
+    # name what produced the binary, and a built_from with no SHA names
+    # nothing. Existing records fail here until their author adds the build
+    # command or record deliberately; it is never inferred from host_sha.
+    has_host_sha = "host_sha" in record
+    built_from = record.get("built_from")
+    has_built_from = "built_from" in record and built_from is not None
+    if has_built_from and not _is_nonempty_string(built_from):
+        errors.append(
+            "built_from must be a non-empty string naming the command or"
+            " record that produced the binary"
+        )
+    if has_host_sha and not has_built_from:
+        errors.append(
+            "host_sha %r is present but built_from is absent; name the"
+            " command or record that produced the binary (a build log, a"
+            " script, a CI run) so the SHA can be checked against a build"
+            " instead of assumed" % (host_sha,)
+        )
+    if has_built_from and not has_host_sha:
+        errors.append(
+            "built_from is present but host_sha is absent; the two fields"
+            " name one build and must appear together"
         )
 
     installed = record.get("installed_from")
@@ -192,6 +292,12 @@ def validate_record(record, base_dir: str | os.PathLike[str] = "."):
                 )
             seen_observations.add(entry)
 
+    reviewed = record.get("not_observed_reviewed")
+    if reviewed is not None and not isinstance(reviewed, bool):
+        errors.append(
+            "not_observed_reviewed %r must be true or false" % (reviewed,)
+        )
+
     gates = record.get("gates")
     if not isinstance(gates, list):
         errors.append("gates must be a list of gate objects")
@@ -245,11 +351,12 @@ def validate_record(record, base_dir: str | os.PathLike[str] = "."):
                         "gate %r claims passed but evidence %r does not exist"
                         % (name, evidence)
                     )
-                elif not path.is_file():
-                    errors.append(
-                        "gate %r claims passed but evidence %r is not a"
-                        " regular file" % (name, evidence)
-                    )
+                else:
+                    problem = _evidence_problem(path, evidence)
+                    if problem is not None:
+                        errors.append(
+                            "gate %r claims passed but %s" % (name, problem)
+                        )
 
         if outcome == "passed" and name in not_observed:
             errors.append(
@@ -267,6 +374,35 @@ def validate_record(record, base_dir: str | os.PathLike[str] = "."):
             errors.append(
                 "gate %r appears %d times; each gate is reported once"
                 % (name, counts[name])
+            )
+
+    # An empty not_observed list is a positive claim that nothing was left
+    # unseen. That claim is only plausible on a run where every gate passed,
+    # and even then it needs either a sentence or an explicit review flag.
+    # The flag is preferred over a mandatory invented entry: filler in the
+    # most important field teaches operators to write filler.
+    if isinstance(gates, list) and len(gates) == GATE_COUNT:
+        reported = [
+            gate.get("name") for gate in gates if isinstance(gate, dict)
+        ]
+        every_gate_passed = (
+            all(gate.get("outcome") == "passed" for gate in gates
+                if isinstance(gate, dict))
+            and sorted(name for name in reported if isinstance(name, str))
+            == sorted(GATE_NAMES)
+            and reviewed is not True
+        )
+        if (
+            every_gate_passed
+            and isinstance(not_observed, list)
+            and not not_observed
+        ):
+            errors.append(
+                "every gate passed but not_observed is empty; a run in which"
+                " nothing went unobserved is a claim that needs a sentence."
+                " Name at least one thing you did not observe, or set"
+                " not_observed_reviewed: true to state that you checked the"
+                " field and found nothing"
             )
 
     return errors
@@ -332,9 +468,13 @@ def build_record(args):
     for gate in gates:
         gate["evidence"] = _portable_path(gate["evidence"])
 
-    return {
+    record = {
         "schema": SCHEMA,
         "host_sha": args.host_sha,
+    }
+    if args.built_from is not None:
+        record["built_from"] = args.built_from
+    record.update({
         "installed_from": list(args.pull or []),
         "guest": {
             "name": args.guest_name,
@@ -344,7 +484,10 @@ def build_record(args):
         "window_seconds": args.window_seconds,
         "gates": gates,
         "not_observed": list(args.not_observed or []),
-    }
+    })
+    if args.not_observed_reviewed:
+        record["not_observed_reviewed"] = True
+    return record
 
 
 def write_record(path, record, *, force=False):
@@ -456,6 +599,15 @@ def _parser():
 
     parser.add_argument("--host-sha", help="the 40-hex commit installed in the guest")
     parser.add_argument(
+        "--built-from",
+        metavar="TEXT",
+        help=(
+            "the command or record that produced the binary installed in the"
+            " guest (for example the build log); required whenever host_sha is"
+            " present, and never inferred from it"
+        ),
+    )
+    parser.add_argument(
         "--pull",
         type=int,
         action="append",
@@ -482,6 +634,14 @@ def _parser():
         default=[],
         metavar="CLAIM",
         help="a claim this run did not observe; repeat for each",
+    )
+    parser.add_argument(
+        "--not-observed-reviewed",
+        action="store_true",
+        help=(
+            "state that not_observed was reviewed and is empty on purpose;"
+            " required when every gate passed and nothing was left unobserved"
+        ),
     )
     parser.add_argument(
         "--force",

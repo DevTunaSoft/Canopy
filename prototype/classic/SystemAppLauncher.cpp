@@ -23,6 +23,101 @@
 #include <QHash>
 #include <QSet>
 #include <QDebug>
+#include <QFileInfo>
+#include <QStringList>
+
+#ifdef CANOPY_HAVE_GIO
+namespace {
+
+// Every directory XDG says a desktop id may live in, in the order the spec and
+// the desktop database search them: $XDG_DATA_HOME/applications first, then
+// each $XDG_DATA_DIRS/applications. GLib owns the defaults and the environment
+// overrides, and a distro adds its snap/flatpak exports to XDG_DATA_DIRS, so
+// this is the list the database was built from rather than a second guess at it.
+QStringList desktopEntryDirectories() {
+    QStringList directories;
+    if (const char *home = g_get_user_data_dir())
+        directories << QString::fromLocal8Bit(home)
+                           + QStringLiteral("/applications");
+    for (const char *const *directory = g_get_system_data_dirs();
+         directory && *directory; ++directory)
+        directories << QString::fromLocal8Bit(*directory)
+                           + QStringLiteral("/applications");
+    return directories;
+}
+
+// The ordered names in $XDG_CURRENT_DESKTOP. OnlyShowIn/NotShowIn are matched
+// against them one at a time, first match wins, exactly as the pure policy in
+// canopy_features/launcher/desktop_entry_visibility.py does (and that module's
+// tests are the statement of the rule).
+QStringList currentDesktops() {
+    QStringList desktops;
+    const QString current =
+        QString::fromLocal8Bit(qgetenv("XDG_CURRENT_DESKTOP"));
+    const QStringList names = current.split(QLatin1Char(':'));
+    for (const QString &name : names) {
+        const QString trimmed = name.trimmed();
+        if (!trimmed.isEmpty())
+            desktops << trimmed;
+    }
+    return desktops;
+}
+
+// A Desktop Entry boolean as GKeyFile parses it: true/false/1/0, with a
+// malformed value refused rather than guessed. A malformed key may not turn a
+// present entry into an absent one, so it answers "not true".
+bool desktopEntryBoolean(GKeyFile *file, const char *key) {
+    GError *error = nullptr;
+    const gboolean value =
+        g_key_file_get_boolean(file, "Desktop Entry", key, &error);
+    if (error) {
+        g_error_free(error);
+        return false;
+    }
+    return value != FALSE;
+}
+
+// The `;`-separated entries of a Desktop Entry string list.
+QStringList desktopEntryList(GKeyFile *file, const char *key) {
+    GError *error = nullptr;
+    gsize length = 0;
+    gchar **values =
+        g_key_file_get_string_list(file, "Desktop Entry", key, &length, &error);
+    if (error) {
+        g_error_free(error);
+        return {};
+    }
+    QStringList list;
+    for (gsize index = 0; values && index < length; ++index)
+        list << QString::fromUtf8(values[index]).trimmed();
+    if (values)
+        g_strfreev(values);
+    return list;
+}
+
+// True when the entry's OnlyShowIn/NotShowIn keys exclude this session. An
+// absent key restricts nothing; a present but empty OnlyShowIn admits nobody.
+// For one desktop name an OnlyShowIn match beats a NotShowIn match.
+bool desktopEntryExcludedBySession(GKeyFile *file) {
+    const bool hasOnlyShowIn =
+        g_key_file_has_key(file, "Desktop Entry", "OnlyShowIn", nullptr);
+    const bool hasNotShowIn =
+        g_key_file_has_key(file, "Desktop Entry", "NotShowIn", nullptr);
+    if (!hasOnlyShowIn && !hasNotShowIn)
+        return false;
+    const QStringList onlyShowIn = desktopEntryList(file, "OnlyShowIn");
+    const QStringList notShowIn = desktopEntryList(file, "NotShowIn");
+    for (const QString &desktop : currentDesktops()) {
+        if (hasOnlyShowIn && onlyShowIn.contains(desktop))
+            return false;
+        if (hasNotShowIn && notShowIn.contains(desktop))
+            return true;
+    }
+    return hasOnlyShowIn;
+}
+
+}  // namespace
+#endif
 
 namespace {
 
@@ -152,8 +247,24 @@ canopy::launch::Sheet sheetFor(const QString &dockName, bool enabled,
     for (const QString &id : approved) {
         const QByteArray utf8 = id.toUtf8();
         GDesktopAppInfo *info = g_desktop_app_info_new(utf8.constData());
-        if (!info)
-            continue;  // absent: the sheet says nothing about it
+        if (!info) {
+            // GIO returns NULL for a Hidden=true entry exactly like a missing
+            // file (gio/gdesktopappinfo.c), so NULL alone cannot tell absence
+            // from present-but-hidden. The file is the evidence: an id whose
+            // .desktop file exists is stated present-but-hidden, and an id
+            // with no file is absence, of which the sheet says nothing. Only
+            // the fact is stated here; the fold stays in Rust.
+            bool fileExists = false;
+            for (const QString &directory : desktopEntryDirectories()) {
+                if (QFileInfo(directory + QLatin1Char('/') + id).isFile()) {
+                    fileExists = true;
+                    break;
+                }
+            }
+            if (fileExists)
+                sheet.row(utf8.toStdString(), false);
+            continue;
+        }
         const bool shown = g_app_info_should_show(G_APP_INFO(info)) != FALSE;
         if (shown && resolved != nullptr) {
             *resolved = info;  // the caller launches this entry and unrefs it
@@ -463,6 +574,65 @@ bool SystemAppLauncher::canLaunch(const QString &dockName) const {
     // say "not installed" for a tile this method reports as launchable, and
     // the QML gate and the card cannot drift apart.
     return refusalFor(dockName) == Refusal::None;
+}
+
+SystemAppLauncher::Presence SystemAppLauncher::presenceFor(
+        const QString &desktopId) {
+#ifdef CANOPY_HAVE_GIO
+    // 1. Where the file would be. A desktop id that has no file in any XDG
+    //    data directory is the one and only absence: g_desktop_app_info_new()
+    //    returning NULL is NOT that fact, because it also returns NULL for
+    //    every Hidden=true entry (gio/gdesktopappinfo.c, "if
+    //    (g_desktop_app_info_get_is_hidden (appinfo)) { ... appinfo = NULL; }").
+    QString path;
+    const QStringList directories = desktopEntryDirectories();
+    for (const QString &directory : directories) {
+        const QString candidate =
+            directory + QLatin1Char('/') + desktopId;
+        if (QFileInfo(candidate).isFile()) {
+            path = candidate;
+            break;
+        }
+    }
+    if (path.isEmpty())
+        return Presence::Absent;
+
+    // 2. What the entry itself says. This is the only reader that can answer
+    //    Hidden: GIO has already discarded the object by the time it could be
+    //    asked. A file that exists but cannot be parsed is present and not
+    //    shown, which is Hidden and never absence - the file is right there.
+    GKeyFile *file = g_key_file_new();
+    GError *error = nullptr;
+    const gboolean loaded = g_key_file_load_from_file(
+        file, path.toUtf8().constData(), G_KEY_FILE_NONE, &error);
+    if (error)
+        g_error_free(error);
+    const bool hidden = !loaded
+        || desktopEntryBoolean(file, "Hidden")
+        || desktopEntryBoolean(file, "NoDisplay")
+        || desktopEntryExcludedBySession(file);
+    g_key_file_free(file);
+    if (hidden)
+        return Presence::Hidden;
+
+    // 3. GIO is the launch authority, so a file that says "show me" is not
+    //    enough on its own: if GIO cannot materialise the entry (a malformed
+    //    Exec, a Type that is not Application) the session cannot start it.
+    //    The program is present either way, so this is Hidden, never Absent.
+    GDesktopAppInfo *info =
+        g_desktop_app_info_new(desktopId.toUtf8().constData());
+    if (!info)
+        return Presence::Hidden;
+    const bool available = g_app_info_should_show(G_APP_INFO(info));
+    g_object_unref(info);
+    return available ? Presence::Visible : Presence::Hidden;
+#else
+    Q_UNUSED(desktopId);
+    // Without GIO this build cannot see any desktop entry, so there is no
+    // presence fact to report. refusalFor() answers Unsupported before it
+    // could ask.
+    return Presence::Absent;
+#endif
 }
 
 SystemAppLauncher::Refusal SystemAppLauncher::refusalFor(

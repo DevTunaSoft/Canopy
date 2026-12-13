@@ -27,7 +27,6 @@ import hashlib
 import importlib.util
 import json
 import re
-import shutil
 import tempfile
 import unittest
 from pathlib import Path

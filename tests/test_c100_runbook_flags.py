@@ -60,29 +60,20 @@ from dataclasses import dataclass
 from pathlib import Path
 from tests.subtest_tables_support import assert_rows
 
-ROOT = Path(__file__).resolve().parents[1]
-RUNBOOK_RELPATH = "docs/ACCEPTANCE_RUNBOOK.md"
+ROOT = Path(__file__).resolve().parents[1]; RUNBOOK_RELPATH = "docs/ACCEPTANCE_RUNBOOK.md"
 
 #: The runbook rewrite that turns the five gates into a documented procedure
 #: with a per-tool flag inventory. Named in skip reasons rather than guessed.
 INVENTORY_PR = "PR #932"
 
-_TOOL_PATH = re.compile(r"(?<![\w./-])((?:tools|scripts)/[\w./-]+\.(?:py|sh))")
-_CODE_SPAN = re.compile(r"`([^`\n]+)`")
-_FLAG = re.compile(r"(?<![\w-])(--[A-Za-z0-9][A-Za-z0-9-]*)")
+_TOOL_PATH = re.compile(r"(?<![\w./-])((?:tools|scripts)/[\w./-]+\.(?:py|sh))"); _CODE_SPAN = re.compile(r"`([^`\n]+)`"); _FLAG = re.compile(r"(?<![\w-])(--[A-Za-z0-9][A-Za-z0-9-]*)")
 _HEADING = re.compile(r"^(#{1,6})\s+(.*\S)\s*$")
-_FENCE = re.compile(r"^\s*```")
-_INVENTORY = re.compile(r"^\s*flags\b", re.IGNORECASE)
-_TABLE_ROW = re.compile(r"^\s*\|")
+_FENCE = re.compile(r"^\s*```"); _INVENTORY = re.compile(r"^\s*flags\b", re.IGNORECASE); _TABLE_ROW = re.compile(r"^\s*\|")
 _TABLE_PR = re.compile(r"PR\s*#(\d+)")
 _PY_ARGUMENT = re.compile(
     r"add_argument\(\s*(['\"])(--[A-Za-z0-9][A-Za-z0-9-]*)\1"
 )
-_PY_ANY_FLAG = re.compile(r"(['\"])(--[A-Za-z0-9][A-Za-z0-9-]*)\1")
-_PY_HAS_PARSER = re.compile(r"add_argument\(")
-_PY_ARGV = re.compile(r"sys\.argv|getopt\.")
-_BASH_ARM = re.compile(r"^\s*([-\w|]+)\)")
-_BASH_GETOPTS = re.compile(r"\bgetopts\b")
+_PY_ANY_FLAG = re.compile(r"(['\"])(--[A-Za-z0-9][A-Za-z0-9-]*)\1"); _PY_HAS_PARSER = re.compile(r"add_argument\("); _PY_ARGV = re.compile(r"sys\.argv|getopt\."); _BASH_ARM = re.compile(r"^\s*([-\w|]+)\)"); _BASH_GETOPTS = re.compile(r"\bgetopts\b")
 
 
 class UnparsedTool(Exception):
@@ -91,19 +82,14 @@ class UnparsedTool(Exception):
 
 @dataclass(frozen=True)
 class ToolSpec:
-    path: str
-    introduced_by: str | None
+    path: str; introduced_by: str | None
 
 
 @dataclass(frozen=True)
 class Claim:
     """One ``--flag`` occurrence in the runbook and where it came from."""
 
-    flag: str
-    tool: str | None
-    line: int
-    text: str
-    how: str
+    flag: str; tool: str | None; line: int; text: str; how: str
 
     @property
     def attributed(self) -> bool:
@@ -112,12 +98,7 @@ class Claim:
 
 @dataclass
 class Runbook:
-    relpath: str
-    claims: list[Claim]
-    mentioned_tools: set[str]
-    table_tools: set[str]
-    table_pr: dict[str, str]
-    has_inventory: bool
+    relpath: str; claims: list[Claim]; mentioned_tools: set[str]; table_tools: set[str]; table_pr: dict[str, str]; has_inventory: bool
 
     def attributed(self) -> list[Claim]:
         return [c for c in self.claims if c.attributed]
@@ -128,21 +109,12 @@ class Runbook:
 
 @dataclass(frozen=True)
 class Skip:
-    tool: str
-    reason: str
+    tool: str; reason: str
 
 
 @dataclass
 class Audit:
-    runbook: Runbook | None
-    accepted: dict[str, set[str]]
-    documented: dict[str, set[str]]
-    allowlisted: list[tuple[str, str, str]]
-    missing_in_tool: list[str]
-    undocumented: list[str]
-    not_compared: dict[str, set[str]]
-    skips: list[Skip]
-    missing_tools: list[str]
+    runbook: Runbook | None; accepted: dict[str, set[str]]; documented: dict[str, set[str]]; allowlisted: list[tuple[str, str, str]]; missing_in_tool: list[str]; undocumented: list[str]; not_compared: dict[str, set[str]]; skips: list[Skip]; missing_tools: list[str]
 
     def findings(self) -> list[str]:
         return list(self.missing_tools) + list(self.missing_in_tool) + list(self.undocumented)
@@ -207,8 +179,7 @@ def tool_flags(path: Path) -> tuple[str, ...]:
                 return tuple(sorted(found))
         raise UnparsedTool("no add_argument call and no argv/getopt parsing")
     if suffix == ".sh":
-        arms = [match.group(1) for match in map(_BASH_ARM.match, text.splitlines()) if match]
-        long_flags = sorted({flag for arm in arms for flag in _FLAG.findall(arm)})
+        arms = [match.group(1) for match in map(_BASH_ARM.match, text.splitlines()) if match]; long_flags = sorted({flag for arm in arms for flag in _FLAG.findall(arm)})
         if arms:
             return tuple(long_flags)
         if _BASH_GETOPTS.search(text):
@@ -220,39 +191,23 @@ def tool_flags(path: Path) -> tuple[str, ...]:
 
 def parse_runbook(text: str, relpath: str = RUNBOOK_RELPATH) -> Runbook:
     """Parse every ``--flag`` in the runbook and attribute it to a tool."""
-    claims: list[Claim] = []
-    mentioned: set[str] = set()
-    table_tools: set[str] = set()
-    table_pr: dict[str, str] = {}
-    has_inventory = False
-    heading_file: str | None = None
-    region_tool: str | None = None
-    fenced = False
-    fence_tool: str | None = None
-    inventory_tool: str | None = None
+    claims: list[Claim] = []; mentioned: set[str] = set(); table_tools: set[str] = set(); table_pr: dict[str, str] = {}; has_inventory = False; heading_file: str | None = None; region_tool: str | None = None; fenced = False; fence_tool: str | None = None; inventory_tool: str | None = None
 
     for number, raw in enumerate(text.splitlines(), 1):
         if not raw.strip():
             inventory_tool = None
         if _FENCE.match(raw):
-            fenced = not fenced
-            fence_tool = None
-            inventory_tool = None
+            fenced = not fenced; fence_tool = None; inventory_tool = None
             continue
         heading = _HEADING.match(raw)
         if heading is not None and not fenced:
-            region_tool = None
-            inventory_tool = None
-            named = tool_paths_in(heading.group(2))
-            heading_file = named[0] if len(named) == 1 else None
+            region_tool = None; inventory_tool = None; named = tool_paths_in(heading.group(2)); heading_file = named[0] if len(named) == 1 else None
             continue
 
-        named = tool_paths_in(raw)
-        mentioned.update(named)
+        named = tool_paths_in(raw); mentioned.update(named)
         if _TABLE_ROW.match(raw):
             for path in named:
-                table_tools.add(path)
-                pr = _TABLE_PR.search(raw)
+                table_tools.add(path); pr = _TABLE_PR.search(raw)
                 if pr is not None:
                     table_pr[path] = f"PR #{pr.group(1)}"
         if fenced:
@@ -268,15 +223,13 @@ def parse_runbook(text: str, relpath: str = RUNBOOK_RELPATH) -> Runbook:
         elif fenced and fence_tool is not None:
             owner, how = fence_tool, "fence"
         elif not fenced and _INVENTORY.match(raw) and region_tool is not None:
-            owner, how = region_tool, "inventory"
-            inventory_tool = region_tool
+            owner, how = region_tool, "inventory"; inventory_tool = region_tool
         elif not fenced and inventory_tool is not None and _continues_inventory(raw):
             owner, how = inventory_tool, "inventory"
         elif heading_file is not None:
             owner, how = heading_file, "heading"
         else:
-            owner, how = None, "unattributed"
-            inventory_tool = None
+            owner, how = None, "unattributed"; inventory_tool = None
 
         tokens = _FLAG.findall(raw) if fenced else [
             flag for span in _CODE_SPAN.findall(raw) for flag in _FLAG.findall(span)
@@ -289,8 +242,7 @@ def parse_runbook(text: str, relpath: str = RUNBOOK_RELPATH) -> Runbook:
         for flag in tokens:
             if flag in seen:
                 continue
-            seen.add(flag)
-            claims.append(Claim(flag=flag, tool=owner, line=number, text=raw.strip(), how=how))
+            seen.add(flag); claims.append(Claim(flag=flag, tool=owner, line=number, text=raw.strip(), how=how))
 
     return Runbook(
         relpath=relpath,
@@ -316,8 +268,7 @@ def _continues_inventory(line: str) -> bool:
     stripped = line.strip()
     if not stripped:
         return False
-    before_first = stripped.split("`--", 1)[0]
-    leftover = _CODE_SPAN.sub("", before_first)
+    before_first = stripped.split("`--", 1)[0]; leftover = _CODE_SPAN.sub("", before_first)
     return re.search(r"[A-Za-z]", leftover) is None
 
 
@@ -337,8 +288,7 @@ def audit(
 
     def load(tool: str) -> tuple[set[str] | None, str | None]:
         if tool not in cache:
-            path = root / tool
-            spec = next((s for s in tools if s.path == tool), None)
+            path = root / tool; spec = next((s for s in tools if s.path == tool), None)
             if not path.is_file():
                 reason = f"{tool} is absent at this head"
                 if spec is not None and spec.introduced_by:
@@ -353,13 +303,7 @@ def audit(
                     cache[tool] = (None, f"{tool}: {exc}")
         return cache[tool]
 
-    accepted: dict[str, set[str]] = {}
-    documented: dict[str, set[str]] = {}
-    missing_in_tool: list[str] = []
-    missing_tools: list[str] = []
-    undocumented: list[str] = []
-    allowlisted: list[tuple[str, str, str]] = []
-    skips: list[Skip] = []
+    accepted: dict[str, set[str]] = {}; documented: dict[str, set[str]] = {}; missing_in_tool: list[str] = []; missing_tools: list[str] = []; undocumented: list[str] = []; allowlisted: list[tuple[str, str, str]] = []; skips: list[Skip] = []
 
     # A gate the contract names on the trunk must be here: no pull request
     # introduces it, so its absence is a broken contract, not a pending merge.
@@ -404,8 +348,7 @@ def audit(
         if flag in accepted[tool]:
             documented.setdefault(tool, set()).add(flag)
             continue
-        first = claims[0]
-        extra = ""
+        first = claims[0]; extra = ""
         if len(claims) > 1:
             extra = f" (also at line {claims[1].line})"
         missing_in_tool.append(
@@ -413,8 +356,7 @@ def audit(
             f"but {tool} does not accept it{extra}; line reads: {first.text}"
         )
 
-    not_compared: dict[str, set[str]] = {}
-    inverse_skip: Skip | None = None
+    not_compared: dict[str, set[str]] = {}; inverse_skip: Skip | None = None
     if runbook.has_inventory:
         for spec in tools:
             if spec.path not in accepted:
@@ -442,8 +384,7 @@ def audit(
     for tool in sorted(skipped_tools):
         if any(message.startswith(f"{tool} ") for message in missing_tools):
             continue
-        flags = sorted({flag for (pair_tool, flag) in pairs if pair_tool == tool})
-        reason = skipped_tools[tool]
+        flags = sorted({flag for (pair_tool, flag) in pairs if pair_tool == tool}); reason = skipped_tools[tool]
         if flags:
             shown = ", ".join(flags[:12])
             if len(flags) > 12:
@@ -471,10 +412,7 @@ def audit(
 
 def describe(result: Audit, tools: tuple[ToolSpec, ...] = TOOLS) -> list[str]:
     """Render the counts an operator needs to read the gate's verdict."""
-    runbook = result.runbook
-    claims = 0 if runbook is None else len(runbook.claims)
-    attributed = 0 if runbook is None else len(runbook.attributed())
-    pairs = 0 if runbook is None else len({(c.tool, c.flag) for c in runbook.attributed()})
+    runbook = result.runbook; claims = 0 if runbook is None else len(runbook.claims); attributed = 0 if runbook is None else len(runbook.attributed()); pairs = 0 if runbook is None else len({(c.tool, c.flag) for c in runbook.attributed()})
     lines = [
         "RUNBOOK-FLAGS "
         f"claims={claims} attributed={attributed} distinct_pairs={pairs} "
@@ -490,8 +428,7 @@ def describe(result: Audit, tools: tuple[ToolSpec, ...] = TOOLS) -> list[str]:
         if flags is None:
             lines.append(f"  {spec.path}: absent or unparsed")
             continue
-        documented = result.documented.get(spec.path, set())
-        unverified = result.not_compared.get(spec.path, set())
+        documented = result.documented.get(spec.path, set()); unverified = result.not_compared.get(spec.path, set())
         lines.append(
             f"  {spec.path}: accepted={len(flags)} documented={len(documented)} "
             f"not_compared={len(unverified)}"
@@ -505,13 +442,9 @@ def describe(result: Audit, tools: tuple[ToolSpec, ...] = TOOLS) -> list[str]:
 
 def _write_tree(root: Path, runbook: str | None, tools: dict[str, str]) -> Path:
     if runbook is not None:
-        target = root / RUNBOOK_RELPATH
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(runbook, encoding="utf-8", newline="\n")
+        target = root / RUNBOOK_RELPATH; target.parent.mkdir(parents=True, exist_ok=True); target.write_text(runbook, encoding="utf-8", newline="\n")
     for relative, body in tools.items():
-        target = root / relative
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(body, encoding="utf-8", newline="\n")
+        target = root / relative; target.parent.mkdir(parents=True, exist_ok=True); target.write_text(body, encoding="utf-8", newline="\n")
     return root
 
 
@@ -585,15 +518,12 @@ class AuditCase(unittest.TestCase):
     """A fixture tree of tools, audited one runbook at a time."""
 
     def setUp(self):
-        self._tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self._tmp.cleanup)
-        self.root = Path(self._tmp.name)
+        self._tmp = tempfile.TemporaryDirectory(); self.addCleanup(self._tmp.cleanup); self.root = Path(self._tmp.name)
 
     def _audit(self, runbook: str, tools: dict[str, str],
                specs: tuple[ToolSpec, ...] | None = None, allowlist=ALLOWLIST):
         """Audit ``runbook`` against ``tools`` in a fresh fixture tree."""
-        _write_tree(self.root, runbook, tools)
-        specs = specs or tuple(ToolSpec(path, None) for path in sorted(tools))
+        _write_tree(self.root, runbook, tools); specs = specs or tuple(ToolSpec(path, None) for path in sorted(tools))
         return audit(root=self.root, tools=specs, allowlist=allowlist)
 
 
@@ -606,9 +536,7 @@ class ForwardContractTests(AuditCase):
             "\n"
             "1. `bash tools/qa/capture.sh --manifest out/manifest.json`\n"
         )
-        result = self._audit(runbook, {"tools/qa/capture.sh": SH_TOOL})
-        self.assertEqual(len(result.missing_in_tool), 1)
-        message = result.missing_in_tool[0]
+        result = self._audit(runbook, {"tools/qa/capture.sh": SH_TOOL}); self.assertEqual(len(result.missing_in_tool), 1); message = result.missing_in_tool[0]
         assert_rows(self, (
             ("f'{RUNBOOK_RELPATH}:3'", self.assertIn, lambda: f'{RUNBOOK_RELPATH}:3', lambda: message),
             ("'--manifest'", self.assertIn, lambda: '--manifest', lambda: message),
@@ -617,18 +545,14 @@ class ForwardContractTests(AuditCase):
         ))
 
     def test_flag_present_in_tool_resolves(self):
-        runbook = "1. `bash tools/qa/capture.sh --ssh-host 127.0.0.1`\n"
-        result = self._audit(runbook, {"tools/qa/capture.sh": SH_TOOL})
-        self.assertEqual(result.findings(), [])
-        self.assertEqual(result.documented["tools/qa/capture.sh"], {"--ssh-host"})
+        runbook = "1. `bash tools/qa/capture.sh --ssh-host 127.0.0.1`\n"; result = self._audit(runbook, {"tools/qa/capture.sh": SH_TOOL}); self.assertEqual(result.findings(), []); self.assertEqual(result.documented["tools/qa/capture.sh"], {"--ssh-host"})
 
     def test_flag_documented_under_the_wrong_tool_fails(self):
         runbook = (
             "1. `bash tools/qa/capture.sh --ssh-host 127.0.0.1`\n"
             "2. `python tools/bundle.py --ssh-host out`\n"
         )
-        tools = {"tools/qa/capture.sh": SH_TOOL, "tools/bundle.py": PY_TOOL}
-        result = self._audit(runbook, tools)
+        tools = {"tools/qa/capture.sh": SH_TOOL, "tools/bundle.py": PY_TOOL}; result = self._audit(runbook, tools)
         assert_rows(self, (
             ('len(result.missing_in_tool)', self.assertEqual, lambda: len(result.missing_in_tool), lambda: 1),
             ("'tools/bundle.py'", self.assertIn, lambda: 'tools/bundle.py', lambda: result.missing_in_tool[0]),
@@ -686,8 +610,7 @@ class ForwardContractTests(AuditCase):
         # The bogus flag is prose after the inventory, so it is not a claim;
         # the inverse direction still reports the tool's own undocumented
         # flags, which is a different assertion.
-        self.assertEqual(result.missing_in_tool, [])
-        self.assertEqual([c.flag for c in result.runbook.unattributed()], ["--bogus-flag"])
+        self.assertEqual(result.missing_in_tool, []); self.assertEqual([c.flag for c in result.runbook.unattributed()], ["--bogus-flag"])
 
     def test_fenced_continuation_is_attributed_to_the_block_tool(self):
         runbook = (
@@ -749,25 +672,18 @@ class ForwardContractTests(AuditCase):
             "1. `bash tools/qa/capture.sh --ssh-host 127.0.0.1`\n"
             "2. `sudo -n systemd-inhibit --what=idle:sleep --mode=block sleep 60`\n"
         )
-        result = self._audit(runbook, {"tools/qa/capture.sh": SH_TOOL})
-        self.assertEqual(result.findings(), [])
+        result = self._audit(runbook, {"tools/qa/capture.sh": SH_TOOL}); self.assertEqual(result.findings(), [])
         self.assertEqual(
             sorted(c.flag for c in result.runbook.unattributed()), ["--mode", "--what"]
         )
 
     def test_ambiguous_line_is_not_attributed(self):
-        runbook = "1. `bash tools/qa/capture.sh` and `python tools/bundle.py --json`\n"
-        tools = {"tools/qa/capture.sh": SH_TOOL, "tools/bundle.py": PY_TOOL}
-        result = self._audit(runbook, tools)
-        self.assertEqual(result.findings(), [])
-        self.assertEqual(result.runbook.unattributed()[0].how, "ambiguous")
+        runbook = "1. `bash tools/qa/capture.sh` and `python tools/bundle.py --json`\n"; tools = {"tools/qa/capture.sh": SH_TOOL, "tools/bundle.py": PY_TOOL}; result = self._audit(runbook, tools); self.assertEqual(result.findings(), []); self.assertEqual(result.runbook.unattributed()[0].how, "ambiguous")
 
     def test_absent_tool_is_skipped_with_its_pull_request(self):
         runbook = "1. `python tools/doctor.py --json`\n"
         specs = (ToolSpec("tools/doctor.py", "PR #903"),)
-        result = audit(root=_write_tree(self.root, runbook, {}), tools=specs)
-        self.assertEqual(result.findings(), [])
-        reasons = {skip.tool: skip.reason for skip in result.skips}
+        result = audit(root=_write_tree(self.root, runbook, {}), tools=specs); self.assertEqual(result.findings(), []); reasons = {skip.tool: skip.reason for skip in result.skips}
         assert_rows(self, (
             ("'tools/doctor.py'", self.assertIn, lambda: 'tools/doctor.py', lambda: reasons),
             ("'PR #903'", self.assertIn, lambda: 'PR #903', lambda: reasons['tools/doctor.py']),
@@ -775,25 +691,15 @@ class ForwardContractTests(AuditCase):
         ))
 
     def test_absent_tool_without_a_recorded_pull_request_still_skips(self):
-        runbook = "1. `python tools/ghost.py --json`\n"
-        result = audit(root=_write_tree(self.root, runbook, {}), tools=())
-        self.assertEqual(result.findings(), [])
-        self.assertIn("no introducing pull request is recorded", result.skips[0].reason)
+        runbook = "1. `python tools/ghost.py --json`\n"; result = audit(root=_write_tree(self.root, runbook, {}), tools=()); self.assertEqual(result.findings(), []); self.assertIn("no introducing pull request is recorded", result.skips[0].reason)
 
     def test_gate_the_contract_places_on_the_trunk_must_exist(self):
-        runbook = "1. `bash tools/qa/capture.sh --ssh-host 127.0.0.1`\n"
-        specs = (ToolSpec("tools/qa/capture.sh", None),)
-        result = audit(root=_write_tree(self.root, runbook, {}), tools=specs)
-        self.assertEqual(len(result.missing_tools), 1)
-        self.assertIn("tools/qa/capture.sh", result.missing_tools[0])
-        self.assertIn("no introducing pull request", result.missing_tools[0])
-        self.assertEqual(len(result.findings()), 1)
+        runbook = "1. `bash tools/qa/capture.sh --ssh-host 127.0.0.1`\n"; specs = (ToolSpec("tools/qa/capture.sh", None),); result = audit(root=_write_tree(self.root, runbook, {}), tools=specs); self.assertEqual(len(result.missing_tools), 1); self.assertIn("tools/qa/capture.sh", result.missing_tools[0]); self.assertIn("no introducing pull request", result.missing_tools[0]); self.assertEqual(len(result.findings()), 1)
         # The pending-merge skip must not also excuse it.
         self.assertEqual(result.skips[0].tool, RUNBOOK_RELPATH)
 
     def test_absent_runbook_is_a_recorded_skip_not_a_crash(self):
-        result = audit(root=_write_tree(self.root, None, {}), tools=())
-        self.assertIsNone(result.runbook)
+        result = audit(root=_write_tree(self.root, None, {}), tools=()); self.assertIsNone(result.runbook)
         assert_rows(self, (
             ('result.findings()', self.assertEqual, lambda: result.findings(), lambda: []),
             ('len(result.skips)', self.assertEqual, lambda: len(result.skips), lambda: 1),
@@ -801,16 +707,10 @@ class ForwardContractTests(AuditCase):
         ))
 
     def test_unparsed_tool_never_invents_a_parser(self):
-        runbook = "1. `bash tools/qa/mystery.sh --manifest out.json`\n"
-        result = self._audit(runbook, {"tools/qa/mystery.sh": SH_NO_PARSER})
-        self.assertEqual(result.findings(), [])
-        self.assertIn("no case arm and no getopts handling", result.skips[0].reason)
+        runbook = "1. `bash tools/qa/mystery.sh --manifest out.json`\n"; result = self._audit(runbook, {"tools/qa/mystery.sh": SH_NO_PARSER}); self.assertEqual(result.findings(), []); self.assertIn("no case arm and no getopts handling", result.skips[0].reason)
 
     def test_unknown_file_type_never_invents_a_parser(self):
-        runbook = "1. `tools/qa/notes.md --manifest out.json`\n"
-        result = self._audit(runbook, {"tools/qa/notes.md": "--manifest\n"})
-        self.assertEqual(result.findings(), [])
-        self.assertIn("no parser for a .md file", result.skips[0].reason)
+        runbook = "1. `tools/qa/notes.md --manifest out.json`\n"; result = self._audit(runbook, {"tools/qa/notes.md": "--manifest\n"}); self.assertEqual(result.findings(), []); self.assertIn("no parser for a .md file", result.skips[0].reason)
 
 
 class InverseContractTests(AuditCase):
@@ -824,10 +724,7 @@ class InverseContractTests(AuditCase):
             "\n"
             "    Flags: `--ssh-host`.\n"
         )
-        result = self._audit(runbook, {"tools/qa/capture.sh": SH_TOOL}, allowlist={})
-        self.assertEqual(result.missing_in_tool, [])
-        self.assertEqual(len(result.undocumented), 3)
-        joined = "\n".join(result.undocumented)
+        result = self._audit(runbook, {"tools/qa/capture.sh": SH_TOOL}, allowlist={}); self.assertEqual(result.missing_in_tool, []); self.assertEqual(len(result.undocumented), 3); joined = "\n".join(result.undocumented)
         for flag in ("--ssh-port", "--enable-system-apps", "--help"):
             self.assertIn(flag, joined)
         self.assertIn("tools/qa/capture.sh", joined)
@@ -874,10 +771,7 @@ class InverseContractTests(AuditCase):
             "\n"
             "    Flags: `--ssh-host`, `--manifest-dir`, `--json`.\n"
         )
-        tools = {"tools/qa/capture.sh": SH_TOOL, "tools/bundle.py": PY_TOOL}
-        allowlist = {("tools/qa/capture.sh", "--ssh-port"): "not documented on purpose"}
-        result = self._audit(runbook, tools, allowlist=allowlist)
-        joined = "\n".join(result.undocumented)
+        tools = {"tools/qa/capture.sh": SH_TOOL, "tools/bundle.py": PY_TOOL}; allowlist = {("tools/qa/capture.sh", "--ssh-port"): "not documented on purpose"}; result = self._audit(runbook, tools, allowlist=allowlist); joined = "\n".join(result.undocumented)
         # The excuse covers the shell tool's --ssh-port and nothing else: its
         # other flags are still reported, and the python tool is judged on its
         # own accepted set.
@@ -890,12 +784,7 @@ class InverseContractTests(AuditCase):
         ))
 
     def test_no_inventory_line_skips_the_inverse_with_a_pull_request_reason(self):
-        runbook = "1. `bash tools/qa/capture.sh --ssh-host 127.0.0.1`\n"
-        result = self._audit(runbook, {"tools/qa/capture.sh": SH_TOOL}, allowlist={})
-        self.assertEqual(result.findings(), [])
-        reasons = "\n".join(skip.reason for skip in result.skips)
-        self.assertIn(INVENTORY_PR, reasons)
-        self.assertIn("--ssh-port", result.not_compared["tools/qa/capture.sh"])
+        runbook = "1. `bash tools/qa/capture.sh --ssh-host 127.0.0.1`\n"; result = self._audit(runbook, {"tools/qa/capture.sh": SH_TOOL}, allowlist={}); self.assertEqual(result.findings(), []); reasons = "\n".join(skip.reason for skip in result.skips); self.assertIn(INVENTORY_PR, reasons); self.assertIn("--ssh-port", result.not_compared["tools/qa/capture.sh"])
 
     def test_python_parser_on_the_next_line_is_read(self):
         runbook = (
@@ -905,21 +794,13 @@ class InverseContractTests(AuditCase):
             "\n"
             "    Flags: `--manifest-dir`, `--json`.\n"
         )
-        result = self._audit(runbook, {"tools/bundle.py": PY_TOOL}, allowlist={})
-        self.assertEqual(result.findings(), [])
-        self.assertEqual(result.documented["tools/bundle.py"], {"--manifest-dir", "--json"})
+        result = self._audit(runbook, {"tools/bundle.py": PY_TOOL}, allowlist={}); self.assertEqual(result.findings(), []); self.assertEqual(result.documented["tools/bundle.py"], {"--manifest-dir", "--json"})
 
     def test_python_parser_without_a_long_flag_fails_a_documented_flag(self):
-        runbook = "1. `python tools/bundle.py --manifest-dir out`\n"
-        result = self._audit(runbook, {"tools/bundle.py": PY_TOOL_NO_LONG_FLAG}, allowlist={})
-        self.assertEqual(len(result.missing_in_tool), 1)
-        self.assertIn("--manifest-dir", result.missing_in_tool[0])
+        runbook = "1. `python tools/bundle.py --manifest-dir out`\n"; result = self._audit(runbook, {"tools/bundle.py": PY_TOOL_NO_LONG_FLAG}, allowlist={}); self.assertEqual(len(result.missing_in_tool), 1); self.assertIn("--manifest-dir", result.missing_in_tool[0])
 
     def test_python_argv_parser_is_read_rather_than_guessed(self):
-        runbook = "1. `python tools/doctor.py --json`\n"
-        result = self._audit(runbook, {"tools/doctor.py": PY_ARGV_TOOL}, allowlist={})
-        self.assertEqual(result.findings(), [])
-        self.assertEqual(result.accepted["tools/doctor.py"], {"--json"})
+        runbook = "1. `python tools/doctor.py --json`\n"; result = self._audit(runbook, {"tools/doctor.py": PY_ARGV_TOOL}, allowlist={}); self.assertEqual(result.findings(), []); self.assertEqual(result.accepted["tools/doctor.py"], {"--json"})
 
     def test_getopts_script_yields_its_long_flag_arm(self):
         runbook = (
@@ -929,9 +810,7 @@ class InverseContractTests(AuditCase):
             "\n"
             "    Flags: `--manifest`.\n"
         )
-        result = self._audit(runbook, {"tools/qa/getopts.sh": SH_GETOPTS_TOOL}, allowlist={})
-        self.assertEqual(result.findings(), [])
-        self.assertEqual(result.accepted["tools/qa/getopts.sh"], {"--manifest"})
+        result = self._audit(runbook, {"tools/qa/getopts.sh": SH_GETOPTS_TOOL}, allowlist={}); self.assertEqual(result.findings(), []); self.assertEqual(result.accepted["tools/qa/getopts.sh"], {"--manifest"})
 
     def test_duplicate_mentions_count_once_per_tool(self):
         runbook = (
@@ -969,12 +848,10 @@ class ParserUnitTests(unittest.TestCase):
         )
 
     def test_python_add_argument_split_over_lines(self):
-        source = 'p.add_argument(\n    "--manifest-dir",\n    help="x",\n)\n'
-        self.assertEqual(tool_flags_in_text(source, ".py"), ("--manifest-dir",))
+        source = 'p.add_argument(\n    "--manifest-dir",\n    help="x",\n)\n'; self.assertEqual(tool_flags_in_text(source, ".py"), ("--manifest-dir",))
 
     def test_runbook_parser_ignores_a_bare_double_dash(self):
-        runbook = "1. `pgrep -f -- <pattern>`\n"
-        self.assertEqual(parse_runbook(runbook).claims, [])
+        runbook = "1. `pgrep -f -- <pattern>`\n"; self.assertEqual(parse_runbook(runbook).claims, [])
 
     def test_runbook_parser_strips_assignment_values(self):
         runbook = "1. `systemd-inhibit --what=idle:sleep --mode=block sleep 5`\n"
@@ -987,8 +864,7 @@ class ParserUnitTests(unittest.TestCase):
 def tool_flags_in_text(text: str, suffix: str) -> tuple[str, ...]:
     """Write ``text`` to a temporary file with ``suffix`` and read it back."""
     with tempfile.TemporaryDirectory() as tmp:
-        path = Path(tmp) / f"probe{suffix}"
-        path.write_text(text, encoding="utf-8", newline="\n")
+        path = Path(tmp) / f"probe{suffix}"; path.write_text(text, encoding="utf-8", newline="\n")
         return tool_flags(path)
 
 
@@ -997,8 +873,7 @@ class RealTreeTests(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.result = audit()
-        cls.rb = cls.result.parsed()
+        cls.result = audit(); cls.rb = cls.result.parsed()
 
     def test_runbook_exists_at_this_head(self):
         self.assertTrue((ROOT / RUNBOOK_RELPATH).is_file(), RUNBOOK_RELPATH)
@@ -1028,9 +903,7 @@ class RealTreeTests(unittest.TestCase):
         )
 
     def test_runbook_attributes_flags_to_at_least_one_tool(self):
-        attributed = self.rb.attributed()
-        self.assertGreater(len(attributed), 0, "no flag in the runbook was attributed to a tool")
-        self.assertGreater(len({claim.tool for claim in attributed}), 0)
+        attributed = self.rb.attributed(); self.assertGreater(len(attributed), 0, "no flag in the runbook was attributed to a tool"); self.assertGreater(len({claim.tool for claim in attributed}), 0)
 
     def test_every_attribute_target_is_a_repository_script(self):
         for claim in self.rb.attributed():
@@ -1049,9 +922,7 @@ class RealTreeTests(unittest.TestCase):
             )
 
     def test_at_least_one_tool_is_checked_in_each_direction(self):
-        self.assertGreater(len(self.result.accepted), 0)
-        documented = sum(len(flags) for flags in self.result.documented.values())
-        self.assertGreater(documented, 0, "the runbook documents no flag of any present tool")
+        self.assertGreater(len(self.result.accepted), 0); documented = sum(len(flags) for flags in self.result.documented.values()); self.assertGreater(documented, 0, "the runbook documents no flag of any present tool")
         if self.rb.has_inventory:
             self.assertEqual(
                 sorted(self.result.accepted),
@@ -1094,22 +965,13 @@ class RealTreeTests(unittest.TestCase):
                 self.assertEqual(recorded, spec.introduced_by)
 
     def test_counts_are_self_consistent_and_reported(self):
-        claims = self.rb.claims
-        attributed = self.rb.attributed()
-        self.assertEqual(len(claims), len(attributed) + len(self.rb.unattributed()))
-        pairs = {(claim.tool, claim.flag) for claim in attributed}
-        resolved = sum(len(flags) for flags in self.result.documented.values())
-        missing_pairs = {flag for line in self.result.missing_in_tool for flag in _FLAG.findall(line)}
-        self.assertLessEqual(resolved + len(missing_pairs), len(pairs))
-        self.assertGreater(len(describe(self.result)), 1)
+        claims = self.rb.claims; attributed = self.rb.attributed(); self.assertEqual(len(claims), len(attributed) + len(self.rb.unattributed())); pairs = {(claim.tool, claim.flag) for claim in attributed}; resolved = sum(len(flags) for flags in self.result.documented.values()); missing_pairs = {flag for line in self.result.missing_in_tool for flag in _FLAG.findall(line)}; self.assertLessEqual(resolved + len(missing_pairs), len(pairs)); self.assertGreater(len(describe(self.result)), 1)
         for line in describe(self.result):
-            self.assertRegex(line, r"^ {0,2}\S")
-            print(line)
+            self.assertRegex(line, r"^ {0,2}\S"); print(line)
 
 
 if __name__ == "__main__":
-    outcome = audit()
-    problems = outcome.findings()
+    outcome = audit(); problems = outcome.findings()
     for problem in problems:
         print("FAIL:", problem, file=sys.stderr)
     result = unittest.main(argv=[sys.argv[0], "-v"], exit=False)

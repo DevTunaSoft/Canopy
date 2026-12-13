@@ -11,7 +11,7 @@ import shutil
 import sys
 from typing import Iterable
 
-from .registry import MAX_PACK_DIRECTORIES, scan_shell_packs
+from .shell_pack_registry import MAX_PACK_DIRECTORIES, scan_shell_packs
 from tools.check_shell_pack import (
     CAPABILITIES, NAME_CONTROL, PACK_ID, PackValidationError, validate_pack,
 )

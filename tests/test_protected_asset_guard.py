@@ -10,13 +10,17 @@ from __future__ import annotations
 import hashlib
 import re
 import shutil
-import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
 
 from tools import protected_asset_guard as guard
+
+try:  # direct execution: tests/ is sys.path[0], tests is not importable
+    from tests.test_c100_subprocess_bounds import run_required
+except ImportError:  # pragma: no cover - only the direct-script path
+    from test_c100_subprocess_bounds import run_required
 
 ROOT = Path(__file__).resolve().parents[1]
 WALLPAPER = (
@@ -134,11 +138,11 @@ class ProtectedAssetGuardTests(unittest.TestCase):
             (["selftest"], "SELFTEST PASS"),
         ):
             with self.subTest(command=arguments[0]):
-                result = subprocess.run(
+                result = run_required(
                     [sys.executable, "tools/protected_asset_guard.py", *arguments],
-                    cwd=ROOT, capture_output=True, text=True, timeout=120,
-                    check=False,
-                )
+                    120, cwd=ROOT,
+                    label="python tools/protected_asset_guard.py " + arguments[0],
+                    )
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertIn(marker, result.stdout)
 

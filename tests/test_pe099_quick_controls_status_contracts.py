@@ -5,7 +5,6 @@ probe a device, audio server, network, VM, desktop or clock; no Qt build, live
 host reading, Mint acceptance, screen-reader session or visual approval is
 claimed. Every fact below is an explicitly supplied bounded fixture.
 """
-import ast
 from dataclasses import FrozenInstanceError
 from pathlib import Path
 import unittest
@@ -17,6 +16,7 @@ from canopy_features.quick_controls import status_contracts as contracts
 from canopy_features.system.quick_controls_state import (
     Observation, STATUS_LABELS, STATUS_TOKENS,
 )
+from tools.qa.import_surface import assert_no_forbidden_imports
 
 SOURCE = Path(contracts.__file__)
 SRC = "host-status-file"
@@ -251,19 +251,11 @@ class FailClosedTests(unittest.TestCase):
 
 class PurityTests(unittest.TestCase):
     def test_no_io_host_or_transport_imports(self):
-        tree = ast.parse(SOURCE.read_text(encoding="utf-8"))
-        forbidden = {"os", "sys", "subprocess", "socket", "pathlib", "time",
-                     "datetime", "random", "threading", "multiprocessing",
-                     "signal", "ctypes", "dbus", "gi", "PyQt5", "PySide6",
-                     "pulseaudio", "networkmanager", "upower", "vm"}
-        found = set()
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Import):
-                found.update(alias.name.split(".")[0] for alias in node.names)
-            elif isinstance(node, ast.ImportFrom) and node.module:
-                found.add(node.module.split(".")[0])
-        self.assertFalse(found & forbidden,
-                         "unexpected imports: %r" % (found & forbidden))
+        assert_no_forbidden_imports(self, SOURCE, {
+            "os", "sys", "subprocess", "socket", "pathlib", "time", "datetime",
+            "random", "threading", "multiprocessing", "signal", "ctypes", "dbus",
+            "gi", "PyQt5", "PySide6", "pulseaudio", "networkmanager", "upower",
+            "vm"})
 
     def test_no_file_or_process_calls(self):
         code = "\n".join(

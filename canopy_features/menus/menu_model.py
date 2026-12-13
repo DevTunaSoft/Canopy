@@ -10,9 +10,10 @@ of :class:`Action`, :class:`Separator`, :class:`Submenu` and :class:`Checkable`
 items, bounded the way the shell needs it (three nesting levels, 64 items) and
 rejected with a named code when it is not. It also owns the geometry contract
 the popup lacks: given a row height, a width and a count of visible items it
-returns the size a menu needs, counting separators at their own height, and it
-returns zero - with a named reason - when nothing is visible, instead of a
-sliver.
+returns the size a menu needs, counting a separator at its own height only
+where both neighbouring rows are visible - the only place a popup can paint a
+rule - and it returns zero, with a named reason, when nothing is visible
+instead of a sliver.
 
 It imports no Qt, reads no QML, opens no window, starts nothing and touches no
 compositor, so a menu can be proven offscreen. Honest limit: this proves the
@@ -478,9 +479,11 @@ class AcceleratorIndex:
 class MenuGeometry:
     """The size a menu needs, plus how it was reached.
 
-    ``rows`` counts visible item rows; ``separators`` counts visible
-    separators, which add ``separator_height`` each. ``reason`` is
-    :data:`REASON_OK` for a drawable menu and a zero size otherwise.
+    ``rows`` counts visible item rows; ``separators`` counts painted
+    separators, which add ``separator_height`` each. A separator is painted
+    only between two visible rows, so ``height`` is exactly the sum of the
+    bands a popup draws. ``reason`` is :data:`REASON_OK` for a drawable menu
+    and a zero size otherwise.
     """
 
     width: int
@@ -551,9 +554,11 @@ def measure_items(
     """Size a popup for ``items`` given which of them are visible.
 
     ``visible`` is a predicate over each item; ``None`` means all are visible.
-    A separator is drawn only when an immediate neighbour is visible, so a menu
-    whose items are all hidden draws no rows and no rules: the two-pixel
-    regression. That case reports zero with :data:`REASON_ALL_ITEMS_INVISIBLE`.
+    A separator is painted only between two visible rows, so it is counted only
+    when both immediate neighbours are visible: a rule beside a hidden item is
+    never drawn and must not be measured. A menu whose items are all hidden
+    therefore draws no rows and no rules: the two-pixel regression. That case
+    reports zero with :data:`REASON_ALL_ITEMS_INVISIBLE`.
     """
     items = _as_items(items)
     row_height = _non_negative_int(row_height, "row_height")
@@ -573,7 +578,9 @@ def measure_items(
         if isinstance(item, Separator):
             before = flags[index - 1] if index else False
             after = flags[index + 1] if index + 1 < len(flags) else False
-            if bool(before) or bool(after):
+            # A popup can only paint a rule between two visible rows; a rule
+            # with a hidden neighbour is not drawn, so it must not be sized.
+            if before and after:
                 separators += 1
         elif flags[index]:
             rows += 1

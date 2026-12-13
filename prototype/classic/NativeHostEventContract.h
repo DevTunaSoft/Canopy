@@ -187,8 +187,6 @@ public:
         : m_sourceReady(source_ready),
           m_maxRecords(std::min(max_records, MAX_RECORDS)) {}
 
-    void setSourceReady(bool ready) { m_sourceReady = ready; }
-
     bool apply(const Event &event, std::string *outcome = nullptr) {
         auto refuse = [outcome](const char *token) {
             if (outcome != nullptr) *outcome = token;
@@ -224,7 +222,6 @@ public:
 
     bool connected() const { return m_sourceReady && !m_records.empty(); }
     const std::deque<Event> &records() const { return m_records; }
-    std::size_t signatureCount() const { return m_signatures.size(); }
     std::int64_t accepted() const { return m_accepted; }
     std::int64_t rejected() const { return m_rejected; }
 

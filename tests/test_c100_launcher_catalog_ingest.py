@@ -99,8 +99,20 @@ class IngestTests(unittest.TestCase):
     def test_deterministic_for_same_input(self):
         entries = (pair("org.example.One.desktop", name="One"),
                    pair("org.example.Two.desktop", name="Two"))
-        self.assertEqual(compose_launcher_catalog(entries),
-                         compose_launcher_catalog(entries))
+        expected_pairs = (("org.example.One.desktop", "One"),
+                          ("org.example.Two.desktop", "Two"))
+        expected_dict = {
+            "row_count": 2,
+            "raw_count": 2,
+            "hidden_count": 0,
+            "duplicate_id_count": 0,
+            "duplicate_title_count": 0,
+            "claims": list(FIXED_CLAIMS),
+        }
+        for _ in range(2):
+            snapshot = compose_launcher_catalog(entries)
+            self.assertEqual(snapshot.to_pairs(), expected_pairs)
+            self.assertEqual(snapshot.to_dict(), expected_dict)
 
     def test_empty_input_yields_empty_snapshot(self):
         snapshot = compose_launcher_catalog(())

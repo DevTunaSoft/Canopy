@@ -68,60 +68,59 @@ class LegacySourceTests(unittest.TestCase):
         self.assertEqual(source.migrate_document(b"{}"),
                          {"version": 1, "values": {}})
 
-    def test_flat_source_with_several_allowed_keys_is_sorted(self):
+    # One row per former sibling method; the label is that method's name.
+    EXPLICIT_LEGACY_WRAPPER_ROWS_CASES = (
+        # label, v0
         # Only reduced_motion is available today; a second key is a domain
         # violation and must not be silently dropped.
-        with self.assertRaises(source.ConfigSchemaMigrationError):
-            source.migrate_document(
-                b'{"reduced_motion":"reduce","power":"suspend"}')
+        ('test_flat_source_with_several_allowed_keys_is_sorted', b'{"reduced_motion":"reduce","power":"suspend"}'),
+        ('test_flat_source_cannot_hide_a_values_wrapper', b'{"values":{"reduced_motion":"reduce"}}'),
+        ('test_explicit_legacy_version_wrapper_is_refused', b'{"version":0,"values":{"reduced_motion":"reduce"}}'),
+    )
 
-    def test_flat_source_cannot_hide_a_values_wrapper(self):
-        with self.assertRaises(source.ConfigSchemaMigrationError):
-            source.migrate_document(
-                b'{"values":{"reduced_motion":"reduce"}}')
+    def test_explicit_legacy_wrapper_rows(self):
+        for label, v0 in self.EXPLICIT_LEGACY_WRAPPER_ROWS_CASES:
+            with self.subTest(label):
+                with self.assertRaises(source.ConfigSchemaMigrationError):
+                    source.migrate_document(v0)
 
-    def test_explicit_legacy_version_wrapper_is_refused(self):
-        with self.assertRaises(source.ConfigSchemaMigrationError):
-            source.migrate_document(
-                b'{"version":0,"values":{"reduced_motion":"reduce"}}')
 
 
 class FailClosedDocumentTests(unittest.TestCase):
-    def test_future_and_unknown_versions_are_refused(self):
-        for raw in (b'{"version":2,"values":{}}',
-                    b'{"version":-1,"values":{}}',
-                    b'{"version":99,"values":{}}'):
-            with self.subTest(raw=raw):
+
+    # One row per former sibling method; the label is that method's name.
+    FUTURE_AND_UNKNOWN_VERSION_ROWS_CASES = (
+        # label, v0, v1, v2
+        ('test_future_and_unknown_versions_are_refused', b'{"version":2,"values":{}}', b'{"version":-1,"values":{}}', b'{"version":99,"values":{}}'),
+        ('test_bool_and_wrong_type_versions_are_refused', b'{"version":true,"values":{}}', b'{"version":1.0,"values":{}}', b'{"version":"1","values":{}}'),
+    )
+
+    def test_future_and_unknown_version_rows(self):
+        for label, v0, v1, v2 in self.FUTURE_AND_UNKNOWN_VERSION_ROWS_CASES:
+            with self.subTest(label):
+                for raw in (v0, v1, v2):
+                    with self.subTest(raw=raw):
+                        with self.assertRaises(source.ConfigSchemaMigrationError):
+                            source.migrate_document(raw)
+
+    # One row per former sibling method; the label is that method's name.
+    INVALID_UTF8_ROWS_CASES = (
+        # label, v0
+        ('test_extra_top_level_field_is_refused', b'{"version":1,"values":{},"note":"synthetic"}'),
+        ('test_missing_values_field_is_refused', b'{"version":1}'),
+        ('test_duplicate_top_level_json_key_is_refused', b'{"version":1,"version":1,"values":{}}'),
+        ('test_duplicate_nested_json_key_is_refused', b'{"version":1,"values":{"reduced_motion":"reduce","reduced_motion":"full"}}'),
+        ('test_invalid_utf8_is_refused', b'{"reduced_motion":"\xff"}'),
+        ('test_escaped_lone_surrogate_key_is_refused', b'{"\\ud800":"reduce"}'),
+        ('test_escaped_lone_surrogate_value_is_refused', b'{"version":1,"values":{"reduced_motion":"\\ud800"}}'),
+        ('test_nested_value_objects_are_refused', b'{"version":1,"values":{"reduced_motion":{"value":"reduce"}}}'),
+    )
+
+    def test_invalid_utf8_rows(self):
+        for label, v0 in self.INVALID_UTF8_ROWS_CASES:
+            with self.subTest(label):
                 with self.assertRaises(source.ConfigSchemaMigrationError):
-                    source.migrate_document(raw)
-
-    def test_bool_and_wrong_type_versions_are_refused(self):
-        for raw in (b'{"version":true,"values":{}}',
-                    b'{"version":1.0,"values":{}}',
-                    b'{"version":"1","values":{}}'):
-            with self.subTest(raw=raw):
-                with self.assertRaises(source.ConfigSchemaMigrationError):
-                    source.migrate_document(raw)
-
-    def test_extra_top_level_field_is_refused(self):
-        with self.assertRaises(source.ConfigSchemaMigrationError):
-            source.migrate_document(
-                b'{"version":1,"values":{},"note":"synthetic"}')
-
-    def test_missing_values_field_is_refused(self):
-        with self.assertRaises(source.ConfigSchemaMigrationError):
-            source.migrate_document(b'{"version":1}')
-
-    def test_duplicate_top_level_json_key_is_refused(self):
-        with self.assertRaises(source.ConfigSchemaMigrationError):
-            source.migrate_document(
-                b'{"version":1,"version":1,"values":{}}')
-
-    def test_duplicate_nested_json_key_is_refused(self):
-        with self.assertRaises(source.ConfigSchemaMigrationError):
-            source.migrate_document(
-                b'{"version":1,"values":{"reduced_motion":"reduce",'
-                b'"reduced_motion":"full"}}')
+                    source.migrate_document(v0)
 
     def test_non_finite_json_constants_are_refused(self):
         for token in (b"NaN", b"Infinity", b"-Infinity"):
@@ -130,19 +129,6 @@ class FailClosedDocumentTests(unittest.TestCase):
                     source.migrate_document(
                         b'{"version":1,"values":{"reduced_motion":'
                         + token + b"}}")
-
-    def test_invalid_utf8_is_refused(self):
-        with self.assertRaises(source.ConfigSchemaMigrationError):
-            source.migrate_document(b'{"reduced_motion":"\xff"}')
-
-    def test_escaped_lone_surrogate_key_is_refused(self):
-        with self.assertRaises(source.ConfigSchemaMigrationError):
-            source.migrate_document(b'{"\\ud800":"reduce"}')
-
-    def test_escaped_lone_surrogate_value_is_refused(self):
-        with self.assertRaises(source.ConfigSchemaMigrationError):
-            source.migrate_document(
-                b'{"version":1,"values":{"reduced_motion":"\\ud800"}}')
 
     def test_oversized_source_refuses_before_full_decode(self):
         raw = b'{"reduced_motion":"reduce"}' + b" " * source.MAX_STATE_BYTES
@@ -188,11 +174,6 @@ class FailClosedDocumentTests(unittest.TestCase):
                         "version": 1,
                         "values": {"reduced_motion": value},
                     }).encode("utf-8"))
-
-    def test_nested_value_objects_are_refused(self):
-        with self.assertRaises(source.ConfigSchemaMigrationError):
-            source.migrate_document(
-                b'{"version":1,"values":{"reduced_motion":{"value":"reduce"}}}')
 
     def test_value_domain_is_borrowed_from_the_store(self):
         allowed = prefs.KEYS["reduced_motion"]["values"]

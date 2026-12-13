@@ -221,6 +221,23 @@ applies and the Settings bridge is unavailable in these runs.
 | New targeted tests | `python -m unittest discover -s tests -p 'test_quick_controls_host_injection.py'` | 12 tests PASS (`test_quick_controls_host_injection.py` pinned below) |
 | Full suite | `PYTHONPATH=<worktree> python -m unittest discover -s tests -p 'test_*.py'` | Pristine base at exact `b5a15b2c8a3d712d0141bac83845a23ded47696f`: **3436 tests, OK (skipped=45), 1265.704 s**, exit 0, log SHA-256 `30503ff30cab86571c553507900dceea709b5846edabe2de47ff0b7be041c4de`; candidate at the same tip with this change: **3448 tests, OK (skipped=45), 655.670 s**, exit 0, log SHA-256 `e0aacec069cd0530284022e8b7d9208ddb12aac4f28d2bfaa0ba1c4077162848`. Delta: +12 tests, identical skip count, empty FAIL/ERROR name sets on both sides. |
 
+#### Correction (2026-12-06): the fourth row's sentence
+
+The fixture row above recorded `Unknown — no host status` as the fourth row's
+text. That was the overlay's older status mapping, not a promise: the row now
+names the observation it is missing. On a host that exports no
+`XDG_SESSION_TYPE`/`XDG_CURRENT_DESKTOP` it reads `Unavailable — no session
+status was observed`; on a host that exports one it reads `Active · <desktop>`.
+
+The fixture itself was the defect. It demanded the session control's
+*disclosure* (`Unavailable — privileged host changes are not performed`) on a
+row whose text is a *status* line, so a host with no session environment — an
+honest absence — was reported as `row 3 …` and exit 1. It now asks the read-only
+probe what it observed, compares the row against that fact, prints each row and
+the host-dependence classification, and rejects a deliberately dishonest row
+before it reports `QUICK_CONTROLS_HOST_SELF_TEST_PASS`. `tests/test_classic_host_self_test_rows.py`
+runs this on the host and asserts the honest shape.
+
 #### Three screenshots (compiled binary, approved art, offscreen)
 
 Each invocation used `--approved-art-dir <art> --self-test-approved

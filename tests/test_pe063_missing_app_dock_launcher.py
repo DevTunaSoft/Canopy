@@ -30,15 +30,16 @@ from canopy_features.dock.dock_pinned_items import PinnedItems
 from canopy_features.dock.dock_running_indicators import IndicatorState
 from canopy_features.dock.keyboard_navigation import DockFocusOrder
 
-FILES = "Files"
-BROWSER = "Browser"
+FILES, BROWSER = "Files", "Browser"
 CATALOG = (
     ("org.example.One.desktop", "One"),
     ("org.example.Two.desktop", "Two"),
 )
-ALLOWED = tuple(app_id for app_id, _ in CATALOG)
-ENV_ALLOW = ("PATH", "LANG")
-ENV_SOURCE = {"PATH": "/usr/bin", "LANG": "C.UTF-8"}
+ALLOWED, ENV_ALLOW, ENV_SOURCE = (
+    tuple(app_id for app_id, _ in CATALOG),
+    ("PATH", "LANG"),
+    {"PATH": "/usr/bin", "LANG": "C.UTF-8"},
+)
 
 
 def missing(app_id="org.example.Missing.desktop"):
@@ -52,8 +53,10 @@ def launchable(app_id="org.example.One.desktop"):
 def dock_inputs(kind=IntentKind.LAUNCH, reason="installed", owners=()):
     intent = ClickIntent(kind, FILES, reason)
     pinned = PinnedItems(items=(FILES, BROWSER))
-    indicators = IndicatorState(sequence=7, owners=tuple(owners))
-    focus = DockFocusOrder(items=[FILES, BROWSER])
+    indicators, focus = (
+        IndicatorState(sequence=7, owners=tuple(owners)),
+        DockFocusOrder(items=[FILES, BROWSER]),
+    )
     if kind is IntentKind.FOCUS:
         focus.focus(FILES)
     return intent, pinned, indicators, focus
@@ -130,8 +133,7 @@ class LauncherMissingAppTests(unittest.TestCase):
         self.assertEqual(result.claims, ())
 
     def test_available_app_keeps_existing_ready_preview(self):
-        baseline = self.compose()
-        with_state = self.compose(availability=launchable())
+        baseline, with_state = self.compose(), self.compose(availability=launchable())
         self.assertEqual(with_state, baseline)
         self.assertEqual(with_state.status, STATUS_READY)
 

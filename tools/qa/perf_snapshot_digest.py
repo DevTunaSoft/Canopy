@@ -25,10 +25,13 @@ Malformed, drifted, unbounded or claim-flipped input raises
 import argparse
 import hashlib
 import json
+# ``os`` stays bound even though only ``bounded_json_io`` opens files: the
+# reader tests patch ``gate.os.open``/``gate.os.fdopen`` to simulate POSIX
+# failures on Windows, and that patches the one ``os`` module every caller
+# of ``os.open`` in this process sees, the shared reader included.
 import os
 from pathlib import Path
 import re
-import stat
 import sys
 
 # Support direct script execution (``python tools/qa/<this file>.py``) as well
@@ -38,6 +41,7 @@ if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from tools.qa import perf_snapshot_artifact_validator as snapshot_validator
+from tools.qa import bounded_json_io as _json_io
 
 SCHEMA = 1
 MAX_ARTIFACT_BYTES = 65_536
@@ -144,46 +148,17 @@ class DigestReport:
 
 def digest_json(text):
     """Decode bounded UTF-8 JSON text and digest the validated artifact."""
-    if isinstance(text, bytes):
-        data = text
-    elif type(text) is str:
-        try:
-            data = text.encode("utf-8")
-        except UnicodeError as exc:
-            raise DigestError("digest text cannot be encoded") from exc
-    else:
-        raise DigestError("digest JSON must be text or bytes")
-    if not data or len(data) > MAX_ARTIFACT_BYTES:
-        raise DigestError("digest JSON is missing or oversized")
-    try:
-        parsed = json.loads(
-            data.decode("utf-8"), parse_constant=_reject_constant)
-    except (UnicodeError, ValueError, RecursionError) as exc:
-        raise DigestError("digest JSON could not be parsed") from exc
-    return digest_artifact(parsed)
+    return digest_artifact(
+        _json_io.parse_json_text(
+            text, error=DigestError, noun="digest",
+            max_bytes=MAX_ARTIFACT_BYTES, parse_constant=_reject_constant))
 
 
 def digest_file(path):
     """Read a bounded, symlink-safe regular file and digest its JSON."""
-    p = Path(path)
-    if not p.is_absolute():
-        raise DigestError("absolute digest path required")
-    current = Path(p.anchor)
-    for part in p.parts[1:]:
-        current /= part
-        if current.is_symlink():
-            raise DigestError("symlinked digest path rejected")
-    try:
-        fd = os.open(p, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
-        with os.fdopen(fd, "rb") as handle:
-            if not stat.S_ISREG(os.fstat(handle.fileno()).st_mode):
-                raise DigestError("digest path is not a regular file")
-            data = handle.read(MAX_ARTIFACT_BYTES + 1)
-    except OSError as exc:
-        raise DigestError("digest file missing or unsafe") from exc
-    if not data or len(data) > MAX_ARTIFACT_BYTES:
-        raise DigestError("digest JSON is missing or oversized")
-    return digest_json(data)
+    return _json_io.read_json_file(
+        path, error=DigestError, noun="digest", max_bytes=MAX_ARTIFACT_BYTES,
+        decode=digest_json)
 
 
 def main(argv=None):

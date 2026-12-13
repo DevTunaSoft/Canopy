@@ -14,15 +14,18 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-MAIN_CPP = ROOT / "prototype" / "classic" / "main.cpp"
-MAIN_QML = ROOT / "prototype" / "classic" / "Main.qml"
-WALLPAPER_QML = ROOT / "prototype" / "classic" / "Wallpaper.qml"
-
-WALLPAPER_NAME = "Canopy_Classic_Master_Wallpaper_1920x1080.png"
+MAIN_CPP, MAIN_QML, WALLPAPER_QML, WALLPAPER_NAME = (
+    ROOT / "prototype" / "classic" / "main.cpp",
+    ROOT / "prototype" / "classic" / "Main.qml",
+    ROOT / "prototype" / "classic" / "Wallpaper.qml",
+    "Canopy_Classic_Master_Wallpaper_1920x1080.png",
+)
 APPROVED_SHA256 = "8c6cab50a0977fc129c0d2a20523d9361646f36da66f2f3f2b2436a0d9001381"
-APPROVED_BYTES = 3_107_170
-RELATIVE_FALLBACK = "file:prototype/classic/assets/approved/wallpaper/" + WALLPAPER_NAME
-RELATIVE_FALLBACK_DIR = "file:prototype/classic/assets/approved/wallpaper/"
+APPROVED_BYTES, RELATIVE_FALLBACK, RELATIVE_FALLBACK_DIR = (
+    3_107_170,
+    "file:prototype/classic/assets/approved/wallpaper/" + WALLPAPER_NAME,
+    "file:prototype/classic/assets/approved/wallpaper/",
+)
 
 
 def resolver_block() -> str:
@@ -40,17 +43,21 @@ class WallpaperPathResolutionTests(unittest.TestCase):
     def test_host_registers_resolved_master_url(self):
         source = MAIN_CPP.read_text(encoding="utf-8")
         self.assertIn('"canopyApprovedMasterWallpaperUrl"', source)
-        registration = source.index('"canopyApprovedMasterWallpaperUrl"')
-        qml_load = source.index('engine.load(QUrl(QStringLiteral("qrc:/Canopy/Classic/Main.qml")))')
+        registration, qml_load = (
+            source.index('"canopyApprovedMasterWallpaperUrl"'),
+            source.index('engine.load(QUrl(QStringLiteral("qrc:/Canopy/Classic/Main.qml")))'),
+        )
         self.assertLess(registration, qml_load,
                         "the resolved URL must exist before QML loads")
 
     def test_resolution_order_is_qrc_then_verified_dir_then_executable(self):
         block = resolver_block()
-        qrc = block.index(":/Canopy/Classic/assets/approved/wallpaper/")
-        verified_dir = block.index("!approvedRoot.isEmpty()")
-        executable = block.index("QCoreApplication::applicationDirPath()")
-        relative = block.rindex(RELATIVE_FALLBACK_DIR)
+        qrc, verified_dir, executable, relative = (
+            block.index(":/Canopy/Classic/assets/approved/wallpaper/"),
+            block.index("!approvedRoot.isEmpty()"),
+            block.index("QCoreApplication::applicationDirPath()"),
+            block.rindex(RELATIVE_FALLBACK_DIR),
+        )
         self.assertLess(qrc, verified_dir,
                         "the co-located qrc copy must be tried first")
         self.assertLess(verified_dir, executable,
@@ -82,9 +89,11 @@ class WallpaperPathResolutionTests(unittest.TestCase):
     def test_main_qml_prefers_host_resolved_url(self):
         qml = MAIN_QML.read_text(encoding="utf-8")
         body = qml.index("readonly property string approvedMasterWallpaperUrl")
-        prefers = qml.index("canopyApprovedMasterWallpaperUrl", body)
-        legacy = qml.index("const waveUrl = canopyApprovedWallpaperUrl.toString()", body)
-        relative = qml.index(RELATIVE_FALLBACK, body)
+        prefers, legacy, relative = (
+            qml.index("canopyApprovedMasterWallpaperUrl", body),
+            qml.index("const waveUrl = canopyApprovedWallpaperUrl.toString()", body),
+            qml.index(RELATIVE_FALLBACK, body),
+        )
         self.assertLess(prefers, legacy)
         self.assertLess(legacy, relative,
                         "the repo-root-relative path must remain the final fallback")

@@ -26,7 +26,7 @@ from .capabilities import (
     CapabilityError, describe as _describe_capability,
     load as _load_capability, names as _capability_names,
 )
-from .registry import PackScan
+from .shell_pack_registry import PackScan
 from .window_focus_adapter import WindowFocusAdapter, issue_host_authority
 
 
@@ -789,40 +789,6 @@ def _bounded_text(value, label, limit):
     if type(value) is not str or len(value.encode("utf-8")) > limit:
         raise LifecycleError(label + " must be a bounded string")
     return value
-
-
-class HostChild(Protocol):
-    """Non-blocking adapter for one started host process.
-
-    ``read_line`` must never block: it returns one line without its newline
-    when data is available and ``None`` when it is not (or the pipe closed).
-    ``poll`` never waits, ``wait`` always honours its timeout, ``terminate``
-    is the platform's graceful request (SIGTERM on POSIX) and ``kill`` is the
-    unconditional last resort.
-    """
-
-    @property
-    def pid(self) -> int: ...
-
-    def read_line(self) -> Optional[str]: ...
-
-    def poll(self) -> Optional[int]: ...
-
-    def wait(self, timeout: float) -> Optional[int]: ...
-
-    def terminate(self) -> None: ...
-
-    def kill(self) -> None: ...
-
-    def close(self) -> None: ...
-
-
-class HostLockStore(Protocol):
-    """Bounded read and removal of one advisory lock file."""
-
-    def read(self) -> Optional[bytes]: ...
-
-    def remove(self) -> None: ...
 
 
 class _NullLockStore:

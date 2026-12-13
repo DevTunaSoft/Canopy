@@ -1,0 +1,45 @@
+PLAN ref=dc536bfa commit=dc536bfae371af3e31fb1881aadd6099c06043fa
+PLAN tiles=8 Browser,Mail,Files,Calendar,Photos,Music,Terminal,Settings
+PLAN source=Main.qml approved branch; compiled allowlist agrees
+PLAN build=git archive dc536bfae371af3e31fb1881aadd6099c06043fa -> guest, cmake -G Ninja -j1 --target canopy-classic-spike
+PLAN ssh=canopy@127.0.0.1 port=2223 key=set
+PLAN out=docs/evidence/dock-calendar-capability-20261210/installed
+ARTIFACT build in /home/canopy/canopy-click-accept-dc536bfae371
+SOURCE synced dc536bfae371af3e31fb1881aadd6099c06043fa -> /home/canopy/canopy-click-accept-dc536bfae371
+CONFIGURE_EXIT=0
+BUILD_EXIT=0
+ARTIFACT=/home/canopy/canopy-click-accept-dc536bfae371/prototype/classic/build/canopy-classic-spike
+ARTIFACT_SHA256=cf22568b9cfb594146eef91ea90c3310ddaf3ef886dea878980c49ab8b28ff59
+ARTIFACT_BYTES=4394864
+ARTIFACT built /home/canopy/canopy-click-accept-dc536bfae371/prototype/classic/build/canopy-classic-spike
+ARTIFACT /home/canopy/canopy-click-accept-dc536bfae371/prototype/classic/build/canopy-classic-spike sha256=cf22568b9cfb594146eef91ea90c3310ddaf3ef886dea878980c49ab8b28ff59
+SHELL restart artifact=/home/canopy/canopy-click-accept-dc536bfae371/prototype/classic/build/canopy-classic-spike art=/home/canopy/canopy-click-accept-dc536bfae371/prototype/classic/assets/approved keep=0
+LAUNCHED pid=4939 log=/home/canopy/canopy-launch.log
+WINDOW_READY=1
+WINDOW id=54525964
+WINDOW_GEOMETRY WINDOW=54525964
+WINDOW_GEOMETRY X=360
+WINDOW_GEOMETRY Y=152
+WINDOW_GEOMETRY WIDTH=1200
+WINDOW_GEOMETRY HEIGHT=750
+WINDOW_GEOMETRY SCREEN=0
+TILES=Browser,Mail,Files,Calendar,Photos,Music,Terminal,Settings
+CLICK tile=Browser centre=732,832
+CLICK tile=Mail centre=797,832
+CLICK tile=Files centre=862,832
+CLICK tile=Calendar centre=927,832
+CLICK tile=Photos centre=992,832
+CLICK tile=Music centre=1057,832
+CLICK tile=Terminal centre=1122,832
+CLICK tile=Settings centre=1187,832
+ROUND_DONE tiles=8 withheld=0
+EVIDENCE pull /home/canopy/click-acceptance-dc536bfae371 -> docs/evidence/dock-calendar-capability-20261210/installed
+TILE Browser -> reported launched window=56623125 -> title Mozilla Firefox [Navigator, firefox_firefox] -> PASS (window=56623125)
+TILE Mail -> reported launched window=0x03800015 -> title Mozilla Thunderbird [Mail, thunderbird_thunderbird] -> PASS (window=0x03800015)
+TILE Files -> reported preview -> title - [-] -> PASS (in_window_preview)
+TILE Calendar -> reported launched window=60817413 -> title Calendar [gnome-calendar, gnome-calendar] -> PASS (window=60817413)
+TILE Photos -> reported launched window=62914573 -> title Gwenview [gwenview, gwenview] -> PASS (window=62914573)
+TILE Music -> reported launched window=65011730 -> title Elisa [elisa, elisa] -> PASS (window=65011730)
+TILE Terminal -> reported launched window=67108877 -> title canopy-click-accept-dc536bfae371 : bash — Konsole [konsole, konsole] -> PASS (window=67108877)
+TILE Settings -> reported panel -> title - [-] -> PASS (in_window_panel)
+VERDICT: PASS offered=8 pass=8 fail=0 withheld=0

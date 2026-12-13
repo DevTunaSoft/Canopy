@@ -155,7 +155,19 @@ class StateBoundTests(unittest.TestCase):
                 state = backoff.admit(state, key, step * 1.5).state
                 state = backoff.report_failure(state, key, step * 1.5).state
             return state
-        self.assertEqual(run(), run())
+
+        # Oracle: the state the documented policy must produce, expressed as
+        # literals -- LRU order, failure streak, next-allowed gate and the
+        # attempts actually admitted.  A repeat of run() is not an oracle.
+        expected = [
+            ("b", 1, 2.5, (1.5,)),
+            ("a", 2, 5.0, (0.0, 3.0)),
+            ("c", 1, 5.5, (4.5,)),
+        ]
+        for state in (run(), run()):
+            observed = [(key, value.failures, value.next_allowed, value.attempts)
+                        for key, value in state.keys]
+            self.assertEqual(observed, expected)
 
 
 class BackoffRefusalTests(unittest.TestCase):

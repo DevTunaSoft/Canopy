@@ -1,0 +1,15 @@
+CANOPY_APP_LAUNCH_REQUESTED: "Browser"
+CANOPY_BROWSER_DOCK_LAUNCH_REQUESTED
+update.go:193: cannot change mount namespace according to change mount (/var/lib/snapd/hostfs/usr/local/share/doc /usr/local/share/doc none bind,ro 0 0): cannot write to "/var/lib/snapd/hostfs/usr/local/share/doc" because it would affect the host in "/var/lib/snapd"
+update.go:193: cannot change mount namespace according to change mount (/var/lib/snapd/hostfs/usr/share/gimp/2.0/help /usr/share/gimp/2.0/help none bind,ro 0 0): cannot write to "/var/lib/snapd/hostfs/usr/share/gimp/2.0/help" because it would affect the host in "/var/lib/snapd"
+update.go:193: cannot change mount namespace according to change mount (/var/lib/snapd/hostfs/usr/share/gtk-doc /usr/share/gtk-doc none bind,ro 0 0): cannot write to "/var/lib/snapd/hostfs/usr/share/gtk-doc" because it would affect the host in "/var/lib/snapd"
+update.go:193: cannot change mount namespace according to change mount (/var/lib/snapd/hostfs/usr/share/libreoffice/help /usr/share/libreoffice/help none bind,ro 0 0): cannot write to "/var/lib/snapd/hostfs/usr/share/libreoffice/help" because it would affect the host in "/var/lib/snapd"
+update.go:193: cannot change mount namespace according to change mount (/var/lib/snapd/hostfs/usr/share/sphinx_rtd_theme /usr/share/sphinx_rtd_theme none bind,ro 0 0): cannot write to "/var/lib/snapd/hostfs/usr/share/sphinx_rtd_theme" because it would affect the host in "/var/lib/snapd"
+update.go:193: cannot change mount namespace according to change mount (/var/lib/snapd/hostfs/usr/share/xubuntu-docs /usr/share/xubuntu-docs none bind,ro 0 0): cannot write to "/var/lib/snapd/hostfs/usr/share/xubuntu-docs" because it would affect the host in "/var/lib/snapd"
+[Parent 5142, Main Thread] WARNING: Theme parsing error: gtk.css:1:21: Failed to import: Error opening file /home/canopy/snap/firefox/8107/.config/gtk-3.0/colors.css: No such file or directory: 'glib warning', file /build/firefox/parts/firefox/build/toolkit/xre/nsSigHandlers.cpp:201
+
+(firefox_firefox:5142): Gtk-WARNING **: 07:15:15.687: Theme parsing error: gtk.css:1:21: Failed to import: Error opening file /home/canopy/snap/firefox/8107/.config/gtk-3.0/colors.css: No such file or directory
+Gtk-Message: 07:15:16.162: Failed to load module "colorreload-gtk-module"
+Gtk-Message: 07:15:16.162: Failed to load module "window-decorations-gtk-module"
+CANOPY_WINDOW_OBSERVER_APPLIED observed 5 attributed 1 owners 1 refs 1
+CANOPY_DOCK_ACTIVATED "Browser" launched launch_window=late window=56623125 raise=accepted latency_ms=36230

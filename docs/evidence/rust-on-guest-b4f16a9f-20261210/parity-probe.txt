@@ -1,0 +1,25 @@
+== the in-tree parity probe, now runnable on the guest
+
+docs/evidence/guest-acceptance-f53762eb-20261210 recorded the 19,512-world
+Rust-vs-mirror comparison as a HOST measurement, because the guest had no
+toolchain: `cargo: MISSING`. With the toolchain installed the probe is a normal
+guest target, so the same comparison now runs in the guest, against the same
+commit as the round.
+
+$ cmake --build prototype/classic/build -j1 --target canopy-rust-launch-activation-probe
+  [4/7] Building CXX object CMakeFiles/canopy-rust-launch-activation-probe.dir/DockActivation.cpp.o
+  [5/7] Building CXX object CMakeFiles/.../DockActivationMirror.cpp.o
+  [6/7] Linking CXX executable canopy-rust-launch-activation-probe
+  probe build: 19.24s
+
+$ ./prototype/classic/build/canopy-rust-launch-activation-probe
+PASS dock activation: 19512 worlds, Rust and the C++ mirror agree, 19525 reads through canopy_launch_activation_plan
+
+The number is the same 19,512 worlds and 19,525 reads the host reported at the
+previous trunk. The probe drives BOTH owners, which is why the mirror is
+compiled into it and only into it: the ON ship has one owner, and the comparison
+arm lives beside it rather than inside it.
+
+This is the probe's claim, not the round's: it says the two implementations
+answer identically over a fixed matrix. The round is what says Rust answered for
+a real click, and reads-across-a-click.txt is that measurement.

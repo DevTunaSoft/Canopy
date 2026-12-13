@@ -1,10 +1,20 @@
 """Huge finite JSON integers must fail closed as EvidenceError in the perf gate."""
 import json
 from pathlib import Path
-import subprocess
 import sys
 import tempfile
 import unittest
+
+try:  # direct execution: tests/ is sys.path[0], tests is not importable
+    from tests.test_c100_subprocess_bounds import run_required
+except ImportError:  # pragma: no cover - only the direct-script path
+    from test_c100_subprocess_bounds import run_required
+# Measured per site over three runs of this module at this tip (2026-12-04,
+# loaded host): the slowest child took 1.55 s, the median child
+# 1.09 s.  The bound is six times the median, never less than twice the
+# slowest observation, rounded up to a 30 s multiple; the per-site table is
+# pinned in tests/test_c100_subprocess_bounds.py (MEASUREMENTS).
+CHILD_TIMEOUT_SECONDS = 30
 
 from tools.qa import perf_evidence_gate as gate
 
@@ -39,17 +49,34 @@ def long_case():
 
 
 class HugeIntegerEvidenceTests(unittest.TestCase):
-    def test_short_baseline_huge_duration_fails_closed(self):
-        case = short_case()
-        case["duration_seconds"] = 10 ** 400
-        with self.assertRaises(gate.EvidenceError):
-            gate.assess(case)
+    SHORT_BASELINE_HUGE_DURATION_FAILS_CLOSED_ROWS = (
+        (
+            'test_short_baseline_huge_duration_fails_closed',
+            'duration_seconds',
+            10,
+            400,
+        ),
+        (
+            'test_short_baseline_huge_cpu_percent_fails_closed',
+            'cpu_percent_one_core',
+            10,
+            400,
+        ),
+        (
+            'test_merely_large_integer_still_respects_numeric_bounds',
+            'duration_seconds',
+            10,
+            30,
+        ),
+    )
 
-    def test_short_baseline_huge_cpu_percent_fails_closed(self):
-        case = short_case()
-        case["cpu_percent_one_core"] = 10 ** 400
-        with self.assertRaises(gate.EvidenceError):
-            gate.assess(case)
+    def test_short_baseline_huge_duration_fails_closed_rows(self):
+        for label, *row in self.SHORT_BASELINE_HUGE_DURATION_FAILS_CLOSED_ROWS:
+            with self.subTest(label):
+                case = short_case()
+                case[row[0]] = row[1] ** row[2]
+                with self.assertRaises(gate.EvidenceError):
+                    gate.assess(case)
 
     def test_long_idle_huge_duration_fails_closed(self):
         case = long_case()
@@ -64,19 +91,13 @@ class HugeIntegerEvidenceTests(unittest.TestCase):
             case = short_case()
             case["duration_seconds"] = 10 ** 400
             path.write_text(json.dumps(case), encoding="utf-8")
-            proc = subprocess.run(
+            proc = run_required(
                 [sys.executable, str(Path(gate.__file__).resolve()), str(path)],
-                capture_output=True, text=True,
+                CHILD_TIMEOUT_SECONDS, label="perf_evidence_gate huge int",
             )
         self.assertEqual(proc.returncode, 1)
         self.assertIn("QT_PERF_GATE_FAIL:", proc.stderr)
         self.assertNotIn("Traceback", proc.stderr)
-
-    def test_merely_large_integer_still_respects_numeric_bounds(self):
-        case = short_case()
-        case["duration_seconds"] = 10 ** 30
-        with self.assertRaises(gate.EvidenceError):
-            gate.assess(case)
 
     def test_valid_short_and_long_baselines_unchanged(self):
         self.assertEqual(gate.assess(short_case())["status"],

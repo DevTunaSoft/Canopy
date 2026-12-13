@@ -1,0 +1,47 @@
+diff --git a/.github/workflows/foundation.yml b/.github/workflows/foundation.yml
+index 91fdc4b0..a9dd7b85 100644
+--- a/.github/workflows/foundation.yml
++++ b/.github/workflows/foundation.yml
+@@ -6,6 +6,12 @@ on:
+   workflow_dispatch:
+ permissions:
+   contents: read
++  # The claim check reads the head's check runs (`GET .../check-runs`) and the
++  # suite job's log (`GET .../actions/jobs/<id>/logs`) through `gh api`.  Both
++  # are refused with HTTP 403 when these two are not granted, and the gate then
++  # reports UNVERIFIABLE with that refusal instead of verifying the body.
++  checks: read
++  actions: read
+ jobs:
+   foundation:
+     runs-on: ubuntu-latest
+@@ -22,4 +28,29 @@ jobs:
+         # test ids as `python -m unittest discover -s tests`), from this root.
+         # Run the same command locally. `--shape-only` is a fast shape check
+         # and is never the green verdict.
++        #
++        # The token is not exported to a step by default: without it `gh api`
++        # has no credential and the claim check cannot read the head.
++        env:
++          GITHUB_TOKEN: ${{ github.token }}
+         run: python tools/check_foundation.py
++  claims:
++    # After the suite, because the observations do not exist before it: the
++    # head's finished check runs (foundation's own complete, this job's not)
++    # and foundation's job log, whose summary line is the only place CI prints
++    # the suite count (`N tests run`).  A run cannot observe its own
++    # conclusion, so the aggregate "all checks pass" stays UNVERIFIABLE here
++    # and the line says so; what this job can check is every claim whose
++    # observation has already been produced.
++    needs: foundation
++    runs-on: ubuntu-latest
++    timeout-minutes: 5
++    steps:
++      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
++      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
++        with:
++          python-version: '3.12'
++      - name: Check the pull request body's claims against the head
++        env:
++          GITHUB_TOKEN: ${{ github.token }}
++        run: python tools/check_foundation.py --claims-only

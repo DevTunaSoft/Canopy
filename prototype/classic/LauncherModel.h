@@ -199,8 +199,6 @@ public:
 
     bool active() const { return m_active; }
     int rowCount() const { return m_rows.size(); }
-    int rawCount() const { return m_rawCount; }
-    int duplicateIdCount() const { return m_duplicateIdCount; }
     QStringList titles() const;
     QStringList appIds() const;
     // QML-facing shape: [{"title": name}, ...], in snapshot order.
@@ -224,8 +222,6 @@ public:
 
 private:
     QVector<LauncherCatalogRow> m_rows;
-    int m_rawCount = 0;
-    int m_duplicateIdCount = 0;
     bool m_active = false;
 };
 
@@ -312,7 +308,6 @@ public:
     const Report &lastReport() const { return m_lastReport; }
     int eventCount() const { return m_eventsApplied; }
     int producerCalls() const { return m_producerCalls; }
-    int rejectionCount() const { return m_rejections; }
     bool connected() const
     {
         return !m_closed && m_eventsApplied < MaxRefreshEvents;
@@ -330,7 +325,6 @@ private:
     int m_lastSequence = 0;
     int m_eventsApplied = 0;
     int m_producerCalls = 0;
-    int m_rejections = 0;
     bool m_closed = false;
     Report m_lastReport;
 };

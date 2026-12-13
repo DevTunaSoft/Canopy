@@ -13,7 +13,13 @@
 #     the lock already exists - a crash can never leave a half-written owner.
 #   * Every wait prints the holder: pid, host, command line, age, wait budget.
 #   * A lock whose owner pid is no longer running is reported as STALE (not as
-#     busy) and is reclaimed automatically, with the reason printed.
+#     busy) and is reclaimed automatically, with the reason printed. Reclaim is
+#     an event (the dead owner was observed), never "wait for the budget to
+#     expire", and it is attempted a bounded number of times.
+#   * Liveness is probed with kill(0)/proc/ps, and the ps fallback is bounded by
+#     --probe-timeout. A probe that cannot answer in time is reported as
+#     unverifiable (a named failure), never treated as alive or as dead, and
+#     never allowed to outlive the caller's --wait budget by more than one probe.
 #   * A lock with no owner record is reported as such and only treated as stale
 #     once it is older than --unrecorded-stale-after (default 120s).
 #   * A lock from another host cannot have its pid verified, so it is honoured
@@ -36,6 +42,9 @@
 #   --unrecorded-stale-after SECS
 #                               age after which a lock with no owner record is
 #                               stale (default 120)
+#   --probe-timeout SECS        ceiling for one liveness probe of the owner pid
+#                               (default 5; 0 disables the ceiling and is only
+#                               for reproducing the unbounded probe)
 #   --status                    print lock state and holder, exit 0
 #   --clear                     remove the lock only if it is stale; refuses
 #                               (exit 1) while the owner is alive
@@ -43,10 +52,14 @@
 #
 # Environment (flag wins when both are given):
 #   CANOPY_BUILD_LOCK, CANOPY_BUILD_LOCK_WAIT, CANOPY_BUILD_LOCK_POLL,
-#   CANOPY_BUILD_LOCK_MAX_AGE, CANOPY_BUILD_LOCK_UNRECORDED_STALE_AFTER
+#   CANOPY_BUILD_LOCK_MAX_AGE, CANOPY_BUILD_LOCK_UNRECORDED_STALE_AFTER,
+#   CANOPY_BUILD_LOCK_PROBE_TIMEOUT
 #
 # Exit status: the command's own status when the lock was acquired; 1 when the
-# lock could not be acquired in the wait budget; 2 on usage error.
+# lock could not be acquired in the wait budget, when the owner could not be
+# verified within --probe-timeout (BUILD_LOCK_PROBE_TIMEOUT), or when a stale
+# lock kept changing under every reclaim attempt (BUILD_LOCK_RECLAIM_FAILED);
+# 2 on usage error.
 #
 # Lock file format (one key=value per line, so a human can read it):
 #   version=1
@@ -58,8 +71,11 @@
 # read from the tag, and they are reported as having no command line.
 set -uo pipefail
 
-SELF_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
-SELF="$SELF_DIR/$(basename -- "${BASH_SOURCE[0]}")"
+SELF=${BASH_SOURCE[0]}
+case "$SELF" in
+    */*) : ;;                      # invoked with a path: no fork needed
+    *) SELF=$(command -v -- "$SELF" 2>/dev/null || printf '%s' "$SELF") ;;
+esac
 # The environment on this host exports HOSTNAME with a trailing newline, so it
 # is stripped before it is written into a record that is parsed line by line.
 HOSTNAME_NOW=${HOSTNAME:-$(hostname 2>/dev/null || echo unknown)}
@@ -67,13 +83,21 @@ HOSTNAME_NOW=${HOSTNAME_NOW%%$'\n'*}
 HOSTNAME_NOW=${HOSTNAME_NOW%%$'\r'*}
 HOSTNAME_NOW=${HOSTNAME_NOW// /}
 [ -n "$HOSTNAME_NOW" ] || HOSTNAME_NOW=$(hostname 2>/dev/null || echo unknown)
-NOW=$(date +%s)
+# Assign a clock reading without forking (every external `date` costs ~0.45s on
+# this host and the wait loop samples the clock on both sides of an assessment).
+read_clock() {
+    printf -v "$1" '%(%s)T' -1
+}
+
+NOW=0
+read_clock NOW
 
 LOCK_PATH=${CANOPY_BUILD_LOCK:-${HOME:-.}/scratch/build.lock}
 WAIT_SECS=${CANOPY_BUILD_LOCK_WAIT:-1800}
 POLL_SECS=${CANOPY_BUILD_LOCK_POLL:-5}
 MAX_AGE=${CANOPY_BUILD_LOCK_MAX_AGE:-21600}
 UNRECORDED_STALE_AFTER=${CANOPY_BUILD_LOCK_UNRECORDED_STALE_AFTER:-120}
+PROBE_TIMEOUT=${CANOPY_BUILD_LOCK_PROBE_TIMEOUT:-5}
 
 MODE=run
 CMD=()
@@ -99,6 +123,9 @@ Options:
   --unrecorded-stale-after SECS
                               age at which a lock with no owner record becomes
                               stale (default 120)
+  --probe-timeout SECS        ceiling for one liveness probe of the owner pid
+                              (default 5); a probe that cannot answer in time is
+                              reported as unverifiable, never as alive or dead
   --status                    print lock state and holder, exit 0
   --clear                     remove the lock only if it is stale; refuses a
                               live lock
@@ -106,10 +133,12 @@ Options:
 
 Environment: CANOPY_BUILD_LOCK, CANOPY_BUILD_LOCK_WAIT,
 CANOPY_BUILD_LOCK_POLL, CANOPY_BUILD_LOCK_MAX_AGE,
-CANOPY_BUILD_LOCK_UNRECORDED_STALE_AFTER.
+CANOPY_BUILD_LOCK_UNRECORDED_STALE_AFTER, CANOPY_BUILD_LOCK_PROBE_TIMEOUT.
 
 Exit status: the command's own status once the lock is held; 1 when the lock
-could not be acquired within the wait budget; 2 on usage error.
+could not be acquired within the wait budget, when the owner could not be
+verified within --probe-timeout, or when a stale lock kept changing under every
+reclaim attempt; 2 on usage error.
 EOF
 }
 
@@ -142,6 +171,8 @@ while [ $# -gt 0 ]; do
         --max-age=*) MAX_AGE=${1#*=}; require_uint --max-age "$MAX_AGE"; shift ;;
         --unrecorded-stale-after) [ $# -ge 2 ] || usage_error "--unrecorded-stale-after needs seconds"; UNRECORDED_STALE_AFTER=$2; require_uint --unrecorded-stale-after "$2"; shift 2 ;;
         --unrecorded-stale-after=*) UNRECORDED_STALE_AFTER=${1#*=}; require_uint --unrecorded-stale-after "$UNRECORDED_STALE_AFTER"; shift ;;
+        --probe-timeout) [ $# -ge 2 ] || usage_error "--probe-timeout needs seconds"; PROBE_TIMEOUT=$2; require_uint --probe-timeout "$2"; shift 2 ;;
+        --probe-timeout=*) PROBE_TIMEOUT=${1#*=}; require_uint --probe-timeout "$PROBE_TIMEOUT"; shift ;;
         --status) MODE=status; shift ;;
         --clear) MODE=clear; shift ;;
         -h|--help) usage; exit 0 ;;
@@ -154,6 +185,7 @@ done
 require_uint --wait "$WAIT_SECS"
 require_uint --max-age "$MAX_AGE"
 require_uint --unrecorded-stale-after "$UNRECORDED_STALE_AFTER"
+require_uint --probe-timeout "$PROBE_TIMEOUT"
 case "$POLL_SECS" in
     ''|*[!0-9.]*) usage_error "--poll expects seconds (may be fractional), got '$POLL_SECS'" ;;
 esac
@@ -164,11 +196,8 @@ fi
 
 # ---------------------------------------------------------------------------
 # Time and formatting helpers
+# (read_clock is defined at the top, before NOW is first sampled)
 # ---------------------------------------------------------------------------
-now_epoch() {
-    date +%s
-}
-
 fmt_duration() {
     local secs=$1
     [ "$secs" -lt 0 ] && secs=0
@@ -188,21 +217,95 @@ fmt_duration() {
 # /proc entry, while native Windows pids answer neither and are only visible in
 # `ps -W` as the fourth column (WINPID). A live holder must never be mistaken
 # for a dead one, so all three are tried before declaring a pid gone.
+#
+# The `ps -W` fallback is an external process, and on a loaded Windows host it
+# can take minutes or wedge: it is the one probe that is not a syscall. It is
+# therefore run under `timeout $PROBE_TIMEOUT` and answers one of four things:
+#
+#   alive       kill(0), /proc, or a bounded ps listing contains the pid
+#   dead        every probe answered and none contains the pid
+#   unknown     the ps probe did not answer within PROBE_TIMEOUT (or failed)
+#   unreadable  the pid in the lock record is not a number at all
+#
+# "unknown" is never collapsed into alive or dead: breaking a live build is the
+# worst outcome, and waiting forever on a wedged ps is the second worst. The
+# caller reports it and fails by name at its deadline.
 # ---------------------------------------------------------------------------
-pid_alive() {
-    local pid=$1
-    case "$pid" in
-        ''|*[!0-9]*) return 1 ;;
-    esac
-    [ "$pid" -gt 0 ] 2>/dev/null || return 1
-    kill -0 "$pid" 2>/dev/null && return 0
-    [ -d "/proc/$pid" ] && return 0
-    if command -v ps >/dev/null 2>&1; then
-        if ps -W 2>/dev/null | awk -v p="$pid" '$4 == p { found = 1 } END { exit(found ? 0 : 1) }'; then
+PROBE_STATE=""
+PROBE_REASON=""
+
+ps_lists_pid() {
+    local pid=$1 out rc
+    command -v ps >/dev/null 2>&1 || {
+        PROBE_STATE=unknown
+        PROBE_REASON="no ps on PATH, so pid $pid cannot be verified from this host"
+        return 0
+    }
+    if [ "${PROBE_TIMEOUT:-0}" -gt 0 ]; then
+        command -v timeout >/dev/null 2>&1 || {
+            PROBE_STATE=unknown
+            PROBE_REASON="no timeout command, so the ps probe for pid $pid cannot be bounded"
             return 0
-        fi
+        }
+        out=$(timeout "$PROBE_TIMEOUT" ps -W 2>/dev/null)
+        rc=$?
+        case "$rc" in
+            0) ;;
+            124|137)
+                PROBE_STATE=unknown
+                PROBE_REASON="the liveness probe for pid $pid did not answer within ${PROBE_TIMEOUT}s, so it cannot be verified from this host"
+                return 0
+                ;;
+            *)
+                PROBE_STATE=unknown
+                PROBE_REASON="the liveness probe for pid $pid failed (ps exited $rc), so it cannot be verified from this host"
+                return 0
+                ;;
+        esac
+        # Field 4 of `ps -W` is the WINPID, which is what a native Windows pid
+        # in a lock record is. Parsed in bash: an awk spawn costs ~0.45s here.
+        PROBE_STATE=dead
+        while read -r _p _pp _pg winpid _rest; do
+            if [ "$winpid" = "$pid" ]; then
+                PROBE_STATE=alive
+                break
+            fi
+        done <<<"$out"
+        return 0
     fi
-    return 1
+    # Reached only when PROBE_TIMEOUT=0, i.e. the caller explicitly asked for
+    # the old unbounded probe (the negative-control test uses this on purpose).
+    PROBE_STATE=dead
+    while read -r _p _pp _pg winpid _rest; do
+        if [ "$winpid" = "$pid" ]; then
+            PROBE_STATE=alive
+            break
+        fi
+    done < <(ps -W 2>/dev/null)
+    return 0
+}
+
+# Sets PROBE_STATE / PROBE_REASON. Never blocks longer than PROBE_TIMEOUT
+# (plus one kill(0) syscall), whatever the ps implementation does.
+pid_probe() {
+    local pid=$1
+    PROBE_STATE=dead
+    PROBE_REASON=""
+    case "$pid" in
+        ''|*[!0-9]*)
+            PROBE_STATE=unreadable
+            PROBE_REASON="owner pid '$pid' in the lock record is not a number"
+            return 0
+            ;;
+    esac
+    [ "$pid" -gt 0 ] 2>/dev/null || {
+        PROBE_STATE=unreadable
+        PROBE_REASON="owner pid '$pid' in the lock record is not a positive pid"
+        return 0
+    }
+    kill -0 "$pid" 2>/dev/null && { PROBE_STATE=alive; return 0; }
+    [ -d "/proc/$pid" ] && { PROBE_STATE=alive; return 0; }
+    ps_lists_pid "$pid"
 }
 
 # Start tick of a live pid, used to detect pid reuse. Empty when the platform
@@ -250,15 +353,24 @@ load_record() {
         esac
     done <"$LOCK_PATH"
     if [ -z "$REC_PID" ]; then
-        # Legacy tag written by older callers: "<name> <pid> <iso>".
-        local first
-        first=$(head -n 1 "$LOCK_PATH" 2>/dev/null || true)
+        # Legacy tag written by older callers: "<name> <pid> <iso>". The first
+        # line and the numeric field are taken with builtins: `head` and `awk`
+        # are two process spawns per read on a host where a spawn costs ~1s.
+        local first="" field
+        { IFS= read -r first; } <"$LOCK_PATH" 2>/dev/null || true
         case "$first" in
             *pid=*) : ;;
             *)
-                REC_PID=$(printf '%s\n' "$first" \
-                    | awk '{ for (i = 2; i <= NF; i++) if ($i ~ /^[0-9]+$/) { print $i; exit } }')
-                [ -n "$REC_PID" ] && REC_LEGACY=1
+                local n=0
+                for field in $first; do
+                    n=$(( n + 1 ))
+                    # Field 1 is the tag name, never the pid.
+                    [ "$n" -gt 1 ] || continue
+                    case "$field" in
+                        ''|*[!0-9]*) : ;;
+                        *) REC_PID=$field; REC_LEGACY=1; break ;;
+                    esac
+                done
                 ;;
         esac
     fi
@@ -344,23 +456,40 @@ assess_lock() {
         return 0
     fi
 
-    if pid_alive "$REC_PID"; then
-        LOCK_PID_ALIVE=1
-        if [ -n "$REC_START" ]; then
-            local current_start
-            current_start=$(pid_start_tick "$REC_PID")
-            if [ -n "$current_start" ] && [ "$current_start" != "$REC_START" ]; then
-                LOCK_PID_ALIVE=0
-                LOCK_STATE=stale
-                LOCK_STALE_BY="pid_reuse"
-                LOCK_REASON="pid $REC_PID is alive but was started at tick $current_start, not $REC_START - the original owner is gone and the pid was reused"
-                return 0
+    pid_probe "$REC_PID"
+    case "$PROBE_STATE" in
+        unreadable)
+            LOCK_STATE=stale
+            LOCK_STALE_BY=owner_unreadable
+            LOCK_REASON="$PROBE_REASON, so it cannot name a running process"
+            return 0
+            ;;
+        unknown)
+            # Never break a lock whose owner cannot be verified, and never spin
+            # on the probe: the acquire loop re-checks its deadline around this.
+            LOCK_STATE=unknown
+            LOCK_STALE_BY=probe_unverified
+            LOCK_REASON="$PROBE_REASON; the lock is not broken while its owner cannot be verified"
+            return 0
+            ;;
+        alive)
+            LOCK_PID_ALIVE=1
+            if [ -n "$REC_START" ]; then
+                local current_start
+                current_start=$(pid_start_tick "$REC_PID")
+                if [ -n "$current_start" ] && [ "$current_start" != "$REC_START" ]; then
+                    LOCK_PID_ALIVE=0
+                    LOCK_STATE=stale
+                    LOCK_STALE_BY="pid_reuse"
+                    LOCK_REASON="pid $REC_PID is alive but was started at tick $current_start, not $REC_START - the original owner is gone and the pid was reused"
+                    return 0
+                fi
             fi
-        fi
-        LOCK_STATE=busy
-        LOCK_REASON="owner pid $REC_PID is running; a live lock is never broken"
-        return 0
-    fi
+            LOCK_STATE=busy
+            LOCK_REASON="owner pid $REC_PID is running; a live lock is never broken"
+            return 0
+            ;;
+    esac
 
     LOCK_STATE=stale
     LOCK_STALE_BY="owner_dead"
@@ -395,10 +524,13 @@ holder_pid_text() {
             # A pid from another host cannot be checked here, so do not claim
             # it is dead just because this host has no such process.
             printf '%s (on %s, not checked here)' "$REC_PID" "$REC_HOST"
-        elif [ "$LOCK_PID_ALIVE" = 1 ]; then
+        elif [ "$PROBE_STATE" = alive ]; then
             printf '%s (alive)' "$REC_PID"
-        elif pid_alive "$REC_PID"; then
-            printf '%s (alive)' "$REC_PID"
+        elif [ "$PROBE_STATE" = unknown ]; then
+            # Never claim liveness that was not observed.
+            printf '%s (unverified: %s)' "$REC_PID" "${PROBE_REASON:-probe did not answer}"
+        elif [ "$PROBE_STATE" = unreadable ]; then
+            printf '%s (unreadable pid)' "$REC_PID"
         else
             printf '%s (not running)' "$REC_PID"
         fi
@@ -459,17 +591,27 @@ print_status() {
             print_holder_block
             clear_hint
             ;;
+        unknown)
+            printf '  reason:      %s\n' "$LOCK_REASON"
+            print_holder_block
+            printf '  the owner cannot be verified, so the lock is neither free nor reclaimable\n'
+            printf '  re-check with: bash %s --status --lock %s\n' "$SELF" "$LOCK_PATH"
+            ;;
     esac
     exit 0
 }
 
 # Remove the lock only if its contents did not change between the staleness
 # decision and the removal, so a fresh holder that won the race is not deleted.
+# Both samples are read with one bash builtin each: a `cksum` spawn per sample
+# costs about a second on a loaded host, and the comparison only needs bytes.
 remove_if_unchanged() {
-    local before after
-    before=$( { cksum <"$LOCK_PATH"; stat -c %Y "$LOCK_PATH"; } 2>/dev/null ) || return 1
+    local before="" after=""
+    [ -r "$LOCK_PATH" ] || return 1
+    IFS= read -r -d '' before <"$LOCK_PATH" 2>/dev/null || true
     sleep 0.05 2>/dev/null || sleep 1
-    after=$( { cksum <"$LOCK_PATH"; stat -c %Y "$LOCK_PATH"; } 2>/dev/null ) || return 1
+    [ -r "$LOCK_PATH" ] || return 1
+    IFS= read -r -d '' after <"$LOCK_PATH" 2>/dev/null || true
     [ "$before" = "$after" ] || return 1
     rm -f -- "$LOCK_PATH" 2>/dev/null
 }
@@ -493,6 +635,9 @@ build_record() {
 # so the record and the lock appear together or not at all.
 TMP_LOCK_FILE=""
 try_create_lock() {
+    # While the lock exists, link(2) is guaranteed to fail; checking first
+    # keeps each waiting poll from paying for two process spawns.
+    [ -e "$LOCK_PATH" ] && return 1
     local tmp="$LOCK_PATH.tmp.$$.$RANDOM"
     TMP_LOCK_FILE=$tmp
     if ! build_record >"$tmp" 2>/dev/null; then
@@ -530,8 +675,12 @@ release_lock() {
     LOCK_ACQUIRED=0
     [ -n "${TOKEN:-}" ] || return 0
     [ -e "$LOCK_PATH" ] || return 0
-    local held
-    held=$(grep -m1 '^token=' "$LOCK_PATH" 2>/dev/null || true)
+    local line held=""
+    while IFS= read -r line || [ -n "$line" ]; do
+        case "$line" in
+            token=*) held=$line; break ;;
+        esac
+    done <"$LOCK_PATH" 2>/dev/null
     if [ "$held" = "token=$TOKEN" ]; then
         rm -f -- "$LOCK_PATH" 2>/dev/null
     fi
@@ -552,6 +701,13 @@ if [ "$MODE" = clear ]; then
             printf 'REFUSED: %s is held by a live owner\n' "$LOCK_PATH" >&2
             print_holder_block
             printf 'A live lock is never broken. Re-run with --status for details.\n' >&2
+            exit 1
+            ;;
+        unknown)
+            printf 'REFUSED: BUILD_LOCK_PROBE_TIMEOUT: the owner of %s could not be verified\n' "$LOCK_PATH" >&2
+            printf '  probe:       %s\n' "$LOCK_REASON" >&2
+            print_holder_block
+            printf 'An unverifiable lock is never broken; re-run --status once the probe answers.\n' >&2
             exit 1
             ;;
         stale)
@@ -608,24 +764,64 @@ trap 'on_signal INT 130' INT
 trap 'on_signal TERM 143' TERM
 trap 'on_signal HUP 129' HUP
 
-mkdir -p -- "$(dirname -- "$LOCK_PATH")" 2>/dev/null \
+# The directory is usually the caller's own scratch dir and already exists, so
+# test it with a builtin first: `dirname` plus `mkdir` are two spawns per call.
+LOCK_DIR=${LOCK_PATH%/*}
+[ "$LOCK_DIR" = "$LOCK_PATH" ] && LOCK_DIR="."
+[ -d "$LOCK_DIR" ] \
+    || mkdir -p -- "$LOCK_DIR" 2>/dev/null \
     || die "cannot create lock directory for $LOCK_PATH"
 
 DEADLINE=$(( NOW + WAIT_SECS ))
 LAST_TOKEN=""
 LAST_NOTICE=0
 ANNOUNCED=0
+RECLAIM_ATTEMPTS=0
+# A stale lock that changes under every removal attempt is not going to be
+# reclaimed by trying again harder; name the failure instead of spinning.
+MAX_RECLAIM_ATTEMPTS=3
+
+sleep_poll() {
+    if [ "$POLL_SECS" = "0" ]; then
+        sleep 0.2
+    else
+        sleep "$POLL_SECS"
+    fi
+}
+
+# The one exit that says "I did not get the lock within the budget". `probe`
+# adds the named liveness failure, so an unverifiable owner is never reported
+# as a plain timeout.
+fail_wait() {
+    local probe=${1:-}
+    if [ -n "$probe" ]; then
+        printf 'FAIL: BUILD_LOCK_PROBE_TIMEOUT: %s\n' "$LOCK_REASON" >&2
+    fi
+    printf 'FAIL: build lock %s is still held after %ss\n' "$LOCK_PATH" "$WAIT_SECS" >&2
+    print_holder_block 0
+    if [ "$LOCK_PID_ALIVE" = 1 ]; then
+        printf 'The holder is alive, so the lock is not stale and must not be deleted.\n' >&2
+    elif [ "$LOCK_STATE" = unknown ]; then
+        printf 'The holder could not be verified from this host; the lock is not deleted.\n' >&2
+    else
+        printf 'The lock could not be verified as live from this host; see the reason above.\n' >&2
+    fi
+    printf 'If the holder is gone, clear it with:\n' >&2
+    clear_hint
+    exit 1
+}
 
 while :; do
-    NOW=$(now_epoch)
+    read_clock NOW
     if try_create_lock; then
         LOCK_ACQUIRED=1
         printf 'BUILD_LOCK_ACQUIRED: %s (pid %s)\n' "$LOCK_PATH" "$$" >&2
         break
     fi
 
+    # Bounded: one liveness probe at most, and only the ps fallback costs time.
     assess_lock
-    now=$(now_epoch)
+    read_clock now
     left=$(( DEADLINE - now ))
     [ "$left" -lt 0 ] && left=0
 
@@ -636,44 +832,52 @@ while :; do
             printf 'BUILD_LOCK_RECLAIMED: removed the stale lock, retrying\n' >&2
             LAST_TOKEN=""
             ANNOUNCED=0
+            RECLAIM_ATTEMPTS=0
+            # The retry re-checks the budget at the top of the loop, so a
+            # reclaim that consumed it cannot loop unaccounted.
             continue
+        else
+            RECLAIM_ATTEMPTS=$(( RECLAIM_ATTEMPTS + 1 ))
+            if [ "$RECLAIM_ATTEMPTS" -ge "$MAX_RECLAIM_ATTEMPTS" ]; then
+                printf 'FAIL: BUILD_LOCK_RECLAIM_FAILED: the stale lock %s changed under %d removal attempts; another process keeps replacing it\n' \
+                    "$LOCK_PATH" "$RECLAIM_ATTEMPTS" >&2
+                print_holder_block 0
+                clear_hint
+                exit 1
+            fi
+            printf 'BUILD_LOCK_WAIT: another process changed the lock while it was being reclaimed (attempt %d of %d)\n' \
+                "$RECLAIM_ATTEMPTS" "$MAX_RECLAIM_ATTEMPTS" >&2
         fi
-        printf 'BUILD_LOCK_WAIT: another process changed the lock while it was being reclaimed\n' >&2
-        continue
+    else
+        # Busy or unverifiable. Report the holder in full the first time and
+        # whenever it changes. This happens before the budget check on purpose:
+        # a caller whose startup already consumed the whole budget is still
+        # entitled to see who holds the lock.
+        if [ "$ANNOUNCED" = 0 ] || [ "$REC_TOKEN" != "$LAST_TOKEN" ]; then
+            if [ "$LOCK_STATE" = unknown ]; then
+                printf 'BUILD_LOCK_WAIT: %s is held by an owner that cannot be verified\n' "$LOCK_PATH" >&2
+            else
+                printf 'BUILD_LOCK_WAIT: %s is busy\n' "$LOCK_PATH" >&2
+            fi
+            print_holder_block "$left"
+            ANNOUNCED=1
+            LAST_TOKEN=$REC_TOKEN
+            LAST_NOTICE=$now
+        elif [ $(( now - LAST_NOTICE )) -ge 60 ]; then
+            printf 'BUILD_LOCK_WAIT: still waiting on pid %s (%s held, %ss left)\n' \
+                "${REC_PID:-?}" "$(fmt_duration "$LOCK_AGE")" "$left" >&2
+            LAST_NOTICE=$now
+        fi
     fi
 
     if [ "$left" -le 0 ]; then
-        printf 'FAIL: build lock %s is still held after %ss\n' "$LOCK_PATH" "$WAIT_SECS" >&2
-        print_holder_block 0
-        if [ "$LOCK_PID_ALIVE" = 1 ]; then
-            printf 'The holder is alive, so the lock is not stale and must not be deleted.\n' >&2
-        else
-            printf 'The lock could not be verified as live from this host; see the reason above.\n' >&2
+        if [ "$LOCK_STATE" = unknown ]; then
+            fail_wait probe
         fi
-        printf 'If the holder is gone, clear it with:\n' >&2
-        clear_hint
-        exit 1
+        fail_wait
     fi
 
-    # Busy. Report the holder in full the first time and whenever it changes.
-    if [ "$ANNOUNCED" = 0 ] || [ "$REC_TOKEN" != "$LAST_TOKEN" ]; then
-        printf 'BUILD_LOCK_WAIT: %s is busy\n' "$LOCK_PATH" >&2
-        print_holder_block "$left"
-        ANNOUNCED=1
-        LAST_TOKEN=$REC_TOKEN
-        LAST_NOTICE=$now
-    elif [ $(( now - LAST_NOTICE )) -ge 60 ]; then
-        printf 'BUILD_LOCK_WAIT: still waiting on pid %s (%s held, %ss left)\n' \
-            "${REC_PID:-?}" "$(fmt_duration "$LOCK_AGE")" "$left" >&2
-        LAST_NOTICE=$now
-    fi
-
-    # Never oversleep the deadline by more than a second.
-    if [ "$left" -le 1 ] || [ "$POLL_SECS" = "0" ]; then
-        sleep 0.2
-    else
-        sleep "$POLL_SECS"
-    fi
+    sleep_poll
 done
 
 # ---------------------------------------------------------------------------

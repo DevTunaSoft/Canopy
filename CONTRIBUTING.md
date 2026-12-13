@@ -25,6 +25,9 @@ gh api repos/DevTunaSoft/Canopy/branches/integration%2Fcanopy-plasma6-20261127/p
 
 - Green checks are not merge authorization. A protected visual change and a
   high-risk security change still need owner approval.
+- The current trunk SHA, the day's merge count and the traps that cost cycles
+  are in [docs/MERGE_LEDGER.md](docs/MERGE_LEDGER.md); read it before planning
+  a landing.
 
 ## Independent review
 
@@ -74,10 +77,38 @@ merge. A green guard only proves the bytes are pinned; it is not approval of a
 replacement. Never add, replace, recompress, symlink or regenerate art, and the
 owner-icons manifest is a preview opt-in, not approval of the default UI.
 
+## Run the full verdict, the suite, or one gate
+
+`python tools/check_foundation.py` is the whole `foundation` verdict: the shape
+checks, the CI evidence steps and the full unittest suite, run through
+`tools/run_tests.py`'s shards. It prints `PASS` only when every step passed,
+and it prints the suite's wall time and shard count.
+
+Run one gate at a time. The gate holds the merge train's lock
+(`tools/qa/integrator_lock.py`) while it runs, because nine suite modules use a
+machine-wide resource; a second gate on the same host refuses to start and
+names the holder (`--lock-wait SECONDS` waits instead). A failure inside one of
+the units listed under `LOAD_SENSITIVE` is reported as neither a pass nor a
+product failure — re-run on an idle host for the product verdict. That list is
+currently empty: the units it named bounded a child by a fixed timeout and now
+wait for its exit or output under a stated deadline.
+
+The suite on its own:
+
+```bash
+python tools/run_tests.py
+```
+
+This executes every test that `python -m unittest discover -s tests` executes,
+sharded over `os.cpu_count()` worker processes on module boundaries, and prints
+one verdict with the failing test ids. A shard that dies, times out or writes
+no result is a failure. `--jobs 1` is the serial reference run; see
+[docs/TEST_RUNNER.md](docs/TEST_RUNNER.md) for the serial-phase rules.
+
 ## Run the gates without the full suite
 
 ```bash
-python tools/check_foundation.py
+python tools/check_foundation.py --shape-only
 python -m unittest tests.test_classic_status_a11y
 python -m unittest tests.test_nd041_native_settings_controls_wiring
 python -m unittest tests.test_safe_uri_open_gate_matrix
@@ -91,6 +122,27 @@ tools/ci/run_qt_tests.sh --require-toolchain
 Each line runs alone. The last compiles the Classic tree, runs ctest and the
 SafeUriOpen matrix against local Qt6; `--require-toolchain` fails rather than
 reporting `NOT RUN` when Qt6 is absent.
+
+## Windows host: native paths
+
+MSYS2 does not translate path arguments for native programs. This interpreter
+reports `os.name == "nt"` with `os.sep == "/"`, so `str(Path)` renders
+`C:/Users/...` and a native program receives exactly those bytes. `git.exe`
+accepts that spelling and rejects the POSIX one (`git -C C:/Users/x` works,
+`git -C /c/Users/x` does not), so no ambient fix exists.
+
+**Pass native `C:/...` paths to native programs; pass POSIX `/c/...` only to
+bash builtins.** `cmd.exe` builtins are the exception: `type`, `>>`, `copy` and
+`del` reject even a forward-slash absolute path ("The system cannot find the
+file specified."), so a path written into a `.bat`/`.cmd` body or a `cmd /c`
+string goes through a `_native_path()` conversion (backslashes) first. A
+wrapper that exits 0 after a failed builtin turns that into a silent wrong
+answer: `rc=0`, empty stdout, blamed on the binary.
+
+`tests/test_msys_cmd_path_boundary.py` is the guard: it sweeps every live module
+that writes a batch body or builds a `cmd /c`, and fails on a new raw `Path`
+spelling. The `tools/qa/*.sh` scripts already convert at the boundary with
+`cygpath -m`/`-w` for the same reason.
 
 ## Rust lane
 

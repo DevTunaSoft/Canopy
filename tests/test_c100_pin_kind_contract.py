@@ -41,18 +41,30 @@ import functools
 import hashlib
 import importlib.util
 import re
-import subprocess
 import sys
 import unittest
 from dataclasses import dataclass, field
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
-SOURCE_ROOTS = ("tests", "tools", "canopy_features", "canopy_core")
+try:  # direct execution: tests/ is sys.path[0], tests is not importable
+    from tests.test_c100_subprocess_bounds import run_required
+except ImportError:  # pragma: no cover - only the direct-script path
+    from test_c100_subprocess_bounds import run_required
 
-_HEX64 = re.compile(r"^[0-9a-f]{64}$")
-_HEX40 = re.compile(r"^[0-9a-f]{40}$")
-_HEX_ANY = re.compile(r"^[0-9a-f]{32,128}$")
+# Measured per site over three runs of this module at this tip (2026-12-04,
+# loaded host): the slowest child took 0.91 s, the median child
+# 0.46 s.  The bound is six times the median, never less than twice the
+# slowest observation, rounded up to a 30 s multiple; the per-site table is
+# pinned in tests/test_c100_subprocess_bounds.py (MEASUREMENTS).
+CHILD_TIMEOUT_SECONDS = 30
+
+ROOT, SOURCE_ROOTS, _HEX64, _HEX40, _HEX_ANY = (
+    Path(__file__).resolve().parents[1],
+    ("tests", "tools", "canopy_features", "canopy_core"),
+    re.compile(r"^[0-9a-f]{64}$"),
+    re.compile(r"^[0-9a-f]{40}$"),
+    re.compile(r"^[0-9a-f]{32,128}$"),
+)
 _SOURCE_SUFFIXES = (
     ".py", ".qml", ".cpp", ".h", ".json", ".png", ".md", ".toml", ".txt",
     ".xml", ".svg", ".yml", ".yaml", ".sh", ".rs", ".svgz",
@@ -115,15 +127,16 @@ class Audit:
 # --------------------------------------------------------------------------
 
 def _git(*args: str) -> str:
-    result = subprocess.run(
-        ["git", "-C", str(ROOT), *args], capture_output=True, text=True,
-        encoding="utf-8", errors="surrogateescape", check=False,
+    result = run_required(
+        ["git", "-C", str(ROOT), *args], CHILD_TIMEOUT_SECONDS,
+        label="git " + " ".join(args), text=False,
     )
+    stderr = (result.stderr or b"").decode("utf-8", "surrogateescape")
     if result.returncode != 0:
         raise PinKindContractError(
-            "git %s failed: %s" % (" ".join(args), result.stderr.strip())
+            "git %s failed: %s" % (" ".join(args), stderr.strip())
         )
-    return result.stdout
+    return (result.stdout or b"").decode("utf-8", "surrogateescape")
 
 
 @functools.lru_cache(maxsize=1)
@@ -149,18 +162,18 @@ def _head_blobs() -> dict[str, str]:
 @functools.lru_cache(maxsize=1)
 def _candidate_files() -> tuple[str, ...]:
     """Python files likely to contain a digest literal, via one git grep."""
-    result = subprocess.run(
+    result = run_required(
         ["git", "-C", str(ROOT), "grep", "--untracked", "-lE",
          "[0-9a-f]{32}", "--", "*.py"],
-        capture_output=True, text=True, encoding="utf-8",
-        errors="surrogateescape", check=False,
+        CHILD_TIMEOUT_SECONDS, label="git grep for digest literals", text=False,
     )
     if result.returncode not in (0, 1):
         raise PinKindContractError(
-            "git grep failed: %s" % result.stderr.strip()
+            "git grep failed: %s"
+            % (result.stderr or b"").decode("utf-8", "surrogateescape").strip()
         )
     files = []
-    for line in result.stdout.splitlines():
+    for line in (result.stdout or b"").decode("utf-8", "surrogateescape").splitlines():
         rel = line.replace("\\", "/")
         if rel.startswith(SOURCE_ROOTS) and rel.endswith(".py"):
             files.append(rel)
@@ -415,8 +428,7 @@ def _compute(kind: str, path: str, module: str) -> object:
     if kind == "git-blob":
         return _head_blobs().get(path)
     if kind.startswith("projection:"):
-        function_name = kind.split(":", 1)[1]
-        owner = _load_module(module)
+        function_name, owner = kind.split(":", 1)[1], _load_module(module)
         projection = getattr(owner, function_name, None)
         if projection is None:
             raise PinKindContractError(
@@ -460,8 +472,7 @@ def _resolve(key: str, kind: str, module: str, pin: object) -> list[str]:
         return candidates
     # A bare basename can exist in several packages.  The table's own kind
     # says which file the pin is about; pick the unique one that reproduces it.
-    expected = _expected(pin)
-    matching = []
+    expected, matching = _expected(pin), []
     for candidate in candidates:
         try:
             if _compute(kind, candidate, module) == expected:
@@ -652,8 +663,7 @@ class PinKindContractTests(unittest.TestCase):
 
     def test_all_five_pin_kinds_remain_covered(self) -> None:
         kinds = {table.kind for table in self.audit.tables}
-        projections = {kind for kind in kinds if kind.startswith("projection:")}
-        missing = []
+        projections, missing = {kind for kind in kinds if kind.startswith("projection:")}, []
         if not projections:
             missing.append("projection sha256")
         if len(projections) < 2:

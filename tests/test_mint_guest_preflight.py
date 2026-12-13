@@ -1,11 +1,22 @@
 """Read-only Mint preflight tests: readiness is never acceptance."""
 import json
-import subprocess
 import sys
 import unittest
 from pathlib import Path
 
 from tools.mint_guest_preflight import NEEDED, assess, parse_release
+
+try:  # direct execution: tests/ is sys.path[0], tests is not importable
+    from tests.test_c100_subprocess_bounds import run_required
+except ImportError:  # pragma: no cover - only the direct-script path
+    from test_c100_subprocess_bounds import run_required
+
+# Measured per site over three runs of this module at this tip (2026-12-04,
+# loaded host): the slowest child took 1.77 s, the median child
+# 1.32 s.  The bound is six times the median, never less than twice the
+# slowest observation, rounded up to a 30 s multiple; the per-site table is
+# pinned in tests/test_c100_subprocess_bounds.py (MEASUREMENTS).
+CHILD_TIMEOUT_SECONDS = 30
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -40,10 +51,34 @@ class MintGuestPreflightTests(unittest.TestCase):
         self.assertFalse(r["mint_identified"])
         self.assertIn("not verified as Linux Mint", " ".join(r["blockers"]))
 
-    def test_missing_gui_fails(self):
-        env = dict(self.env)
-        env.pop("DISPLAY")
-        self.assertEqual(self.probe(env=env)["status"], "BLOCKED")
+    MISSING_ROWS = (
+        (
+            'test_missing_gui_fails',
+            'DISPLAY',
+            'status',
+            'BLOCKED',
+        ),
+        (
+            'test_missing_desktop_session_identification_is_blocker',
+            'XDG_CURRENT_DESKTOP',
+            'status',
+            'BLOCKED',
+        ),
+        (
+            'test_missing_session_type_is_blocker',
+            'XDG_SESSION_TYPE',
+            'status',
+            'BLOCKED',
+        ),
+    )
+
+    def test_missing_rows(self):
+        for label, *row in self.MISSING_ROWS:
+            with self.subTest(label):
+                self.setUp()
+                env = dict(self.env)
+                env.pop(row[0])
+                self.assertEqual(self.probe(env=env)[row[1]], row[2])
 
     def test_wayland_guest_can_be_ready(self):
         env = {
@@ -52,16 +87,6 @@ class MintGuestPreflightTests(unittest.TestCase):
             "XDG_SESSION_TYPE": "wayland",
         }
         self.assertEqual(self.probe(env=env)["status"], "READY_FOR_TESTS")
-
-    def test_missing_desktop_session_identification_is_blocker(self):
-        env = dict(self.env)
-        env.pop("XDG_CURRENT_DESKTOP")
-        self.assertEqual(self.probe(env=env)["status"], "BLOCKED")
-
-    def test_missing_session_type_is_blocker(self):
-        env = dict(self.env)
-        env.pop("XDG_SESSION_TYPE")
-        self.assertEqual(self.probe(env=env)["status"], "BLOCKED")
 
     def test_session_display_consistency_negative_controls(self):
         x11 = dict(self.env)
@@ -166,9 +191,9 @@ class MintGuestPreflightTests(unittest.TestCase):
                          parse_release("PRETTY_NAME=" + "x" * 121))
 
     def test_non_mint_local_cli_never_claims_acceptance(self):
-        proc = subprocess.run(
+        proc = run_required(
             [sys.executable, str(ROOT / "tools" / "mint_guest_preflight.py"),
-             "--json"], capture_output=True, text=True, check=False,
+             "--json"], CHILD_TIMEOUT_SECONDS, label="mint_guest_preflight --json",
             cwd=ROOT,
         )
         report = json.loads(proc.stdout)

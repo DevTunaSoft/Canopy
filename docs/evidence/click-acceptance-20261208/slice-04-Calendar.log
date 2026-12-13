@@ -1,0 +1,4 @@
+CANOPY_APP_LAUNCH_UNAVAILABLE: "Calendar"
+CANOPY_REMAINING_DOCK_LAUNCH_REFUSED "Calendar"
+CANOPY_DOCK_ACTIVATED "Calendar" refused:unavailable
+CANOPY_DOCK_DISCLOSURE_SHOWN Calendar is not installed on this system

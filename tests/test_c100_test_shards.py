@@ -20,6 +20,12 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from tests.subtest_tables_support import require_each, require_values
+
+try:  # direct execution: tests/ is sys.path[0], tests is not importable
+    from tests.test_c100_subprocess_bounds import run_required
+except ImportError:  # pragma: no cover - only the direct-script path
+    from test_c100_subprocess_bounds import run_required
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "tools" / "ci" / "run_tests_sharded.py"
@@ -154,14 +160,13 @@ class FakeRepo:
         ]
         if json_out:
             cmd.extend(["--json-out", str(out)])
-        proc = subprocess.run(
+        proc = run_required(
             cmd,
+            timeout,
             cwd=str(self.root),
-            capture_output=True,
-            text=True,
-            timeout=timeout,
             env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"},
-        )
+            label="python run_tests_sharded.py " + " ".join(str(a) for a in args),
+            )
         proc.summary_path = out  # type: ignore[attr-defined]
         return proc
 
@@ -197,16 +202,17 @@ class DiscoveryTests(RunnerTestCase):
         repo = self.repo()
         repo.add("test_sized", PASS_BODY, size=2048)
         sizes = repo.sizes(["test_sized", "test_missing"])
-        self.assertEqual(sizes["test_sized"], 2048)
-        self.assertEqual(sizes["test_missing"], 0)
+        require_values(self, sizes, (("test_sized", 2048), ("test_missing", 0)))
 
 
 class AssignmentTests(RunnerTestCase):
     def test_assignment_is_deterministic_across_runs(self):
         modules = [f"test_m{i:02d}" for i in range(23)]
         sizes = {name: (i * 37) % 4000 for i, name in enumerate(modules)}
-        first = RUNNER.assign_shards(modules, sizes, 4)
-        second = RUNNER.assign_shards(list(reversed(modules)), sizes, 4)
+        first, second = (
+            RUNNER.assign_shards(modules, sizes, 4),
+            RUNNER.assign_shards(list(reversed(modules)), sizes, 4),
+        )
         self.assertEqual(first, second)
 
     def test_assignment_covers_every_module_exactly_once(self):
@@ -230,8 +236,10 @@ class AssignmentTests(RunnerTestCase):
         sizes["test_m00"] = 10000
         sizes["test_m01"] = 8000
         buckets = RUNNER.assign_shards(modules, sizes, 4)
-        weights = [RUNNER.shard_weight(bucket, sizes) for bucket in buckets]
-        where = {name: index for index, bucket in enumerate(buckets) for name in bucket}
+        weights, where = (
+            [RUNNER.shard_weight(bucket, sizes) for bucket in buckets],
+            {name: index for index, bucket in enumerate(buckets) for name in bucket},
+        )
         # The two heaviest modules must never share a shard.
         self.assertNotEqual(where["test_m00"], where["test_m01"])
         # The heaviest shard is the big module plus only a trickle of fillers.
@@ -269,12 +277,13 @@ class AssignmentTests(RunnerTestCase):
         self.assertEqual(costs, {"test_a": 100.0, "test_b": 300.0})
 
     def test_measured_durations_override_the_size_proxy(self):
-        modules = ["test_small_slow", "test_big_fast", "test_medium"]
-        sizes = {"test_small_slow": 10, "test_big_fast": 10000, "test_medium": 1000}
-        durations = {"test_small_slow": 300.0, "test_big_fast": 1.0}
+        modules, sizes, durations = (
+            ["test_small_slow", "test_big_fast", "test_medium"],
+            {"test_small_slow": 10, "test_big_fast": 10000, "test_medium": 1000},
+            {"test_small_slow": 300.0, "test_big_fast": 1.0},
+        )
         costs = RUNNER.module_costs(modules, sizes, durations)
-        self.assertEqual(costs["test_small_slow"], 300.0)
-        self.assertEqual(costs["test_big_fast"], 1.0)
+        require_values(self, costs, (("test_small_slow", 300.0), ("test_big_fast", 1.0)))
         # Unmeasured modules are priced in seconds via the median throughput,
         # not left as raw byte counts.
         self.assertGreater(costs["test_medium"], 0.0)
@@ -282,9 +291,11 @@ class AssignmentTests(RunnerTestCase):
         self.assertLess(costs["test_medium"], 300.0)
 
     def test_measured_costs_separate_the_slow_module(self):
-        modules = ["test_slow", "test_big", "test_c", "test_d"]
-        sizes = {"test_slow": 10, "test_big": 9000, "test_c": 50, "test_d": 50}
-        durations = {"test_slow": 400.0, "test_big": 5.0, "test_c": 0.1, "test_d": 0.1}
+        modules, sizes, durations = (
+            ["test_slow", "test_big", "test_c", "test_d"],
+            {"test_slow": 10, "test_big": 9000, "test_c": 50, "test_d": 50},
+            {"test_slow": 400.0, "test_big": 5.0, "test_c": 0.1, "test_d": 0.1},
+        )
         costs = RUNNER.module_costs(modules, sizes, durations)
         buckets = RUNNER.assign_shards(modules, sizes, 2, costs=costs)
         where = {name: index for index, bucket in enumerate(buckets) for name in bucket}
@@ -304,8 +315,10 @@ class AssignmentTests(RunnerTestCase):
 class ListModeTests(RunnerTestCase):
     def test_list_prints_assignment_without_running(self):
         repo = self.repo()
-        names = repo.add_many([f"test_m{i:02d}" for i in range(8)])
-        proc = repo.run("-w", "4", "--list", json_out=False)
+        names, proc = (
+            repo.add_many([f"test_m{i:02d}" for i in range(8)]),
+            repo.run("-w", "4", "--list", json_out=False),
+        )
         self.assertEqual(proc.returncode, 0, proc.stderr)
         for name in names:
             self.assertIn(name, proc.stdout)
@@ -317,8 +330,10 @@ class ListModeTests(RunnerTestCase):
     def test_list_output_identical_across_two_runs(self):
         repo = self.repo()
         repo.add_many([f"test_m{i:02d}" for i in range(13)], size=700 + 13 * 11)
-        first = repo.run("-w", "3", "--list", json_out=False)
-        second = repo.run("-w", "3", "--list", json_out=False)
+        first, second = (
+            repo.run("-w", "3", "--list", json_out=False),
+            repo.run("-w", "3", "--list", json_out=False),
+        )
         self.assertEqual(first.returncode, 0)
         self.assertEqual(first.stdout, second.stdout)
 
@@ -326,18 +341,18 @@ class ListModeTests(RunnerTestCase):
         repo = self.repo()
         repo.add_many([f"test_m{i:02d}" for i in range(9)], size=1000)
         proc = repo.run("-w", "3", "--list", json_out=False)
-        self.assertIn("bytes per shard: min", proc.stdout)
-        self.assertIn("module count per shard: min 3  max 3", proc.stdout)
+        require_each(self, proc.stdout, ("bytes per shard: min", "module count per shard: min 3  max 3"))
 
     def test_list_shows_estimates_when_timings_are_supplied(self):
         repo = self.repo()
-        names = repo.add_many([f"test_m{i:02d}" for i in range(6)], size=1000)
-        timings = repo.root / "timings.json"
+        names, timings = (
+            repo.add_many([f"test_m{i:02d}" for i in range(6)], size=1000),
+            repo.root / "timings.json",
+        )
         timings.write_text(json.dumps({name: 10.0 for name in names}), encoding="utf-8")
         proc = repo.run("-w", "2", "--list", "--timings", timings, json_out=False)
         self.assertEqual(proc.returncode, 0, proc.stderr)
-        self.assertIn("estimated seconds per shard", proc.stdout)
-        self.assertIn("whole suite ~60s", proc.stdout)
+        require_each(self, proc.stdout, ("estimated seconds per shard", "whole suite ~60s"))
         plain = repo.run("-w", "2", "--list", json_out=False)
         self.assertNotIn("estimated seconds per shard", plain.stdout)
 
@@ -349,8 +364,7 @@ class ExecutionTests(RunnerTestCase):
         proc = repo.run("-w", "4")
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         summary = repo.summary(proc)
-        self.assertEqual(summary["verdict"], "PASS")
-        self.assertEqual(summary["total_tests"], 8)
+        require_values(self, summary, (("verdict", "PASS"), ("total_tests", 8)))
         self.assertEqual(summary["failed_shards"], [])
 
     def test_one_failure_in_shard_three_is_attributed(self):
@@ -386,13 +400,11 @@ class ExecutionTests(RunnerTestCase):
         self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
         summary = repo.summary(proc)
         crashed = [shard for shard in summary["per_shard"] if shard["shard"] == 1][0]
-        self.assertEqual(crashed["status"], "crash")
-        self.assertEqual(crashed["exit_code"], 3)
+        require_values(self, crashed, (("status", "crash"), ("exit_code", 3)))
         crash_errors = [item for item in summary["failures"] if item["kind"] == "crash"]
         self.assertEqual(len(crash_errors), 1)
         self.assertEqual(crash_errors[0]["module"], target)
-        self.assertIn("crashed", crash_errors[0]["detail"])
-        self.assertIn("--- output tail ---", crash_errors[0]["detail"])
+        require_each(self, crash_errors[0]["detail"], ("crashed", "--- output tail ---"))
 
     def test_timeout_shard_is_a_failure(self):
         repo = self.repo()
@@ -430,8 +442,7 @@ class ExecutionTests(RunnerTestCase):
         proc = repo.run("-w", "2")
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         summary = repo.summary(proc)
-        self.assertEqual(summary["total_tests"], 3)
-        self.assertEqual(summary["total_skipped"], 2)
+        require_values(self, summary, (("total_tests", 3), ("total_skipped", 2)))
         self.assertEqual(summary["per_shard"][0]["skipped"] + summary["per_shard"][1]["skipped"], 2)
 
     def test_import_error_is_an_error_not_a_pass(self):
@@ -459,9 +470,42 @@ class ExecutionTests(RunnerTestCase):
         self.assertIn("output truncated", text)
         self.assertLessEqual(shard["output_bytes"], 4096)
 
+    def test_pump_accounts_written_and_dropped_bytes_exactly(self):
+        # Direct unit for the drain loop behind the test above: the cap
+        # keeps the head verbatim, dropped counts every byte past the cap,
+        # and the appended note names both numbers exactly.
+        import io
+
+        cap = 1000
+        payload = b"A" * 2500 + b"B" * 500
+        with tempfile.TemporaryDirectory() as directory:
+            log_path = Path(directory) / "shard.log"
+            outcome = {}
+            RUNNER._pump(io.BytesIO(payload), log_path, cap, outcome)
+            self.assertEqual(outcome, {"written": cap, "dropped": 2000})
+            data = log_path.read_bytes()
+            self.assertEqual(data[:cap], payload[:cap])
+            self.assertNotIn(b"B", data[:cap])
+            note = (b"\n[run_tests_sharded] output truncated: 2000 bytes "
+                    b"beyond the 1000-byte per-shard cap were dropped\n")
+            self.assertTrue(data.endswith(note))
+            self.assertEqual(len(data), cap + len(note))
+
+    def test_pump_under_and_at_cap_writes_verbatim_without_a_note(self):
+        import io
+
+        for payload, cap in ((b"hello\n", 1000), (b"A" * 1000, 1000)):
+            with self.subTest(size=len(payload), cap=cap):
+                with tempfile.TemporaryDirectory() as directory:
+                    log_path = Path(directory) / "shard.log"
+                    outcome = {}
+                    RUNNER._pump(io.BytesIO(payload), log_path, cap, outcome)
+                    self.assertEqual(
+                        outcome, {"written": len(payload), "dropped": 0})
+                    self.assertEqual(log_path.read_bytes(), payload)
+
     def test_uneven_distribution_stays_balanced(self):
-        repo = self.repo()
-        names = []
+        repo, names = self.repo(), []
         for index in range(16):
             names.append(repo.add(f"test_m{index:02d}", PASS_BODY, size=512 + 900 * index))
         proc = repo.run("-w", "4")
@@ -517,12 +561,11 @@ class ExecutionTests(RunnerTestCase):
             ),
             encoding="utf-8",
         )
-        proc = subprocess.run(
+        proc = run_required(
             [sys.executable, str(SCRIPT), "--child-payload", str(payload)],
-            capture_output=True,
-            text=True,
-            timeout=60,
-        )
+            60,
+            label="python run_tests_sharded.py --child-payload",
+            )
         self.assertEqual(proc.returncode, 2)
         self.assertIn("workers", proc.stderr)
 
@@ -538,11 +581,13 @@ class ExecutionTests(RunnerTestCase):
             "--tests-dir",
             str(repo.tests),
         ]
-        proc = subprocess.run(base_cmd + ["-w", "2"], capture_output=True, text=True, timeout=60, env=env)
+        proc = run_required(base_cmd + ["-w", "2"], 60, env=env,
+            label="python run_tests_sharded.py -w 2")
         self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
         self.assertIn("must not spawn its own workers", proc.stderr)
         # A single-worker inner run is still allowed: the guard is about fan-out.
-        allowed = subprocess.run(base_cmd + ["-w", "1"], capture_output=True, text=True, timeout=120, env=env)
+        allowed = run_required(base_cmd + ["-w", "1"], 120, env=env,
+            label="python run_tests_sharded.py -w 1")
         self.assertEqual(allowed.returncode, 0, allowed.stdout + allowed.stderr)
 
 
@@ -566,22 +611,22 @@ class SummaryArithmeticTests(RunnerTestCase):
             self._shard(3, 43, skipped=1, errors=[{"module": "test_y", "test": "test_y.T.test_2", "kind": "error"}]),
         ]
         summary = RUNNER.summarize(results, elapsed_s=12.5)
-        self.assertEqual(summary["total_tests"], 300)
-        self.assertEqual(summary["total_skipped"], 8)
-        self.assertEqual(summary["total_failures"], 1)
-        self.assertEqual(summary["total_errors"], 1)
+        require_values(self, summary, (
+            ("total_tests", 300),
+            ("total_skipped", 8),
+            ("total_failures", 1),
+            ("total_errors", 1),
+            ("verdict", "FAIL"),
+            ("exit_code", 1),
+            ("elapsed_s", 12.5),
+        ))
         self.assertEqual(len(summary["failures"]), 2)
         self.assertEqual(summary["failed_shards"], [2, 3])
-        self.assertEqual(summary["verdict"], "FAIL")
-        self.assertEqual(summary["exit_code"], 1)
-        self.assertEqual(summary["elapsed_s"], 12.5)
 
     def test_verdict_pass_only_when_every_shard_passed(self):
         results = [self._shard(0, 10), self._shard(1, 10), self._shard(2, 0)]
         summary = RUNNER.summarize(results, elapsed_s=1.0)
-        self.assertEqual(summary["verdict"], "PASS")
-        self.assertEqual(summary["exit_code"], 0)
-        self.assertEqual(summary["total_tests"], 20)
+        require_values(self, summary, (("verdict", "PASS"), ("exit_code", 0), ("total_tests", 20)))
 
     def test_crash_shard_contributes_a_failure_and_flips_verdict(self):
         crashed = self._shard(
@@ -591,11 +636,9 @@ class SummaryArithmeticTests(RunnerTestCase):
             errors=[{"module": "test_c", "test": "<shard-crash>", "kind": "crash"}],
         )
         summary = RUNNER.summarize([self._shard(0, 10), self._shard(1, 10), crashed], elapsed_s=3.0)
-        self.assertEqual(summary["verdict"], "FAIL")
+        require_values(self, summary, (("verdict", "FAIL"), ("total_tests", 30)))
         self.assertEqual(summary["failed_shards"], [2])
-        self.assertEqual(summary["total_tests"], 30)
-        self.assertEqual(summary["failures"][0]["kind"], "crash")
-        self.assertEqual(summary["failures"][0]["shard"], 2)
+        require_values(self, summary["failures"][0], (("kind", "crash"), ("shard", 2)))
 
     def test_failure_entries_carry_module_and_test_name(self):
         shard = self._shard(
@@ -605,17 +648,17 @@ class SummaryArithmeticTests(RunnerTestCase):
         )
         summary = RUNNER.summarize([shard], elapsed_s=0.5)
         entry = summary["failures"][0]
-        self.assertEqual(entry["module"], "test_mod")
-        self.assertEqual(entry["test"], "test_mod.Case.test_it")
-        self.assertEqual(entry["shard"], 1)
-        self.assertEqual(entry["detail"], "tb")
+        require_values(self, entry, (
+            ("module", "test_mod"),
+            ("test", "test_mod.Case.test_it"),
+            ("shard", 1),
+            ("detail", "tb"),
+        ))
 
     def test_text_report_renders_totals_and_verdict(self):
         summary = RUNNER.summarize([self._shard(0, 25, skipped=1)], elapsed_s=9.0)
         text = RUNNER.format_summary(summary)
-        self.assertIn("TOTAL: 25 tests ran", text)
-        self.assertIn("VERDICT: PASS", text)
-        self.assertIn("wall time: 9.0s", text)
+        require_each(self, text, ("TOTAL: 25 tests ran", "VERDICT: PASS", "wall time: 9.0s"))
 
 
 if __name__ == "__main__":

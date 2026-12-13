@@ -1,0 +1,157 @@
+diff --git a/tests/test_c100_suite_duration_budget.py b/tests/test_c100_suite_duration_budget.py
+index 5442c308..2658c340 100644
+--- a/tests/test_c100_suite_duration_budget.py
++++ b/tests/test_c100_suite_duration_budget.py
+@@ -50,6 +50,12 @@ ROOT = Path(__file__).resolve().parents[1]
+ TESTS_DIRNAME = "tests"
+ TIMINGS_RELPATH = Path("tools/ci/suite_timings.json")
+ 
++# The shard balancer's committed per-module cost, keyed by module stem.  It is
++# the only timings file that exists in the tree, and ``--timings-out`` (the
++# writer ``TIMINGS_RELPATH`` expects) emits the same stem keys.  Kept separate
++# from ``TIMINGS_RELPATH`` so the owner can land a suite-shaped file later.
++MODULE_TIMINGS_RELPATH = Path("tools/ci/module_timings.json")
++
+ # A module with more test methods than this is a "large module".
+ LARGE_MODULE_METHODS = 200
+ 
+@@ -116,6 +122,16 @@ MAX_LARGE_MODULES = 0
+ BASELINE_SERIAL_SECONDS = 1_560.0
+ MAX_SERIAL_SECONDS = 2_400.0
+ 
++# OWNER DECISION, NOT A CODE DECISION.  The committed module timings sum to
++# 3_946.7 s serial for 590 of 653 modules -- 64% over MAX_SERIAL_SECONDS -- so
++# wiring them into ``budget_violations`` today would fail every tree, including
++# the six PRs already sized against this ceiling.  The arm therefore reports the
++# measurement and does not assert it until the owner says which way the ceiling
++# moves: re-baseline MAX_SERIAL_SECONDS on the measured data (and keep the
++# assertion), or accept that duration is a report and delete the constant.
++# Flipping this to True without that decision turns the gate red.
++SERIAL_CEILING_ENFORCED = False
++
+ 
+ @dataclass(frozen=True)
+ class Budget:
+@@ -126,6 +142,7 @@ class Budget:
+     max_large_modules: int = MAX_LARGE_MODULES
+     large_module_methods: int = LARGE_MODULE_METHODS
+     max_serial_seconds: float = MAX_SERIAL_SECONDS
++    enforce_serial_seconds: bool = SERIAL_CEILING_ENFORCED
+ 
+ 
+ DEFAULT_BUDGET = Budget()
+@@ -167,7 +184,7 @@ class SuiteCost:
+         """Sum of committed per-module seconds, or None when nothing was measured."""
+         if self.timings is None or self.timing_coverage == 0:
+             return None
+-        return sum(self.timings.get(module.name, 0.0) for module in self.modules)
++        return sum(self.timings.get(Path(module.name).stem, 0.0) for module in self.modules)
+ 
+     def large_modules(self, limit: int = LARGE_MODULE_METHODS) -> tuple[ModuleCost, ...]:
+         return tuple(module for module in self.modules if module.test_methods > limit)
+@@ -260,22 +277,31 @@ def module_cost(path: Path) -> ModuleCost:
+ def _load_timings(
+     root: Path, modules: tuple[ModuleCost, ...]
+ ) -> tuple[dict[str, float] | None, str, int]:
+-    """Read the optional committed timings file; absence is recorded, not fatal."""
++    """Read the committed timings file that exists; absence is recorded, not fatal.
++
++    Two writers, two lifetimes: ``suite_timings.json`` is the suite-shaped file
++    a full run could write, and ``module_timings.json`` is the shard balancer's
++    committed table.  Either is read, keys are normalised to module stems (the
++    format both writers emit), and the note names the file actually used.
++    """
+     path = root / TIMINGS_RELPATH
++    if not path.is_file():
++        path = root / MODULE_TIMINGS_RELPATH
+     if not path.is_file():
+         note = (
+-            f"no committed timings file at {TIMINGS_RELPATH.as_posix()}; "
+-            f"seconds are an ESTIMATE (test methods x {ESTIMATED_SECONDS_PER_TEST} s/test), "
+-            "not a measurement"
++            f"no committed timings file at {TIMINGS_RELPATH.as_posix()} or "
++            f"{MODULE_TIMINGS_RELPATH.as_posix()}; seconds are an ESTIMATE "
++            f"(test methods x {ESTIMATED_SECONDS_PER_TEST} s/test), not a measurement"
+         )
+         return None, note, 0
++    relpath = path.relative_to(root).as_posix()
+ 
+     try:
+         data = json.loads(path.read_text(encoding="utf-8"))
+     except (OSError, ValueError) as exc:
+-        raise ValueError(f"unreadable timings file {TIMINGS_RELPATH.as_posix()}: {exc}") from exc
++        raise ValueError(f"unreadable timings file {relpath}: {exc}") from exc
+     if not isinstance(data, dict):
+-        raise ValueError(f"timings file must be a JSON object: {TIMINGS_RELPATH.as_posix()}")
++        raise ValueError(f"timings file must be a JSON object: {relpath}")
+ 
+     timings: dict[str, float] = {}
+     for name, value in data.items():
+@@ -287,11 +313,11 @@ def _load_timings(
+             ) from exc
+         if not math.isfinite(seconds) or seconds < 0:
+             raise ValueError(f"timings entry for {name!r} is not a finite non-negative number: {value!r}")
+-        timings[str(name)] = seconds
++        timings[Path(str(name)).stem] = seconds
+ 
+-    coverage = sum(1 for module in modules if module.name in timings)
++    coverage = sum(1 for module in modules if Path(module.name).stem in timings)
+     note = (
+-        f"measured timings: {TIMINGS_RELPATH.as_posix()} "
++        f"measured timings: {relpath} "
+         f"({coverage}/{len(modules)} modules covered)"
+     )
+     return timings, note, coverage
+@@ -354,7 +380,7 @@ def budget_violations(cost: SuiteCost, budget: Budget = DEFAULT_BUDGET) -> list[
+         )
+ 
+     measured = cost.measured_serial_seconds
+-    if measured is not None and measured > budget.max_serial_seconds:
++    if budget.enforce_serial_seconds and measured is not None and measured > budget.max_serial_seconds:
+         violations.append(
+             f"measured suite cost: {measured:.0f}s serial-equivalent > "
+             f"budget {budget.max_serial_seconds:.0f}s; "
+@@ -576,12 +602,42 @@ class One(unittest.TestCase):
+             {"test_slow.py": _test_module(2)}, timings={"test_slow.py": 3_000.0}
+         ) as root:
+             cost = collect_suite_cost(root)
+-            violations = budget_violations(cost, Budget(max_serial_seconds=2_400.0))
++            budget = Budget(max_serial_seconds=2_400.0, enforce_serial_seconds=True)
++            violations = budget_violations(cost, budget)
+             self.assertEqual(len(violations), 1)
+             self.assertIn("measured suite cost: 3000s", violations[0])
+             self.assertIn("budget 2400s", violations[0])
+             self.assertIn("test_slow.py", violations[0])
+ 
++    def test_duration_is_reported_but_not_enforced_at_the_default(self):
++        with _fixture_tree(
++            {"test_slow.py": _test_module(2)}, timings={"test_slow.py": 3_000.0}
++        ) as root:
++            cost = collect_suite_cost(root)
++            self.assertEqual(cost.measured_serial_seconds, 3_000.0)
++            self.assertEqual(budget_violations(cost), [])
++
++    def test_module_timings_stem_keys_are_matched_to_module_files(self):
++        # ``module_timings.json`` and ``--timings-out`` both key on the module
++        # stem; a reader that looks up ``test_slow.py`` sees zero coverage.
++        with _fixture_tree(
++            {"test_slow.py": _test_module(2)}, timings={"test_slow": 4.0}
++        ) as root:
++            cost = collect_suite_cost(root)
++            self.assertEqual(cost.timing_coverage, 1)
++            self.assertEqual(cost.measured_serial_seconds, 4.0)
++
++    def test_repository_duration_is_measured_and_over_its_own_ceiling(self):
++        cost = collect_suite_cost(ROOT)
++        measured = cost.measured_serial_seconds
++        self.assertIsNotNone(measured)
++        self.assertGreaterEqual(cost.timing_coverage, 500)
++        self.assertIn(MODULE_TIMINGS_RELPATH.as_posix(), cost.timings_note)
++        # The finding this pins: the named subject is over the ceiling.
++        self.assertGreater(measured or 0.0, MAX_SERIAL_SECONDS)
++        # ...and no tree is failed for it until the owner decides the ceiling.
++        self.assertEqual(budget_violations(cost), [])
++
+     def test_malformed_timings_file_fails_closed(self):
+         with _fixture_tree({"test_small.py": _test_module(1)}) as root:
+             (root / TIMINGS_RELPATH.parent).mkdir(parents=True)

@@ -1,0 +1,32 @@
+WINDOW_ACTIVATION_ADAPTER_LOADED
+CANOPY_QUICK_CONTROLS_HOST_INJECTED: in-process view() only
+CANOPY_QUICK_CONTROLS_STATUS_INJECTED: bounded read-only probe
+CANOPY_CLASSIC_WINDOW_READY
+CANOPY_QUICK_CONTROLS_REGISTERED: hidden until requested, no host control bridge, no visual asset changes
+CANOPY_SETTINGS_PANEL_REGISTERED: hidden until requested, one contract-backed preference, no approved visual changes
+CLASSIC_OVERLAY_ORDER launcher rank 2 z 103
+CLASSIC_OVERLAY_ORDER quick_controls rank 3 z 102
+CLASSIC_OVERLAY_ORDER settings rank 4 z 101
+CLASSIC_OVERLAY_ORDER notifications rank 5 z 100
+CLASSIC_OVERLAY_ORDER_OK: one ordering drives z and focus rank
+CANOPY_SYSTEM_APP_DOCK_CONNECTED: opt-in, fixed allowlist only
+CANOPY_FILES_DOCK_NATIVE_LAUNCH_CONNECTED
+CANOPY_BROWSER_DOCK_NATIVE_LAUNCH_CONNECTED
+CANOPY_REMAINING_DOCK_NATIVE_LAUNCH_CONNECTED "Photos"
+CANOPY_TERMINAL_DOCK_NATIVE_LAUNCH_CONNECTED
+CANOPY_SETTINGS_DOCK_PANEL_CONNECTED
+CLASSIC_OVERLAY_EVENT open overlay=settings target= rank= 4
+CLASSIC_OVERLAY_EVENT close overlay=settings target=peer rank= 4
+CLASSIC_OVERLAY_EVENT focus overlay=settings target=dock rank= 4
+CLASSIC_OVERLAY_EVENT open overlay=quick_controls target= rank= 3
+CLASSIC_OVERLAY_EVENT close overlay=quick_controls target=topmost rank= 3
+CLASSIC_OVERLAY_EVENT focus overlay=quick_controls target=dock rank= 3
+CLASSIC_OVERLAY_EVENT open overlay=settings target= rank= 4
+CLASSIC_OVERLAY_EVENT close overlay=settings target=topmost rank= 4
+CLASSIC_OVERLAY_EVENT focus overlay=settings target=dock rank= 4
+CLASSIC_OVERLAY_EVENT open overlay=settings target= rank= 4
+CLASSIC_OVERLAY_EVENT close overlay=settings target=peer rank= 4
+CLASSIC_OVERLAY_EVENT focus overlay=settings target=dock rank= 4
+CLASSIC_OVERLAY_EVENT open overlay=settings target= rank= 4
+CLASSIC_OVERLAY_EVENT close overlay=settings target=peer rank= 4
+CLASSIC_OVERLAY_EVENT focus overlay=settings target=dock rank= 4

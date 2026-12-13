@@ -134,6 +134,12 @@ Compiled-binary negative controls (same binary, all from actual runs):
 | `--owner-icons-preview DIR` without `--approved-art-dir` | 2 | `OWNER_ICONS_PREVIEW_FAIL: --owner-icons-preview requires --approved-art-dir` |
 | `--owner-icons-preview` with no PATH | 2 | `OWNER_ICONS_PREVIEW_FAIL: missing --owner-icons-preview PATH` |
 | One PNG byte modified in a copied directory | 3 | `OWNER_ICON_SHA256_MISMATCH refusing substitute: icons/Browser.png` |
-| One PNG removed from a copied directory | 3 | `owner icon is missing, unsafe or outside the directory: icons/Settings.png` |
+| One PNG removed from a copied directory | 3 | `owner icon is absent: icons/Settings.png` |
+
+A removed PNG is the absent case. The loader keeps the three refusals distinct:
+`owner icon is absent: <path>`, `owner icon is unsafe (symlink, non-regular or
+outside the directory): <path>` and
+`owner icon exceeds the 4000000-byte limit: <path>`. The too-large verdict is
+taken from the bytes the bounded read returns, not from the file's metadata.
 
 Logs are in the scratch evidence directory alongside the screenshots.

@@ -1,5 +1,7 @@
 # Agent workforce policy
 
+> **Authority notice:** [`../CANOPY_HERMES_AUTHORITY.md`](../CANOPY_HERMES_AUTHORITY.md) consolidates the Canopy/LacOS workforce, integration and execution rules for owner acceptance. Once accepted, it controls conflicts with this policy. It does not weaken the named owner holds #151/#278/#279, the security gate or the release gates.
+
 **Scope:** Canopy/LacOS only. This policy does not change Hermes or agent settings for other projects.
 
 **Controlling directive:** Rev3 `1fba4b1e7128b6bc33aba577c05fdccfa45fcac56ee714f02e9d8b43e32a0f2a` (short `1fba4b1e`), with the 2026-11-28 correction `32ed075e`. **Named owner holds #279, #151 and #278 remain binding;** general integration authorization does not waive them.

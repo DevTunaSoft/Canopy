@@ -1,0 +1,15 @@
+[package]
+name = "canopy-evidence"
+description = "Dependency-free verifier for Canopy acceptance manifests: strict JSON, path jail, image hashes and named refusals"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+# Licensing is inherited from the repository root (LICENSE, LICENSE.GPL-3.0);
+# this crate is not published, so it declares no separate SPDX claim.
+publish = false
+
+# Intentionally empty: canopy-evidence must build from std alone. The JSON
+# parser, SHA-256, CRC-32 and PNG structure walk are implemented in-tree rather
+# than pulled in, so the verifier's trust boundary is this crate and `std`.
+[dependencies]

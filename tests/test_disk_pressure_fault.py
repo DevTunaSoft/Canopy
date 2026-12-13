@@ -10,11 +10,15 @@ from __future__ import annotations
 
 import importlib.util
 import json
-import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+
+try:  # direct execution: tests/ is sys.path[0], tests is not importable
+    from tests.test_c100_subprocess_bounds import run_required
+except ImportError:  # pragma: no cover - only the direct-script path
+    from test_c100_subprocess_bounds import run_required
 
 REPO = Path(__file__).resolve().parents[1]
 TOOL = REPO / "tools" / "qa" / "disk_pressure_fault.py"
@@ -32,10 +36,10 @@ TOOL_MODULE = load_tool()
 
 
 def run_cli(*args):
-    return subprocess.run(
-        [sys.executable, str(TOOL), *args], cwd=str(REPO),
-        capture_output=True, text=True, check=False, timeout=30,
-    )
+    return run_required(
+        [sys.executable, str(TOOL), *args], 30, cwd=str(REPO),
+        label="python disk_pressure_fault.py " + " ".join(str(a) for a in args),
+        )
 
 
 class SyntheticFixtureGreen(unittest.TestCase):

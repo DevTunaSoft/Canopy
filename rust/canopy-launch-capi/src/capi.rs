@@ -534,6 +534,7 @@ const fn invalid_activation() -> CanopyActivationOutcome {
 fn outcome_token(resolution: Resolution) -> &'static [u8] {
     match resolution {
         Resolution::Launched => b"launched\0",
+        Resolution::Requested => b"requested\0",
         Resolution::Focused { .. } => b"focused\0",
         Resolution::Previewed { .. } => b"preview\0",
         Resolution::Panel => b"panel\0",
@@ -546,6 +547,7 @@ fn cause_token(cause: Cause) -> &'static [u8] {
     match cause {
         Cause::NotInstalled | Cause::LaunchRefused => b"refused:unavailable\0",
         Cause::Hidden => b"refused:hidden\0",
+        Cause::LaunchUnverified => b"refused:launch_unverified\0",
         Cause::LauncherDisabledWhileRunning => b"refused:intent_ignore\0",
         Cause::LauncherDisabledWhileStopped => b"refused:intent_reject\0",
         Cause::NoGrant => b"refused:no_grant\0",

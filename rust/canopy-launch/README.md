@@ -81,10 +81,13 @@ xcb raise and the window observer that produce its facts all live in
 *mean*; what stayed is the part that observes them and performs the one action.
 
 Its inputs come from a single fact sheet, `key=value` per line, and the four
-nullable arguments the Python table takes (`raise_accepted`, `read_back`,
-`launch_accepted`, `preview_visible`) are closed sets whose unknown member is
-spelled - `raise=unattempted`, `read_back=unobserved`, `launch=unattempted`,
-`preview=unobserved` - so no caller can pass `NULL` for "I did not look".
+nullable booleans the Python table takes (`raise_accepted`, `read_back`,
+`launch_accepted`, `preview_visible`) plus its three launch-observation fields
+are closed sets whose unknown member is spelled - `raise=unattempted`,
+`read_back=unobserved`, `launch=unattempted`,
+`launch_observation=unobserved`, `preview=unobserved` - so no caller can pass
+`NULL` for "I did not look". An accepted launch without an observed live process
+answers `requested`; only `launch_observation=started` earns `launched`.
 Presence is one value (`absent|hidden|visible`), so Python's impossible
 `installed=false, hidden=true` has no spelling, and a sentence is derived from a
 `Cause` rather than paired with a reason by hand, so `unavailable` can never be
@@ -116,9 +119,9 @@ agree.
 ways. It parses the Python module's `TILES`, `SURFACES`, `REASONS`,
 `BARE_OUTCOMES` and `PREVIEW_STATES` and compares them to this crate's
 vocabulary and sentences (with the C++ composer covering the causes it
-renders), and it *runs* the Python table over 19,512 worlds - every combination
+renders), and it *runs* the Python table over 77,832 worlds - every combination
 of presence, running, backend, grant, launcher, raise, read-back, launch,
-window list and surface state, for every tile - comparing the intent, token,
+launch observation, window list and surface state, for every tile - comparing the intent, token,
 line, sentence, companion log, window id, verification basis and preview
 direction case by case. The oracle is the Python module itself, so the test
 fails rather than skipping when there is no interpreter: a parity claim nobody

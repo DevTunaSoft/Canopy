@@ -17,7 +17,6 @@ another target's command line is not a member of this target. Every target that
 compiles a launch route is discovered from the CMake files themselves, so a
 target added later is covered without editing a list here.
 """
-from __future__ import annotations
 
 import hashlib
 import unittest

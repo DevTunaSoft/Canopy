@@ -421,17 +421,19 @@ class CompiledDockActivationTests(HostSourceContract):
             ("line 415", self.assertIn, lambda: 'CANOPY_SETTINGS_DOCK_PANEL_OPENED', lambda: self.approved),
         ))
 
-    def test_files_never_goes_through_the_intent_gate(self):
-        # The measured defect: the Files tile answered REJECT because no
-        # file-manager desktop entry was installed, even though the in-window
-        # file view exists.
-        self.assert_text_excludes(
-            self.six,
-            "CANOPY_FILES_DOCK_INTENT_REFUSED",
-            "CANOPY_FILES_DOCK_LAUNCH_REFUSED")
-
-    def test_browser_never_goes_through_the_intent_gate(self):
-        self.assertNotIn("CANOPY_BROWSER_DOCK_INTENT_REFUSED", self.six)
+    def test_no_tile_bypasses_the_intent_gate_evidence(self):
+        # Folded from 2 same-setup siblings; each original body and
+        # scenario label is kept verbatim in its own subTest row.
+        with self.subTest(case="test_files_never_goes_through_the_intent_gate"):
+            # The measured defect: the Files tile answered REJECT because no
+            # file-manager desktop entry was installed, even though the in-window
+            # file view exists.
+            self.assert_text_excludes(
+                self.six,
+                "CANOPY_FILES_DOCK_INTENT_REFUSED",
+                "CANOPY_FILES_DOCK_LAUNCH_REFUSED")
+        with self.subTest(case="test_browser_never_goes_through_the_intent_gate"):
+            self.assertNotIn("CANOPY_BROWSER_DOCK_INTENT_REFUSED", self.six)
 
     def test_trash_is_no_longer_an_unknown_dock_action(self):
         # The measured defect: launch("Trash") answered
@@ -514,33 +516,46 @@ class PerTileActionSourceTests(HostSourceContract):
     FILES_RELAY = "class FilesPreviewDockRelay final : public QObject"
     BROWSER_BRIDGE = "class BrowserDockLaunchBridge final : public QObject"
 
-    def test_files_tile_action_is_the_preview_relay(self):
-        self.assert_body_contains(
-            self.FILES_RELAY,
-            'name != QStringLiteral("Files")',
-            'logDockActivated(name, QStringLiteral("preview"),',
-            # The reported word is read off the view after the delegate's
-            # toggle, not chosen here: one token for both directions told the
-            # reader the opposite of the screen on half the clicks.
-            'm_preview->property("visible").toBool()',
-            'QStringLiteral("opened")',
-            'QStringLiteral("closed")',
-            "refused:no_preview")
-        # It never launches an app: the frozen delegate owns the toggle.
-        self.assert_body_excludes(self.FILES_RELAY, "launch(", "openLauncher",
-                                  "QProcess")
-
-    def test_browser_tile_launches_or_refuses_where_the_user_can_see_it(self):
-        self.assert_body_contains(
-            self.BROWSER_BRIDGE,
-            'if (name != QStringLiteral("Browser"))',
-            "finishDockLaunch(name, m_raiser, m_windows, m_disclosure, before)",
-            "m_disclosure->show(")
-        # A missing browser is a refusal with a surface, not a substituted
-        # destination. The catalogue fallback existed because a silent refusal
-        # was the only alternative; the dock card removed that reason.
-        self.assert_body_excludes(self.BROWSER_BRIDGE, "openLauncher",
-                                  "CANOPY_BROWSER_DOCK_CATALOGUE_FALLBACK")
+    def test_tile_actions_are_the_named_adapters(self):
+        # Folded from 3 same-setup siblings; each original body and
+        # scenario label is kept verbatim in its own subTest row.
+        with self.subTest(case="test_files_tile_action_is_the_preview_relay"):
+            self.assert_body_contains(
+                self.FILES_RELAY,
+                'name != QStringLiteral("Files")',
+                'logDockActivated(name, QStringLiteral("preview"),',
+                # The reported word is read off the view after the delegate's
+                # toggle, not chosen here: one token for both directions told the
+                # reader the opposite of the screen on half the clicks.
+                'm_preview->property("visible").toBool()',
+                'QStringLiteral("opened")',
+                'QStringLiteral("closed")',
+                "refused:no_preview")
+            # It never launches an app: the frozen delegate owns the toggle.
+            self.assert_body_excludes(self.FILES_RELAY, "launch(", "openLauncher",
+                                      "QProcess")
+        with self.subTest(case="test_browser_tile_launches_or_refuses_where_the_user_can_see_it"):
+            self.assert_body_contains(
+                self.BROWSER_BRIDGE,
+                'if (name != QStringLiteral("Browser"))',
+                "finishDockLaunch(name, m_raiser, m_windows, m_disclosure, before)",
+                "m_disclosure->show(")
+            # A missing browser is a refusal with a surface, not a substituted
+            # destination. The catalogue fallback existed because a silent refusal
+            # was the only alternative; the dock card removed that reason.
+            self.assert_body_excludes(self.BROWSER_BRIDGE, "openLauncher",
+                                      "CANOPY_BROWSER_DOCK_CATALOGUE_FALLBACK")
+        with self.subTest(case="test_trash_tile_action_is_the_files_view_location"):
+            self.assert_body_contains(
+                "class TrashDockLaunchBridge final : public QObject",
+                'name != QStringLiteral("Trash")', "/Trash/files",
+                'invokeMethod(m_view, "navigate"', "refused:no_trash_location",
+                'logDockActivated(name, QStringLiteral("preview"),',
+                'QStringLiteral("opened")')
+            # A location target never becomes a process or a caller-supplied path.
+            self.assert_body_excludes(
+                "class TrashDockLaunchBridge final : public QObject",
+                "QProcess", "launch(", "QUrl::fromUserInput")
 
     def test_mail_tile_action_is_the_gio_launch(self):
         body = self._bridge("class MailDockLaunchBridge final : public QObject")
@@ -560,22 +575,24 @@ class PerTileActionSourceTests(HostSourceContract):
             ("line 551", self.assertNotIn, lambda: 'launchUnverifiedText(name)', lambda: body),
         ))
 
-    def test_calendar_and_photos_share_one_launch_adapter(self):
-        self.assert_body_contains(
-            "class RemainingDockLaunchBridge final : public QObject",
-            'QStringLiteral("Calendar")',
-            'QStringLiteral("Photos")',
-            "finishDockLaunch(name, m_raiser, m_windows, m_disclosure, before)",
-            "refused:unavailable",
-            # A refusal names the tile on the dock's own status card, and the
-            # launcher's own answer decides which fact the sentence states.
-            "launchRefusalSentence(m_launcher, name)")
-
-    def test_music_tile_action_is_the_intent_gate(self):
-        self.assert_body_contains(
-            "class IntentDockBridge final : public QObject",
-            "finishDockLaunch(name, m_raiser, m_windows, m_disclosure, before)",
-            '"refused:intent_"')
+    def test_calendar_and_music_tiles_use_their_own_gates(self):
+        # Folded from 2 same-setup siblings; each original body and
+        # scenario label is kept verbatim in its own subTest row.
+        with self.subTest(case="test_calendar_and_photos_share_one_launch_adapter"):
+            self.assert_body_contains(
+                "class RemainingDockLaunchBridge final : public QObject",
+                'QStringLiteral("Calendar")',
+                'QStringLiteral("Photos")',
+                "finishDockLaunch(name, m_raiser, m_windows, m_disclosure, before)",
+                "refused:unavailable",
+                # A refusal names the tile on the dock's own status card, and the
+                # launcher's own answer decides which fact the sentence states.
+                "launchRefusalSentence(m_launcher, name)")
+        with self.subTest(case="test_music_tile_action_is_the_intent_gate"):
+            self.assert_body_contains(
+                "class IntentDockBridge final : public QObject",
+                "finishDockLaunch(name, m_raiser, m_windows, m_disclosure, before)",
+                '"refused:intent_"')
 
     def test_terminal_tile_action_probes_first_then_falls_back_to_gio(self):
         # Ordering is the contract, and it follows what each route can prove:
@@ -619,18 +636,6 @@ class PerTileActionSourceTests(HostSourceContract):
             "class SettingsAppLaunchFallback final : public QObject")
         self.assertIn('m_launcher.launchOutcome(QStringLiteral("Settings"))',
                       fallback)
-
-    def test_trash_tile_action_is_the_files_view_location(self):
-        self.assert_body_contains(
-            "class TrashDockLaunchBridge final : public QObject",
-            'name != QStringLiteral("Trash")', "/Trash/files",
-            'invokeMethod(m_view, "navigate"', "refused:no_trash_location",
-            'logDockActivated(name, QStringLiteral("preview"),',
-            'QStringLiteral("opened")')
-        # A location target never becomes a process or a caller-supplied path.
-        self.assert_body_excludes(
-            "class TrashDockLaunchBridge final : public QObject",
-            "QProcess", "launch(", "QUrl::fromUserInput")
 
     def test_every_tile_logs_and_nothing_is_left_unmapped(self):
         cpp = self.cpp
@@ -706,13 +711,22 @@ class BrowserMissingProgramTests(HostSourceContract):
             'name + QStringLiteral(" is not installed on this system")',
             composer)
 
-    def test_the_intent_gate_still_audits_its_own_refusal(self):
-        # The audit line is not swallowed: the gate did refuse, and the cause
-        # is recorded beside the decision instead of replacing it.
-        self.assert_text_contains(
-            self.refusal,
-            'qWarning() << "CANOPY_BROWSER_DOCK_INTENT_REFUSED" << intent;',
-            '"CANOPY_BROWSER_DOCK_UNAVAILABLE:"')
+    def test_the_refusal_is_audited_and_the_old_answer_is_gone(self):
+        # Folded from 2 same-setup siblings; each original body and
+        # scenario label is kept verbatim in its own subTest row.
+        with self.subTest(case="test_the_intent_gate_still_audits_its_own_refusal"):
+            # The audit line is not swallowed: the gate did refuse, and the cause
+            # is recorded beside the decision instead of replacing it.
+            self.assert_text_contains(
+                self.refusal,
+                'qWarning() << "CANOPY_BROWSER_DOCK_INTENT_REFUSED" << intent;',
+                '"CANOPY_BROWSER_DOCK_UNAVAILABLE:"')
+        with self.subTest(case="test_the_old_unconditional_answer_is_gone"):
+            # Negative control: the pre-fix bridge wrote this line whatever the
+            # machine had. That unconditional write is the defect.
+            self.assertNotIn(
+                'm_disclosure->show(QStringLiteral("Browser could not be launched"));',
+                self.body)
 
     def test_the_card_text_follows_the_branch_that_produced_it(self):
         # A policy refusal keeps the gate's own sentence composer, now told the
@@ -728,13 +742,6 @@ class BrowserMissingProgramTests(HostSourceContract):
             composer,
             "SystemAppLauncher::Refusal::NotInstalled",
             'return name + QStringLiteral(" could not be launched")')
-
-    def test_the_old_unconditional_answer_is_gone(self):
-        # Negative control: the pre-fix bridge wrote this line whatever the
-        # machine had. That unconditional write is the defect.
-        self.assertNotIn(
-            'm_disclosure->show(QStringLiteral("Browser could not be launched"));',
-            self.body)
 
     def test_a_missing_program_is_never_handed_to_the_gio_service(self):
         # Only LAUNCH may reach the launcher, so the missing-program answer
@@ -1020,17 +1027,19 @@ class LauncherRefusalReasonTests(HostSourceContract):
 class DockActivationLoggingTests(HostSourceContract):
     """The one-line-per-activation vocabulary and its exact shape."""
 
-    def test_line_format_is_the_documented_one(self):
-        self.assert_body_contains(
-            "static void logDockActivated",
-            'CANOPY_DOCK_ACTIVATED \\"%1\\" %2',
-            # The tile is quoted by construction and the outcome is one bare token.
-            ".arg(tile, outcome)")
-
-    def test_logger_is_pure_observation(self):
-        self.assert_body_excludes(
-            "static void logDockActivated",
-            "QProcess", "startDetached", "QFile", "launch(", "invokeMethod")
+    def test_log_shape_and_purity_contracts(self):
+        # Folded from 2 same-setup siblings; each original body and
+        # scenario label is kept verbatim in its own subTest row.
+        with self.subTest(case="test_line_format_is_the_documented_one"):
+            self.assert_body_contains(
+                "static void logDockActivated",
+                'CANOPY_DOCK_ACTIVATED \\"%1\\" %2',
+                # The tile is quoted by construction and the outcome is one bare token.
+                ".arg(tile, outcome)")
+        with self.subTest(case="test_logger_is_pure_observation"):
+            self.assert_body_excludes(
+                "static void logDockActivated",
+                "QProcess", "startDetached", "QFile", "launch(", "invokeMethod")
 
     def test_outcome_vocabulary_is_the_documented_tokens(self):
         tokens = set(re.findall(r'logDockActivated\([^;]*?"(\w+)"\)', self.cpp))

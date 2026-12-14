@@ -55,7 +55,6 @@ APP_BRIDGES = (
 )
 
 
-from tests.subtest_tables_support import assert_rows
 def class_body(source: str, name: str) -> str:
     """The brace-balanced body of ``class <name>``."""
     start = source.index("class " + name)

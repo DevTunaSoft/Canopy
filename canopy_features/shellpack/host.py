@@ -51,8 +51,10 @@ Manifest source
 The installer publishes the pack tree and writes a sibling journal named
 ``<install_root>.journal`` (or a caller-chosen ``journal_path``) whose
 ``manifest`` member is the manifest the install was validated against. The
-probe reads only that member, requiring journal version 1 and, when the field
-is present, a matching ``install_root``. A caller that already holds the
+probe reads only that member, accepting journal version 1 and version 2
+(version 2 must carry the ``tree_digest`` it adds, but the probe does not
+interpret it) and, when the field is present, a matching ``install_root``. A
+caller that already holds the
 manifest bytes may pass ``manifest_bytes`` instead; the journal is then not
 read.
 
@@ -108,8 +110,13 @@ __all__ = [
     "probe",
 ]
 
-#: Format version of the installer journal this probe understands.
+#: Original format version of the installer journal this probe understands.
 JOURNAL_VERSION = 1
+#: Every journal version this probe understands. Version 2 adds ``tree_digest``,
+#: the canonical tree the publish record describes, and a version-2 journal
+#: must carry it. The probe attests only the ``manifest`` member, so the digest
+#: needs no interpretation here.
+JOURNAL_VERSIONS = (1, 2)
 #: Largest journal document read; mirrors the installer's own bound.
 MAX_JOURNAL_BYTES = 262_144
 #: Largest accepted directory depth in one installed tree.
@@ -120,6 +127,7 @@ _MAX_ROOT_CHARS = 4_096
 _MAX_RELATIVE_CHARS = 240
 _DRIVE_ROOT = re.compile(r"[A-Za-z]:/\Z", re.ASCII)
 _PATH_PART = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._-]{0,63}\Z", re.ASCII)
+_HEX64 = re.compile(r"[0-9a-f]{64}\Z", re.ASCII)
 _O_BINARY = getattr(os, "O_BINARY", 0)
 _O_NOFOLLOW = getattr(os, "O_NOFOLLOW", 0)
 #: ``True`` where POSIX permission bits survive a chmod. Windows keeps only a
@@ -452,14 +460,21 @@ def _manifest_from_journal(
             None,
             "install journal must be one JSON object",
         )
-    if type(document.get("journal_version")) is not int or (
-        document.get("journal_version") != JOURNAL_VERSION
-    ):
+    version = document.get("journal_version")
+    if type(version) is not int or version not in JOURNAL_VERSIONS:
         return None, _Failure(
             ProbeReason.JOURNAL_MALFORMED,
             None,
             "install journal has an unsupported journal version",
         )
+    if version == 2:
+        digest = document.get("tree_digest")
+        if type(digest) is not str or _HEX64.fullmatch(digest) is None:
+            return None, _Failure(
+                ProbeReason.JOURNAL_MALFORMED,
+                None,
+                "install journal version 2 has no valid tree digest",
+            )
     recorded_root = document.get("install_root")
     if recorded_root is not None:
         normalised = normalise_root(recorded_root)

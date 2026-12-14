@@ -231,10 +231,24 @@ int main() {
                     1, 0, CANOPY_ACTIVATION_UNVERIFIED, "refused:hidden",
                     "CANOPY_DOCK_ACTIVATED \"Photos\" refused:hidden",
                     "Photos is present but hidden from this session", "");
-    checkActivation("Browser", "presence=visible\nlaunch=accepted\n", 0,
+    checkActivation("Browser", "presence=visible\nlaunch=accepted\n"
+                    "launch_observation=started\n", 0,
                     CANOPY_ACTIVATION_LAUNCH, 0, 0,
                     CANOPY_ACTIVATION_UNVERIFIED, "launched",
                     "CANOPY_DOCK_ACTIVATED \"Browser\" launched", "", "");
+    // An accepted request nobody watched is neither a start nor a failure.
+    checkActivation("Browser", "presence=visible\nlaunch=accepted\n"
+                    "launch_observation=unobserved\n", 0,
+                    CANOPY_ACTIVATION_LAUNCH, 0, 0,
+                    CANOPY_ACTIVATION_UNVERIFIED, "requested",
+                    "CANOPY_DOCK_ACTIVATED \"Browser\" requested", "", "");
+    // A watched spawn that died inside the wait is the one unverified card.
+    checkActivation("Mail", "presence=visible\nlaunch=accepted\n"
+                    "launch_observation=ended\n", 0,
+                    CANOPY_ACTIVATION_LAUNCH, 1, 0,
+                    CANOPY_ACTIVATION_UNVERIFIED, "refused:launch_unverified",
+                    "CANOPY_DOCK_ACTIVATED \"Mail\" refused:launch_unverified",
+                    "Mail \xE2\x80\x94 the launch could not be verified", "");
     checkActivation("Browser",
                     "presence=visible\nrunning=yes\nauthorised=yes\n"
                     "window=7:Browser\nraise=accepted\nread_back=matched\n",

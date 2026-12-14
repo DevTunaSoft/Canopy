@@ -104,8 +104,14 @@ PROTECTED_FILES: dict[str, tuple[str, int]] = {
         # 44e33eed8cfea216761df994c0fb6ecbeae6e2057606453d446d9eb120d70fc3
         # Intermediate value (11088 bytes, LF text):
         # f244e07652ec8b65796d246f7e71d45774f1989b73fe446ac1c5803df8f62553
-        "f327a8394495e8936525ccc30babf0408dc89f8de638b662a901984ccc03fa11",
-        11074,
+        # #1370: the drop was the cause of the Qt 6.4.2 headless ReferenceError
+        # (StandardPaths is exported by the QtCore QML module since 6.2), so
+        # `import QtCore` is restored. No token, colour, geometry or visible
+        # text moved; only the import line returns.
+        # Old value (11074 bytes, import dropped):
+        # f327a8394495e8936525ccc30babf0408dc89f8de638b662a901984ccc03fa11
+        "f244e07652ec8b65796d246f7e71d45774f1989b73fe446ac1c5803df8f62553",
+        11088,
     ),
 }
 

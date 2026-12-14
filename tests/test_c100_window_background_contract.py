@@ -118,6 +118,25 @@ def colour_value(path: Path, lineno: int) -> str:
     return match.group(1)
 
 
+def resolved_theme_token(token: str, where: str) -> list[str]:
+    """Every palette value a focusTheme colour token resolves to.
+
+    SettingsPanel.qml binds its panel and scrim through Theme.qml; the value
+    this contract checks lives in the palette, not in the component's text.
+    """
+    theme = "\n".join(lines_of(CLASSIC / "Theme.qml"))
+    alias = re.search(r"readonly property color " + re.escape(token)
+                      + r":\s*activePalette\.(\w+)", theme)
+    if alias is None:
+        raise AssertionError(f"{where}: Theme.qml has no alias for {token}")
+    key = alias.group(1)
+    values = re.findall(r"\b" + re.escape(key) + r':\s*"(#[0-9a-fA-F]{6,8})"',
+                        theme)
+    if not values:
+        raise AssertionError(f"{where}: no palette declares {key}")
+    return values
+
+
 def run_rows(case: unittest.TestCase, rows) -> None:
     """Run ``(label, steps)`` rows, one ``subTest`` each; one assertion per step.
 
@@ -435,6 +454,29 @@ class OpaqueSurfaceTests(unittest.TestCase):
             self.assertEqual(len(roots), 1,
                              f"{name} must have exactly one unindented FocusScope "
                              f"root, found {len(roots)} at {roots[:6]}")
+
+            if name == "SettingsPanel.qml":
+                # Token row: the panel binds its two colours through focusTheme,
+                # so the alpha/opacity assertion is made on the resolved palette
+                # values. The other three overlays keep the literal check below.
+                scrims = [i for i, line in enumerate(lines, 1)
+                          if line.strip() == "color: focusTheme.modalScrim"]
+                panels = [i for i, line in enumerate(lines, 1)
+                          if line.strip() == "color: focusTheme.panelSurface"]
+                self.assertEqual(len(scrims), 1,
+                                 f"{name} must bind one scrim token, found {len(scrims)}")
+                self.assertEqual(len(panels), 1,
+                                 f"{name} must bind one panel token, found {len(panels)}")
+                self.assertLess(scrims[0], panels[0],
+                                f"{name}: the scrim must be declared before its panel")
+                for value in resolved_theme_token("modalScrim", f"{name}:{scrims[0]}"):
+                    self.assertRegex(value, scrim_re,
+                                     f"{name}: resolved modalScrim {value} must state its alpha")
+                for value in resolved_theme_token("panelSurface", f"{name}:{panels[0]}"):
+                    self.assertEqual(
+                        opaque_hex('"' + value + '"', f"{name}:{panels[0]} resolved"),
+                        value, f"{name}: resolved panelSurface must be opaque")
+                continue
 
             scrims = [i for i, line in enumerate(lines, 1)
                       if re.fullmatch(r'\s*color: "#[0-9a-fA-F]{8}"', line)]

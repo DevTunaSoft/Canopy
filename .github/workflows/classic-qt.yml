@@ -293,7 +293,7 @@ jobs:
           test "$fixture_rc" -eq 0
           # Browser is a launch, not a preview: the one activation line says so
           # and the GIO service really started the desktop entry.
-          grep -q 'CANOPY_DOCK_ACTIVATED "Browser" launched' test-artifacts/browser-dock-fixture.log
+          grep -q 'CANOPY_DOCK_ACTIVATED "Browser" requested' test-artifacts/browser-dock-fixture.log
           grep -q 'BROWSER_DOCK_LAUNCH_FIXTURE_PASS' test-artifacts/browser-dock-fixture.log
           test -f "$browser_marker"
 

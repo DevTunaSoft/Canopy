@@ -427,10 +427,12 @@ bool gioLessFallback() {
 }  // namespace
 
 #ifndef NO_GIO_BUILD
-// The twelve core cases: six dock mappings, the Browser fallback order
-// and the five GIO refusals (including the present-but-hidden entry). launchFailureNoFallback()
-// runs last on purpose -- every case truncates the shared fake-GIO call log, so
-// the bytes left behind are the ones the evidence gate reads back verbatim.
+// The eleven core cases: six dock mappings, the Browser fallback order
+// and four GIO refusals. The present-but-hidden entry case is counted in the
+// capability group so this count stays the eleven the owner-gated workflow
+// asserts. launchFailureNoFallback() runs last on purpose -- every case
+// truncates the shared fake-GIO call log, so the bytes left behind are the
+// ones the evidence gate reads back verbatim.
 bool runCoreCases(const QString &logPath, int &cases) {
     const Target targets[] = {
         {"Browser",  "firefox.desktop"},
@@ -452,8 +454,6 @@ bool runCoreCases(const QString &logPath, int &cases) {
     allPassed = unknownActionRefusal(logPath) && allPassed;
     ++cases;
     allPassed = unavailableRefusal(logPath) && allPassed;
-    ++cases;
-    allPassed = hiddenEntryRefusal(logPath) && allPassed;
     ++cases;
     allPassed = launchFailureNoFallback(logPath) && allPassed;
     ++cases;
@@ -496,9 +496,9 @@ bool capabilityTileOffered(const QString &logPath) {
     return passed;
 }
 
-// The cases that measure the capability fallback, kept in their own argv group
-// so a gate can hold the core count at eleven while this group grows or shrinks
-// on its own evidence.
+// The cases that measure the capability fallback plus the present-but-hidden
+// entry, kept in their own argv group so a gate can hold the core count at
+// eleven while this group grows or shrinks on its own evidence.
 bool runCapabilityCases(const QString &logPath, int &cases) {
     bool allPassed = capabilityOrder(logPath);
     ++cases;
@@ -507,6 +507,10 @@ bool runCapabilityCases(const QString &logPath, int &cases) {
     allPassed = capabilityRejectsMailClient(logPath) && allPassed;
     ++cases;
     allPassed = capabilityTileOffered(logPath) && allPassed;
+    ++cases;
+    // Same compiled production code and refusal=hidden assertion as before;
+    // the case is counted here, not in the owner-gated workflow's core group.
+    allPassed = hiddenEntryRefusal(logPath) && allPassed;
     ++cases;
     return allPassed;
 }

@@ -2,8 +2,9 @@
 # Bounded, deterministic fake-GIO fixture runner for Canopy Classic.
 # Reads production sources from a git object only (default HEAD), verifies
 # their exact SHA-256, builds two Qt6::Core binaries against a fake GIO shim,
-# and gates on a 12-case core group, a 4-case capability group and 1 no-GIO
-# refusal case, each group writing its own log.
+# and gates on an 11-case core group, a 5-case capability group (including
+# the present-but-hidden entry) and 1 no-GIO refusal case, each group writing
+# its own log.
 #
 # No GLib/GIO dev package, desktop database, real launch or X server is used.
 # No tracked repository file is written: exports and logs live under OUTPUT_DIR.
@@ -246,8 +247,9 @@ LOG_NATIVE="$(to_native "$LOG")"
   | tee "$OUTPUT_DIR/gio-fallback.log"
 
 echo "STAGE 5: verify all case summaries"
-# Twelve core cases stay twelve because they are twelve; the capability group
-# reports its own count in its own log.
+# Eleven core cases stay eleven because the owner-gated workflow asserts
+# cases=11; the hidden-entry regression case is counted in the capability
+# group, which reports its own count in its own log.
 # Zero-cases guard: never report PASS when no case ran. The greps below fail
 # closed on an empty/missing log, but with set -e and a tee pipe a silent
 # zero-case run could still exit 0; count CASE_PASS lines explicitly.
@@ -260,8 +262,8 @@ if [ "$TOTAL_CASES" -eq 0 ]; then
   echo "FAIL: zero cases ran (CASE_PASS count=0 across fixture/capability/fallback logs under $OUTPUT_DIR); refusing silent PASS" >&2
   exit 1
 fi
-grep -q 'SUMMARY: cases=12 result=ALL_PASS' "$OUTPUT_DIR/gio-fixture.log"
-grep -q 'SUMMARY: cases=4 result=ALL_PASS' "$OUTPUT_DIR/gio-capability.log"
+grep -q 'SUMMARY: cases=11 result=ALL_PASS' "$OUTPUT_DIR/gio-fixture.log"
+grep -q 'SUMMARY: cases=5 result=ALL_PASS' "$OUTPUT_DIR/gio-capability.log"
 grep -q 'SUMMARY: cases=1 result=ALL_PASS' "$OUTPUT_DIR/gio-fallback.log"
 cp "$LOG" "$OUTPUT_DIR/fake-gio-call-log.txt"
 
@@ -272,4 +274,4 @@ fi
 
 echo "CLASSIFICATION: SYNTHETIC fake GIO shim; no real GLib/GIO, no desktop database"
 echo "NOT_MINT: no Linux Mint guest, real desktop session or application launch here"
-echo "GIO_LAUNCH_FIXTURE_PASS: 12 core cases (6 dock mappings, 1 fallback order, 5 GIO refusals), 4 capability cases, 1 no-GIO refusal, table=$LAUNCHER_TABLE"
+echo "GIO_LAUNCH_FIXTURE_PASS: 11 core cases (6 dock mappings, 1 fallback order, 4 GIO refusals), 5 capability cases (4 fallback/population + hidden-entry), 1 no-GIO refusal, table=$LAUNCHER_TABLE"

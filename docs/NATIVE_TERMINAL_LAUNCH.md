@@ -142,6 +142,6 @@ two argv groups in two logs: the eleven original mapping/refusal cases stay
 capability fallback's `capability:fixed-ids-win`,
 `capability:resolves-the-image-calendar`,
 `refusal:capability-rejects-a-mail-client` and `capability:tile-offered` run as
-`gio_fixture ... capability` into `gio-capability.log` (`SUMMARY: cases=4`).
+`gio_fixture ... capability` into `gio-capability.log` (`SUMMARY: cases=5`, including the present-but-hidden entry).
 The group argument is required,
 so no run reports one set's count while it measured another's.

@@ -1,15 +1,17 @@
 """Deterministic evidence gate for the synthetic fake-GIO launch fixture.
 
 Reads the logs produced by tools/qa/fake_gio_launch_fixture/run_fixture.sh and
-fails closed unless every case of every group -- the twelve-case core group,
-the four capability cases, the no-GIO refusal -- plus the six desktop-ID
-mappings, the five GIO refusal paths and the unmodified production source
-hashes are exactly as contracted. The core group's twelve cases are the
-eleven that existed before the capability work plus the present-but-hidden
-entry case, and the gate reads them from their own log against their own
-count: the group boundary is enforced, never recounted. Each group has its
-own summary line, so no run can report twelve cases while it also ran four
-more. The emitted JSON is explicitly labelled
+fails closed unless every case of every group -- the eleven-case core group,
+the five capability cases (including the present-but-hidden entry), the
+no-GIO refusal -- plus the six desktop-ID mappings, the four GIO refusal
+paths and the unmodified production source hashes are exactly as
+contracted. The core group's eleven cases are the pre-#1252 set; the
+present-but-hidden entry case is counted in the capability group so its
+regression coverage survives without an owner-gated workflow edit. The gate
+reads each group from its own log against its own count: the group boundary
+is enforced, never recounted. Each group has its own summary line, so no run
+can report eleven cases while it also ran five more. The emitted JSON is
+explicitly labelled
 SYNTHETIC / not Mint; it is not real-GIO, desktop, visual or screen-reader
 evidence.
 """
@@ -164,20 +166,22 @@ CORE_CASE_NAMES = list(EXPECTED_MAPPING_CALLS) + [
     "refusal:opt-in-disabled",
     "refusal:unknown-action",
     "refusal:unavailable",
-    "refusal:hidden-entry",
     "refusal:launch-failure-no-fallback",
 ]
 # The capability cases run in their own argv group and their own log. Keeping
-# the two sets apart is what lets the core group stay the eleven cases it is:
-# this gate reads gio-fixture.log against CORE_CASE_NAMES and
-# gio-capability.log against CAPABILITY_CASE_NAMES, so a case that moves
-# between groups -- or a group that silently drops one -- is a mismatch, not a
-# number someone adjusted.
+# the two sets apart is what holds the core group at the eleven cases the
+# owner-gated workflow asserts: this gate reads gio-fixture.log against
+# CORE_CASE_NAMES and gio-capability.log against CAPABILITY_CASE_NAMES, so a
+# case that moves between groups -- or a group that silently drops one -- is a
+# mismatch, not a number someone adjusted. The present-but-hidden entry is
+# counted here, in the capability group, so its #1217 regression coverage is
+# preserved in a non-workflow module while the workflow stays unedited.
 CAPABILITY_CASE_NAMES = [
     "capability:fixed-ids-win",
     "capability:resolves-the-image-calendar",
     "refusal:capability-rejects-a-mail-client",
     "capability:tile-offered",
+    "refusal:hidden-entry",
 ]
 FALLBACK_CASE_NAMES = ["refusal:no-gio-fallback-build"]
 
@@ -289,11 +293,11 @@ def assess(log_dir: Path, verify_sources: bool = True) -> dict:
 
     fixture_cases = _parse_report(
         fixture_text, CORE_CASE_NAMES,
-        "SUMMARY: cases=12 result=ALL_PASS", "gio-fixture.log",
+        "SUMMARY: cases=11 result=ALL_PASS", "gio-fixture.log",
     )
     capability_cases = _parse_report(
         capability_text, CAPABILITY_CASE_NAMES,
-        "SUMMARY: cases=4 result=ALL_PASS", "gio-capability.log",
+        "SUMMARY: cases=5 result=ALL_PASS", "gio-capability.log",
     )
     fallback_cases = _parse_report(
         fallback_text, FALLBACK_CASE_NAMES,

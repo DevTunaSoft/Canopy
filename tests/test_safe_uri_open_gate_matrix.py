@@ -731,6 +731,13 @@ URI_LAUNCH_PATTERNS = (
 REVIEWED_LAUNCH_SITES = {
     ("SystemAppLauncher.cpp", "g_app_info_launch("): 1,       # app launch, nullptr file list
     ("SystemAppLauncher.cpp", "g_app_info_launch_uris("): 1,  # URI launch, gated first
+    # LauncherBackend.cpp (#871): the launcher's one gated spawn. "QProcess" is
+    # one include plus one `QProcess::startDetached` call; the absolute program
+    # and argv come from the parsed/resolved LaunchIntent, never a URI, shell,
+    # command string, QML property or caller path. The tile passes a catalogue
+    # row; the backend's launchEnabled gate refuses every request by default.
+    ("LauncherBackend.cpp", "QProcess"): 2,
+    ("LauncherBackend.cpp", "startDetached("): 1,
     # FileManagerBackend.cpp: the ordered file-manager probe. "QProcess" is one
     # include plus one detached spawn of an absolute program resolved from the
     # fixed nine-name allowlist; the argument list is empty except xdg-open's
@@ -744,7 +751,8 @@ REVIEWED_LAUNCH_SITES = {
     # absolute terminal program resolved from the fixed twelve-name table; the
     # argv list is empty and no caller string, dock label, QML property or URI
     # can reach it. SystemAppLauncher.cpp keeps its two reviewed GIO sites and
-    # stays free of QProcess: the launcher never spawns.
+    # stays free of QProcess; the launcher's own spawn is the reviewed
+    # LauncherBackend.cpp site above.
     ("TerminalBackend.cpp", "QProcess"): 2,
     ("TerminalBackend.cpp", "startDetached("): 1,
     # main.cpp: the one allowlisted argv entry (SettingsTargetLaunch). It spawns

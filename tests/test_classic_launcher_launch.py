@@ -23,6 +23,8 @@ import tempfile
 import time
 import unittest
 
+from tests.test_c100_subprocess_bounds import run_bounded
+
 ROOT = Path(__file__).resolve().parents[1]; CLASSIC = ROOT / "prototype" / "classic"; BACKEND_H = CLASSIC / "LauncherBackend.h"; BACKEND_CPP = CLASSIC / "LauncherBackend.cpp"; TERMINAL_CPP = CLASSIC / "TerminalBackend.cpp"; LAUNCHER = CLASSIC / "LauncherOverlay.qml"
 
 HINT = "Check availability, then try again"; EMPTY_MESSAGE = "No applications found"; MAX_MESSAGE_CHARS = 96
@@ -50,9 +52,7 @@ def _toolchain():
         return None
 
     def query(flag):
-        result = subprocess.run([qmake, "-query", flag],
-                                stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                timeout=30, check=False)
+        result = run_bounded([qmake, "-query", flag], timeout=30, text=False)
         return result.stdout.decode("utf-8", "replace").strip()
 
     includes, libs = query("QT_INSTALL_HEADERS"), query("QT_INSTALL_LIBS"); moc = None
@@ -299,12 +299,26 @@ int main(int argc, char **argv)
 
 
 def _run_retry(command, **kwargs):
-    """Run a compiler helper, retrying the same command on a silent failure."""
-    result = subprocess.run(command, **kwargs)
+    """Run a compiler helper, retrying the same command on a silent failure.
+
+    Every attempt uses the tree-killing bound: a hung compiler or moc cannot
+    leave grandchildren holding the pipes after a bare stdlib timeout.
+    """
+    kwargs.pop("stdout", None); kwargs.pop("stderr", None)
+    kwargs.pop("check", None)
+    timeout = kwargs.pop("timeout", 300)
+    text_mode = kwargs.pop("text", False)
+
+    def attempt():
+        result = run_bounded(command, timeout=timeout, text=text_mode, **kwargs)
+        result.stdout = result.stdout + result.stderr
+        return result
+
+    result = attempt()
     for _ in range(2):
         if result.returncode == 0:
             break
-        time.sleep(2); result = subprocess.run(command, **kwargs)
+        time.sleep(2); result = attempt()
     return result
 
 
@@ -418,11 +432,10 @@ class ClassicLauncherLaunchTests(unittest.TestCase):
 
     def run_backend(self, mode, arguments, **extra):
         env = self.environment(**extra)
-        result = subprocess.run(
+        result = run_bounded(
             [self.backend_probe, mode, *map(str, arguments)],
-            env=env, cwd=str(self.base), stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT, timeout=120, check=False)
-        output = result.stdout.decode("utf-8", "replace"); self.assertEqual(result.returncode, 0, output[-4000:]); self.assertIn("PROBE_OK", output, output[-4000:]); values, repeated = parse_lines(output); values["_raw"] = output
+            env=env, cwd=str(self.base), timeout=120, text=False)
+        output = (result.stdout + result.stderr).decode("utf-8", "replace"); self.assertEqual(result.returncode, 0, output[-4000:]); self.assertIn("PROBE_OK", output, output[-4000:]); values, repeated = parse_lines(output); values["_raw"] = output
         return values, repeated
 
     def resolve(self, exec_line, *extra, app_id="app.desktop", title="App",
@@ -615,12 +628,10 @@ class ClassicLauncherLaunchTests(unittest.TestCase):
 
     # ---- the launcher's own presentation -----------------------------
     def run_qml(self, click="0"):
-        result = subprocess.run([self.qml_probe, str(LAUNCHER), click],
-                                env=self.environment(), cwd=str(self.base),
-                                stdout=subprocess.PIPE,
-                                stderr=subprocess.STDOUT, timeout=180,
-                                check=False)
-        output = result.stdout.decode("utf-8", "replace"); self.assertEqual(result.returncode, 0, output[-6000:]); self.assertNotIn("QML_ERROR", output, output[-6000:]); self.assertNotIn("QML_EXPRESSION_ERROR", output, output[-6000:]); self.assertIn("QML_PROBE_OK", output, output[-6000:]); values, _ = parse_lines(output); values["_raw"] = output
+        result = run_bounded([self.qml_probe, str(LAUNCHER), click],
+                             env=self.environment(), cwd=str(self.base),
+                             timeout=180, text=False)
+        output = (result.stdout + result.stderr).decode("utf-8", "replace"); self.assertEqual(result.returncode, 0, output[-6000:]); self.assertNotIn("QML_ERROR", output, output[-6000:]); self.assertNotIn("QML_EXPRESSION_ERROR", output, output[-6000:]); self.assertIn("QML_PROBE_OK", output, output[-6000:]); values, _ = parse_lines(output); values["_raw"] = output
         return values
 
     def _check_qml_click_launches_and_closes_the_launcher(self):

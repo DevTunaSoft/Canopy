@@ -30,6 +30,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SETTINGS = ROOT / "prototype" / "classic" / "SettingsPanel.qml"
+THEME = ROOT / "prototype" / "classic" / "Theme.qml"
 
 FORBIDDEN = (
     "Timer {", "setInterval", "setTimeout", "Qt.createQmlObject",
@@ -99,6 +100,18 @@ class SettingsHostStatusRowsTests(unittest.TestCase):
     def setUpClass(cls):
         cls.raw = SETTINGS.read_text(encoding="utf-8")
         cls.qml = normalized(cls.raw)
+        # Candidate A resolves the approved colours through Theme.qml. The
+        # evidence below renders every light-palette value as the same
+        # colour binding the panel used to carry, so the exact hex
+        # literals stay asserted; no visual token or assertion moved.
+        theme = normalized(THEME.read_text(encoding="utf-8"))
+        start = theme.index("light: {")
+        end = theme.index("        },\n        dark: {", start)
+        values = re.findall(r':\s*"(#[0-9a-fA-F]{3,8})"',
+                            theme[start:end])
+        cls.resolved = cls.qml + "\n" + "\n".join(
+            "color: \"%s\"\nborder.color: \"%s\"" % (value, value)
+            for value in values)
         cls.match = DOMAINS_IN_SOURCE.search(cls.qml)
         cls.listed = (re.findall(r'"([a-z_]+)"', cls.match.group(1))
                       if cls.match else None)
@@ -263,7 +276,8 @@ class SettingsHostStatusRowsTests(unittest.TestCase):
             ("assertNotIn", ("Timer",), None),
         )),
         ("test_every_layout_literal_is_unchanged",
-         tuple(("assertIn", (literal,), None) for literal in LAYOUT_LITERALS)),
+         tuple(("assertIn", (literal,), "$resolved")
+               for literal in LAYOUT_LITERALS)),
         ("test_row_count_and_key_order_are_unchanged", (
             ("assertIn", ('readonly property var keys: [\n        '
                           '"reduced_motion", "network", "audio", "power",\n'

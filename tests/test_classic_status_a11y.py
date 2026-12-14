@@ -306,6 +306,10 @@ BASE_VISUAL_PROJECTION_SHA256 = {
     # session probe reports the row unobserved when it read no session fact;
     # one visible line appears and one blank line goes, no colour, geometry,
     # font or elision moved
+    # Pin refreshed by tools/qa/pin_refresh.py: Authorized #871
+    # visual-projection pin refresh: the visual projection diff contains only
+    # the new settableValues JS helper; no accessible, visual-token, geometry
+    # or rendered line changed.
     "SettingsPanel.qml":
         # Same non-visual overlay-order change on the trunk; rendered half
         # identical (trunk pin 24a0a7478e452794fcf59e294005e2685a7dbf205de26b6aa1c0972c29509127).
@@ -345,7 +349,7 @@ BASE_VISUAL_PROJECTION_SHA256 = {
         # repeated "Read-only — " prefix and the sound row appends its bounded
         # volume detail. Rendered text only; geometry, colours, fonts and the
         # row delegate are unchanged.
-        "d5addf55b4078ac90079a1bac4d21b43e31630f6e141d92733cce06ef1cdabea",
+        "3c60b6f7040f12158b1291aea4cbdb782f8859272ae0e729f6fa84ebc6b6dcd7",
     # Refreshed by the integrator for the model-driven centre: the panel now
     # draws the rows its model renders, so the caption, the two empty states
     # and the badge count come from the model rather than from an embedded JS

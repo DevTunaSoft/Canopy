@@ -6,7 +6,10 @@ MERGED_SHA256 = {
     "canopy_features/quick_controls/native_display_contract.py": "921ab64eaea12920d517948985328ccf8ec39e358b7d70b4e00f11c2b0f81f6e",
     # Pin recomputed from the merged main.cpp bytes after carrying trunk
     # 47582c0c; no display, geometry, QML or approved-art byte changed.
-    "prototype/classic/main.cpp": "b548361495029b6d014c092e5e106629d0d0297b3d211378c7cf45169238469d",
+    # Pin refreshed by tools/qa/pin_refresh.py: Line-ending normalization of
+    # main.cpp to LF removes inherited CRLF debt; both digests recomputed from
+    # the committed bytes
+    "prototype/classic/main.cpp": "6b13dc668748be6bbaf2bee488bd8ded7fb940dbf2f1e5e5aa33babcbdddf3fd",
     "tests/test_native_display_contract.py": "440118874a8c53a8817d2f161101b97d5e717b1eb1a1e9b6c0f4cd3e15e24432",
     "scratch/native_host_wiring/canonical_vectors.json": "0898e5748a54238244561e176300ee52d564ce8baae88dd704683adebc424d97",
     "docs/NATIVE_DISPLAY_RESPONSE.md": "ad44c3db448ded7285eba16e9a38106ca7e3702ad715aa0dfa269a922c343b31",

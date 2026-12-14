@@ -46,6 +46,7 @@ enum class Cause {
     NotInstalled,
     Hidden,
     LaunchRefused,
+    LaunchUnverified,
     LauncherDisabledWhileRunning,
     LauncherDisabledWhileStopped,
     NoGrant,
@@ -66,6 +67,8 @@ const char *causeToken(Cause cause)
         return "refused:unavailable";
     case Cause::Hidden:
         return "refused:hidden";
+    case Cause::LaunchUnverified:
+        return "refused:launch_unverified";
     case Cause::LauncherDisabledWhileRunning:
         return "refused:intent_ignore";
     case Cause::LauncherDisabledWhileStopped:
@@ -98,6 +101,8 @@ const char *causeSentence(Cause cause)
         return " is present but hidden from this session";
     case Cause::LaunchRefused:
         return " could not be launched";
+    case Cause::LaunchUnverified:
+        return " \xE2\x80\x94 the launch could not be verified";
     case Cause::LauncherDisabledWhileRunning:
         return " activation ignored: launcher disabled";
     case Cause::LauncherDisabledWhileStopped:
@@ -294,12 +299,30 @@ Decision mirrorDecide(const std::string &tile, const Facts &facts)
     if (facts.presence == Facts::Presence::Visible && facts.launcherEnabled) {
         switch (facts.launch) {
         case Facts::Launch::Accepted: {
-            Decision decision;
-            decision.produced = true;
-            decision.intent = Intent::Launch;
-            decision.token = "launched";
-            decision.line = "CANOPY_DOCK_ACTIVATED \"" + tile + "\" launched";
-            return decision;
+            switch (facts.launchObservation) {
+            case Facts::LaunchObservation::Started: {
+                Decision decision;
+                decision.produced = true;
+                decision.intent = Intent::Launch;
+                decision.token = "launched";
+                decision.line = "CANOPY_DOCK_ACTIVATED \"" + tile + "\" launched";
+                return decision;
+            }
+            case Facts::LaunchObservation::Ended:
+                return refused(tile, Intent::Launch, Cause::LaunchUnverified, 0);
+            case Facts::LaunchObservation::Unobserved:
+            case Facts::LaunchObservation::Unobservable: {
+                // An accepted request nobody watched is a hand-off, not a start
+                // and not a failure: the click claims only `requested`.
+                Decision decision;
+                decision.produced = true;
+                decision.intent = Intent::Launch;
+                decision.token = "requested";
+                decision.line = "CANOPY_DOCK_ACTIVATED \"" + tile + "\" requested";
+                return decision;
+            }
+            }
+            return Decision{};
         }
         case Facts::Launch::Refused:
             return refused(tile, Intent::Launch, Cause::LaunchRefused, 0);

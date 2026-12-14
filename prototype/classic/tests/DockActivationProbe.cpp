@@ -204,6 +204,8 @@ struct Row {
     const char *token;
     const char *sentence;
     const char *focusLog;
+    // An accepted launch is only a hand-off until something was observed.
+    Facts::LaunchObservation observation = Facts::LaunchObservation::Unobserved;
 };
 
 void documentedRows()
@@ -222,7 +224,19 @@ void documentedRows()
         // stopped, the start was accepted
         {"Mail", Facts::Presence::Visible, false, false, true,
          Facts::Backend::Xcb, Facts::Raise::Unattempted,
-         Facts::Launch::Accepted, 0, "", "launched", "", ""},
+         Facts::Launch::Accepted, 0, "", "launched", "", "",
+         Facts::LaunchObservation::Started},
+        // stopped, the start was accepted but nobody watched it: a request,
+        // not a start and not a failure.
+        {"Browser", Facts::Presence::Visible, false, false, true,
+         Facts::Backend::Xcb, Facts::Raise::Unattempted,
+         Facts::Launch::Accepted, 0, "", "requested", "", ""},
+        // stopped, a watched spawn was alive and then gone.
+        {"Mail", Facts::Presence::Visible, false, false, true,
+         Facts::Backend::Xcb, Facts::Raise::Unattempted,
+         Facts::Launch::Accepted, 0, "", "refused:launch_unverified",
+         "Mail \xE2\x80\x94 the launch could not be verified", "",
+         Facts::LaunchObservation::Ended},
         // stopped, the start was refused
         {"Mail", Facts::Presence::Visible, false, false, true,
          Facts::Backend::Xcb, Facts::Raise::Unattempted,
@@ -280,7 +294,8 @@ void documentedRows()
              .launcher(row.launcher)
              .backend(row.backend)
              .raise(row.raise)
-             .launch(row.launch);
+             .launch(row.launch)
+             .launchObservation(row.observation);
         if (row.window != 0) {
             // The unattributed row states its two evidence channels and no
             // owner, which is the observation the observer published.

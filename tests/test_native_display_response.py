@@ -12,7 +12,11 @@ MERGED_SHA256 = {
     # Pin refreshed by tools/qa/pin_refresh.py: Authorized #871 pin refresh:
     # the terminal status fixture now asserts the authorized requested
     # semantics; no visual, token or geometry line changed.
-    "prototype/classic/main.cpp": "5a78af0f4c19629f5accbaa6f7c9042533e30385fd32aa69bed46085fef2b122",
+    # Pin refreshed by tools/qa/pin_refresh.py: Authorized #871 pin refresh:
+    # the present-terminal fixture now keeps its process alive with a shell
+    # builtin instead of missing coreutils sleep; no visual, token or geometry
+    # line changed.
+    "prototype/classic/main.cpp": "b950f4665e3b935e95b7d4e0d4673863547529e7b7f385d5351e161aadc281bf",
     "tests/test_native_display_contract.py": "440118874a8c53a8817d2f161101b97d5e717b1eb1a1e9b6c0f4cd3e15e24432",
     "scratch/native_host_wiring/canonical_vectors.json": "0898e5748a54238244561e176300ee52d564ce8baae88dd704683adebc424d97",
     "docs/NATIVE_DISPLAY_RESPONSE.md": "ad44c3db448ded7285eba16e9a38106ca7e3702ad715aa0dfa269a922c343b31",

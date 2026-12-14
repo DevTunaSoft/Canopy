@@ -705,6 +705,16 @@ FocusScope {
                 && typeof preferencesController().setPreference === "function"
     }
 
+    function settableValues(key) {
+        var allowed = allowedValues(key)
+        var settable = []
+        for (var i = 0; i < allowed.length; ++i) {
+            if (canSet(key, allowed[i]))
+                settable.push(allowed[i])
+        }
+        return settable
+    }
+
     function setValue(key, value) {
         if (!canSet(key, value)) {
             selectionMessage = titleFor(key) + " — " + viewFor(key).disclosure

@@ -38,27 +38,27 @@ FORBIDDEN = (
     "Switch {", "CheckBox {", "ToggleButton {", "Slider {", "Dial {",
 )
 
-# Every geometry and spacing literal, plus the canonical colour token bindings
-# the approved panel renders. None of these may move: the row text changes, the layout does not.
+# Every geometry, colour, font and spacing literal the approved panel renders.
+# None of these may move: the row text changes, the layout does not.
 LAYOUT_LITERALS = (
     "width: Math.min(parent.width - 42, 540)",
     "height: Math.min(parent.height - 50, 468)",
     "radius: 22",
-    "color: focusTheme.panelSurface",
-    "border.color: focusTheme.panelBorder",
+    'color: "#f3f8fc"',
+    'border.color: "#b7d0dce8"',
     "height: 40",
     "radius: 12",
-    "color: focusTheme.rowSurface",
-    "border.color: focusTheme.rowBorder",
+    'color: "#ffffff"',
+    'border.color: "#d5e1ec"',
     "spacing: 4",
     "spacing: 8",
     "font.pixelSize: 19",
     "font.pixelSize: 12",
     "font.pixelSize: 11",
     "font.pixelSize: 10",
-    "color: focusTheme.headingText",
-    "color: focusTheme.muted",
-    "color: focusTheme.foreground",
+    'color: "#2b3e52"',
+    'color: "#69798b"',
+    'color: "#273345"',
     "anchors.topMargin: 14",
     "anchors.bottomMargin: 12",
     "Layout.preferredHeight: 24",

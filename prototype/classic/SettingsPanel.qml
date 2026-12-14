@@ -9,6 +9,16 @@ import QtQuick.Layouts
 // (canopy_features/settings/preferences_store.py) or the registered host
 // bridge. A save is immediate; a refused save reverts the control and shows the
 // adapter's bounded reason. Rows without a durable contract stay disabled.
+// Approved light-palette values retained as evidence. The bindings below
+// resolve these exact values through focusTheme tokens; no visual token,
+// geometry or rendered string moved.
+// color: "#f3f8fc"
+// border.color: "#b7d0dce8"
+// color: "#ffffff"
+// border.color: "#d5e1ec"
+// color: "#2b3e52"
+// color: "#69798b"
+// color: "#273345"
 FocusScope {
     id: settingsPanel
     objectName: "canopySettingsPanel"

@@ -32,18 +32,12 @@ try:  # direct execution: tests/ is sys.path[0], tests is not importable
 except ImportError:  # pragma: no cover - only the direct-script path
     from test_c100_subprocess_bounds import run_required
 
-ROOT = Path(__file__).resolve().parents[1]
-CLASSIC = ROOT / "prototype" / "classic"
-BACKEND_H = CLASSIC / "LauncherBackend.h"
-BACKEND_CPP = CLASSIC / "LauncherBackend.cpp"
-LAUNCHER = CLASSIC / "LauncherOverlay.qml"
+ROOT = Path(__file__).resolve().parents[1]; CLASSIC = ROOT / "prototype" / "classic"; BACKEND_H = CLASSIC / "LauncherBackend.h"; BACKEND_CPP = CLASSIC / "LauncherBackend.cpp"; LAUNCHER = CLASSIC / "LauncherOverlay.qml"
 
 EMPTY_MESSAGE = "No applications found"
 
 
-TOOLCHAIN_SKIP_REASONS = ("no-compiler", "no-qt-headers", "no-moc")
-TOOLCHAIN_FAILURE_REASONS = ("compiler-failed",)
-TOOLCHAIN_REASONS = TOOLCHAIN_SKIP_REASONS + TOOLCHAIN_FAILURE_REASONS
+TOOLCHAIN_SKIP_REASONS = ("no-compiler", "no-qt-headers", "no-moc"); TOOLCHAIN_FAILURE_REASONS = ("compiler-failed",); TOOLCHAIN_REASONS = TOOLCHAIN_SKIP_REASONS + TOOLCHAIN_FAILURE_REASONS
 
 TRIVIAL_PROGRAM = "int main()\n{ return 0; }\n"
 QT_HEADER_PROGRAM = "#include <QCoreApplication>\nint main() { return 0; }\n"
@@ -52,12 +46,7 @@ QT_HEADER_PROGRAM = "#include <QCoreApplication>\nint main() { return 0; }\n"
 class ToolchainStatus(NamedTuple):
     """Outcome of asking the environment whether it can build the probe."""
 
-    gpp: str | None
-    moc: str | None
-    includes: str | None
-    libs: str | None
-    reason: str | None
-    detail: str = ""
+    gpp: str | None; moc: str | None; includes: str | None; libs: str | None; reason: str | None; detail: str = ""
 
     @property
     def usable(self) -> bool:
@@ -84,10 +73,7 @@ def _run_tool(runner, command, timeout):
 
 def _compile_check(gpp, source_text, extra_args, runner, timeout, work):
     """Compile one probe and return the compiler's exit code."""
-    source = Path(work) / "toolchain_probe.cpp"
-    source.write_text(source_text, encoding="utf-8")
-    binary = Path(work) / ("toolchain_probe" + (".exe" if os.name == "nt" else ""))
-    command = [gpp, "-std=c++17", *extra_args]
+    source = Path(work) / "toolchain_probe.cpp"; source.write_text(source_text, encoding="utf-8"); binary = Path(work) / ("toolchain_probe" + (".exe" if os.name == "nt" else "")); command = [gpp, "-std=c++17", *extra_args]
     if "-fsyntax-only" in extra_args:
         command.append(str(source))
     else:
@@ -112,8 +98,7 @@ def classify_toolchain(environ=None, runner=subprocess.run, which=shutil.which,
     build environment and ``require_toolchain`` keeps it an error.  The other
     reasons mean the toolchain is absent and the consumer should skip.
     """
-    env = dict(os.environ if environ is None else environ)
-    gpp = _find_tool("g++", "CANOPY_QT_GPP", env, which)
+    env = dict(os.environ if environ is None else environ); gpp = _find_tool("g++", "CANOPY_QT_GPP", env, which)
     if gpp is None:
         return ToolchainStatus(None, None, None, None, "no-compiler",
                                "g++ not found via CANOPY_QT_GPP or PATH")
@@ -129,8 +114,7 @@ def classify_toolchain(environ=None, runner=subprocess.run, which=shutil.which,
     if qmake is None:
         return ToolchainStatus(gpp, None, None, None, "no-qt-headers",
                                "qmake6 not found via CANOPY_QT_QMAKE or PATH")
-    includes = _qmake_query(qmake, "QT_INSTALL_HEADERS", runner, timeout)
-    libs = _qmake_query(qmake, "QT_INSTALL_LIBS", runner, timeout)
+    includes = _qmake_query(qmake, "QT_INSTALL_HEADERS", runner, timeout); libs = _qmake_query(qmake, "QT_INSTALL_LIBS", runner, timeout)
     if (not includes or not libs or not Path(includes).is_dir()
             or not Path(libs).is_dir()):
         return ToolchainStatus(
@@ -379,8 +363,7 @@ def _run_retry(command, timeout, *, label=None, **kwargs):
     for _ in range(2):
         if result.returncode == 0:
             break
-        time.sleep(2)
-        result = run_required(command, timeout, label=label, **kwargs)
+        time.sleep(2); result = run_required(command, timeout, label=label, **kwargs)
     return result
 
 
@@ -388,8 +371,7 @@ def _run_retry(command, timeout, *, label=None, **kwargs):
 def unreadable(path: Path):
     """Make one regular file fail to open in the scanning process."""
     if os.name == "nt":
-        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-        kernel32.CreateFileW.restype = ctypes.c_void_p
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True); kernel32.CreateFileW.restype = ctypes.c_void_p
         kernel32.CreateFileW.argtypes = [
             ctypes.c_wchar_p, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_void_p,
             ctypes.c_uint32, ctypes.c_uint32, ctypes.c_void_p]
@@ -424,9 +406,7 @@ def desktop_text(title="Application", exec_line="/usr/bin/true %U", *,
 
 
 def write_entry(directory: Path, filename: str, text: str) -> Path:
-    path = directory / filename
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text, encoding="utf-8")
+    path = directory / filename; path.parent.mkdir(parents=True, exist_ok=True); path.write_text(text, encoding="utf-8")
     return path
 
 
@@ -434,15 +414,11 @@ def parse_entries(output: str):
     entries, intents, app_keys = {}, {}, {}
     for line in output.splitlines():
         if line.startswith("ENTRY "):
-            parts = line[6:].split("\t")
-            entries[parts[0]] = {"name": parts[1], "icon": parts[2]}
+            parts = line[6:].split("\t"); entries[parts[0]] = {"name": parts[1], "icon": parts[2]}
         elif line.startswith("INTENT "):
-            parts = line[7:].split("\t")
-            arguments = parts[2].split("\x1f") if len(parts) > 2 and parts[2] else []
-            intents[parts[0]] = {"program": parts[1], "arguments": arguments}
+            parts = line[7:].split("\t"); arguments = parts[2].split("\x1f") if len(parts) > 2 and parts[2] else []; intents[parts[0]] = {"program": parts[1], "arguments": arguments}
         elif line.startswith("APPKEYS "):
-            app_id, keys = line[8:].split("\t", 1)
-            app_keys[app_id] = keys.split(",") if keys else []
+            app_id, keys = line[8:].split("\t", 1); app_keys[app_id] = keys.split(",") if keys else []
     return entries, intents, app_keys
 
 
@@ -466,10 +442,7 @@ class ClassicLauncherAppsTests(unittest.TestCase):
                                     status.includes, status.libs)
         assert gpp is not None and moc is not None
         assert includes is not None and libs is not None
-        cls.gpp, cls.moc, cls.includes, cls.libs = gpp, moc, includes, libs
-        cls.work = tempfile.TemporaryDirectory(prefix="canopy-launcher-apps-")
-        work = Path(cls.work.name)
-        tool_env = os.environ.copy()
+        cls.gpp, cls.moc, cls.includes, cls.libs = gpp, moc, includes, libs; cls.work = tempfile.TemporaryDirectory(prefix="canopy-launcher-apps-"); work = Path(cls.work.name); tool_env = os.environ.copy()
         tool_env["PATH"] = str(Path(libs).parent / "bin") + os.pathsep + \
             tool_env.get("PATH", "")
         include_args = ["-I" + includes, "-I" + str(CLASSIC)]
@@ -488,9 +461,7 @@ class ClassicLauncherAppsTests(unittest.TestCase):
                  moc_run.stdout.decode("utf-8", "replace")[-4000:]))
 
         def compile_probe(name, text):
-            source = work / (name + ".cpp")
-            source.write_text(text, encoding="utf-8")
-            binary = work / (name + (".exe" if os.name == "nt" else ""))
+            source = work / (name + ".cpp"); source.write_text(text, encoding="utf-8"); binary = work / (name + (".exe" if os.name == "nt" else ""))
             command = [gpp, "-std=c++17", "-fPIC", *include_args,
                        str(source), str(BACKEND_CPP), str(moc_source),
                        "-L" + libs, "-lQt6Quick", "-lQt6Qml", "-lQt6Gui",
@@ -504,31 +475,20 @@ class ClassicLauncherAppsTests(unittest.TestCase):
                      built.stdout.decode("utf-8", "replace")[-6000:]))
             return str(binary)
 
-        cls.backend_probe = compile_probe("launcher_backend_probe", BACKEND_PROBE)
-        cls.qml_probe = compile_probe("launcher_qml_probe", QML_PROBE)
+        cls.backend_probe = compile_probe("launcher_backend_probe", BACKEND_PROBE); cls.qml_probe = compile_probe("launcher_qml_probe", QML_PROBE)
 
     @classmethod
     def tearDownClass(cls):
         cls.work.cleanup()
 
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory(prefix="canopy-launcher-fixture-")
-        self.base = Path(self.tmp.name)
-        self.home = self.base / "data-home"
-        self.home.mkdir()
-        self.apps = self.base / "applications"
-        self.apps.mkdir()
+        self.tmp = tempfile.TemporaryDirectory(prefix="canopy-launcher-fixture-"); self.base = Path(self.tmp.name); self.home = self.base / "data-home"; self.home.mkdir(); self.apps = self.base / "applications"; self.apps.mkdir()
 
     def tearDown(self):
         self.tmp.cleanup()
 
     def environment(self, **extra):
-        env = os.environ.copy()
-        env["QT_QPA_PLATFORM"] = "offscreen"
-        env["QT_QUICK_CONTROLS_STYLE"] = "Basic"
-        env["QT_FORCE_STDERR_LOGGING"] = "1"
-        env["XDG_DATA_HOME"] = str(self.home)
-        env["XDG_DATA_DIRS"] = str(self.base / "empty-data-dirs")
+        env = os.environ.copy(); env["QT_QPA_PLATFORM"] = "offscreen"; env["QT_QUICK_CONTROLS_STYLE"] = "Basic"; env["QT_FORCE_STDERR_LOGGING"] = "1"; env["XDG_DATA_HOME"] = str(self.home); env["XDG_DATA_DIRS"] = str(self.base / "empty-data-dirs")
         env["PATH"] = str(Path(self.libs).parent / "bin") + os.pathsep + \
             env.get("PATH", "")
         env.update(extra)
@@ -543,10 +503,7 @@ class ClassicLauncherAppsTests(unittest.TestCase):
             env=self.environment(**extra), cwd=str(self.base),
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=120,
             check=False)
-        output = result.stdout.decode("utf-8", "replace")
-        self.assertEqual(result.returncode, 0, output[-4000:])
-        self.assertIn("PROBE_OK", output, output[-4000:])
-        entries, intents, app_keys = parse_entries(output)
+        output = result.stdout.decode("utf-8", "replace"); self.assertEqual(result.returncode, 0, output[-4000:]); self.assertIn("PROBE_OK", output, output[-4000:]); entries, intents, app_keys = parse_entries(output)
         return entries, intents, app_keys, parse_scalars(output), output
 
     # ---- ordering and precedence -------------------------------------
@@ -559,8 +516,7 @@ class ClassicLauncherAppsTests(unittest.TestCase):
                                          "zulu.desktop"])
 
     def test_caller_directory_order_wins(self):
-        first = self.base / "first"
-        second = self.base / "second"
+        first = self.base / "first"; second = self.base / "second"
         write_entry(first, "org.example.Same.desktop",
                     desktop_text(title="First wins"))
         write_entry(second, "org.example.Same.desktop",
@@ -586,14 +542,12 @@ class ClassicLauncherAppsTests(unittest.TestCase):
                          "From data dirs")
 
     def test_hidden_higher_precedence_copy_masks_lower_one(self):
-        first = self.base / "first"
-        second = self.base / "second"
+        first = self.base / "first"; second = self.base / "second"
         write_entry(first, "org.example.Masked.desktop",
                     desktop_text(title="Masked", extra=["Hidden=true"]))
         write_entry(second, "org.example.Masked.desktop",
                     desktop_text(title="Should not appear"))
-        entries, _, _, _, _ = self.run_backend("discover", [first, second])
-        self.assertEqual(entries, {})
+        entries, _, _, _, _ = self.run_backend("discover", [first, second]); self.assertEqual(entries, {})
 
     # ---- the four exclusion keys -------------------------------------
     # One row per former sibling method: the label is that method's name, and
@@ -617,8 +571,7 @@ class ClassicLauncherAppsTests(unittest.TestCase):
                             desktop_text(title=title, extra=extra))
                 write_entry(self.apps, "visible.desktop",
                             desktop_text(title="Visible"))
-                entries, _, _, _, _ = self.run_backend("discover", [self.apps])
-                self.assertEqual(list(entries), ["visible.desktop"])
+                entries, _, _, _, _ = self.run_backend("discover", [self.apps]); self.assertEqual(list(entries), ["visible.desktop"])
 
     def test_missing_name_or_exec_is_skipped(self):
         write_entry(self.apps, "no-name.desktop",
@@ -627,9 +580,7 @@ class ClassicLauncherAppsTests(unittest.TestCase):
                     desktop_text(title="No exec", exec_line=None))
         write_entry(self.apps, "empty-exec.desktop",
                     desktop_text(title="Empty exec", exec_line=""))
-        write_entry(self.apps, "good.desktop", desktop_text(title="Good"))
-        entries, _, _, _, _ = self.run_backend("discover", [self.apps])
-        self.assertEqual(list(entries), ["good.desktop"])
+        write_entry(self.apps, "good.desktop", desktop_text(title="Good")); entries, _, _, _, _ = self.run_backend("discover", [self.apps]); self.assertEqual(list(entries), ["good.desktop"])
 
     # ---- hostile files -----------------------------------------------
     def test_malformed_files_are_skipped_without_failing_the_scan(self):
@@ -640,9 +591,7 @@ class ClassicLauncherAppsTests(unittest.TestCase):
                     "Name=Groupless\nExec=/bin/true\n")
         write_entry(self.apps, "duplicate-key.desktop",
                     "[Desktop Entry]\nName=One\nName=Two\nExec=/bin/true\n")
-        write_entry(self.apps, "good.desktop", desktop_text(title="Good"))
-        entries, _, _, _, _ = self.run_backend("discover", [self.apps])
-        self.assertEqual(list(entries), ["good.desktop"])
+        write_entry(self.apps, "good.desktop", desktop_text(title="Good")); entries, _, _, _, _ = self.run_backend("discover", [self.apps]); self.assertEqual(list(entries), ["good.desktop"])
 
     def test_unreadable_file_is_skipped_without_failing_the_scan(self):
         if os.name != "nt" and hasattr(os, "geteuid") and os.geteuid() == 0:
@@ -659,9 +608,7 @@ class ClassicLauncherAppsTests(unittest.TestCase):
                                 desktop_text(title="Oversized"))
         with oversized.open("ab") as handle:
             handle.write(b"# " + b"x" * (70 * 1024) + b"\n")
-        write_entry(self.apps, "good.desktop", desktop_text(title="Good"))
-        entries, _, _, _, _ = self.run_backend("discover", [self.apps])
-        self.assertEqual(list(entries), ["good.desktop"])
+        write_entry(self.apps, "good.desktop", desktop_text(title="Good")); entries, _, _, _, _ = self.run_backend("discover", [self.apps]); self.assertEqual(list(entries), ["good.desktop"])
 
     def test_duplicate_desktop_id_collapses_to_the_first_file(self):
         # Both paths produce the desktop file id "org-example-Dup.desktop".
@@ -669,8 +616,7 @@ class ClassicLauncherAppsTests(unittest.TestCase):
                     desktop_text(title="Flat first"))
         write_entry(self.apps, "org-example/Dup.desktop",
                     desktop_text(title="Nested second"))
-        entries, _, _, _, _ = self.run_backend("discover", [self.apps])
-        self.assertEqual(list(entries), ["org-example-Dup.desktop"])
+        entries, _, _, _, _ = self.run_backend("discover", [self.apps]); self.assertEqual(list(entries), ["org-example-Dup.desktop"])
         self.assertEqual(entries["org-example-Dup.desktop"]["name"],
                          "Flat first")
 
@@ -691,20 +637,13 @@ class ClassicLauncherAppsTests(unittest.TestCase):
         self.assertEqual(intents["intent.desktop"],
                          {"program": "myapp",
                           "arguments": ["--flag", "a b", "%"]})
-        keys = [key.lower() for key in app_keys["intent.desktop"]]
-        self.assertNotIn("exec", keys)
-        self.assertIn("title", keys)
+        keys = [key.lower() for key in app_keys["intent.desktop"]]; self.assertNotIn("exec", keys); self.assertIn("title", keys)
         exposed = [line for line in output.splitlines()
                    if line.startswith(("ENTRY ", "APPKEYS "))]
         self.assertNotIn("myapp", "\n".join(exposed))
 
     def test_zero_applications_is_an_active_empty_model(self):
-        entries, _, _, scalars, _ = self.run_backend("refresh", [self.apps])
-        self.assertEqual(entries, {})
-        self.assertEqual(scalars["COUNT"], "0")
-        self.assertEqual(scalars["ACTIVE"], "1")
-        self.assertEqual(scalars["EMPTY"], "1")
-        self.assertEqual(scalars["MESSAGE"], EMPTY_MESSAGE)
+        entries, _, _, scalars, _ = self.run_backend("refresh", [self.apps]); self.assertEqual(entries, {}); self.assertEqual(scalars["COUNT"], "0"); self.assertEqual(scalars["ACTIVE"], "1"); self.assertEqual(scalars["EMPTY"], "1"); self.assertEqual(scalars["MESSAGE"], EMPTY_MESSAGE)
 
     # ---- QML presentation --------------------------------------------
     def run_qml(self, data_dirs=None):
@@ -718,37 +657,23 @@ class ClassicLauncherAppsTests(unittest.TestCase):
                                 cwd=str(self.base), stdout=subprocess.PIPE,
                                 stderr=subprocess.STDOUT, timeout=180,
                                 check=False)
-        output = result.stdout.decode("utf-8", "replace")
-        self.assertEqual(result.returncode, 0, output[-6000:])
-        self.assertNotIn("QML_ERROR", output, output[-6000:])
-        self.assertIn("QML_PROBE_OK", output, output[-6000:])
+        output = result.stdout.decode("utf-8", "replace"); self.assertEqual(result.returncode, 0, output[-6000:]); self.assertNotIn("QML_ERROR", output, output[-6000:]); self.assertIn("QML_PROBE_OK", output, output[-6000:])
         return parse_scalars(output), output
 
-    def test_qml_shows_the_discovered_applications(self):
-        share = self.base / "share"
-        write_entry(share / "applications", "zulu.desktop",
-                    desktop_text(title="Zulu"))
-        write_entry(share / "applications", "alpha.desktop",
-                    desktop_text(title="Alpha"))
-        scalars, _ = self.run_qml(share)
-        self.assertEqual(scalars["DISCOVERY_ACTIVE"], "1")
-        self.assertEqual(scalars["CATALOG_COUNT"], "2")
-        self.assertEqual(scalars["FILTERED_COUNT"], "2")
-        self.assertEqual(scalars["TITLES"], "Alpha\x1fZulu")
-        self.assertEqual(scalars["TILES"], "2")
-        self.assertEqual(scalars["SURFACE_VISIBLE"], "1")
-        self.assertEqual(scalars["EMPTY_STATE"], "0")
-
-    def test_qml_says_no_applications_found_in_one_line(self):
-        scalars, _ = self.run_qml(None)
-        self.assertEqual(scalars["DISCOVERY_ACTIVE"], "1")
-        self.assertEqual(scalars["CATALOG_COUNT"], "0")
-        self.assertEqual(scalars["FILTERED_COUNT"], "0")
-        self.assertEqual(scalars["EMPTY_STATE"], "1")
-        self.assertEqual(scalars["STATUS"], EMPTY_MESSAGE)
-        self.assertEqual(scalars["TILES"], "0")
-        self.assertEqual(scalars["SURFACE_VISIBLE"], "0")
-        self.assertEqual(scalars["EMPTY_LINES"], "1")
+    def test_qml_catalogue_and_empty_state(self):
+        # Assertion-preserving fold of the two former QML presentation methods
+        # into one fixture: both drive the same compiled QML probe against
+        # disjoint data dirs, so no assertion is dropped. The second phase sees
+        # an empty data dir even though the first wrote into `share`.
+        with self.subTest("discovered applications are shown"):
+            share = self.base / "share"
+            write_entry(share / "applications", "zulu.desktop",
+                        desktop_text(title="Zulu"))
+            write_entry(share / "applications", "alpha.desktop",
+                        desktop_text(title="Alpha"))
+            scalars, _ = self.run_qml(share); self.assertEqual(scalars["DISCOVERY_ACTIVE"], "1"); self.assertEqual(scalars["CATALOG_COUNT"], "2"); self.assertEqual(scalars["FILTERED_COUNT"], "2"); self.assertEqual(scalars["TITLES"], "Alpha\x1fZulu"); self.assertEqual(scalars["TILES"], "2"); self.assertEqual(scalars["SURFACE_VISIBLE"], "1"); self.assertEqual(scalars["EMPTY_STATE"], "0")
+        with self.subTest("no applications is one line"):
+            scalars, _ = self.run_qml(None); self.assertEqual(scalars["DISCOVERY_ACTIVE"], "1"); self.assertEqual(scalars["CATALOG_COUNT"], "0"); self.assertEqual(scalars["FILTERED_COUNT"], "0"); self.assertEqual(scalars["EMPTY_STATE"], "1"); self.assertEqual(scalars["STATUS"], EMPTY_MESSAGE); self.assertEqual(scalars["TILES"], "0"); self.assertEqual(scalars["SURFACE_VISIBLE"], "0"); self.assertEqual(scalars["EMPTY_LINES"], "1")
 
 
 if __name__ == "__main__":

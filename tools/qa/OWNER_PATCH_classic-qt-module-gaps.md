@@ -87,7 +87,7 @@ diff --git a/.github/workflows/classic-qt.yml b/.github/workflows/classic-qt.yml
              qml6-module-qtquick-templates qml6-module-qtqml \
 -            qml6-module-qtqml-workerscript
 +            qml6-module-qtqml-workerscript qml6-module-qt-labs-settings
- 
+
        - name: Resolve incremental build cache identity
          id: qt-build-cache-key
 ```
@@ -113,7 +113,7 @@ diff --git a/prototype/classic/Theme.qml b/prototype/classic/Theme.qml
  import QtQuick
 -import QtCore
  import Qt.labs.settings
- 
+
  // Single instance: shared visual constants without timers, services or effects.
 ```
 

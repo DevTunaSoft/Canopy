@@ -130,7 +130,12 @@ BASE_VISUAL_PROJECTION_SHA256 = {
         # Old pin (HEAD): 3f1e017698a8e4dbb3f3028d3c9912feb0d46a5ee1562b6d2122d22c39ca89eb
         # Old pin (origin/integration/canopy-plasma6-20261127): a8cd27030dfcad4b2e4b1286c6ed04e26e6ab1488356d8d57f777a85b413600b
         # Old pin (before the search ranking): ded6f9477e94e71cdbe844db474e6db907049d0d47de7d74804fb0e10ec4552e
-        "e6bcf9dbc34c863baef3aac40753e1d217c46478ba907423f3bb0b512a71de57",
+        # Old pin (trunk before the #871 merge): e6bcf9dbc34c863baef3aac40753e1d217c46478ba907423f3bb0b512a71de57
+        # PR #871 launch wiring rebuilt onto trunk; every trunk assertion stays.
+        # Digest recomputed from the merged LauncherOverlay.qml with this
+        # module's own visual_projection() (no colour, font, geometry,
+        # elision or visible string moved).
+        "7c58bcf455e39ec05ae4f212413eba3876661bec1e36a4938c7420cd710cfee4",
     # Pin refreshed by tools/qa/pin_refresh.py: #1067 rebased onto #1080 on
     # trunk d329855d: topmostOverlay() reads stack.owner and the carriers
     # write meta[overlayId] = { open: true }; no colour, geometry, font,

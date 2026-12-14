@@ -1600,7 +1600,7 @@ class GioMarkerJobTests(HostSourceContract):
         step = self._step("Verify Browser dock reaches the real GIO launcher")
         self.assert_text_contains(
             step,
-            'CANOPY_DOCK_ACTIVATED "Browser" launched',
+            'CANOPY_DOCK_ACTIVATED "Browser" requested',
             "2>&1",
             "cat test-artifacts/browser-dock-fixture.log",
             'test -f "$browser_marker"')

@@ -19,12 +19,14 @@ const BACKENDS: [&str; 3] = ["xcb", "wayland", "headless"];
 const RAISES: [&str; 3] = ["unattempted", "accepted", "refused"];
 const READ_BACKS: [&str; 3] = ["unobserved", "matched", "mismatched"];
 const LAUNCHES: [&str; 3] = ["unattempted", "accepted", "refused"];
+const OBSERVATIONS: [&str; 4] = ["unobserved", "started", "ended", "unobservable"];
 
 /// Every bare outcome and every refusal token the grammar allows.
-const BARE: [&str; 4] = ["launched", "focused", "preview", "panel"];
-const REASONS: [&str; 11] = [
+const BARE: [&str; 5] = ["launched", "requested", "focused", "preview", "panel"];
+const REASONS: [&str; 12] = [
     "unavailable",
     "hidden",
+    "launch_unverified",
     "intent_ignore",
     "intent_reject",
     "no_preview",
@@ -106,23 +108,26 @@ fn every_app_world() -> Vec<(&'static str, String, Result<Rendered, String>)> {
                             for raise in RAISES {
                                 for read_back in READ_BACKS {
                                     for launch in LAUNCHES {
-                                        for window in window_worlds(tile) {
-                                            let mut text = sheet(&[
-                                                ("presence", presence),
-                                                ("running", running),
-                                                ("backend", backend),
-                                                ("authorised", authorised),
-                                                ("launcher", launcher),
-                                                ("raise", raise),
-                                                ("read_back", read_back),
-                                                ("launch", launch),
-                                            ]);
-                                            if !window.is_empty() {
-                                                text.push('\n');
-                                                text.push_str(&window);
+                                        for observation in OBSERVATIONS {
+                                            for window in window_worlds(tile) {
+                                                let mut text = sheet(&[
+                                                    ("presence", presence),
+                                                    ("running", running),
+                                                    ("backend", backend),
+                                                    ("authorised", authorised),
+                                                    ("launcher", launcher),
+                                                    ("raise", raise),
+                                                    ("read_back", read_back),
+                                                    ("launch", launch),
+                                                    ("launch_observation", observation),
+                                                ]);
+                                                if !window.is_empty() {
+                                                    text.push('\n');
+                                                    text.push_str(&window);
+                                                }
+                                                let outcome = render(tile, &text);
+                                                worlds.push((tile, text, outcome));
                                             }
-                                            let outcome = render(tile, &text);
-                                            worlds.push((tile, text, outcome));
                                         }
                                     }
                                 }
@@ -241,6 +246,7 @@ fn only_the_tiles_own_window_is_liveness_or_an_address() {
                 ("presence", "visible"),
                 ("window", "9:Settings"),
                 ("launch", "accepted"),
+                ("launch_observation", "started"),
             ]),
         )
         .expect("a foreign window is a legal fact");

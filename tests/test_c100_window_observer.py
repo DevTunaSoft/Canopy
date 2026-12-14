@@ -130,16 +130,18 @@ class AttributionTests(unittest.TestCase):
         result = observer.attribute(_files_window(), "/usr/bin/nemo")
         self.assertEqual((result.app_id, result.via), ("Files", "pid"))
 
-    def test_class_fallback_when_executable_is_unrecognized(self):
-        # Wrappers and sandboxes have unhelpful /proc/<pid>/exe basenames.
-        result = observer.attribute(_files_window(wm_class="thunar"),
-                                    "/usr/bin/bwrap")
-        self.assertEqual((result.app_id, result.via), ("Files", "class"))
-
-    def test_pid_wins_when_class_is_unrecognized(self):
-        result = observer.attribute(_files_window(wm_class="SomeToolkit"),
-                                    "/usr/bin/firefox")
-        self.assertEqual((result.app_id, result.via), ("Browser", "pid"))
+    def test_attribution_uses_class_or_pid_when_one_is_unrecognized(self):
+        # Folded from 2 same-setup siblings; each original body and
+        # scenario label is kept verbatim in its own subTest row.
+        with self.subTest(case="test_class_fallback_when_executable_is_unrecognized"):
+            # Wrappers and sandboxes have unhelpful /proc/<pid>/exe basenames.
+            result = observer.attribute(_files_window(wm_class="thunar"),
+                                        "/usr/bin/bwrap")
+            self.assertEqual((result.app_id, result.via), ("Files", "class"))
+        with self.subTest(case="test_pid_wins_when_class_is_unrecognized"):
+            result = observer.attribute(_files_window(wm_class="SomeToolkit"),
+                                        "/usr/bin/firefox")
+            self.assertEqual((result.app_id, result.via), ("Browser", "pid"))
 
     def test_disagreement_is_unattributed(self):
         # pid says Browser, class says Files. Neither wins.
@@ -546,7 +548,9 @@ class LaunchWindowTests(unittest.TestCase):
     def test_the_launch_takes_a_snapshot_before_the_launcher_runs(self):
         body = self._body(self.cpp, "class FilesDockLaunchBridge")
         snapshot = body.index("windowIds()")
-        launch = body.index("m_launcher.launch(name)")
+        # The observation PR routes this bridge through the outcome-returning
+        # call; the snapshot must still precede the launcher call itself.
+        launch = body.index("m_launcher.launchOutcome(name)")
         self.assertLess(snapshot, launch)
 
     def test_a_launch_names_three_different_outcomes(self):
@@ -571,13 +575,24 @@ class LaunchWindowTests(unittest.TestCase):
         self.assertIn("kLaunchWindowResolveMs = 60000;", self.cpp)
         self.assertIn("kWorstMeasuredColdStartMs = 55900;", self.cpp)
 
-    def test_the_record_resolves_on_the_observer_cadence(self):
-        # No second timer and no extra client-list read: the watcher rides the
-        # 2 s WindowObservationFeed tick that already runs. The click still
-        # holds the GUI thread only for the warm bound.
-        self.assertIn("virtual bool watchLaunch(const QString &appId,", self.cpp)
-        self.assertIn("resolvePendingLaunches();", self.cpp)
-        self.assertIn("--self-test-launch-window-fixture", self.cpp)
+    def test_launch_window_record_and_click_bound_contracts(self):
+        # Folded from 2 same-setup siblings; each original body and
+        # scenario label is kept verbatim in its own subTest row.
+        with self.subTest(case="test_the_record_resolves_on_the_observer_cadence"):
+            # No second timer and no extra client-list read: the watcher rides the
+            # 2 s WindowObservationFeed tick that already runs. The click still
+            # holds the GUI thread only for the warm bound.
+            self.assertIn("virtual bool watchLaunch(const QString &appId,", self.cpp)
+            self.assertIn("resolvePendingLaunches();", self.cpp)
+            self.assertIn("--self-test-launch-window-fixture", self.cpp)
+        with self.subTest(case="test_the_click_bound_is_one_constant_and_is_not_extended"):
+            # The bound is the click-to-line latency: the poll holds the GUI thread,
+            # so it stays at the warm case and never at a cold start, which the
+            # watcher covers asynchronously instead.
+            self.assertIn("static constexpr int kLaunchWindowObservationMs = 2000;",
+                          self.cpp)
+            self.assertIn("name, before, kLaunchWindowObservationMs)", self.cpp)
+            self.assertNotIn("awaitWindowForTile(name, before, 2000)", self.cpp)
 
     def test_a_launch_without_a_tile_has_no_line_to_write(self):
         # The kcalc shape, measured on the guest: started outside the shell,
@@ -601,7 +616,10 @@ class LaunchWindowTests(unittest.TestCase):
         labels = re.findall(r'\{\s*QStringLiteral\("([A-Za-z]+)"\),\s*\{',
                             launcher)
         self.assertEqual(set(labels), set(APPROVED_DOCK_NAMES))
-        body = _function(launcher, "bool SystemAppLauncher::launch(")
+        # The observation PR moved the allowlist guard, the plan lookup and the
+        # GIO call into launchOutcome(); launch() is now a thin accepted() wrapper
+        # around it. Assert the same ordering on the body that owns the call.
+        body = _function(launcher, "LaunchOutcome SystemAppLauncher::launchOutcome(")
         # Unknown-label guard first; the plan names the one program after it.
         self.assertLess(body.index("approved.isEmpty()"),
                         body.index("g_app_info_launch("))
@@ -611,20 +629,15 @@ class LaunchWindowTests(unittest.TestCase):
             r'logDockActivated\([^,]+,\s*QStringLiteral\("([^"]+)"\)',
             self.cpp))
         self.assertTrue(tokens)
+        # The Python owner's BARE_OUTCOMES includes `requested`: an accepted
+        # GIO request with no observed process logs that token and raises no
+        # card. Mirror the documented vocabulary here, not the pre-observation
+        # four-token subset.
         for token in tokens:
             with self.subTest(token=token):
                 self.assertTrue(token in ("launched", "focused", "preview",
-                                          "panel")
+                                          "panel", "requested")
                                 or token.startswith("refused:"))
-
-    def test_the_click_bound_is_one_constant_and_is_not_extended(self):
-        # The bound is the click-to-line latency: the poll holds the GUI thread,
-        # so it stays at the warm case and never at a cold start, which the
-        # watcher covers asynchronously instead.
-        self.assertIn("static constexpr int kLaunchWindowObservationMs = 2000;",
-                      self.cpp)
-        self.assertIn("name, before, kLaunchWindowObservationMs)", self.cpp)
-        self.assertNotIn("awaitWindowForTile(name, before, 2000)", self.cpp)
 
     def test_the_raise_uses_the_same_raiser_as_focus(self):
         start = self.cpp.index("static void finishDockLaunchObservation")

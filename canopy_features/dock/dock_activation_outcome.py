@@ -27,7 +27,10 @@ The table (one row per click)
 |---|---|---|---|---|
 | not installed | installed=false | REJECT | `refused:unavailable` | "Photos is not installed on this system" |
 | present but hidden | installed=true, hidden=true | REJECT | `refused:hidden` | "Photos is present but hidden from this session" |
-| stopped | installed=true, no liveness evidence | LAUNCH | `launched` | the application starts |
+| stopped | installed=true, launch accepted, process observed alive | LAUNCH | `launched` | the application is running |
+| stopped, launch unobservable | installed=true, launch accepted, no process name to watch | LAUNCH | `requested` | nothing extra: the request left |
+| stopped, launch unobserved | installed=true, launch accepted, no live process matched | LAUNCH | `requested` | nothing extra: the request left |
+| stopped, launch ended | installed=true, launch accepted, a pid existed and was then gone | LAUNCH | `refused:launch_unverified` | "Mail — the launch could not be verified" |
 | stopped, launch refused | launcher launch returned false | LAUNCH | `refused:unavailable` | "Mail could not be launched" |
 | running, attributed | owner row for the tile, xcb, grant, window id | FOCUS | `focused` | the app's window comes forward |
 | running, no window | running=true, no addressable window id | FOCUS | `refused:no_window` | "Browser is running; focus is unavailable" |
@@ -69,6 +72,62 @@ activation line; its silence is the contract, recorded in
 ``docs/decisions/ADR-0009-unmanaged-launch-silence.md``. The round harness reads
 all three window tokens and keeps the product's own word on the row
 (``product_claim=found|late|not_found``).
+
+``launched`` requires an observation, not an acceptance
+-------------------------------------------------------
+An accepted request is not a start. GIO's ``g_app_info_launch()`` returns TRUE
+when the hand-off was accepted -- it can reach a D-Bus activation that nobody
+answers and still return TRUE -- so a click built on that bool claimed
+``launched`` for a spawn nobody watched (measured on the guest at 4eaf1fba: no
+process, no window, a ``launched`` line). ``launch_accepted`` is therefore only
+the first gate. ``launch_observed`` is the second and it is the one that earns
+``launched``: ``True`` means a process was seen and was still alive after the
+caller's bounded wait.
+
+Not observed is not the same as observed to fail
+------------------------------------------------
+The two remaining states are told apart by *who* watched the attempt:
+
+* ``launch_ended`` -- a process this tree spawned was handed to it as a pid,
+  that pid existed, and it was gone before the bounded wait finished. This is
+  an observation and it resolves to ``refused:launch_unverified`` with a card
+  naming the tile: the launch did not survive.
+* neither ``launch_observed`` nor ``launch_ended`` -- the request was accepted
+  and nothing was seen either way. That covers a GIO launch whose entry named
+  no program, a GIO launch that matched no live process, and a spawn that
+  returned no pid. It resolves to ``requested`` with no card.
+
+``refused:launch_unverified`` is therefore reserved for a launch this tree
+watched die. Showing it for an accepted GIO request was a failure claim about
+a launch nobody had seen fail: the hand-off runs in the session bus, a
+single-instance application forwards to a process that started earlier, and a
+launcher can fork the real application and exit. Every one of those opens the
+application while matching nothing in the process table.
+
+What ``launch_observed=True`` does not prove: a live pid is not a window. A
+terminal that failed to connect to the display and is still retrying is alive
+and windowless. Until #1115's window observer lands, "alive after N ms" is the
+strongest claim this tree can make and is never described as a window.
+
+A name-based observation does not prove more than a pid one. The GIO route
+watches the process name it resolved from the same desktop entry, so
+``launch_observed=True`` there means "a live process of that name started after
+the request". It still does not cover a launcher process that forks the real
+application and exits, a single-instance application that hands the request to
+an instance that was already running, or an application whose executable name
+differs from its process name. Those clicks report a weaker token than the
+truth; none of them reports a failure.
+
+``requested`` is the third answer
+---------------------------------
+A GIO launch can be accepted for an entry that names no program at all (no
+Exec, no desktop id). Nothing can then be observed, so neither ``launched`` nor
+a refusal is true: the application may well be on screen. ``launch_unobservable``
+marks that click and it resolves to the bare token ``requested`` -- no card, no
+refusal reason, and no claim beyond "the request left this process". It is
+deliberately not folded into ``refused:launch_unverified``: that one is shown on
+the dock card as a failure to verify, which for an unobservable entry would be
+the same lie in the opposite direction.
 
 In-window tiles keep their one action and never reach the focus branch:
 ``Files`` -> ``preview`` (or ``refused:no_preview``), ``Settings`` ->
@@ -156,9 +215,10 @@ __all__ = [
 ]
 
 # The bare outcome tokens. PR #1114 shipped the first three and documented
-# `focused`; this table adds exactly that one token, so the set below is
-# #1114's vocabulary with `focused` made real.
-BARE_OUTCOMES = ("launched", "focused", "preview", "panel")
+# `focused`; this table adds exactly that one token, and `requested`: the launch
+# whose entry named no program to watch, so neither a start nor a failure can
+# be claimed.
+BARE_OUTCOMES = ("launched", "focused", "preview", "panel", "requested")
 OUTCOMES = frozenset(BARE_OUTCOMES)
 REFUSAL_PREFIX = "refused:"
 
@@ -170,7 +230,10 @@ PREVIEW_STATES = ("opened", "closed")
 
 # Every reason the table can carry inside `refused:<reason>`. The first three
 # already exist in #1114; the focus reasons are new values under the existing
-# `refused:` form, not new bare tokens.
+# `refused:` form, not new bare tokens. `launch_unverified` is the launch
+# counterpart of `raise_failed`: a pid this tree was handed existed and was then
+# gone, so the launch was watched and did not survive. It is NOT the token for
+# an accepted request that simply matched nothing.
 REASONS = frozenset({
     "unavailable",       # not installed, or the launcher refused (existing)
     "intent_ignore",     # launcher disabled on a running app (existing)
@@ -178,6 +241,7 @@ REASONS = frozenset({
     "no_preview",        # Files view unavailable (existing)
     "no_target",         # Settings panel unavailable (existing)
     "no_trash_location",  # no session Trash folder (existing)
+    "launch_unverified",  # accepted, but no live process was observed
     "no_grant",          # running, but ("Canopy", tile) was never granted
     "unsupported",       # the backend cannot carry an activation request
     "no_window",         # no addressable window owned by the tile
@@ -285,6 +349,22 @@ class ClickFacts:
     raise_accepted: Optional[bool] = None
     read_back: Optional[bool] = None
     launch_accepted: Optional[bool] = None
+    # Did the caller *see* a live process after its bounded wait? None and
+    # False both mean "not observed"; only True can produce `launched`. The GIO
+    # route supplies it from a process name it resolved from the same desktop
+    # entry, because g_app_info_launch() reports no pid.
+    launch_observed: Optional[bool] = None
+    # True when a pid this tree spawned was observed to exist and then to be
+    # gone inside the bounded wait, i.e. the launch was watched and did not
+    # survive. This -- not a mere failure to observe -- is what earns
+    # `refused:launch_unverified`. Only valid together with
+    # launch_accepted=True and never with launch_observed=True.
+    launch_ended: bool = False
+    # True when the launch was accepted but the entry named no program at all to
+    # watch (no Exec, no desktop id). Nothing may then be claimed beyond the
+    # request itself: the click is `requested`, never `launched` and never a
+    # failure. Only valid together with launch_accepted=True.
+    launch_unobservable: bool = False
     surface_available: bool = True
     # For the in-window preview tiles: the visible state the click produced,
     # read from the view afterwards. None is "the caller did not observe", and
@@ -297,7 +377,7 @@ class ClickFacts:
         if self.tile not in TILES:
             raise OutcomeError("unknown dock tile: " + self.tile)
         for name in ("installed", "hidden", "running", "authorised", "launcher_enabled",
-                     "surface_available"):
+                     "surface_available", "launch_unobservable", "launch_ended"):
             _check_bool(getattr(self, name), name)
         if self.hidden and not self.installed:
             # The entry exists, so "installed" is what the table means by it.
@@ -322,9 +402,23 @@ class ClickFacts:
         for name, value in (("raise_accepted", self.raise_accepted),
                             ("read_back", self.read_back),
                             ("launch_accepted", self.launch_accepted),
+                            ("launch_observed", self.launch_observed),
                             ("preview_visible", self.preview_visible)):
             if value is not None:
                 _check_bool(value, name)
+        # An unobservable launch is by definition one the OS accepted; a caller
+        # that pairs it with a refusal would be asking for both the request and
+        # the absence of one.
+        if self.launch_unobservable and self.launch_accepted is not True:
+            raise OutcomeError(
+                "launch_unobservable requires an accepted launch")
+        # A pid that was handed over and then went away is also an accepted
+        # launch, and it cannot also have been observed alive.
+        if self.launch_ended and self.launch_accepted is not True:
+            raise OutcomeError("launch_ended requires an accepted launch")
+        if self.launch_ended and self.launch_observed is True:
+            raise OutcomeError(
+                "a launch cannot both be observed alive and seen to end")
 
 
 @dataclass(frozen=True)
@@ -498,10 +592,27 @@ def decide(facts: ClickFacts) -> Outcome:
             raise OutcomeError(
                 "launch_accepted is required: a click cannot log launched "
                 "without a launch attempt")
-        if facts.launch_accepted:
+        if not facts.launch_accepted:
+            return _refusal(facts, intent, "unavailable",
+                            facts.tile + " could not be launched")
+        # Accepted, but the entry named no program to watch. Neither a start
+        # nor a failure is true, so the click claims only the request and shows
+        # nothing: `requested` is the honest third answer.
+        if facts.launch_unobservable:
+            return Outcome(facts.tile, intent, "requested")
+        # An accepted request is not a start. Only an observed live process
+        # earns `launched`.
+        if facts.launch_observed is True:
             return Outcome(facts.tile, intent, "launched")
-        return _refusal(facts, intent, "unavailable",
-                        facts.tile + " could not be launched")
+        # A pid this tree was handed existed and was then gone: that is an
+        # observation, and the click may say the launch did not survive.
+        if facts.launch_ended:
+            return _refusal(facts, intent, "launch_unverified",
+                            facts.tile + " \u2014 the launch could not be verified")
+        # Accepted and nothing seen either way. No card: an accepted GIO
+        # request that matched no process is not evidence that the
+        # application failed to open.
+        return Outcome(facts.tile, intent, "requested")
 
     if intent == "REJECT" and is_running(facts):
         # Running without an authorization grant. No raise is attempted, so

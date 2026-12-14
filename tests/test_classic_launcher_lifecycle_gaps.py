@@ -153,7 +153,7 @@ class LauncherLifecycleGapSource(unittest.TestCase):
         require_each(self, self.grid, (
             "Keys.onEscapePressed: launcher.closeLauncher()",
             "Keys.onReturnPressed",
-            "launcher.choose(name)",
+            "launcher.chooseAt(launcher.selectedIndex)",
         ))
 
     def test_no_fixture_drives_keys_from_the_grid(self):

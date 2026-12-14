@@ -318,7 +318,7 @@ INVENTORY = (
         name="launcher_select",
         emitters=(
             Emitter(Surface.PANEL, "prototype/classic/LauncherOverlay.qml",
-                    "onClicked: launcher.choose(modelData.title)",
+                    "onClicked: launcher.choose(modelData)",
                     "launcher result click"),
         ),
         handler="Main.qml onApplicationSelected (Files only); other names fall back to a message",

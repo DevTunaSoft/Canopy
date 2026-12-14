@@ -194,7 +194,7 @@ class ShellPackCliTests(unittest.TestCase):
 
     # -- status: present, absent, broken ---------------------------------
 
-    def test_status_verified_prints_every_field_in_order(self):
+    def _check_status_verified_prints_every_field_in_order(self):
         code, out, err = self.install()
         self.assertEqual(code, 0, err)
         code, out, err = self.run_cli("status", str(self.target))
@@ -214,7 +214,7 @@ class ShellPackCliTests(unittest.TestCase):
         ])
         self.assert_clean(out, err)
 
-    def test_status_absent_root_reports_absent_and_does_not_create_it(self):
+    def _check_status_absent_root_reports_absent_and_does_not_create_it(self):
         code, out, err = self.run_cli("status", str(self.target))
         self.assertEqual(code, 1, err)
         self.assert_rows(out, [
@@ -232,7 +232,7 @@ class ShellPackCliTests(unittest.TestCase):
         self.assertFalse(self.target.exists())
         self.assert_clean(out, err)
 
-    def test_status_changed_byte_names_the_refusal_code_and_path(self):
+    def _check_status_changed_byte_names_the_refusal_code_and_path(self):
         code, _out, err = self.install()
         self.assertEqual(code, 0, err)
         (self.target / "ui" / "Main.qml").write_bytes(
@@ -254,7 +254,7 @@ class ShellPackCliTests(unittest.TestCase):
         ])
         self.assert_clean(out, err)
 
-    def test_status_extra_file_names_the_unowned_path(self):
+    def _check_status_extra_file_names_the_unowned_path(self):
         code, _out, err = self.install()
         self.assertEqual(code, 0, err)
         (self.target / "ui" / "Extra.qml").write_bytes(b"extra\n")
@@ -270,7 +270,7 @@ class ShellPackCliTests(unittest.TestCase):
         )
         self.assert_clean(out, err)
 
-    def test_status_missing_file_names_the_owned_path(self):
+    def _check_status_missing_file_names_the_owned_path(self):
         code, _out, err = self.install()
         self.assertEqual(code, 0, err)
         (self.target / "ui" / "widgets" / "Card.qml").unlink()
@@ -283,7 +283,7 @@ class ShellPackCliTests(unittest.TestCase):
         )
         self.assert_clean(out, err)
 
-    def test_status_api_too_new_is_unverified_without_a_path(self):
+    def _check_status_api_too_new_is_unverified_without_a_path(self):
         self.write_pack()
         document = self.manifest_document(api_minimum=3)
         self.target.mkdir(parents=True)
@@ -303,7 +303,7 @@ class ShellPackCliTests(unittest.TestCase):
         )
         self.assert_clean(out, err)
 
-    def test_status_missing_manifest_is_unreadable_and_named(self):
+    def _check_status_missing_manifest_is_unreadable_and_named(self):
         self.target.mkdir(parents=True)
         (self.target / "ui").mkdir()
         (self.target / "ui" / "Main.qml").write_bytes(QML)
@@ -323,7 +323,7 @@ class ShellPackCliTests(unittest.TestCase):
         ])
         self.assert_clean(out, err)
 
-    def test_status_root_is_a_file_is_unreadable(self):
+    def _check_status_root_is_a_file_is_unreadable(self):
         self.target.parent.mkdir(parents=True)
         self.target.write_bytes(b"not a directory")
         code, out, err = self.run_cli("status", str(self.target))
@@ -333,7 +333,7 @@ class ShellPackCliTests(unittest.TestCase):
         ))
         self.assert_clean(out, err)
 
-    def test_status_never_writes(self):
+    def _check_status_never_writes(self):
         code, _out, err = self.install()
         self.assertEqual(code, 0, err)
         before = self.snapshot()
@@ -341,7 +341,7 @@ class ShellPackCliTests(unittest.TestCase):
         self.assertEqual(code, 0, err)
         self.assertEqual(self.snapshot(), before)
 
-    def test_status_json_is_one_object(self):
+    def _check_status_json_is_one_object(self):
         code, _out, err = self.install()
         self.assertEqual(code, 0, err)
         code, out, err = self.run_cli("status", str(self.target), "--json")
@@ -358,7 +358,7 @@ class ShellPackCliTests(unittest.TestCase):
 
     # -- verify: the same record as a gate -------------------------------
 
-    def test_verify_verified_pack_exits_zero_with_the_same_record(self):
+    def _check_verify_verified_pack_exits_zero_with_the_same_record(self):
         code, _out, err = self.install()
         self.assertEqual(code, 0, err)
         code, out, err = self.run_cli("verify", str(self.target))
@@ -367,7 +367,7 @@ class ShellPackCliTests(unittest.TestCase):
         self.assertEqual(len(out.splitlines()), 10)
         self.assert_clean(out, err)
 
-    def test_verify_changed_byte_exits_one_and_prints_the_record(self):
+    def _check_verify_changed_byte_exits_one_and_prints_the_record(self):
         code, _out, err = self.install()
         self.assertEqual(code, 0, err)
         (self.target / "ui" / "Main.qml").write_bytes(
@@ -381,13 +381,13 @@ class ShellPackCliTests(unittest.TestCase):
         ))
         self.assert_clean(out, err)
 
-    def test_verify_absent_root_exits_one(self):
+    def _check_verify_absent_root_exits_one(self):
         code, out, err = self.run_cli("verify", str(self.target))
         self.assertEqual(code, 1, err)
         self.assertIn("status: absent", out.splitlines())
         self.assert_clean(out, err)
 
-    def test_verify_extra_file_exits_one(self):
+    def _check_verify_extra_file_exits_one(self):
         code, _out, err = self.install()
         self.assertEqual(code, 0, err)
         (self.target / "ui" / "Extra.qml").write_bytes(b"extra\n")
@@ -396,7 +396,7 @@ class ShellPackCliTests(unittest.TestCase):
         require_each(self, out.splitlines(), ("refusal: INSTALL_VERIFY_EXTRA", "path: ui/Extra.qml"))
         self.assert_clean(out, err)
 
-    def test_verify_api_too_new_exits_one(self):
+    def _check_verify_api_too_new_exits_one(self):
         self.write_pack()
         self.target.mkdir(parents=True)
         for relative, data in self.files.items():
@@ -409,14 +409,14 @@ class ShellPackCliTests(unittest.TestCase):
         self.assertIn("refusal: API_TOO_NEW", out.splitlines())
         self.assert_clean(out, err)
 
-    def test_verify_missing_manifest_exits_one(self):
+    def _check_verify_missing_manifest_exits_one(self):
         self.target.mkdir(parents=True)
         code, out, err = self.run_cli("verify", str(self.target))
         self.assertEqual(code, 1, err)
         self.assertIn("refusal: MANIFEST_UNAVAILABLE", out.splitlines())
         self.assert_clean(out, err)
 
-    def test_verify_json_shape_on_success_and_failure(self):
+    def _check_verify_json_shape_on_success_and_failure(self):
         code, _out, err = self.install()
         self.assertEqual(code, 0, err)
         code, out, err = self.run_cli("verify", str(self.target), "--json")
@@ -437,7 +437,7 @@ class ShellPackCliTests(unittest.TestCase):
 
     # -- install ---------------------------------------------------------
 
-    def test_install_success_prints_journal_and_resulting_state(self):
+    def _check_install_success_prints_journal_and_resulting_state(self):
         code, out, err = self.install()
         self.assertEqual(code, 0, err)
         journal = self.target.as_posix() + ".journal"
@@ -458,7 +458,7 @@ class ShellPackCliTests(unittest.TestCase):
         self.assertTrue(Path(journal).is_file())
         self.assert_clean(out, err)
 
-    def test_install_then_status_then_verify_all_exit_zero(self):
+    def _check_install_then_status_then_verify_all_exit_zero(self):
         code, out, err = self.install()
         self.assertEqual(code, 0, err)
         status_code, status_out, status_err = self.run_cli(
@@ -472,7 +472,7 @@ class ShellPackCliTests(unittest.TestCase):
         self.assertIn("status: present-verified", status_out.splitlines())
         self.assertIn("status: present-verified", verify_out.splitlines())
 
-    def test_install_missing_manifest_is_a_named_refusal(self):
+    def _check_install_missing_manifest_is_a_named_refusal(self):
         self.write_pack()
         code, out, err = self.run_cli(
             "install", str(self.pack), str(self.target),
@@ -488,7 +488,7 @@ class ShellPackCliTests(unittest.TestCase):
         self.assertFalse(self.target.exists())
         self.assert_clean(out, err)
 
-    def test_install_missing_pack_root_is_a_named_refusal(self):
+    def _check_install_missing_pack_root_is_a_named_refusal(self):
         missing = self.base / "no-such-pack"
         code, out, err = self.run_cli(
             "install", str(missing), str(self.target),
@@ -498,7 +498,7 @@ class ShellPackCliTests(unittest.TestCase):
         require_each(self, out.splitlines(), ("refusal: PACK_ROOT_UNAVAILABLE", "path: -"))
         self.assert_clean(out, err)
 
-    def test_install_existing_target_reports_code_and_absolute_path(self):
+    def _check_install_existing_target_reports_code_and_absolute_path(self):
         self.make_pack()
         self.target.mkdir(parents=True)
         code, out, err = self.run_cli(
@@ -515,7 +515,7 @@ class ShellPackCliTests(unittest.TestCase):
         )
         self.assert_clean(out, err)
 
-    def test_install_api_too_new_refuses_with_both_codes(self):
+    def _check_install_api_too_new_refuses_with_both_codes(self):
         document = self.manifest_document(api_minimum=3)
         self.make_pack(document)
         code, out, err = self.run_cli(
@@ -530,7 +530,7 @@ class ShellPackCliTests(unittest.TestCase):
         self.assertFalse(self.target.exists())
         self.assert_clean(out, err)
 
-    def test_install_digest_mismatch_names_the_offending_path(self):
+    def _check_install_digest_mismatch_names_the_offending_path(self):
         document = self.manifest_document(
             digests={"ui/Main.qml": "0" * 64}
         )
@@ -549,7 +549,7 @@ class ShellPackCliTests(unittest.TestCase):
         self.assertFalse(self.target.exists())
         self.assert_clean(out, err)
 
-    def test_install_provenance_contradiction_is_refused(self):
+    def _check_install_provenance_contradiction_is_refused(self):
         document = self.manifest_document(trust="first-party")
         self.make_pack(document)
         code, out, err = self.run_cli(
@@ -567,7 +567,7 @@ class ShellPackCliTests(unittest.TestCase):
         self.assertFalse(self.target.exists())
         self.assert_clean(out, err)
 
-    def test_install_executable_qml_from_third_party_is_refused(self):
+    def _check_install_executable_qml_from_third_party_is_refused(self):
         modes = {"ui/Main.qml": "0755", "ui/widgets/Card.qml": "0644"}
         document = self.manifest_document(modes=modes)
         self.make_pack(document)
@@ -584,7 +584,7 @@ class ShellPackCliTests(unittest.TestCase):
         self.assertFalse(self.target.exists())
         self.assert_clean(out, err)
 
-    def test_install_first_party_executable_qml_succeeds(self):
+    def _check_install_first_party_executable_qml_succeeds(self):
         modes = {"ui/Main.qml": "0755", "ui/widgets/Card.qml": "0644"}
         document = self.manifest_document(modes=modes, trust="first-party")
         code, out, err = self.install(trust="first-party", document=document)
@@ -594,7 +594,7 @@ class ShellPackCliTests(unittest.TestCase):
         self.assertEqual(code, 0, err)
         self.assert_clean(out, err)
 
-    def test_install_refusal_prints_no_stack_trace(self):
+    def _check_install_refusal_prints_no_stack_trace(self):
         self.make_pack()
         self.target.mkdir(parents=True)
         code, _out, err = self.run_cli(
@@ -605,7 +605,7 @@ class ShellPackCliTests(unittest.TestCase):
         self.assertNotIn("Traceback", err)
         self.assertEqual(err, "")
 
-    def test_install_json_flag_before_positionals(self):
+    def _check_install_json_flag_before_positionals(self):
         self.make_pack()
         code, out, err = self.run_cli(
             "install", "--json", str(self.pack), str(self.target),
@@ -617,7 +617,7 @@ class ShellPackCliTests(unittest.TestCase):
         self.assertTrue(payload["ok"])
         self.assertEqual(len(out.splitlines()), 1)
 
-    def test_install_json_shape(self):
+    def _check_install_json_shape(self):
         self.make_pack()
         code, out, err = self.run_cli(
             "install", str(self.pack), str(self.target),
@@ -638,7 +638,7 @@ class ShellPackCliTests(unittest.TestCase):
         self.assertIsNone(payload["refusal"])
         self.assertEqual(len(out.splitlines()), 1)
 
-    def test_install_json_refusal_shape(self):
+    def _check_install_json_refusal_shape(self):
         self.make_pack()
         self.target.mkdir(parents=True)
         code, out, err = self.run_cli(
@@ -655,20 +655,24 @@ class ShellPackCliTests(unittest.TestCase):
 
     # -- recover ---------------------------------------------------------
 
-    def test_recover_refuses_because_no_recovery_entry_point_is_merged(self):
+    def _check_recover_refuses_because_no_recovery_entry_point_is_merged(self):
         journal = self.base / "missing.journal"
         code, out, err = self.run_cli("recover", str(journal))
         self.assertEqual(code, 1, err)
+        # PR #900 supplies ``recover``, so the CLI now relays the report's own
+        # bounded journal-missing sentence instead of its old "no entry point"
+        # notice. The refusal code and JSON shape contract are unchanged; only
+        # this message is reworded. The test name is historical.
         self.assert_rows(out, [
             "outcome: REFUSED",
             "refusal: RECOVERY_UNAVAILABLE",
             "path: %s" % journal.as_posix(),
-            "message: recovery is not available: this installer exposes no "
-            "recovery entry point",
+            "message: recovery is not available: no journal at %s; nothing to recover"
+            % journal.as_posix(),
         ])
         self.assert_clean(out, err)
 
-    def test_recover_json_shape(self):
+    def _check_recover_json_shape(self):
         journal = self.base / "missing.journal"
         code, out, err = self.run_cli("recover", str(journal), "--json")
         self.assertEqual(code, 1, err)
@@ -684,7 +688,7 @@ class ShellPackCliTests(unittest.TestCase):
 
     # -- argument surface ------------------------------------------------
 
-    def test_source_imports_no_shell_and_no_colour_library(self):
+    def _check_source_imports_no_shell_and_no_colour_library(self):
         source = Path(cli.__file__).read_text(encoding="utf-8")
         tree, imported = ast.parse(source), set()
         for node in ast.walk(tree):
@@ -704,28 +708,28 @@ class ShellPackCliTests(unittest.TestCase):
             self.assertNotIn(forbidden, imported)
         forbid_each(self, source, ("os.system(", "os.popen("))
 
-    def test_unknown_verb_exits_two_without_a_traceback(self):
+    def _check_unknown_verb_exits_two_without_a_traceback(self):
         code, out, err = self.run_cli("frobnicate", str(self.target))
         self.assertEqual(code, 2)
         self.assertEqual(out, "")
         self.assertIn("invalid choice", err)
         self.assertNotIn("Traceback", err)
 
-    def test_missing_argument_exits_two(self):
+    def _check_missing_argument_exits_two(self):
         code, out, err = self.run_cli("status")
         self.assertEqual(code, 2)
         self.assertEqual(out, "")
         self.assertIn("required", err)
         self.assertNotIn("Traceback", err)
 
-    def test_install_missing_install_root_exits_two(self):
+    def _check_install_missing_install_root_exits_two(self):
         code, _out, err = self.run_cli(
             "install", str(self.pack), "--trust", "third-party"
         )
         self.assertEqual(code, 2, err)
         self.assertIn("required", err)
 
-    def test_invalid_trust_exits_two(self):
+    def _check_invalid_trust_exits_two(self):
         self.make_pack()
         code, _out, err = self.run_cli(
             "install", str(self.pack), str(self.target), "--trust", "trusted"
@@ -734,12 +738,60 @@ class ShellPackCliTests(unittest.TestCase):
         self.assertIn("invalid choice", err)
         self.assertFalse(self.target.exists())
 
-    def test_help_lists_all_four_verbs(self):
+    def _check_help_lists_all_four_verbs(self):
         code, out, err = self.run_cli("--help")
         self.assertEqual(code, 0, err)
         for verb in ("status", "verify", "install", "recover"):
             self.assertIn(verb, out)
         self.assert_clean(out, err)
+
+    def test_folded_contract_rows(self):
+        """PR #900 contract rows; each row re-runs setUp for isolation."""
+        for label, check in (
+            ("test_help_lists_all_four_verbs", self._check_help_lists_all_four_verbs),
+            ("test_install_api_too_new_refuses_with_both_codes", self._check_install_api_too_new_refuses_with_both_codes),
+            ("test_install_digest_mismatch_names_the_offending_path", self._check_install_digest_mismatch_names_the_offending_path),
+            ("test_install_executable_qml_from_third_party_is_refused", self._check_install_executable_qml_from_third_party_is_refused),
+            ("test_install_existing_target_reports_code_and_absolute_path", self._check_install_existing_target_reports_code_and_absolute_path),
+            ("test_install_first_party_executable_qml_succeeds", self._check_install_first_party_executable_qml_succeeds),
+            ("test_install_json_flag_before_positionals", self._check_install_json_flag_before_positionals),
+            ("test_install_json_refusal_shape", self._check_install_json_refusal_shape),
+            ("test_install_json_shape", self._check_install_json_shape),
+            ("test_install_missing_install_root_exits_two", self._check_install_missing_install_root_exits_two),
+            ("test_install_missing_manifest_is_a_named_refusal", self._check_install_missing_manifest_is_a_named_refusal),
+            ("test_install_missing_pack_root_is_a_named_refusal", self._check_install_missing_pack_root_is_a_named_refusal),
+            ("test_install_provenance_contradiction_is_refused", self._check_install_provenance_contradiction_is_refused),
+            ("test_install_refusal_prints_no_stack_trace", self._check_install_refusal_prints_no_stack_trace),
+            ("test_install_success_prints_journal_and_resulting_state", self._check_install_success_prints_journal_and_resulting_state),
+            ("test_install_then_status_then_verify_all_exit_zero", self._check_install_then_status_then_verify_all_exit_zero),
+            ("test_invalid_trust_exits_two", self._check_invalid_trust_exits_two),
+            ("test_missing_argument_exits_two", self._check_missing_argument_exits_two),
+            ("test_recover_json_shape", self._check_recover_json_shape),
+            ("test_recover_refuses_because_no_recovery_entry_point_is_merged", self._check_recover_refuses_because_no_recovery_entry_point_is_merged),
+            ("test_source_imports_no_shell_and_no_colour_library", self._check_source_imports_no_shell_and_no_colour_library),
+            ("test_status_absent_root_reports_absent_and_does_not_create_it", self._check_status_absent_root_reports_absent_and_does_not_create_it),
+            ("test_status_api_too_new_is_unverified_without_a_path", self._check_status_api_too_new_is_unverified_without_a_path),
+            ("test_status_changed_byte_names_the_refusal_code_and_path", self._check_status_changed_byte_names_the_refusal_code_and_path),
+            ("test_status_extra_file_names_the_unowned_path", self._check_status_extra_file_names_the_unowned_path),
+            ("test_status_json_is_one_object", self._check_status_json_is_one_object),
+            ("test_status_missing_file_names_the_owned_path", self._check_status_missing_file_names_the_owned_path),
+            ("test_status_missing_manifest_is_unreadable_and_named", self._check_status_missing_manifest_is_unreadable_and_named),
+            ("test_status_never_writes", self._check_status_never_writes),
+            ("test_status_root_is_a_file_is_unreadable", self._check_status_root_is_a_file_is_unreadable),
+            ("test_status_verified_prints_every_field_in_order", self._check_status_verified_prints_every_field_in_order),
+            ("test_unknown_verb_exits_two_without_a_traceback", self._check_unknown_verb_exits_two_without_a_traceback),
+            ("test_verify_absent_root_exits_one", self._check_verify_absent_root_exits_one),
+            ("test_verify_api_too_new_exits_one", self._check_verify_api_too_new_exits_one),
+            ("test_verify_changed_byte_exits_one_and_prints_the_record", self._check_verify_changed_byte_exits_one_and_prints_the_record),
+            ("test_verify_extra_file_exits_one", self._check_verify_extra_file_exits_one),
+            ("test_verify_json_shape_on_success_and_failure", self._check_verify_json_shape_on_success_and_failure),
+            ("test_verify_missing_manifest_exits_one", self._check_verify_missing_manifest_exits_one),
+            ("test_verify_verified_pack_exits_zero_with_the_same_record", self._check_verify_verified_pack_exits_zero_with_the_same_record),
+        ):
+            with self.subTest(label=label):
+                self.setUp()
+                check()
+
 
 
 if __name__ == "__main__":

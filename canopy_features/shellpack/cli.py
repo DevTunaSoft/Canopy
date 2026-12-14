@@ -18,9 +18,11 @@ Four verbs, each printing one fact per line in a fixed order:
     The pack root must hold a ``manifest.json``. Calls the installer, then
     prints the journal path and the state the probe finds afterwards.
 ``recover <journal>``
-    Calls the installer's ``recover`` entry point when this revision has one.
-    When it does not, refuses with ``RECOVERY_UNAVAILABLE`` instead of
-    pretending that resuming an install is the same thing as recovering it.
+    Calls the installer's ``recover`` entry point when this revision has one
+    and renders its ``RecoveryReport``; a refusal carries the report's own
+    bounded sentence. With no entry point, refuses with
+    ``RECOVERY_UNAVAILABLE`` instead of pretending that resuming an install is
+    the same thing as recovering it.
 
 Contracts kept deliberately narrow: argparse only, no third-party package, no
 shell, no subprocess, no colour, no emoji. A refusal is an expected outcome,
@@ -57,7 +59,8 @@ HOST_API_MAX = 2
 #: The manifest a pack root must carry. The loader never names a file.
 MANIFEST_NAME = "manifest.json"
 
-#: Refusal when this installer revision has no recovery entry point.
+#: Refusal when recovery cannot be performed: no entry point in this revision,
+#: or an installer ``RecoveryReport`` that refuses the journal it was given.
 RECOVERY_UNAVAILABLE = "RECOVERY_UNAVAILABLE"
 
 EXIT_OK = 0
@@ -381,13 +384,25 @@ def _run_recover(args: argparse.Namespace) -> int:
             ])
         return EXIT_REFUSED
     result = entry(journal)
-    if not isinstance(result, installer_module.InstallResult):
+    if not isinstance(result, installer_module.RecoveryReport):
         return _emit_refusal(
             args,
             _Refusal(
                 RECOVERY_UNAVAILABLE,
                 journal,
                 "recovery is not available: the installer returned no result",
+            ),
+        )
+    if not result.ok:
+        # The entry point now exists; a refused report still means recovery is
+        # unavailable for this journal. Keep the refusal code, carry the
+        # installer's own bounded sentence in the message.
+        return _emit_refusal(
+            args,
+            _Refusal(
+                RECOVERY_UNAVAILABLE,
+                result.journal_path or journal,
+                "recovery is not available: " + result.message,
             ),
         )
     state: Optional[host_module.ShellPackState] = None

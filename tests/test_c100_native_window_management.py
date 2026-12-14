@@ -360,7 +360,8 @@ class RejectionCodeTests(unittest.TestCase):
             fn()
         self.assertEqual(caught.exception.code, expected)
         self.assertIn(caught.exception.code, contract.REJECTION_CODES)
-    # One row per former method that refused one call: label, the code the
+
+    # One row per former method that refused one call: label, the code the
     # refusal must carry, and the call.  Relaxed rows keep the method name as
     # the label, so a failure names the refusal it came from.
     REFUSAL_ROWS = (

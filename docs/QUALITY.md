@@ -53,12 +53,12 @@ One row per gate reported by `python tools/doctor.py --json`. Caller columns are
 | `tools/qa/acceptance_bundle.py` | 0 | 0 | 1 | 4 | WARN |
 | `tools/qa/canopy_release_gate.py` | 0 | 0 | 0 | 1 | WARN |
 | `tools/qa/classic_build_gate.py` | 0 | 0 | 1 | 0 | WARN |
-| `tools/qa/classic_ime_facility_probe.py` | 0 | 0 | 0 | 1 | WARN |
+| `tools/qa/classic_ime_facility_probe.py` | 0 | 0 | 0 | 2 | WARN |
 | `tools/qa/classic_keyboard_accessibility_gate.py` | 0 | 0 | 0 | 6 | WARN |
-| `tools/qa/classic_state_gap_probe.py` | 0 | 0 | 0 | 1 | WARN |
+| `tools/qa/classic_state_gap_probe.py` | 0 | 0 | 0 | 2 | WARN |
 | `tools/qa/fake_gio_evidence_gate.py` | 0 | 1 | 0 | 2 | PASS |
 | `tools/qa/frame_measure.py` | 0 | 0 | 0 | 1 | WARN |
-| `tools/qa/launcher_state_probe.py` | 0 | 0 | 0 | 1 | WARN |
+| `tools/qa/launcher_state_probe.py` | 0 | 0 | 0 | 2 | WARN |
 | `tools/qa/mint_acceptance_gate_type_tests.py` | 0 | 0 | 0 | 1 | WARN |
 | `tools/qa/mint_smoke_type_guard_tests.py` | 0 | 0 | 0 | 1 | WARN |
 | `tools/qa/perf_artifact_bundle_gate.py` | 0 | 0 | 0 | 1 | WARN |
@@ -66,7 +66,7 @@ One row per gate reported by `python tools/doctor.py --json`. Caller columns are
 | `tools/qa/perf_snapshot_compare_gate.py` | 0 | 0 | 0 | 1 | WARN |
 | `tools/qa/perf_snapshot_digest_verify.py` | 0 | 0 | 0 | 1 | WARN |
 | `tools/qa/pin_audit.py` | 0 | 1 | 2 | 7 | PASS |
-| `tools/qa/pr_claim_check.py` | 1 | 0 | 2 | 4 | PASS |
+| `tools/qa/pr_claim_check.py` | 1 | 0 | 2 | 5 | PASS |
 | `tools/qa/pr_dependency_gate.py` | 0 | 0 | 0 | 1 | WARN |
 | `tools/qa/size_gate_sweep.py` | 0 | 0 | 0 | 1 | WARN |
 | `tools/qa/stale_base_gate.py` | 0 | 0 | 0 | 2 | WARN |

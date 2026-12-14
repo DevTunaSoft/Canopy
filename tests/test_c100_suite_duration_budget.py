@@ -26,12 +26,17 @@ from the 26 min / 6044 test local run (0.26 s per test).  The estimate is
 reported but never asserted, because an estimate cannot prove a regression.
 The absence is recorded in ``SuiteCost.timings_note`` instead of being hidden.
 
-Thresholds are 1.5x the 2026-12-03 baseline (6372 test methods, 55557 code
-lines) measured on ``integration/canopy-plasma6-20261127``.  Ordinary growth
-has 50% headroom, while a doubling of the suite (12744 methods, 111114 lines)
-fails well before it can become the new normal.  A 200+ method module has zero
-budget: the largest module is 97 methods, and a module that big is both a
-shard-balance outlier and a signal that it should be split.
+Thresholds are the measured trunk tip plus headroom for one observed growth
+wave: see ``docs/evidence/suite-budget-ceiling-justification-20261214.md``.
+At the 2026-12-14 tip the tree costs 99,626 code lines / 10,731 test methods,
+with only 12 lines and 1 method of headroom under the previous ceilings.  The
+ceiling was re-derived from a bounded sample of dated commits: headroom equals
+the largest single growth step observed there (+30,391 lines / +3,361 methods,
+rounded up to a 1.32 allowance).  A doubling of the current tree (199,252 lines
+/ 21,462 methods) still fails well before it can become the new normal.  A
+200+ method module has zero budget: the largest module at the tip is 113
+methods, and a module that big is both a shard-balance outlier and a signal
+that it should be split.
 """
 
 from __future__ import annotations
@@ -102,11 +107,26 @@ ESTIMATED_SECONDS_PER_TEST = 0.26
 # The history is recorded here rather than in a commit message because the
 # next person to read this constant needs to know it is a measurement with a
 # date, not a wish.  Re-measure before changing it; raise the baseline only
-# with the measurement that justifies it, and do not raise the allowance to
-# absorb a single PR.
-BASELINE_TEST_METHODS = 10_522
-BASELINE_CODE_LINES = 97_685
-GROWTH_ALLOWANCE = 1.02
+# with the measurement that justifies it.  The 2026-12-14 reassessment is the
+# documented exception to "never raise the allowance": the allowance was
+# derived from measured growth steps, not from any single PR's needs.  See the
+# justification note for the sample and the arithmetic.
+# Re-measured at the live trunk tip 4a572067 on 2026-12-14: 99,626 code lines,
+# 10,731 test methods, 689 modules.  The previous constants (97,685 / 10,522
+# at 1.02) left 12 lines and 1 method of headroom -- a ceiling that the next
+# test-adding PR would breach by construction.  See the 2026-12-14 ceiling
+# justification note for the bounded nine-commit sample and the derivation.
+#
+# Headroom is sized to ONE observed growth step, not to a raw two-day ratio.
+# The largest step in the sample is 2026-12-02 -> 2026-12-04: +30,391 lines
+# (30.52% of baseline) and +3,361 methods (31.32% of baseline).  Rounding the
+# larger ratio up to the next hundredth gives an allowance of 1.32, so each
+# ceiling admits one wave the repository has actually produced while a
+# doubling of the tree still fails.  LARGE_MODULE_METHODS and the serial-seconds
+# ceiling are untouched, and no assertion was removed.
+BASELINE_TEST_METHODS = 10_731
+BASELINE_CODE_LINES = 99_626
+GROWTH_ALLOWANCE = 1.32
 
 MAX_TEST_METHODS = int(BASELINE_TEST_METHODS * GROWTH_ALLOWANCE)
 MAX_CODE_LINES = int(BASELINE_CODE_LINES * GROWTH_ALLOWANCE)

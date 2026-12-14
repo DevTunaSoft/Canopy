@@ -1,5 +1,4 @@
 import QtQuick
-import QtCore
 import Qt.labs.settings
 
 // Single instance: shared visual constants without timers, services or effects.

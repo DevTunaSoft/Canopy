@@ -1,5 +1,9 @@
 # Owner-gated follow-up: #876's two Qt module gaps
 
+> Applied status: the two patches below were applied under explicit owner
+> authorization for PR #1370, together with the protected pin move for the
+> LF-normalized Theme.qml. The historical rationale is retained verbatim.
+
 `.github/` is owner-gated, and `prototype/classic/Theme.qml` is a protected
 asset (`tools/protected_asset_guard.py`). This branch does not edit `.github/`,
 but it does fully rewrite `Theme.qml`: the #876 carrier replaces the original

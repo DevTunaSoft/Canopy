@@ -17,9 +17,7 @@ import re
 import unittest
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
-CLASSIC = ROOT / "prototype" / "classic"
-MAIN_CPP = CLASSIC / "main.cpp"
+ROOT = Path(__file__).resolve().parents[1]; CLASSIC = ROOT / "prototype" / "classic"; MAIN_CPP = CLASSIC / "main.cpp"
 
 # (filename, objectName, QML label id)
 STATUS_LABELS = (
@@ -146,7 +144,12 @@ BASE_VISUAL_PROJECTION_SHA256 = {
         # Old pin (HEAD): 3f1e017698a8e4dbb3f3028d3c9912feb0d46a5ee1562b6d2122d22c39ca89eb
         # Old pin (origin/integration/canopy-plasma6-20261127): a8cd27030dfcad4b2e4b1286c6ed04e26e6ab1488356d8d57f777a85b413600b
         # Old pin (before the search ranking): ded6f9477e94e71cdbe844db474e6db907049d0d47de7d74804fb0e10ec4552e
-        "e6bcf9dbc34c863baef3aac40753e1d217c46478ba907423f3bb0b512a71de57",
+        # Old pin (trunk 47582c0c): e6bcf9dbc34c863baef3aac40753e1d217c46478ba907423f3bb0b512a71de57
+        # PR #871 launch wiring rebuilt onto trunk; every trunk assertion stays.
+        # Digest recomputed from the merged LauncherOverlay.qml with this
+        # module's own visual_projection() (no colour, font, geometry, elision
+        # or visible string moved).
+        "7c58bcf455e39ec05ae4f212413eba3876661bec1e36a4938c7420cd710cfee4",
     # Pin refreshed by tools/qa/pin_refresh.py: #1067 rebased onto #1080 on
     # trunk d329855d: topmostOverlay() reads stack.owner and the carriers
     # write meta[overlayId] = { open: true }; no colour, geometry, font,
@@ -448,16 +451,10 @@ BASE_VISUAL_PROJECTION_SHA256 = {
         "5714b013b09ee2aa89df879204921553a515de089c13b0789d7f72e95634ec9e",
 }
 
-ANNOUNCE_BEGIN = "// A11Y-ANNOUNCE-BEGIN"
-ANNOUNCE_END = "// A11Y-ANNOUNCE-END"
-ROLE_LINE = "Accessible.role: Accessible.AlertMessage"
+ANNOUNCE_BEGIN = "// A11Y-ANNOUNCE-BEGIN"; ANNOUNCE_END = "// A11Y-ANNOUNCE-END"; ROLE_LINE = "Accessible.role: Accessible.AlertMessage"
 # QML Accessible.AlertMessage is role 8; Accessible.Alert is a C++ Event
 # enum of value 2 (and becomes MenuBar if assigned as a QML role).
-ALERT_MESSAGE_ROLE_VALUE = 8
-ALERT_EVENT_VALUE = 2
-NATIVE_GUARD = "canopyStatusAnnouncer.nativeAnnounceAvailable"
-NATIVE_CALL = "Accessible.announce(text, Accessible.Assertive)"
-CONSTANT_NAME = 'Accessible.name: "File manager launch status"'
+ALERT_MESSAGE_ROLE_VALUE = 8; ALERT_EVENT_VALUE = 2; NATIVE_GUARD = "canopyStatusAnnouncer.nativeAnnounceAvailable"; NATIVE_CALL = "Accessible.announce(text, Accessible.Assertive)"; CONSTANT_NAME = 'Accessible.name: "File manager launch status"'
 
 
 def normalized(text: str) -> str:
@@ -468,8 +465,7 @@ def normalized(text: str) -> str:
 
 def visual_projection(source: str) -> str:
     """Strip only accessibility-only lines; keep every rendered input."""
-    out: list[str] = []
-    skipping = False
+    out: list[str] = [];     skipping = False
     for line in normalized(source).split("\n"):
         if ANNOUNCE_BEGIN in line:
             skipping = True
@@ -522,8 +518,7 @@ def check_label(source: str, object_name: str, label_id: str) -> None:
         raise AssertionError("empty status node is not ignored: " + object_name)
     if ANNOUNCE_BEGIN not in block or ANNOUNCE_END not in block:
         raise AssertionError("no guarded announce block: " + object_name)
-    announce = block.split(ANNOUNCE_BEGIN, 1)[1].split(ANNOUNCE_END, 1)[0]
-    fallback_call = "canopyStatusAnnouncer.announce(%s, text)" % label_id
+    announce = block.split(ANNOUNCE_BEGIN, 1)[1].split(ANNOUNCE_END, 1)[0];     fallback_call = "canopyStatusAnnouncer.announce(%s, text)" % label_id
     for required in ("onTextChanged:", 'text === ""', "!a11yAnnounceReady",
                      "Component.onCompleted: a11yAnnounceReady = true",
                      NATIVE_GUARD, NATIVE_CALL, fallback_call):
@@ -556,13 +551,11 @@ def check_main(source: str) -> None:
     false_branch = rest.split("#endif", 1)[0]
     if "return true;" not in true_branch or "return false;" not in false_branch:
         raise AssertionError("Qt version guard does not select the announce path")
-    prop_at = src.index('QStringLiteral("canopyStatusAnnouncer")')
-    load_at = src.index('engine.load(QUrl(QStringLiteral("qrc:/Canopy/Classic/Main.qml")))')
+    prop_at = src.index('QStringLiteral("canopyStatusAnnouncer")');     load_at = src.index('engine.load(QUrl(QStringLiteral("qrc:/Canopy/Classic/Main.qml")))')
     if prop_at >= load_at:
         raise AssertionError("announcer context property registered after QML load")
     # Fail closed: empty text never reaches the accessibility event.
-    fn = src.split("Q_INVOKABLE void announce(QObject *item, const QString &text)", 1)[1]
-    fn = fn.split("\n    }", 1)[0]
+    fn = src.split("Q_INVOKABLE void announce(QObject *item, const QString &text)", 1)[1];     fn = fn.split("\n    }", 1)[0]
     if 'trimmed.isEmpty()' not in fn or 'return;' not in fn:
         raise AssertionError("announce bridge does not fail closed on empty text")
 

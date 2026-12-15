@@ -6333,9 +6333,9 @@ static bool runTerminalDockFixture(QQuickWindow *window,
     script.write(marker.toLocal8Bit());
     script.write("\"\n");
     // Outlive the observation window so this case proves `started`.
-    // The isolated PATH has no coreutils either; /bin/bash with a builtin
-    // timed read keeps the fixture alive without any external command.
-    script.write("exec /bin/bash -c 'read -t 2 < /dev/null'\n");
+    // The isolated PATH has no coreutils; use an absolute interpreter path so
+    // the fixture outlives the observation window without relying on PATH.
+    script.write("exec /usr/bin/python3 -c 'import time; time.sleep(2)'\n");
 #endif
     script.close();
     QFile::setPermissions(scriptPath,

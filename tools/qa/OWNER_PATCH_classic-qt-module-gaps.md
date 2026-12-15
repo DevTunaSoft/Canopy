@@ -1,9 +1,21 @@
 # Owner-gated follow-up: #876's two Qt module gaps
 
+> Applied status: the two patches below were applied under explicit owner
+> authorization for PR #1370, together with the protected pin move for the
+> LF-normalized Theme.qml. The historical rationale is retained verbatim.
+
 `.github/` is owner-gated, and `prototype/classic/Theme.qml` is a protected
-asset (`tools/protected_asset_guard.py`), so this branch edits neither. The two
-halves below are the complete remaining fix for #876 on the CI runner
-(`ubuntu-24.04`, Qt **6.4.2**), and they only work together.
+asset (`tools/protected_asset_guard.py`). This branch does not edit `.github/`,
+but it does fully rewrite `Theme.qml`: the #876 carrier replaces the original
+899-byte single-palette file with an 11363-byte light/dark-palette and
+reduced-motion implementation, and moves that file's protected-asset pin in
+`tools/protected_asset_guard.py` (899 bytes / `f79ab1eb...` to 11363 bytes /
+`44e33eed...`) by hand under `docs/PIN_WORKFLOW.md`. That rewrite is a separate
+owner-only decision already carried on this branch; it is neither one of the two
+module-gap patches below nor permission to make any further protected-asset
+edit. The two halves below are the complete remaining fix for #876 on the CI
+runner (`ubuntu-24.04`, Qt **6.4.2**), and they only work together; both remain
+owner-gated and are deliberately not applied on this branch.
 
 The reserved-word failure that used to be first in the log is already fixed on
 this branch (`b167349c`, digest re-recorded in `8b63bd3c`). What is left is
@@ -57,7 +69,9 @@ Evidence for that claim is static, not compiled: the `plugins.qmltypes` of a
 Qt 6.12 install lists only the permission types under `QtCore`, and
 `tests/test_c100_qml_tree_integrity.py` models `QtCore` as providing no type
 the tree names. There is no compiled run of the patched file in this branch —
-the edit is owner-gated and deliberately not applied here.
+the edit is owner-gated and deliberately not applied here. The 11363-byte
+baseline above is the carrier's full `Theme.qml` rewrite already on this branch
+(899 bytes at trunk); this owner patch removes only line 2 and is not applied.
 
 ## Patch 1 — install the QML module (`.github/workflows/classic-qt.yml`)
 
@@ -73,7 +87,7 @@ diff --git a/.github/workflows/classic-qt.yml b/.github/workflows/classic-qt.yml
              qml6-module-qtquick-templates qml6-module-qtqml \
 -            qml6-module-qtqml-workerscript
 +            qml6-module-qtqml-workerscript qml6-module-qt-labs-settings
- 
+
        - name: Resolve incremental build cache identity
          id: qt-build-cache-key
 ```
@@ -99,7 +113,7 @@ diff --git a/prototype/classic/Theme.qml b/prototype/classic/Theme.qml
  import QtQuick
 -import QtCore
  import Qt.labs.settings
- 
+
  // Single instance: shared visual constants without timers, services or effects.
 ```
 

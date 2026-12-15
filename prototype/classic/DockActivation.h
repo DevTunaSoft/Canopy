@@ -55,6 +55,10 @@ struct Facts {
     enum class Raise { Unattempted, Accepted, Refused };
     enum class ReadBack { Unobserved, Matched, Mismatched };
     enum class Launch { Unattempted, Accepted, Refused };
+    // What the shell saw after an accepted start request. An acceptance is
+    // only a hand-off: without an observed process the click claims `requested`,
+    // never `launched`. Mirrors the Rust crate's LaunchObservation closed set.
+    enum class LaunchObservation { Unobserved, Started, Ended, Unobservable };
     enum class Preview { Unobserved, Opened, Closed };
 
     // One window the observer saw, with the attribution it published. `owner`
@@ -76,6 +80,7 @@ struct Facts {
     Raise raise = Raise::Unattempted;
     ReadBack readBack = ReadBack::Unobserved;
     Launch launch = Launch::Unattempted;
+    LaunchObservation launchObservation = LaunchObservation::Unobserved;
     Preview preview = Preview::Unobserved;
     std::vector<Window> windows;
 };
@@ -116,6 +121,7 @@ public:
     Sheet &raise(Facts::Raise value);
     Sheet &readBack(Facts::ReadBack value);
     Sheet &launch(Facts::Launch value);
+    Sheet &launchObservation(Facts::LaunchObservation value);
     Sheet &preview(Facts::Preview value);
     Sheet &window(std::uint32_t id, const std::string &owner,
                   const std::string &pidApp = std::string(),

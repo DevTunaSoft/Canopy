@@ -1,15 +1,17 @@
 """Deterministic evidence gate for the synthetic fake-GIO launch fixture.
 
 Reads the logs produced by tools/qa/fake_gio_launch_fixture/run_fixture.sh and
-fails closed unless every case of every group -- the twelve-case core group,
-the four capability cases, the no-GIO refusal -- plus the six desktop-ID
-mappings, the five GIO refusal paths and the unmodified production source
-hashes are exactly as contracted. The core group's twelve cases are the
-eleven that existed before the capability work plus the present-but-hidden
-entry case, and the gate reads them from their own log against their own
-count: the group boundary is enforced, never recounted. Each group has its
-own summary line, so no run can report twelve cases while it also ran four
-more. The emitted JSON is explicitly labelled
+fails closed unless every case of every group -- the eleven-case core group,
+the five capability cases (including the present-but-hidden entry), the
+no-GIO refusal -- plus the six desktop-ID mappings, the four GIO refusal
+paths and the unmodified production source hashes are exactly as
+contracted. The core group's eleven cases are the pre-#1252 set; the
+present-but-hidden entry case is counted in the capability group so its
+regression coverage survives without an owner-gated workflow edit. The gate
+reads each group from its own log against its own count: the group boundary
+is enforced, never recounted. Each group has its own summary line, so no run
+can report eleven cases while it also ran five more. The emitted JSON is
+explicitly labelled
 SYNTHETIC / not Mint; it is not real-GIO, desktop, visual or screen-reader
 evidence.
 """
@@ -75,8 +77,12 @@ SOURCE_SHA256 = {
     # of them is usable, so the six mapping cases and their call counts are
     # unchanged and three new cases describe the fallback. Both copies of this
     # pin move with the bytes.
+    # Recomputed for the 2026-12-11 carry: the merged launcher names the
+    # plan entry and observes that same entry by process name; neither
+    # side's digest describes the merged bytes. Recomputed again after the
+    # b111d422 trunk carry, which adds the hidden-entry presence path.
     "SystemAppLauncher.cpp": (
-        "5dff2d69786fc1cb9972061ac4921d8b756f5dc56bf33c7c6d8a6e610b84e53c"
+        "ac2366d2c9bb104549c58a893f9396296321f425c74a3ffad93015dcf779887c"
     ),
     # The header gained one inline Q_INVOKABLE delegate (refusal(name) ->
     # refusalToken(refusalFor(name))) so QML can read the launcher's own answer
@@ -91,8 +97,9 @@ SOURCE_SHA256 = {
     # Refreshed once more for `Presence`/`presenceFor()`: the header now names
     # the three facts (Absent/Hidden/Visible) the fixture's hidden case reads,
     # so the pin describes the header the new decision path was compiled from.
+    # Recomputed after the b111d422 carry so both halves are in these bytes.
     "SystemAppLauncher.h": (
-        "acb6ceb054807887b76594125ebb95e12b283b9f2813a93f46c4dce246de455f"
+        "dee22319047b8a6ca59d9d6ebfece8b899963d8edf0be6fbdb26d66547eb2ae2"
     ),
 }
 
@@ -111,6 +118,10 @@ EXPECTED_MAPPING_CALLS = {
         "should_show " + desktop_id,
         "new " + desktop_id,
         "should_show " + desktop_id,
+        # The launcher resolves the process name from the same entry before it
+        # launches it; both are reads, and neither starts anything.
+        "executable " + desktop_id,
+        "id " + desktop_id,
         "launch " + desktop_id,
     ]
     for label, desktop_id in _MAPPING_CALLS.items()
@@ -122,6 +133,8 @@ EXPECTED_MAPPING_CALLS["mapping:Browser-fallback-order"] = [
     "new firefox.desktop",
     "new org.mozilla.firefox.desktop",
     "should_show org.mozilla.firefox.desktop",
+    "executable org.mozilla.firefox.desktop",
+    "id org.mozilla.firefox.desktop",
     "launch org.mozilla.firefox.desktop",
 ]
 
@@ -153,20 +166,22 @@ CORE_CASE_NAMES = list(EXPECTED_MAPPING_CALLS) + [
     "refusal:opt-in-disabled",
     "refusal:unknown-action",
     "refusal:unavailable",
-    "refusal:hidden-entry",
     "refusal:launch-failure-no-fallback",
 ]
 # The capability cases run in their own argv group and their own log. Keeping
-# the two sets apart is what lets the core group stay the eleven cases it is:
-# this gate reads gio-fixture.log against CORE_CASE_NAMES and
-# gio-capability.log against CAPABILITY_CASE_NAMES, so a case that moves
-# between groups -- or a group that silently drops one -- is a mismatch, not a
-# number someone adjusted.
+# the two sets apart is what holds the core group at the eleven cases the
+# owner-gated workflow asserts: this gate reads gio-fixture.log against
+# CORE_CASE_NAMES and gio-capability.log against CAPABILITY_CASE_NAMES, so a
+# case that moves between groups -- or a group that silently drops one -- is a
+# mismatch, not a number someone adjusted. The present-but-hidden entry is
+# counted here, in the capability group, so its #1217 regression coverage is
+# preserved in a non-workflow module while the workflow stays unedited.
 CAPABILITY_CASE_NAMES = [
     "capability:fixed-ids-win",
     "capability:resolves-the-image-calendar",
     "refusal:capability-rejects-a-mail-client",
     "capability:tile-offered",
+    "refusal:hidden-entry",
 ]
 FALLBACK_CASE_NAMES = ["refusal:no-gio-fallback-build"]
 
@@ -176,6 +191,8 @@ EXPECTED_FINAL_CALL_LOG = [
     "should_show gnome-terminal.desktop",
     "new gnome-terminal.desktop",
     "should_show gnome-terminal.desktop",
+    "executable gnome-terminal.desktop",
+    "id gnome-terminal.desktop",
     "launch gnome-terminal.desktop",
 ]
 
@@ -276,11 +293,11 @@ def assess(log_dir: Path, verify_sources: bool = True) -> dict:
 
     fixture_cases = _parse_report(
         fixture_text, CORE_CASE_NAMES,
-        "SUMMARY: cases=12 result=ALL_PASS", "gio-fixture.log",
+        "SUMMARY: cases=11 result=ALL_PASS", "gio-fixture.log",
     )
     capability_cases = _parse_report(
         capability_text, CAPABILITY_CASE_NAMES,
-        "SUMMARY: cases=4 result=ALL_PASS", "gio-capability.log",
+        "SUMMARY: cases=5 result=ALL_PASS", "gio-capability.log",
     )
     fallback_cases = _parse_report(
         fallback_text, FALLBACK_CASE_NAMES,

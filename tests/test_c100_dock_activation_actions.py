@@ -99,7 +99,10 @@ APPROVED_TILES = ("Browser", "Mail", "Files", "Calendar", "Photos", "Music",
 SIX_TILES = ("Files", "Browser", "Settings", "Photos", "Terminal", "Trash")
 
 # outcome -> the one line it must produce. `refused:*` carries a reason token.
-OUTCOME_TOKENS = ("launched", "focused", "preview", "panel")
+# `requested` is the launch whose desktop entry named no program to watch: the
+# request left this process and nothing was observed, so it is neither a start
+# nor a refusal and shows no card.
+OUTCOME_TOKENS = ("launched", "focused", "preview", "panel", "requested")
 
 ACTIVATION_LINE = re.compile(
     r'^CANOPY_DOCK_ACTIVATED "([^"]+)" (\S+)(?: (.*))?$')
@@ -107,6 +110,7 @@ ACTIVATION_LINE = re.compile(
 BINARY = os.environ.get("CANOPY_CLASSIC_BINARY", "")
 
 
+from tests.subtest_tables_support import assert_one_rows, assert_rows
 def require_binary() -> None:
     """Skip unless the built binary exists: compiled evidence only."""
     if not BINARY or not Path(BINARY).is_file():
@@ -215,6 +219,10 @@ class HostSourceContract(unittest.TestCase):
         cls.cpp = main_cpp()
         cls.launcher = (CLASSIC / "SystemAppLauncher.cpp").read_text(
             encoding="utf-8")
+
+    def _bridge(self, declaration: str) -> str:
+        """One bridge class body, for contracts that branch on its text."""
+        return class_body(self.cpp, declaration)
 
     def assert_body_contains(self, declaration: str, *needles: str) -> str:
         """Every needle must appear in the declared class's source body."""
@@ -365,11 +373,13 @@ class CompiledDockActivationTests(HostSourceContract):
         cls.approved = approved_fixture_output()
         cls.six = run_dock_fixture("--enable-system-apps")
 
-    def test_fixture_passes_on_the_eight_tile_dock(self):
-        self.assert_fixture_passed(self.approved)
-
-    def test_fixture_passes_on_the_six_tile_dock(self):
-        self.assert_fixture_passed(self.six)
+    def test_fixture_passes_on_both_dock_arrangements(self):
+        # Folded from 2 same-setup siblings; each original body and
+        # scenario label is kept verbatim in its own subTest row.
+        with self.subTest(case="test_fixture_passes_on_the_eight_tile_dock"):
+            self.assert_fixture_passed(self.approved)
+        with self.subTest(case="test_fixture_passes_on_the_six_tile_dock"):
+            self.assert_fixture_passed(self.six)
 
     def test_exactly_one_activation_line_per_click(self):
         # The fixture fails on a tile that logs twice, so a pass plus one
@@ -394,9 +404,11 @@ class CompiledDockActivationTests(HostSourceContract):
         skipped = set(re.findall(r"^DOCK_ACTIVATION_TILE_SKIPPED (\S+)$",
                                  self.six, re.M))
         # Every tile of the six-tile dock is accounted for, and no tile is both.
-        self.assertLessEqual(set(SIX_TILES), ok | skipped)
-        self.assertEqual(ok & skipped, set())
-        self.assertIn("Trash", ok | skipped)
+        assert_rows(self, (
+            ("line 404", self.assertLessEqual, lambda: set(SIX_TILES), lambda: ok | skipped),
+            ("line 405", self.assertEqual, lambda: ok & skipped, lambda: set()),
+            ("line 406", self.assertIn, lambda: 'Trash', lambda: ok | skipped),
+        ))
 
     def test_files_reaches_the_preview(self):
         outcomes = dict(activation_lines(self.six))
@@ -404,27 +416,32 @@ class CompiledDockActivationTests(HostSourceContract):
 
     def test_settings_reaches_the_panel(self):
         outcomes = dict(activation_lines(self.approved))
-        self.assertEqual(outcomes["Settings"], "panel")
-        self.assertIn("CANOPY_SETTINGS_DOCK_PANEL_OPENED", self.approved)
+        assert_rows(self, (
+            ("line 414", self.assertEqual, lambda: outcomes['Settings'], lambda: 'panel'),
+            ("line 415", self.assertIn, lambda: 'CANOPY_SETTINGS_DOCK_PANEL_OPENED', lambda: self.approved),
+        ))
 
-    def test_files_never_goes_through_the_intent_gate(self):
-        # The measured defect: the Files tile answered REJECT because no
-        # file-manager desktop entry was installed, even though the in-window
-        # file view exists.
-        self.assert_text_excludes(
-            self.six,
-            "CANOPY_FILES_DOCK_INTENT_REFUSED",
-            "CANOPY_FILES_DOCK_LAUNCH_REFUSED")
-
-    def test_browser_never_goes_through_the_intent_gate(self):
-        self.assertNotIn("CANOPY_BROWSER_DOCK_INTENT_REFUSED", self.six)
+    def test_no_tile_bypasses_the_intent_gate_evidence(self):
+        # Folded from 2 same-setup siblings; each original body and
+        # scenario label is kept verbatim in its own subTest row.
+        with self.subTest(case="test_files_never_goes_through_the_intent_gate"):
+            # The measured defect: the Files tile answered REJECT because no
+            # file-manager desktop entry was installed, even though the in-window
+            # file view exists.
+            self.assert_text_excludes(
+                self.six,
+                "CANOPY_FILES_DOCK_INTENT_REFUSED",
+                "CANOPY_FILES_DOCK_LAUNCH_REFUSED")
+        with self.subTest(case="test_browser_never_goes_through_the_intent_gate"):
+            self.assertNotIn("CANOPY_BROWSER_DOCK_INTENT_REFUSED", self.six)
 
     def test_trash_is_no_longer_an_unknown_dock_action(self):
         # The measured defect: launch("Trash") answered
         # CANOPY_APP_LAUNCH_REJECTED because no desktop entry is called Trash.
-        self.assertNotIn("CANOPY_APP_LAUNCH_REJECTED", self.six)
-        self.assertIn(("Trash", dict(activation_lines(self.six))["Trash"]),
-                      {("Trash", "preview"), ("Trash", "refused:no_trash_location")})
+        assert_rows(self, (
+            ("line 432", self.assertNotIn, lambda: 'CANOPY_APP_LAUNCH_REJECTED', lambda: self.six),
+            ("line 433", self.assertIn, lambda: ('Trash', dict(activation_lines(self.six))['Trash']), lambda: {('Trash', 'preview'), ('Trash', 'refused:no_trash_location')}),
+        ))
 
     def test_photos_refusal_is_on_screen_not_only_in_the_log(self):
         outcomes = dict(activation_lines(self.six))
@@ -499,88 +516,126 @@ class PerTileActionSourceTests(HostSourceContract):
     FILES_RELAY = "class FilesPreviewDockRelay final : public QObject"
     BROWSER_BRIDGE = "class BrowserDockLaunchBridge final : public QObject"
 
-    def test_files_tile_action_is_the_preview_relay(self):
-        self.assert_body_contains(
-            self.FILES_RELAY,
-            'name != QStringLiteral("Files")',
-            'logDockActivated(name, QStringLiteral("preview"),',
-            # The reported word is read off the view after the delegate's
-            # toggle, not chosen here: one token for both directions told the
-            # reader the opposite of the screen on half the clicks.
-            'm_preview->property("visible").toBool()',
-            'QStringLiteral("opened")',
-            'QStringLiteral("closed")',
-            "refused:no_preview")
-        # It never launches an app: the frozen delegate owns the toggle.
-        self.assert_body_excludes(self.FILES_RELAY, "launch(", "openLauncher",
-                                  "QProcess")
-
-    def test_browser_tile_launches_or_refuses_where_the_user_can_see_it(self):
-        self.assert_body_contains(
-            self.BROWSER_BRIDGE,
-            'if (name != QStringLiteral("Browser"))',
-            "finishDockLaunch(name, m_raiser, m_windows, m_disclosure, before)",
-            "m_disclosure->show(")
-        # A missing browser is a refusal with a surface, not a substituted
-        # destination. The catalogue fallback existed because a silent refusal
-        # was the only alternative; the dock card removed that reason.
-        self.assert_body_excludes(self.BROWSER_BRIDGE, "openLauncher",
-                                  "CANOPY_BROWSER_DOCK_CATALOGUE_FALLBACK")
+    def test_tile_actions_are_the_named_adapters(self):
+        # Folded from 3 same-setup siblings; each original body and
+        # scenario label is kept verbatim in its own subTest row.
+        with self.subTest(case="test_files_tile_action_is_the_preview_relay"):
+            self.assert_body_contains(
+                self.FILES_RELAY,
+                'name != QStringLiteral("Files")',
+                'logDockActivated(name, QStringLiteral("preview"),',
+                # The reported word is read off the view after the delegate's
+                # toggle, not chosen here: one token for both directions told the
+                # reader the opposite of the screen on half the clicks.
+                'm_preview->property("visible").toBool()',
+                'QStringLiteral("opened")',
+                'QStringLiteral("closed")',
+                "refused:no_preview")
+            # It never launches an app: the frozen delegate owns the toggle.
+            self.assert_body_excludes(self.FILES_RELAY, "launch(", "openLauncher",
+                                      "QProcess")
+        with self.subTest(case="test_browser_tile_launches_or_refuses_where_the_user_can_see_it"):
+            self.assert_body_contains(
+                self.BROWSER_BRIDGE,
+                'if (name != QStringLiteral("Browser"))',
+                "finishDockLaunch(name, m_raiser, m_windows, m_disclosure, before)",
+                "m_disclosure->show(")
+            # A missing browser is a refusal with a surface, not a substituted
+            # destination. The catalogue fallback existed because a silent refusal
+            # was the only alternative; the dock card removed that reason.
+            self.assert_body_excludes(self.BROWSER_BRIDGE, "openLauncher",
+                                      "CANOPY_BROWSER_DOCK_CATALOGUE_FALLBACK")
+        with self.subTest(case="test_trash_tile_action_is_the_files_view_location"):
+            self.assert_body_contains(
+                "class TrashDockLaunchBridge final : public QObject",
+                'name != QStringLiteral("Trash")', "/Trash/files",
+                'invokeMethod(m_view, "navigate"', "refused:no_trash_location",
+                'logDockActivated(name, QStringLiteral("preview"),',
+                'QStringLiteral("opened")')
+            # A location target never becomes a process or a caller-supplied path.
+            self.assert_body_excludes(
+                "class TrashDockLaunchBridge final : public QObject",
+                "QProcess", "launch(", "QUrl::fromUserInput")
 
     def test_mail_tile_action_is_the_gio_launch(self):
-        self.assert_body_contains(
-            "class MailDockLaunchBridge final : public QObject",
-            'if (name != QStringLiteral("Mail"))',
-            "m_launcher.launch(name)",
-            "finishDockLaunch(name, m_raiser, m_windows, m_disclosure, before)")
+        body = self._bridge("class MailDockLaunchBridge final : public QObject")
+        # The observed start still reaches the window layer: the click is not
+        # finished at the launcher.
+        # GIO reports acceptance and no pid. An accepted request that matched
+        # no live process is `requested` with NO card: the application may
+        # well be on screen, so a failure card here would be a claim this
+        # source cannot support. Only an observed death earns the card.
+        assert_rows(self, (
+            ("line 539", self.assertIn, lambda: 'if (name != QStringLiteral("Mail"))', lambda: body),
+            ("line 540", self.assertIn, lambda: 'm_launcher.launchOutcome(name)', lambda: body),
+            ("line 541", self.assertNotIn, lambda: 'm_launcher.launch(name)', lambda: body),
+            ("line 544", self.assertIn, lambda: 'finishDockLaunch(name, m_raiser, m_windows, m_disclosure, before)', lambda: body),
+            ("line 549", self.assertIn, lambda: 'logDockActivated(name, QStringLiteral("requested"))', lambda: body),
+            ("line 550", self.assertNotIn, lambda: 'refused:launch_unverified', lambda: body),
+            ("line 551", self.assertNotIn, lambda: 'launchUnverifiedText(name)', lambda: body),
+        ))
 
-    def test_calendar_and_photos_share_one_launch_adapter(self):
-        self.assert_body_contains(
-            "class RemainingDockLaunchBridge final : public QObject",
-            'QStringLiteral("Calendar")',
-            'QStringLiteral("Photos")',
-            "finishDockLaunch(name, m_raiser, m_windows, m_disclosure, before)",
-            "refused:unavailable",
-            # A refusal names the tile on the dock's own status card, and the
-            # launcher's own answer decides which fact the sentence states.
-            "launchRefusalSentence(m_launcher, name)")
+    def test_calendar_and_music_tiles_use_their_own_gates(self):
+        # Folded from 2 same-setup siblings; each original body and
+        # scenario label is kept verbatim in its own subTest row.
+        with self.subTest(case="test_calendar_and_photos_share_one_launch_adapter"):
+            self.assert_body_contains(
+                "class RemainingDockLaunchBridge final : public QObject",
+                'QStringLiteral("Calendar")',
+                'QStringLiteral("Photos")',
+                "finishDockLaunch(name, m_raiser, m_windows, m_disclosure, before)",
+                "refused:unavailable",
+                # A refusal names the tile on the dock's own status card, and the
+                # launcher's own answer decides which fact the sentence states.
+                "launchRefusalSentence(m_launcher, name)")
+        with self.subTest(case="test_music_tile_action_is_the_intent_gate"):
+            self.assert_body_contains(
+                "class IntentDockBridge final : public QObject",
+                "finishDockLaunch(name, m_raiser, m_windows, m_disclosure, before)",
+                '"refused:intent_"')
 
-    def test_music_tile_action_is_the_intent_gate(self):
-        self.assert_body_contains(
-            "class IntentDockBridge final : public QObject",
-            "finishDockLaunch(name, m_raiser, m_windows, m_disclosure, before)",
-            '"refused:intent_"')
-
-    def test_terminal_tile_action_tries_gio_then_the_probe(self):
-        body = self.assert_body_contains(
-            "class TerminalDockLaunchBridge final : public QObject",
-            "m_launcher.canLaunch(name) && m_launcher.launch(name)",
-            "m_backend.open()", "refused:no_terminal")
-        self.assertEqual(body.count(
-            "finishDockLaunch(name, m_raiser, m_windows, m_disclosure, before)"), 2)
+    def test_terminal_tile_action_probes_first_then_falls_back_to_gio(self):
+        # Ordering is the contract, and it follows what each route can prove:
+        # the probe spawns the process itself and gets a pid, so it answers
+        # first; GIO reports an accepted request and is observed by name. Each
+        # route may claim a start only when its own observation saw one. The
+        # measured guest defect was the opposite order plus a start nobody saw.
+        body = self._bridge(
+            "class TerminalDockLaunchBridge final : public QObject")
+        probe = body.index("m_backend.open()")
+        gio = body.index("m_launcher.launchOutcome(name)")
+        # One observed start per route, and both reach the window layer: the
+        # probed pid, and the GIO entry's own process name.
+        # Exactly one unverified card per bridge, and it names the one thing
+        # this route actually watched: the pid it was handed, gone again.
+        # The GIO fallback is observed by name and cannot card on a miss.
+        assert_rows(self, (
+            ("line 580", self.assertLess, lambda: probe, lambda: gio),
+            ("line 581", self.assertNotIn, lambda: 'm_launcher.canLaunch(name) && m_launcher.launch(name)', lambda: body),
+            ("line 585", self.assertEqual, lambda: body.count('finishDockLaunch(name, m_raiser, m_windows, m_disclosure, before)'), lambda: 2),
+            ("line 587", self.assertIn, lambda: 'probed.started()', lambda: body),
+            ("line 588", self.assertIn, lambda: 'gio.started()', lambda: body),
+            ("line 591", self.assertEqual, lambda: body.count('logDockActivated(name, QStringLiteral("refused:launch_unverified"))'), lambda: 1),
+            ("line 593", self.assertIn, lambda: 'probed.ended()', lambda: body),
+            ("line 594", self.assertLess, lambda: body.index('probed.ended()'), lambda: body.index('logDockActivated(name, QStringLiteral("refused:launch_unverified"))')),
+            ("line 597", self.assertIn, lambda: 'gio.unconfirmed()', lambda: body),
+            ("line 598", self.assertIn, lambda: 'refused:no_terminal', lambda: body),
+        ))
 
     def test_settings_tile_action_is_the_panel_with_a_launch_fallback(self):
-        self.assert_body_contains(
-            "class SettingsDockLaunchBridge final : public QObject",
-            'name != QStringLiteral("Settings")',
-            'QMetaObject::invokeMethod(m_panel, "openPanel"',
-            'logDockActivated(name, QStringLiteral("panel"))',
-            "m_fallback->activate()", "refused:no_target")
-        self.assert_body_contains(
-            "class SettingsAppLaunchFallback final : public QObject",
-            'm_launcher.launch(QStringLiteral("Settings"))')
-
-    def test_trash_tile_action_is_the_files_view_location(self):
-        self.assert_body_contains(
-            "class TrashDockLaunchBridge final : public QObject",
-            'name != QStringLiteral("Trash")', "/Trash/files",
-            'invokeMethod(m_view, "navigate"', "refused:no_trash_location",
-            'logDockActivated(name, QStringLiteral("preview"),',
-            'QStringLiteral("opened")')
-        # A location target never becomes a process or a caller-supplied path.
-        self.assert_body_excludes(
-            "class TrashDockLaunchBridge final : public QObject",
-            "QProcess", "launch(", "QUrl::fromUserInput")
+        body = self._bridge(
+            "class SettingsDockLaunchBridge final : public QObject")
+        assert_rows(self, (
+            ("line 603", self.assertIn, lambda: 'name != QStringLiteral("Settings")', lambda: body),
+            ("line 604", self.assertIn, lambda: 'QMetaObject::invokeMethod(m_panel, "openPanel"', lambda: body),
+            ("line 605", self.assertIn, lambda: 'logDockActivated(name, QStringLiteral("panel"))', lambda: body),
+            ("line 606", self.assertIn, lambda: 'm_fallback->activate()', lambda: body),
+            ("line 607", self.assertIn, lambda: 'refused:no_target', lambda: body),
+        ))
+        fallback = self._bridge(
+            "class SettingsAppLaunchFallback final : public QObject")
+        self.assertIn('m_launcher.launchOutcome(QStringLiteral("Settings"))',
+                      fallback)
 
     def test_every_tile_logs_and_nothing_is_left_unmapped(self):
         cpp = self.cpp
@@ -632,10 +687,10 @@ class BrowserMissingProgramTests(HostSourceContract):
         # Unsupported.
         branch = self.refusal
         guard = branch.index("m_launcher.refusalFor(name)")
-        self.assertRegex(
-            branch[guard:guard + 120],
-            r"refusalFor\(name\)\s*==\s*SystemAppLauncher::Refusal::NotInstalled")
-        self.assertLess(guard, branch.index('"refused:intent_"'))
+        assert_rows(self, (
+            ("line 675", self.assertRegex, lambda: branch[guard:guard + 120], lambda: 'refusalFor\\(name\\)\\s*==\\s*SystemAppLauncher::Refusal::NotInstalled'),
+            ("line 678", self.assertLess, lambda: guard, lambda: branch.index('"refused:intent_"')),
+        ))
         missing = balanced_body(branch, guard)
         self.assert_text_contains(
             missing,
@@ -656,13 +711,22 @@ class BrowserMissingProgramTests(HostSourceContract):
             'name + QStringLiteral(" is not installed on this system")',
             composer)
 
-    def test_the_intent_gate_still_audits_its_own_refusal(self):
-        # The audit line is not swallowed: the gate did refuse, and the cause
-        # is recorded beside the decision instead of replacing it.
-        self.assert_text_contains(
-            self.refusal,
-            'qWarning() << "CANOPY_BROWSER_DOCK_INTENT_REFUSED" << intent;',
-            '"CANOPY_BROWSER_DOCK_UNAVAILABLE:"')
+    def test_the_refusal_is_audited_and_the_old_answer_is_gone(self):
+        # Folded from 2 same-setup siblings; each original body and
+        # scenario label is kept verbatim in its own subTest row.
+        with self.subTest(case="test_the_intent_gate_still_audits_its_own_refusal"):
+            # The audit line is not swallowed: the gate did refuse, and the cause
+            # is recorded beside the decision instead of replacing it.
+            self.assert_text_contains(
+                self.refusal,
+                'qWarning() << "CANOPY_BROWSER_DOCK_INTENT_REFUSED" << intent;',
+                '"CANOPY_BROWSER_DOCK_UNAVAILABLE:"')
+        with self.subTest(case="test_the_old_unconditional_answer_is_gone"):
+            # Negative control: the pre-fix bridge wrote this line whatever the
+            # machine had. That unconditional write is the defect.
+            self.assertNotIn(
+                'm_disclosure->show(QStringLiteral("Browser could not be launched"));',
+                self.body)
 
     def test_the_card_text_follows_the_branch_that_produced_it(self):
         # A policy refusal keeps the gate's own sentence composer, now told the
@@ -678,13 +742,6 @@ class BrowserMissingProgramTests(HostSourceContract):
             composer,
             "SystemAppLauncher::Refusal::NotInstalled",
             'return name + QStringLiteral(" could not be launched")')
-
-    def test_the_old_unconditional_answer_is_gone(self):
-        # Negative control: the pre-fix bridge wrote this line whatever the
-        # machine had. That unconditional write is the defect.
-        self.assertNotIn(
-            'm_disclosure->show(QStringLiteral("Browser could not be launched"));',
-            self.body)
 
     def test_a_missing_program_is_never_handed_to_the_gio_service(self):
         # Only LAUNCH may reach the launcher, so the missing-program answer
@@ -758,8 +815,10 @@ class LauncherAllowlistResolutionTests(HostSourceContract):
 
     def test_the_table_is_still_the_eight_approved_tiles(self):
         # Exact dock labels only. Trash is a location, not an application.
-        self.assertEqual(set(self.table), set(APPROVED_TILES))
-        self.assertNotIn("Trash", self.table)
+        assert_rows(self, (
+            ("line 801", self.assertEqual, lambda: set(self.table), lambda: set(APPROVED_TILES)),
+            ("line 802", self.assertNotIn, lambda: 'Trash', lambda: self.table),
+        ))
 
     def test_mail_names_the_thunderbird_snap_the_guest_launches(self):
         self.assertIn("thunderbird_thunderbird.desktop", self.table["Mail"])
@@ -768,59 +827,67 @@ class LauncherAllowlistResolutionTests(HostSourceContract):
         # The click round's machine: no deb Thunderbird, the snap installed.
         can_launch, chosen = resolve_candidate(
             self.table, "Mail", {"thunderbird_thunderbird.desktop"})
-        self.assertTrue(can_launch, "an installed snap Thunderbird must launch")
-        self.assertEqual(chosen, "thunderbird_thunderbird.desktop")
+        assert_rows(self, (
+            ("line 811", self.assertTrue, lambda: can_launch, lambda: 'an installed snap Thunderbird must launch'),
+            ("line 812", self.assertEqual, lambda: chosen, lambda: 'thunderbird_thunderbird.desktop'),
+        ))
 
-    def test_the_deb_mail_entry_still_wins_where_it_exists(self):
-        # The snap id is an addition, not a reordering: where the distro deb
-        # entry exists it is still the one started.
-        can_launch, chosen = resolve_candidate(
-            self.table, "Mail",
-            {"thunderbird.desktop", "thunderbird_thunderbird.desktop"})
-        self.assertTrue(can_launch)
-        self.assertEqual(chosen, "thunderbird.desktop")
+    def test_installed_preferences_still_win(self):
+        # Folded from 2 same-setup siblings; each original body and
+        # scenario label is kept verbatim in its own subTest row.
+        with self.subTest(case="test_the_deb_mail_entry_still_wins_where_it_exists"):
+            # The snap id is an addition, not a reordering: where the distro deb
+            # entry exists it is still the one started.
+            can_launch, chosen = resolve_candidate(
+                self.table, "Mail",
+                {"thunderbird.desktop", "thunderbird_thunderbird.desktop"})
+            self.assertTrue(can_launch)
+            self.assertEqual(chosen, "thunderbird.desktop")
+        with self.subTest(case="test_the_existing_music_preference_order_is_kept"):
+            # The KDE entry is an addition, not a reordering: where Rhythmbox is
+            # installed it is still the one started.
+            can_launch, chosen = resolve_candidate(
+                self.table, "Music",
+                {"rhythmbox.desktop", "org.kde.elisa.desktop"})
+            self.assertTrue(can_launch)
+            self.assertEqual(chosen, "rhythmbox.desktop")
 
-    def test_photos_names_gwenview(self):
-        self.assert_text_contains(
-            self.table["Photos"], "org.kde.gwenview.desktop", "gwenview.desktop")
+    def test_named_default_handlers_are_in_the_tile_lists(self):
+        # Folded from 2 same-setup siblings; each original body and
+        # scenario label is kept verbatim in its own subTest row.
+        with self.subTest(case="test_photos_names_gwenview"):
+            self.assert_text_contains(
+                self.table["Photos"], "org.kde.gwenview.desktop", "gwenview.desktop")
+        with self.subTest(case="test_music_names_the_elisa_handler_the_guest_has"):
+            # The click round's third instance of the same bug: the Plasma 6 guest
+            # installs Elisa, `gio mime audio/mpeg` names org.kde.elisa.desktop as
+            # the default handler and `/usr/bin/elisa` exists, while the tile said
+            # "Music could not be launched" because the list named rhythmbox and
+            # lollypop - two players that guest does not have.
+            self.assert_text_contains(
+                self.table["Music"], "org.kde.elisa.desktop", "elisa.desktop")
 
-    def test_gwenview_satisfies_photos(self):
-        # The click round's machine: pix, loupe and gthumb absent, Gwenview
-        # installed from the KDE desktop.
-        for desktop_id in ("org.kde.gwenview.desktop", "gwenview.desktop"):
-            with self.subTest(desktop_id=desktop_id):
-                can_launch, chosen = resolve_candidate(
-                    self.table, "Photos", {desktop_id})
-                self.assertTrue(can_launch,
-                                "an installed Gwenview must satisfy Photos")
-                self.assertEqual(chosen, desktop_id)
-
-    def test_music_names_the_elisa_handler_the_guest_has(self):
-        # The click round's third instance of the same bug: the Plasma 6 guest
-        # installs Elisa, `gio mime audio/mpeg` names org.kde.elisa.desktop as
-        # the default handler and `/usr/bin/elisa` exists, while the tile said
-        # "Music could not be launched" because the list named rhythmbox and
-        # lollypop - two players that guest does not have.
-        self.assert_text_contains(
-            self.table["Music"], "org.kde.elisa.desktop", "elisa.desktop")
-
-    def test_elisa_satisfies_music(self):
-        for desktop_id in ("org.kde.elisa.desktop", "elisa.desktop"):
-            with self.subTest(desktop_id=desktop_id):
-                can_launch, chosen = resolve_candidate(
-                    self.table, "Music", {desktop_id})
-                self.assertTrue(can_launch,
-                                "the installed audio/mpeg handler must launch")
-                self.assertEqual(chosen, desktop_id)
-
-    def test_the_existing_music_preference_order_is_kept(self):
-        # The KDE entry is an addition, not a reordering: where Rhythmbox is
-        # installed it is still the one started.
-        can_launch, chosen = resolve_candidate(
-            self.table, "Music",
-            {"rhythmbox.desktop", "org.kde.elisa.desktop"})
-        self.assertTrue(can_launch)
-        self.assertEqual(chosen, "rhythmbox.desktop")
+    def test_installed_handlers_satisfy_photos_and_music(self):
+        # Folded from 2 same-setup siblings; each original body and
+        # scenario label is kept verbatim in its own subTest row.
+        with self.subTest(case="test_gwenview_satisfies_photos"):
+            # The click round's machine: pix, loupe and gthumb absent, Gwenview
+            # installed from the KDE desktop.
+            for desktop_id in ("org.kde.gwenview.desktop", "gwenview.desktop"):
+                with self.subTest(desktop_id=desktop_id):
+                    can_launch, chosen = resolve_candidate(
+                        self.table, "Photos", {desktop_id})
+                    self.assertTrue(can_launch,
+                                    "an installed Gwenview must satisfy Photos")
+                    self.assertEqual(chosen, desktop_id)
+        with self.subTest(case="test_elisa_satisfies_music"):
+            for desktop_id in ("org.kde.elisa.desktop", "elisa.desktop"):
+                with self.subTest(desktop_id=desktop_id):
+                    can_launch, chosen = resolve_candidate(
+                        self.table, "Music", {desktop_id})
+                    self.assertTrue(can_launch,
+                                    "the installed audio/mpeg handler must launch")
+                    self.assertEqual(chosen, desktop_id)
 
     def test_a_genuinely_absent_app_stays_refused(self):
         # The negative control: the same table, an empty machine. Nothing is
@@ -878,10 +945,12 @@ class LauncherRefusalReasonTests(HostSourceContract):
         # observe and asks the plan, so it cannot spell the absence arm - or the
         # hidden one - and cannot answer a second way. A body that grew a
         # classification back would be the second owner this contract forbids.
-        self.assertIn("decideLaunch(dockName, m_enabled)", body)
-        self.assertNotIn("Refusal::NotInstalled;", body)
         # A build without GIO says so instead of claiming the program is gone.
-        self.assertIn("return Refusal::Unsupported;", body[body.index("#else"):])
+        assert_rows(self, (
+            ("line 921", self.assertIn, lambda: 'decideLaunch(dockName, m_enabled)', lambda: body),
+            ("line 922", self.assertNotIn, lambda: 'Refusal::NotInstalled;', lambda: body),
+            ("line 924", self.assertIn, lambda: 'return Refusal::Unsupported;', lambda: body[body.index('#else'):]),
+        ))
 
     def test_presence_is_read_from_the_desktop_file_not_from_gio_null(self):
         # The claim #1217 was named after. The file's `[Desktop Entry]` group
@@ -912,19 +981,19 @@ class LauncherRefusalReasonTests(HostSourceContract):
         composer = balanced_body(
             self.composer,
             self.composer.index("QString launchRefusal(const QString &name,"))
-        self.assertIn("DockRefusalText::launchRefusal", self.cpp)
-        self.assertNotIn("case SystemAppLauncher::Refusal::",
-                         balanced_body(
-                             self.cpp,
-                             self.cpp.rindex("static QString launchRefusalSentence")))
+        assert_rows(self, (
+            ("line 933", self.assertIn, lambda: 'DockRefusalText::launchRefusal', lambda: self.cpp),
+            ("line 934", self.assertNotIn, lambda: 'case SystemAppLauncher::Refusal::', lambda: balanced_body(self.cpp, self.cpp.rindex('static QString launchRefusalSentence'))),
+        ))
         arms = {}
         for name in ("NotInstalled", "Disabled", "Unsupported", "None"):
             start = composer.index("case SystemAppLauncher::Refusal::%s:" % name)
             arms[name] = composer[start:start + 320]
-        self.assertIn("is not installed on this system", arms["NotInstalled"])
-        self.assertIn("system app launching is off in this session",
-                      arms["Disabled"])
-        self.assertIn("no desktop entry support", arms["Unsupported"])
+        assert_rows(self, (
+            ("line 942", self.assertIn, lambda: 'is not installed on this system', lambda: arms['NotInstalled']),
+            ("line 943", self.assertIn, lambda: 'system app launching is off in this session', lambda: arms['Disabled']),
+            ("line 945", self.assertIn, lambda: 'no desktop entry support', lambda: arms['Unsupported']),
+        ))
         # Neither of the two non-absence arms may borrow the absence sentence.
         for name in ("Disabled", "Unsupported"):
             with self.subTest(arm=name):
@@ -935,9 +1004,10 @@ class LauncherRefusalReasonTests(HostSourceContract):
                          "no desktop entry support"):
             with self.subTest(fragment=fragment):
                 self.assertEqual(composer.count(fragment), 1)
-        self.assertIn("break;", arms["None"])
-        self.assertIn('return name + QStringLiteral(" could not be launched")',
-                      composer)
+        assert_rows(self, (
+            ("line 956", self.assertIn, lambda: 'break;', lambda: arms['None']),
+            ("line 957", self.assertIn, lambda: 'return name + QStringLiteral(" could not be launched")', lambda: composer),
+        ))
 
     def test_no_refusal_path_decides_its_sentence_from_the_boolean(self):
         # The old shape `canLaunch(name) ? "could not be launched" : "not
@@ -957,23 +1027,31 @@ class LauncherRefusalReasonTests(HostSourceContract):
 class DockActivationLoggingTests(HostSourceContract):
     """The one-line-per-activation vocabulary and its exact shape."""
 
-    def test_line_format_is_the_documented_one(self):
-        self.assert_body_contains(
-            "static void logDockActivated",
-            'CANOPY_DOCK_ACTIVATED \\"%1\\" %2',
-            # The tile is quoted by construction and the outcome is one bare token.
-            ".arg(tile, outcome)")
+    def test_log_shape_and_purity_contracts(self):
+        # Folded from 2 same-setup siblings; each original body and
+        # scenario label is kept verbatim in its own subTest row.
+        with self.subTest(case="test_line_format_is_the_documented_one"):
+            self.assert_body_contains(
+                "static void logDockActivated",
+                'CANOPY_DOCK_ACTIVATED \\"%1\\" %2',
+                # The tile is quoted by construction and the outcome is one bare token.
+                ".arg(tile, outcome)")
+        with self.subTest(case="test_logger_is_pure_observation"):
+            self.assert_body_excludes(
+                "static void logDockActivated",
+                "QProcess", "startDetached", "QFile", "launch(", "invokeMethod")
 
-    def test_logger_is_pure_observation(self):
-        self.assert_body_excludes(
-            "static void logDockActivated",
-            "QProcess", "startDetached", "QFile", "launch(", "invokeMethod")
-
-    def test_outcome_vocabulary_is_the_five_documented_tokens(self):
+    def test_outcome_vocabulary_is_the_documented_tokens(self):
         tokens = set(re.findall(r'logDockActivated\([^;]*?"(\w+)"\)', self.cpp))
         tokens |= set(re.findall(r'"(refused:[\w_]+)"', self.cpp))
-        self.assertTrue({"launched", "preview", "panel"} <= tokens)
-        self.assertTrue(any(token.startswith("refused:") for token in tokens))
+        assert_one_rows(self, (
+            ("line 993", self.assertTrue, lambda: {'launched', 'preview', 'panel'} <= tokens),
+            ("line 994", self.assertTrue, lambda: any((token.startswith('refused:') for token in tokens))),
+        ))
+        # The new closed-vocabulary reason: a launch that was accepted but
+        # never observed. It is a reason under `refused:`, not a new bare
+        # token, and it is produced by the source above.
+        self.assertIn("refused:launch_unverified", tokens)
         for token in tokens:
             with self.subTest(token=token):
                 self.assertTrue(token in OUTCOME_TOKENS
@@ -998,6 +1076,142 @@ class DockActivationLoggingTests(HostSourceContract):
                 writes = (body.count("logDockActivated(")
                           + body.count("finishDockLaunch("))
                 self.assertGreaterEqual(writes, minimum)
+
+
+class UnobservableLaunchTests(unittest.TestCase):
+    """An accepted launch with no process name to watch says only `requested`.
+
+    GIO can accept a request for an entry that names no program at all (no
+    Exec, no desktop id). Nothing can then be observed, so the click must
+    neither claim a start nor show a failure card: it logs the bare token
+    `requested` and returns before any surface. This class is a SOURCE
+    CONTRACT -- it proves the branch exists in every launch bridge, comes
+    before the unverified one, and shows nothing. The state itself, and the
+    observation that decides `launched` vs `refused:launch_unverified`, are
+    proven by the compiled QTest (canopy-terminal-backend-test).
+    """
+
+    LAUNCH_BRIDGES = (
+        "class FilesDockLaunchBridge final : public QObject",
+        "class BrowserDockLaunchBridge final : public QObject",
+        "class MailDockLaunchBridge final : public QObject",
+        "class RemainingDockLaunchBridge final : public QObject",
+        "class IntentDockBridge final : public QObject",
+        "class SettingsDockLaunchBridge final : public QObject",
+        "class TerminalDockLaunchBridge final : public QObject",
+    )
+
+    @classmethod
+    def setUpClass(cls):
+        cls.cpp = main_cpp()
+        cls.launcher = (CLASSIC / "SystemAppLauncher.cpp").read_text(
+            encoding="utf-8")
+
+    def test_every_launch_bridge_handles_the_unconfirmed_outcome_before_a_card(self):
+        for declaration in self.LAUNCH_BRIDGES:
+            with self.subTest(bridge=declaration):
+                body = class_body(self.cpp, declaration)
+                unconfirmed = body.index(".unconfirmed()")
+                # The branch runs to the end of its statement: a standalone
+                # `if` ends at the next `if`, an `else if` chain at the `else`.
+                tail = body[unconfirmed:]
+                end = tail.find("} else {")
+                if end < 0:
+                    end = tail.find("\n        if (")
+                branch = tail if end < 0 else tail[:end]
+                self.assertIn(
+                    'logDockActivated(name, QStringLiteral("requested"))',
+                    branch,
+                    "an unconfirmed launch logs the bare token")
+                # A standalone `if` must leave before the refusal branches; an
+                # `else if` in a chain exits with the chain.
+                head = body[max(0, unconfirmed - 40):unconfirmed]
+                if "else" not in head:
+                    self.assertIn("return;", branch)
+                # No card, no refusal token, no failure sentence: a launch that
+                # may well have opened must not be reported as broken.
+                shown = branch.split("logDockActivated", 1)[0]
+                self.assertNotIn("show(", shown)
+                self.assertNotIn("could not be", branch)
+
+    def test_a_gio_miss_may_log_but_never_cards(self):
+        # A miss is still worth a diagnostic line, and the line may only be a
+        # log: every bridge that has one guards it with `unmatched()`. The
+        # terminal bridge is included -- its one unverified card belongs to the
+        # probe's observed ending, which sits BEFORE this gate, so nothing from
+        # the gate onward may reach a card.
+        self.assertIn("launch.unmatched()", self.cpp)
+        for declaration in self.LAUNCH_BRIDGES:
+            with self.subTest(bridge=declaration):
+                body = class_body(self.cpp, declaration)
+                if ".unconfirmed()" not in body:
+                    continue
+                gate = body.index(".unconfirmed()")
+                self.assertEqual(
+                    body.find("refused:launch_unverified", gate), -1,
+                    "no unconfirmed launch may log an unverified refusal")
+                self.assertEqual(
+                    body.find("launchUnverifiedText", gate), -1,
+                    "no unconfirmed launch may show the unverified card")
+
+    def test_the_only_unverified_card_is_a_watched_death(self):
+        # Across the whole host, exactly one bridge may show the unverified
+        # card, and it is the terminal probe's observed ending -- the only
+        # place a launch this tree watched actually did not survive.
+        self.assertEqual(
+            self.cpp.count(
+                'logDockActivated(name, QStringLiteral("refused:launch_unverified"))'),
+            1)
+
+    def test_the_launcher_names_the_program_from_the_same_entry_it_launches(self):
+        # Same GAppInfo, read before the request; the observation runs after it.
+        # The clock is read before the request, not after it: a process that
+        # started after the launch must be newer than this stamp.
+        assert_rows(self, (
+            ("line 1112", self.assertIn, lambda: 'g_app_info_get_executable(G_APP_INFO(info))', lambda: self.launcher),
+            ("line 1114", self.assertIn, lambda: 'g_app_info_get_id(G_APP_INFO(info))', lambda: self.launcher),
+            ("line 1115", self.assertIn, lambda: 'LaunchObservation::processNameFor(', lambda: self.launcher),
+            ("line 1116", self.assertLess, lambda: self.launcher.index('processNameFor('), lambda: self.launcher.index('g_app_info_launch(')),
+            ("line 1118", self.assertIn, lambda: 'LaunchObservation::observeStart(', lambda: self.launcher),
+            ("line 1119", self.assertLess, lambda: self.launcher.index('g_app_info_launch('), lambda: self.launcher.index('observeStart(')),
+            ("line 1123", self.assertLess, lambda: self.launcher.index('startClockNow('), lambda: self.launcher.index('g_app_info_launch(')),
+        ))
+
+    def test_the_gio_route_produces_exactly_the_three_outcomes(self):
+        for token, factory in (
+                ("CANOPY_APP_LAUNCH_OBSERVED", "LaunchOutcome::observedStart("),
+                ("CANOPY_APP_LAUNCH_UNOBSERVABLE", "LaunchOutcome::requestOnly()"),
+                ("CANOPY_APP_LAUNCH_UNVERIFIED",
+                 "LaunchOutcome::acceptedUnverified()")):
+            with self.subTest(token=token):
+                self.assertEqual(self.launcher.count(token), 1)
+                self.assertIn(factory, self.launcher)
+        # The request line the fake-GIO fixture pins is untouched, and it is
+        # written before any of the three outcomes is decided.
+        assert_rows(self, (
+            ("line 1137", self.assertIn, lambda: 'qInfo() << "CANOPY_APP_LAUNCH_REQUESTED:" << dockName', lambda: self.launcher),
+            ("line 1139", self.assertLess, lambda: self.launcher.index('CANOPY_APP_LAUNCH_REQUESTED:'), lambda: self.launcher.index('CANOPY_APP_LAUNCH_UNOBSERVABLE')),
+        ))
+
+    def test_the_observation_is_one_bounded_scan_not_a_polling_loop(self):
+        source = (CLASSIC / "LaunchObservation.cpp").read_text(encoding="utf-8")
+        body = source[source.index("qint64 observeStart("):]
+        body = body[:body.index("QString processNameFor(")]
+        # One held breath, then one scan: no while loop, no shell, no `ps`.
+        assert_rows(self, (
+            ("line 1147", self.assertNotIn, lambda: 'while', lambda: body),
+            ("line 1148", self.assertIn, lambda: 'QThread::msleep(', lambda: body),
+            ("line 1149", self.assertIn, lambda: 'matchingStart(', lambda: body),
+        ))
+        for forbidden in ("QProcess", "\"ps\"", "popen", "system("):
+            with self.subTest(forbidden=forbidden):
+                self.assertNotIn(forbidden, body)
+        # And the window is a named constant shared with the pid route.
+        header = (CLASSIC / "LaunchObservation.h").read_text(encoding="utf-8")
+        assert_rows(self, (
+            ("line 1155", self.assertIn, lambda: 'constexpr int kStartWindowMs = 350;', lambda: header),
+            ("line 1156", self.assertIn, lambda: 'constexpr int kSurvivalWindowMs = 350;', lambda: header),
+        ))
 
 
 class RefusalVisibilityTests(HostSourceContract):
@@ -1145,8 +1359,10 @@ class UnchangedSafetyBoundaryTests(HostSourceContract):
         self.assertEqual(
             starts & children, {"probe"},
             "the only QProcess start() must be the probe child")
-        self.assertNotIn("new QProcess", cpp)
-        self.assertIn("readCanopyStatusDocument", cpp)
+        assert_rows(self, (
+            ("line 1304", self.assertNotIn, lambda: 'new QProcess', lambda: cpp),
+            ("line 1305", self.assertIn, lambda: 'readCanopyStatusDocument', lambda: cpp),
+        ))
 
     def test_launcher_allowlist_is_not_widened(self):
         launcher = (CLASSIC / "SystemAppLauncher.cpp").read_text(encoding="utf-8")
@@ -1162,8 +1378,10 @@ class UnchangedSafetyBoundaryTests(HostSourceContract):
             'QStringLiteral("Settings")')
         # Trash is deliberately absent: it is a location, not an application,
         # and the dock now targets the files view instead of inventing an entry.
-        self.assertNotIn('QStringLiteral("Trash")', launcher)
-        self.assertIn("candidates.value(dockName)", launcher)
+        assert_rows(self, (
+            ("line 1321", self.assertNotIn, lambda: 'QStringLiteral("Trash")', lambda: launcher),
+            ("line 1322", self.assertIn, lambda: 'candidates.value(dockName)', lambda: launcher),
+        ))
 
     def test_no_new_cli_value_option_or_positional_input(self):
         cli = (CLASSIC / "cli_argument_validation.h").read_text(encoding="utf-8")
@@ -1195,8 +1413,10 @@ class DockCardQueueTests(HostSourceContract):
         self.assertIn("return;", show)
         # The only paint point is presentNext(), which takes from the queue.
         present = balanced_body(body, body.index("void presentNext()"))
-        self.assertIn("m_queue.takeFirst()", present)
-        self.assertEqual(show.count('setProperty("message"'), 0)
+        assert_rows(self, (
+            ("line 1354", self.assertIn, lambda: 'm_queue.takeFirst()', lambda: present),
+            ("line 1355", self.assertEqual, lambda: show.count('setProperty("message"'), lambda: 0),
+        ))
 
     def test_each_presented_message_carries_a_token(self):
         present = balanced_body(self.body, self.body.index("void presentNext()"))
@@ -1210,10 +1430,12 @@ class DockCardQueueTests(HostSourceContract):
     def test_the_dismissal_timer_only_advances_its_own_message(self):
         present = balanced_body(self.body, self.body.index("void presentNext()"))
         timer = present[present.index("QTimer::singleShot"):]
-        self.assertIn("guard->presentNext()", timer)
         # It never hides the card directly: closing is the empty-queue branch
         # of presentNext(), which only runs for the current token.
-        self.assertNotIn('setProperty("opened", false)', timer)
+        assert_rows(self, (
+            ("line 1369", self.assertIn, lambda: 'guard->presentNext()', lambda: timer),
+            ("line 1372", self.assertNotIn, lambda: 'setProperty("opened", false)', lambda: timer),
+        ))
 
     def test_dismiss_drops_the_queue_and_invalidates_timers(self):
         dismiss = balanced_body(self.body, self.body.index("void dismiss()"))
@@ -1242,9 +1464,11 @@ class DockCardQueueTests(HostSourceContract):
             'QStringLiteral("Terminal")')
         require_binary()
         output = run_dock_fixture("--self-test-dock-disclosure-queue")
-        self.assertIn("DOCK_DISCLOSURE_QUEUE_PASS", output)
-        self.assertIn("DOCK_DISCLOSURE_QUEUE_PASS", output)
-        self.assertNotIn("DOCK_DISCLOSURE_QUEUE_FAIL", output)
+        assert_rows(self, (
+            ("line 1401", self.assertIn, lambda: 'DOCK_DISCLOSURE_QUEUE_PASS', lambda: output),
+            ("line 1402", self.assertIn, lambda: 'DOCK_DISCLOSURE_QUEUE_PASS', lambda: output),
+            ("line 1403", self.assertNotIn, lambda: 'DOCK_DISCLOSURE_QUEUE_FAIL', lambda: output),
+        ))
 
 
 class RefusalSurfaceTests(HostSourceContract):
@@ -1310,8 +1534,10 @@ class RefusalSurfaceTests(HostSourceContract):
         # Music: the shared refusal composer prefixes the tile name, and the
         # stopped-app arm delegates to it instead of keeping a second copy of
         # the "could not be launched" sentence.
-        self.assertIn("return launchRefusal(name, refusal);", ACTIVATION_REFUSAL_ARM)
-        self.assertNotIn("could not be launched", ACTIVATION_REFUSAL_ARM)
+        assert_rows(self, (
+            ("line 1469", self.assertIn, lambda: 'return launchRefusal(name, refusal);', lambda: ACTIVATION_REFUSAL_ARM),
+            ("line 1470", self.assertNotIn, lambda: 'could not be launched', lambda: ACTIVATION_REFUSAL_ARM),
+        ))
 
     def test_the_card_is_the_approved_disclosure_not_a_new_asset(self):
         card = self.cpp[self.cpp.index("static const char *const kDockDisclosureQml"):]
@@ -1374,7 +1600,7 @@ class GioMarkerJobTests(HostSourceContract):
         step = self._step("Verify Browser dock reaches the real GIO launcher")
         self.assert_text_contains(
             step,
-            'CANOPY_DOCK_ACTIVATED "Browser" launched',
+            'CANOPY_DOCK_ACTIVATED "Browser" requested',
             "2>&1",
             "cat test-artifacts/browser-dock-fixture.log",
             'test -f "$browser_marker"')
@@ -1406,19 +1632,22 @@ class ApprovedDockArrangementTests(HostSourceContract):
     ``ApprovedDockActivationTests`` below.
     """
 
-    def test_approved_mode_list_is_the_eight_names(self):
-        self.assertEqual(approved_qml_tiles(self.qml), APPROVED_TILES)
-
-    def test_non_approved_mode_list_is_the_six_names(self):
-        self.assertEqual(six_qml_tiles(self.qml), SIX_TILES)
+    def test_dock_arrangement_tile_lists(self):
+        # Both arrangement lists keep their own scenario label; each is a
+        # single read-and-compare with no shared mutable state.
+        with self.subTest(case="test_approved_mode_list_is_the_eight_names"):
+            self.assertEqual(approved_qml_tiles(self.qml), APPROVED_TILES)
+        with self.subTest(case="test_non_approved_mode_list_is_the_six_names"):
+            self.assertEqual(six_qml_tiles(self.qml), SIX_TILES)
 
     def test_approved_mode_adds_three_names_and_drops_trash(self):
         # The two arrangements are not the same six renamed: approved mode
         # swaps Trash for Mail/Calendar/Music, so those three have no coverage
         # in any six-tile proof.
-        self.assertEqual(set(APPROVED_TILES) - set(SIX_TILES),
-                         {"Mail", "Calendar", "Music"})
-        self.assertEqual(set(SIX_TILES) - set(APPROVED_TILES), {"Trash"})
+        assert_rows(self, (
+            ("line 1575", self.assertEqual, lambda: set(APPROVED_TILES) - set(SIX_TILES), lambda: {'Mail', 'Calendar', 'Music'}),
+            ("line 1577", self.assertEqual, lambda: set(SIX_TILES) - set(APPROVED_TILES), lambda: {'Trash'}),
+        ))
 
     def test_every_approved_name_has_a_fixed_desktop_target(self):
         targets = launcher_action_targets(self.launcher)
@@ -1433,8 +1662,10 @@ class ApprovedDockArrangementTests(HostSourceContract):
         # A label the table accepts is not a program the host has; but a label
         # the table does not know can never launch, so the key set must match.
         targets = launcher_action_targets(self.launcher)
-        self.assertEqual(set(targets), set(APPROVED_TILES))
-        self.assertNotIn("Trash", targets)
+        assert_rows(self, (
+            ("line 1592", self.assertEqual, lambda: set(targets), lambda: set(APPROVED_TILES)),
+            ("line 1593", self.assertNotIn, lambda: 'Trash', lambda: targets),
+        ))
 
     def test_negative_control_dropping_music_is_detected(self):
         # Drop one row from a copy of the action table. The same predicate the
@@ -1443,10 +1674,11 @@ class ApprovedDockArrangementTests(HostSourceContract):
                           self.launcher, re.S)
         self.assertIsNotNone(match, "Music row not found in the action table")
         dropped = self.launcher[:match.start()] + self.launcher[match.end():]
-        self.assertEqual(unmapped_approved_tiles(dropped), ["Music"])
-        self.assertEqual(set(launcher_action_targets(dropped)),
-                         set(APPROVED_TILES) - {"Music"})
-        self.assertEqual(unmapped_approved_tiles(self.launcher), [])
+        assert_rows(self, (
+            ("line 1602", self.assertEqual, lambda: unmapped_approved_tiles(dropped), lambda: ['Music']),
+            ("line 1603", self.assertEqual, lambda: set(launcher_action_targets(dropped)), lambda: set(APPROVED_TILES) - {'Music'}),
+            ("line 1605", self.assertEqual, lambda: unmapped_approved_tiles(self.launcher), lambda: []),
+        ))
 
     def test_fixture_expectations_cover_all_eight_and_trash(self):
         # A tile absent from the fixture's expectation table is never clicked,
@@ -1464,8 +1696,10 @@ class ApprovedDockArrangementTests(HostSourceContract):
         # what a click did; it is not a second refusal surface.
         mail = class_body(
             self.cpp, "class MailDockLaunchBridge final : public QObject")
-        self.assertIn("m_disclosure->show(activationRefusal(", mail)
-        self.assertNotIn('m_status->setProperty("selectionMessage",', mail)
+        assert_rows(self, (
+            ("line 1623", self.assertIn, lambda: 'm_disclosure->show(activationRefusal(', lambda: mail),
+            ("line 1624", self.assertNotIn, lambda: 'm_status->setProperty("selectionMessage",', lambda: mail),
+        ))
         # Music is one of the remaining approved tiles: the shared bridge.
         remaining = class_body(
             self.cpp, "class IntentDockBridge final : public QObject")
@@ -1540,8 +1774,10 @@ class ApprovedDockActivationTests(HostSourceContract):
             r"^DOCK_ACTIVATION_TILE_WITHHELD (\S+) (\S+)$", self.output, re.M))
 
     def test_approved_fixture_accounts_for_every_declared_tile(self):
-        self.assertIn("DOCK_ACTIVATION_FIXTURE_PASS", self.output)
-        self.assertNotIn("DOCK_ACTIVATION_FIXTURE_FAIL", self.output)
+        assert_rows(self, (
+            ("line 1699", self.assertIn, lambda: 'DOCK_ACTIVATION_FIXTURE_PASS', lambda: self.output),
+            ("line 1700", self.assertNotIn, lambda: 'DOCK_ACTIVATION_FIXTURE_FAIL', lambda: self.output),
+        ))
         match = re.search(
             r"DOCK_ACTIVATION_FIXTURE_PASS: one logged outcome for (\d+) "
             r"dock tiles \((\d+) withheld with a reason\)", self.output)
@@ -1550,9 +1786,11 @@ class ApprovedDockActivationTests(HostSourceContract):
         checked, withheld = int(match.group(1)), int(match.group(2))
         # Trash is not part of the approved composition and is not counted;
         # every declared approved tile is either clicked or explained.
-        self.assertEqual(checked + withheld, len(APPROVED_TILES))
-        self.assertEqual(checked, len(self.offered()))
-        self.assertEqual(withheld, len(self.withheld()))
+        assert_rows(self, (
+            ("line 1709", self.assertEqual, lambda: checked + withheld, lambda: len(APPROVED_TILES)),
+            ("line 1710", self.assertEqual, lambda: checked, lambda: len(self.offered())),
+            ("line 1711", self.assertEqual, lambda: withheld, lambda: len(self.withheld())),
+        ))
         self.assert_text_contains(
             self.output,
             "rc=0",
@@ -1583,8 +1821,10 @@ class ApprovedDockActivationTests(HostSourceContract):
             self.output, re.M))
         lines = activation_lines(self.output[:last_tile])
         names = [tile for tile, _ in lines]
-        self.assertEqual(sorted(names), sorted(self.offered()))
-        self.assertEqual(len(names), len(set(names)))
+        assert_rows(self, (
+            ("line 1742", self.assertEqual, lambda: sorted(names), lambda: sorted(self.offered())),
+            ("line 1743", self.assertEqual, lambda: len(names), lambda: len(set(names))),
+        ))
         # The relay still reports one line per state change it observed.
         for state in ("opened", "closed"):
             self.assertIn('CANOPY_DOCK_ACTIVATED "Files" preview %s' % state,
@@ -1644,8 +1884,10 @@ class ApprovedDockActivationTests(HostSourceContract):
     def test_settings_reaches_the_panel_in_approved_mode(self):
         # Settings is the in-process panel, not a program: it is offered on
         # every machine.
-        self.assertEqual(self.outcomes["Settings"], "panel")
-        self.assertIn("CANOPY_SETTINGS_DOCK_PANEL_OPENED", self.output)
+        assert_rows(self, (
+            ("line 1803", self.assertEqual, lambda: self.outcomes['Settings'], lambda: 'panel'),
+            ("line 1804", self.assertIn, lambda: 'CANOPY_SETTINGS_DOCK_PANEL_OPENED', lambda: self.output),
+        ))
 
     def test_terminal_refusal_is_on_the_dock_card_in_approved_mode(self):
         outcome = self.outcomes.get("Terminal", "")
@@ -1675,21 +1917,26 @@ class DockPopulationPolicyTests(HostSourceContract):
 
     def test_the_dock_draws_only_the_offered_composition(self):
         dock = dock_model_block(self.qml)
-        self.assertIn("? root.approvedDockTiles", dock)
-        self.assertIn(": root.previewDockTiles", dock)
         # The filter is one predicate over the declared candidates, asked of
         # the dock's own read-only host bridge.
-        self.assertIn("canopyDockPopulation.offered(title) === true", self.qml)
-        self.assertIn('typeof canopyDockPopulation.offered !== "function"',
-                      self.qml)
         # Main.qml must not hold the launcher surface at all.
-        self.assertNotIn("canopySystemLauncher", self.qml)
+        assert_rows(self, (
+            ("line 1834", self.assertIn, lambda: '? root.approvedDockTiles', lambda: dock),
+            ("line 1835", self.assertIn, lambda: ': root.previewDockTiles', lambda: dock),
+            ("line 1838", self.assertIn, lambda: 'canopyDockPopulation.offered(title) === true', lambda: self.qml),
+            ("line 1839", self.assertIn, lambda: 'typeof canopyDockPopulation.offered !== "function"', lambda: self.qml),
+            ("line 1842", self.assertNotIn, lambda: 'canopySystemLauncher', lambda: self.qml),
+        ))
         cpp = main_cpp()
-        self.assertIn("class DockPopulationBridge", cpp)
-        self.assertIn('QStringLiteral("canopyDockPopulation")', cpp)
+        assert_rows(self, (
+            ("line 1844", self.assertIn, lambda: 'class DockPopulationBridge', lambda: cpp),
+            ("line 1845", self.assertIn, lambda: 'QStringLiteral("canopyDockPopulation")', lambda: cpp),
+        ))
         bridge = class_body(cpp, "class DockPopulationBridge")
-        self.assertIn("m_launcher->tileOffered(name)", bridge)
-        self.assertIn("DockRefusalText::launchRefusal(", bridge)
+        assert_rows(self, (
+            ("line 1847", self.assertIn, lambda: 'm_launcher->tileOffered(name)', lambda: bridge),
+            ("line 1848", self.assertIn, lambda: 'DockRefusalText::launchRefusal(', lambda: bridge),
+        ))
         for surface in ("Files", "Settings", "Trash"):
             self.assertIn('QStringLiteral("%s")' % surface, bridge)
 
@@ -1698,25 +1945,29 @@ class DockPopulationPolicyTests(HostSourceContract):
             self.launcher,
             "bool SystemAppLauncher::tileOffered(const QString &dockName) const")
         # Opt-in and no-registry answers are not absence.
-        self.assertIn("if (!m_enabled)", body)
-        self.assertIn("return true;", body[body.index("if (!m_enabled)"):])
         # Offered exactly when the plan names something to start: one answer,
         # gathered from both channels by the one gather its click uses.
-        self.assertIn("decideLaunch(dockName, m_enabled)", body)
         # The GIO-less build never hides a tile.
-        self.assertIn("return true;", body[body.index("#else"):])
+        assert_rows(self, (
+            ("line 1857", self.assertIn, lambda: 'if (!m_enabled)', lambda: body),
+            ("line 1858", self.assertIn, lambda: 'return true;', lambda: body[body.index('if (!m_enabled)'):]),
+            ("line 1861", self.assertIn, lambda: 'decideLaunch(dockName, m_enabled)', lambda: body),
+            ("line 1863", self.assertIn, lambda: 'return true;', lambda: body[body.index('#else'):]),
+        ))
 
     def test_a_withheld_tile_keeps_its_reason_reachable(self):
-        self.assertIn('objectName: "canopyDockWithheldAffordance"', self.qml)
-        self.assertIn("visible: root.withheldTiles.length > 0", self.qml)
-        self.assertIn("function tileRefusalSentence(name)", self.qml)
         # The wording is the one truth table's, not a second copy in QML.
-        self.assertIn("canopyDockPopulation.withheldSentence(name)", self.qml)
         # No second wording: the bridge is registered before Main.qml loads
         # (main.cpp), and a withheld tile exists only when it answered, so
         # the former QML literal was unreachable. One owner only.
-        self.assertNotIn("has no destination on this system", self.qml)
-        self.assertIn('objectName: "canopyDockWithheldPopup"', self.qml)
+        assert_rows(self, (
+            ("line 1866", self.assertIn, lambda: 'objectName: "canopyDockWithheldAffordance"', lambda: self.qml),
+            ("line 1867", self.assertIn, lambda: 'visible: root.withheldTiles.length > 0', lambda: self.qml),
+            ("line 1868", self.assertIn, lambda: 'function tileRefusalSentence(name)', lambda: self.qml),
+            ("line 1870", self.assertIn, lambda: 'canopyDockPopulation.withheldSentence(name)', lambda: self.qml),
+            ("line 1874", self.assertNotIn, lambda: 'has no destination on this system', lambda: self.qml),
+            ("line 1875", self.assertIn, lambda: 'objectName: "canopyDockWithheldPopup"', lambda: self.qml),
+        ))
 
     def test_the_withheld_capsule_shows_focus_with_a_visible_token(self):
         """A capsule a keyboard user can land on must show that it is focused.
@@ -1744,11 +1995,14 @@ class DockPopulationPolicyTests(HostSourceContract):
 
     def test_the_shell_states_each_withheld_tile_in_its_log(self):
         cpp = main_cpp()
-        self.assertIn("CANOPY_DOCK_TILE_WITHHELD", cpp)
-        self.assertIn("CANOPY_DOCK_TILES_OFFERED", cpp)
         # The harness accepts a missing declared tile only when that line names
         # it, and the verdict scores offered tiles separately from withheld.
-        self.assertIn("CANOPY_DOCK_TILE_WITHHELD", self.harness)
-        self.assertIn("withheld_tile_not_declared", self.harness)
-        self.assertIn('verdict="PASS offered=$rows pass=$pass fail=0 withheld=$withheld_count"',
-                      self.harness)
+        assert_rows(self, (
+            ("line 1903", self.assertIn, lambda: 'CANOPY_DOCK_TILE_WITHHELD', lambda: cpp),
+            ("line 1904", self.assertIn, lambda: 'CANOPY_DOCK_TILES_OFFERED', lambda: cpp),
+            ("line 1907", self.assertIn, lambda: 'CANOPY_DOCK_TILE_WITHHELD', lambda: self.harness),
+            ("line 1908", self.assertIn, lambda: 'withheld_tile_not_declared', lambda: self.harness),
+            ("line 1909", self.assertIn, lambda: 'verdict="PASS offered=$rows pass=$pass fail=0 withheld=$withheld_count"', lambda: self.harness),
+        ))
+
+

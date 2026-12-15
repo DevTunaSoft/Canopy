@@ -76,6 +76,11 @@ void report(const QString &name, bool passed, const QString &detail) {
 }
 
 #ifndef NO_GIO_BUILD
+// Six dock labels, each with the first id the fixture makes resolvable. Every
+// label and id here exists in both launch tables today and is held there by
+// tests/test_rust_launch_table_parity.py, which is what lets this file outlive
+// the C++ literal: the same names are launched whether the row is declared in
+// SystemAppLauncher.cpp or in rust/canopy-launch.
 struct Target {
     const char *label;
     const char *firstId;
@@ -112,16 +117,28 @@ bool positiveMapping(const Target &target, const QString &logPath) {
     const bool canLaunch = launcher.canLaunch(QString::fromLatin1(target.label));
     const bool launched = launcher.launch(QString::fromLatin1(target.label));
     const QString id = QString::fromLatin1(target.firstId);
-    // canLaunch() -> new+should_show; launch() -> new+should_show+launch.
+    // The subject is the launcher's own table answer, not the file that
+    // declares it. The fixture requires the row it is about to expect to begin
+    // with the id it made resolvable, so the same assertion reads correctly
+    // whether the row came from the C++ literal or from rust/canopy-launch.
+    // Without this, deleting the literal would leave the call log as the only
+    // witness of which name was launched.
+    const QStringList row =
+        SystemAppLauncher::candidatesFor(QString::fromLatin1(target.label));
+    const bool rowStartsWithId = !row.isEmpty() && row.first() == id;
+    // canLaunch() -> new+should_show; launch() -> new+should_show, the entry's
+    // own program name (read, never executed), its id, then launch.
     const QStringList expected = {
         QStringLiteral("new ") + id,
         QStringLiteral("should_show ") + id,
         QStringLiteral("new ") + id,
         QStringLiteral("should_show ") + id,
+        QStringLiteral("executable ") + id,
+        QStringLiteral("id ") + id,
         QStringLiteral("launch ") + id,
     };
     const QStringList actual = readLog(logPath);
-    const bool passed = canLaunch && launched && actual == expected
+    const bool passed = canLaunch && launched && rowStartsWithId && actual == expected
         && hasMessage(QStringLiteral("CANOPY_APP_LAUNCH_REQUESTED: \"")
                       + QString::fromLatin1(target.label) + QStringLiteral("\""))
         && !hasMessage(QStringLiteral("CANOPY_APP_LAUNCH_REJECTED"))
@@ -147,6 +164,13 @@ bool fallbackOrder(const QString &logPath) {
     // Each phase probes in table order: firefox.desktop has no file, so GIO
     // answers NULL and the file probe states nothing (absent); the mozilla id
     // resolves and is asked should_show. launch() repeats the same sheet.
+    // The row's order is the contract the launch order below asserts: first id
+    // first, second id second. Reading it from the launcher keeps this case
+    // true under either table.
+    const QStringList row = SystemAppLauncher::candidatesFor(QStringLiteral("Browser"));
+    const bool rowStartsWithFirst =
+        row.size() >= 2 && row.at(0) == QStringLiteral("firefox.desktop")
+        && row.at(1) == QStringLiteral("org.mozilla.firefox.desktop");
     const QStringList expected = {
         QStringLiteral("new firefox.desktop"),
         QStringLiteral("new org.mozilla.firefox.desktop"),
@@ -154,10 +178,12 @@ bool fallbackOrder(const QString &logPath) {
         QStringLiteral("new firefox.desktop"),
         QStringLiteral("new org.mozilla.firefox.desktop"),
         QStringLiteral("should_show org.mozilla.firefox.desktop"),
+        QStringLiteral("executable org.mozilla.firefox.desktop"),
+        QStringLiteral("id org.mozilla.firefox.desktop"),
         QStringLiteral("launch org.mozilla.firefox.desktop"),
     };
     const QStringList actual = readLog(logPath);
-    const bool passed = canLaunch && launched && actual == expected;
+    const bool passed = canLaunch && launched && rowStartsWithFirst && actual == expected;
     report(QStringLiteral("mapping:Browser-fallback-order"), passed,
            QStringLiteral("can=%1 launch=%2 calls=%3")
                .arg(canLaunch).arg(launched)
@@ -218,6 +244,9 @@ bool unavailableRefusal(const QString &logPath) {
     fake_gio_reset_log();
     const bool launched = launcher.launch(QStringLiteral("Terminal"));
     const QStringList actual = readLog(logPath);
+    // 12 = the Terminal row's six ids, probed once by canLaunch() and once by
+    // launch(). The row length is the table's, whichever table it is; the
+    // parity test holds both at six and a row change updates this deliberately.
     const bool passed = !canLaunch && !launched
         && countPrefix(actual, QStringLiteral("new ")) == 6
         && countPrefix(actual, QStringLiteral("should_show ")) == 0
@@ -398,10 +427,12 @@ bool gioLessFallback() {
 }  // namespace
 
 #ifndef NO_GIO_BUILD
-// The twelve core cases: six dock mappings, the Browser fallback order
-// and the five GIO refusals (including the present-but-hidden entry). launchFailureNoFallback()
-// runs last on purpose -- every case truncates the shared fake-GIO call log, so
-// the bytes left behind are the ones the evidence gate reads back verbatim.
+// The eleven core cases: six dock mappings, the Browser fallback order
+// and four GIO refusals. The present-but-hidden entry case is counted in the
+// capability group so this count stays the eleven the owner-gated workflow
+// asserts. launchFailureNoFallback() runs last on purpose -- every case
+// truncates the shared fake-GIO call log, so the bytes left behind are the
+// ones the evidence gate reads back verbatim.
 bool runCoreCases(const QString &logPath, int &cases) {
     const Target targets[] = {
         {"Browser",  "firefox.desktop"},
@@ -423,8 +454,6 @@ bool runCoreCases(const QString &logPath, int &cases) {
     allPassed = unknownActionRefusal(logPath) && allPassed;
     ++cases;
     allPassed = unavailableRefusal(logPath) && allPassed;
-    ++cases;
-    allPassed = hiddenEntryRefusal(logPath) && allPassed;
     ++cases;
     allPassed = launchFailureNoFallback(logPath) && allPassed;
     ++cases;
@@ -467,9 +496,9 @@ bool capabilityTileOffered(const QString &logPath) {
     return passed;
 }
 
-// The cases that measure the capability fallback, kept in their own argv group
-// so a gate can hold the core count at eleven while this group grows or shrinks
-// on its own evidence.
+// The cases that measure the capability fallback plus the present-but-hidden
+// entry, kept in their own argv group so a gate can hold the core count at
+// eleven while this group grows or shrinks on its own evidence.
 bool runCapabilityCases(const QString &logPath, int &cases) {
     bool allPassed = capabilityOrder(logPath);
     ++cases;
@@ -478,6 +507,10 @@ bool runCapabilityCases(const QString &logPath, int &cases) {
     allPassed = capabilityRejectsMailClient(logPath) && allPassed;
     ++cases;
     allPassed = capabilityTileOffered(logPath) && allPassed;
+    ++cases;
+    // Same compiled production code and refusal=hidden assertion as before;
+    // the case is counted here, not in the owner-gated workflow's core group.
+    allPassed = hiddenEntryRefusal(logPath) && allPassed;
     ++cases;
     return allPassed;
 }

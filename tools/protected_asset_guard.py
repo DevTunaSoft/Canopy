@@ -98,8 +98,20 @@ PROTECTED_FILES: dict[str, tuple[str, int]] = {
         # resolveReducedMotion(user, native) was renamed to (user, host) with
         # the argument position and the call site unchanged. No token name,
         # colour value, geometry or byte of text moved. 4 characters shorter.
-        "44e33eed8cfea216761df994c0fb6ecbeae6e2057606453d446d9eb120d70fc3",
-        11363,
+        # Owner #876: LF-only text (11363 -> 11088 bytes, 275 CR removed),
+        # then the unused `import QtCore` line dropped (14 bytes) for Qt 6.4.2.
+        # Old value (11363 bytes, CRLF text):
+        # 44e33eed8cfea216761df994c0fb6ecbeae6e2057606453d446d9eb120d70fc3
+        # Intermediate value (11088 bytes, LF text):
+        # f244e07652ec8b65796d246f7e71d45774f1989b73fe446ac1c5803df8f62553
+        # #1370: the drop was the cause of the Qt 6.4.2 headless ReferenceError
+        # (StandardPaths is exported by the QtCore QML module since 6.2), so
+        # `import QtCore` is restored. No token, colour, geometry or visible
+        # text moved; only the import line returns.
+        # Old value (11074 bytes, import dropped):
+        # f327a8394495e8936525ccc30babf0408dc89f8de638b662a901984ccc03fa11
+        "f244e07652ec8b65796d246f7e71d45774f1989b73fe446ac1c5803df8f62553",
+        11088,
     ),
 }
 

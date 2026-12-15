@@ -173,6 +173,8 @@ int main() {
 """
 
 
+from tests.subtest_tables_support import assert_rows
+from tests.launch_obs_assert_support import assert_rows3
 def _qt_toolchain():
     """Return (compiler, compile_args, link_args, runtime_dirs) or None."""
     prefixes = []
@@ -731,6 +733,13 @@ URI_LAUNCH_PATTERNS = (
 REVIEWED_LAUNCH_SITES = {
     ("SystemAppLauncher.cpp", "g_app_info_launch("): 1,       # app launch, nullptr file list
     ("SystemAppLauncher.cpp", "g_app_info_launch_uris("): 1,  # URI launch, gated first
+    # LauncherBackend.cpp (#871): the launcher's one gated spawn. "QProcess" is
+    # one include plus one `QProcess::startDetached` call; the absolute program
+    # and argv come from the parsed/resolved LaunchIntent, never a URI, shell,
+    # command string, QML property or caller path. The tile passes a catalogue
+    # row; the backend's launchEnabled gate refuses every request by default.
+    ("LauncherBackend.cpp", "QProcess"): 2,
+    ("LauncherBackend.cpp", "startDetached("): 1,
     # FileManagerBackend.cpp: the ordered file-manager probe. "QProcess" is one
     # include plus one detached spawn of an absolute program resolved from the
     # fixed nine-name allowlist; the argument list is empty except xdg-open's
@@ -744,7 +753,8 @@ REVIEWED_LAUNCH_SITES = {
     # absolute terminal program resolved from the fixed twelve-name table; the
     # argv list is empty and no caller string, dock label, QML property or URI
     # can reach it. SystemAppLauncher.cpp keeps its two reviewed GIO sites and
-    # stays free of QProcess: the launcher never spawns.
+    # stays free of QProcess; the launcher's own spawn is the reviewed
+    # LauncherBackend.cpp site above.
     ("TerminalBackend.cpp", "QProcess"): 2,
     ("TerminalBackend.cpp", "startDetached("): 1,
     # main.cpp: the one allowlisted argv entry (SettingsTargetLaunch). It spawns
@@ -791,16 +801,20 @@ class SafeUriOpenSourceContractTests(unittest.TestCase):
         gate = body.index("SafeUriOpen::validate(uri)")
         refusal = body.index("if (!decision.allowed)")
         gio = body.index("g_app_info_launch_uris(")
-        self.assertLess(gate, refusal, "gate call must precede the refusal branch")
-        self.assertLess(refusal, gio, "refusal branch must return before GIO is touched")
-        self.assertEqual(body.count("SafeUriOpen::validate("), 1)
-        self.assertEqual(body.count("g_app_info_launch_uris("), 1)
+        assert_rows3(self, (
+            ("line 794", self.assertLess, lambda: gate, lambda: refusal, 'gate call must precede the refusal branch'),
+            ("line 795", self.assertLess, lambda: refusal, lambda: gio, 'refusal branch must return before GIO is touched'),
+        ))
         # GIO receives the gate's normalized string, never the raw caller text.
-        self.assertIn("decision.normalized.toUtf8()", body)
-        self.assertNotIn("uri.toUtf8()", body)
+        assert_rows(self, (
+            ("line 796", self.assertEqual, lambda: body.count('SafeUriOpen::validate('), lambda: 1),
+            ("line 797", self.assertEqual, lambda: body.count('g_app_info_launch_uris('), lambda: 1),
+            ("line 799", self.assertIn, lambda: 'decision.normalized.toUtf8()', lambda: body),
+            ("line 800", self.assertNotIn, lambda: 'uri.toUtf8()', lambda: body),
+        ))
 
     def test_app_launch_has_no_uri_payload_and_is_dock_label_allowlisted(self):
-        body = _function_body(LAUNCHER_CPP, "bool SystemAppLauncher::launch(")
+        body = _function_body(LAUNCHER_CPP, "LaunchOutcome SystemAppLauncher::launchOutcome(")
         self.assertLess(body.index("candidatesFor(dockName)"), body.index("g_app_info_launch("))
         pattern = re.compile(r"g_app_info_launch\(\s*G_APP_INFO\(info\),\s*nullptr,"
                              r"\s*nullptr,\s*&error\)")
@@ -957,9 +971,10 @@ class SafeUriOpenResidualOverRefusalTests(unittest.TestCase):
     def test_known_over_refusal_zone_id_bracket_stays_refused(self):
         uri = "https://[fe80::1%25a[b]/"
         (got,) = _decide([(DEFAULT, uri)])
-        self.assertFalse(got.allowed, "gate changed: %r is now allowed (reference allows it "
-                                      "too, so update the module doc and drop this pin)" % uri)
-        self.assertEqual(got.reason, "malformed")
+        assert_rows(self, (
+            ("line 960", self.assertFalse, lambda: got.allowed, lambda: 'gate changed: %r is now allowed (reference allows it too, so update the module doc and drop this pin)' % uri),
+            ("line 962", self.assertEqual, lambda: got.reason, lambda: 'malformed'),
+        ))
 
 
 if __name__ == "__main__":

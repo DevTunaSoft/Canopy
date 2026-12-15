@@ -17,15 +17,44 @@ The separate workflow `.github/workflows/classic-launch-fixture.yml` runs this
 on `ubuntu-24.04` with `build-essential cmake ninja-build qt6-base-dev`. It
 never touches `classic-qt.yml` or the active icon-gate fix.
 
+## Which table the fixture measures
+
+`SystemAppLauncher::candidatesFor()` has two possible sources: the `QHash`
+literal inside `SystemAppLauncher.cpp`, and `rust/canopy-launch` read through
+`canopy_launch_candidates()` when the build defines `CANOPY_RUST_LAUNCH`. The
+fixture's subject is the **launcher's behaviour**, not the file that declares
+the table, so `run_fixture.sh` takes `LAUNCHER_TABLE`:
+
+| Value | Launcher under test | Extra input |
+| --- | --- | --- |
+| `cpp` | compiles its own literal | none — the historical shape |
+| `rust` | compiled with `CANOPY_RUST_LAUNCH=1` | builds `rust/canopy-launch-capi`, links the staticlib |
+| `auto` (default) | picked from the exported bytes | an id literal in `SystemAppLauncher.cpp` means `cpp` |
+
+All three run the same twelve cases. `auto` is what keeps this fixture green
+across the commit that deletes the C++ literal: after it, the exported launcher
+names no desktop id, so the script selects `rust` and measures the table that
+survived. Until then both modes must pass with identical `CASE_PASS` detail
+lines, which is the measurement that the deletion cannot move behaviour.
+`rust` needs `cargo` on `PATH` (or `CARGO=<path>`); it builds with
+`--release --locked` into `$OUTPUT_DIR/rust-launch`.
+
+`tests/test_rust_launch_table_parity.py` holds the two tables equal while both
+exist. This fixture is the behavioural half: the six positive labels below are
+names **both** tables accept, and the harness asserts that the launcher's own
+row starts with the id it made resolvable — so the same case reads correctly
+whichever table answered it.
+
 ## Files
 
 | Path | Purpose |
 | --- | --- |
 | `CMakeLists.txt` | Qt6::Core + AUTOMOC build of two binaries from an exported source dir |
 | `run_fixture.sh` | Export → SHA-256 verify → configure → build → run → gate |
-| `expected-source-sha256.txt` | Pinned unmodified production source hashes |
+| `expected-source-sha256.txt` | Pinned unmodified production source hashes (the launcher) |
+| `expected-observation-sha256.txt` | Pinned hashes of the shared `LaunchObservation` the launcher reports from |
 | `fake_gio/` | Minimal fake GIO declarations and call-logging shim |
-| `harness/system_app_launcher_fixture.cpp` | 12 core cases, 4 capability cases (two argv groups) + 1 no-GIO case |
+| `harness/system_app_launcher_fixture.cpp` | 11 core cases, 5 capability cases (two argv groups, incl. present-but-hidden entry) + 1 no-GIO case |
 | `../fake_gio_evidence_gate.py` | Text-level evidence gate; emits labelled JSON |
 | `../../../tests/test_fake_gio_evidence_gate.py` | Deterministic gate tests |
 
@@ -35,14 +64,15 @@ The GIO binary takes a case group as its second argument and reports that
 group's own count, so a group's size is stated by the run that measured it:
 
 ```text
-gio_fixture <fake-gio-log-path> core         # 12 cases -> gio-fixture.log
-gio_fixture <fake-gio-log-path> capability   #  4 cases -> gio-capability.log
+gio_fixture <fake-gio-log-path> core         # 11 cases -> gio-fixture.log
+gio_fixture <fake-gio-log-path> capability   #  5 cases -> gio-capability.log
 gio_fixture_fallback <fake-gio-log-path>     #  1 case  -> gio-fallback.log
 ```
 
-`core` is the twelve cases this fixture carries (six mappings, the
-Browser fallback order, five GIO refusals including the present-but-hidden entry); `capability` is the four cases
-that measure the registry fallback and the dock's population answer. The group
+`core` is the eleven cases this fixture carries (six mappings, the
+Browser fallback order, four GIO refusals); `capability` is the five cases
+that measure the registry fallback and the dock's population answer plus the
+present-but-hidden entry regression. The group
 argument is required and anything else is a hard usage error: one invocation
 runs one set and cannot describe it
 as another. `run_fixture.sh` runs `capability` **first**, because every case
@@ -75,6 +105,12 @@ installed"), launch failure (`CANOPY_APP_LAUNCH_FAILED`, one `launch` call, no
 fallback) and a second binary compiled without `CANOPY_HAVE_GIO` where all seven
 probed labels return false from both `canLaunch` and `launch`.
 
+Each positive case's exact call log is `new`, `should_show`, `new`,
+`should_show`, `executable`, `id`, `launch`. The two reads are how the real
+launcher resolves the process name it watches before it launches anything; this
+shim starts no process, so an accepted request can never be observed and is
+reported as unverified rather than as a start.
+
 Capability fallback (Calendar, the `capability` group):
 
 | Case | Scripted registry | Expected |
@@ -101,7 +137,9 @@ and that it did not happen where an approved id answered.
 ## Pin mode and SafeUriOpen
 
 `PIN_MODE=enforce` (default) stops at STAGE 1 when the exported
-`SystemAppLauncher.{h,cpp}` differ from `expected-source-sha256.txt`. That pin
+`SystemAppLauncher.{h,cpp}` differ from `expected-source-sha256.txt`, or the
+`LaunchObservation.{h,cpp}` they include differ from
+`expected-observation-sha256.txt`. That pin
 is owner-gated: a mismatch is an owner decision and the runner does not edit
 the pin file. `PIN_MODE=report` keeps compiling and running for diagnostic
 evidence, then exits 1 with `GIO_LAUNCH_FIXTURE_FAIL`. The verdict is FAIL in

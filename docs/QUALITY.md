@@ -1,9 +1,82 @@
 # Quality gates: which one catches what you are about to write
 
-Thirty-seven gates can fail a Canopy change at this tip. This page says, for
-each one, what edit it stops, where it lives, what evidence it reads, and the
-defect that put it there. Start from the row that matches your change; a gate
-you cannot find here will not protect you.
+48 gates can fail a Canopy change at this tip. This page says, for each
+one, what edit it stops, where it lives, what evidence it reads, and the
+defect that put it there. Start from the row that matches your change; a
+gate you cannot find here will not protect you.
+
+## Measured inventory
+
+This table is generated from the `gates` array of `python tools/doctor.py --json`, not from prose. `tests/test_c100_quality_page_truth.py` compares every row with the tool and fails when they disagree; `unmeasured` means no command in this tree produces the figure.
+
+| Measure | Value | Command |
+|---|---:|---|
+| gates under tools/ | 48 | `python tools/doctor.py --json` |
+| gates reached from check_foundation.py | 9 | `python tools/doctor.py --json` |
+| gates reached from a workflow | 6 | `python tools/doctor.py --json` |
+| gates reached through a CI-run tool | 4 | `python tools/doctor.py --json` |
+| gates reached only from tests | 22 | `python tools/doctor.py --json` |
+| gates reached only from a tool nothing runs | 6 | `python tools/doctor.py --json` |
+| gates with no caller | 1 | `python tools/doctor.py --json` |
+| required PR contexts | unmeasured | no command in this tree reads branch protection |
+
+## Gate inventory
+
+One row per gate reported by `python tools/doctor.py --json`. Caller columns are the lengths of that gate's lists; the verdict is its status. A `FAIL` gate has no caller anywhere in the tree and must appear here.
+
+| Gate | check_foundation.py | Workflow | Tool callers | Test callers | Verdict |
+|---|---:|---:|---:|---:|---|
+| `tools/audit_approved_icon_optics.py` | 0 | 0 | 3 | 1 | PASS |
+| `tools/check_art_asset.py` | 0 | 0 | 0 | 1 | WARN |
+| `tools/check_authority_manifest.py` | 0 | 0 | 0 | 1 | WARN |
+| `tools/check_classic_icon_frame_diff.py` | 0 | 0 | 1 | 3 | PASS |
+| `tools/check_five_dock_centering.py` | 0 | 1 | 0 | 1 | PASS |
+| `tools/check_foss_evidence.py` | 1 | 0 | 1 | 4 | PASS |
+| `tools/check_foundation.py` | 0 | 1 | 1 | 11 | PASS |
+| `tools/check_icon_set.py` | 0 | 0 | 0 | 1 | WARN |
+| `tools/check_provenance_links.py` | 0 | 0 | 0 | 1 | WARN |
+| `tools/check_screenshot.py` | 0 | 1 | 0 | 2 | PASS |
+| `tools/check_shell_pack.py` | 0 | 0 | 0 | 13 | WARN |
+| `tools/check_visual_lock.py` | 0 | 0 | 0 | 2 | WARN |
+| `tools/check_visual_region_identity.py` | 0 | 0 | 0 | 1 | WARN |
+| `tools/check_wallpaper.py` | 0 | 0 | 1 | 3 | PASS |
+| `tools/lacos_app_isolation/run_contract_checks.py` | 1 | 0 | 1 | 1 | PASS |
+| `tools/lacos_atomic_updates/fixture_gate.py` | 1 | 0 | 1 | 1 | PASS |
+| `tools/lacos_backup_recovery/run_contract_checks.py` | 1 | 0 | 1 | 1 | PASS |
+| `tools/lacos_multi_ecosystem/check_multi_ecosystem.py` | 0 | 0 | 0 | 0 | FAIL |
+| `tools/lacos_software_center/check_center.py` | 1 | 0 | 1 | 1 | PASS |
+| `tools/lacos_software_center/check_pointers.py` | 0 | 0 | 0 | 1 | WARN |
+| `tools/lacos_sources/check_sources.py` | 1 | 0 | 1 | 1 | PASS |
+| `tools/mint_acceptance_report_gate.py` | 0 | 0 | 1 | 1 | WARN |
+| `tools/native/templates/verify.sh` | 0 | 0 | 4 | 3 | WARN |
+| `tools/protected_asset_guard.py` | 1 | 0 | 4 | 10 | PASS |
+| `tools/qa/acceptance_bundle.py` | 0 | 0 | 1 | 4 | WARN |
+| `tools/qa/canopy_release_gate.py` | 0 | 0 | 0 | 1 | WARN |
+| `tools/qa/classic_build_gate.py` | 0 | 0 | 1 | 0 | WARN |
+| `tools/qa/classic_ime_facility_probe.py` | 0 | 0 | 0 | 2 | WARN |
+| `tools/qa/classic_keyboard_accessibility_gate.py` | 0 | 0 | 0 | 6 | WARN |
+| `tools/qa/classic_state_gap_probe.py` | 0 | 0 | 0 | 2 | WARN |
+| `tools/qa/fake_gio_evidence_gate.py` | 0 | 1 | 0 | 2 | PASS |
+| `tools/qa/frame_measure.py` | 0 | 0 | 0 | 1 | WARN |
+| `tools/qa/launcher_state_probe.py` | 0 | 0 | 0 | 2 | WARN |
+| `tools/qa/mint_acceptance_gate_type_tests.py` | 0 | 0 | 0 | 1 | WARN |
+| `tools/qa/mint_smoke_type_guard_tests.py` | 0 | 0 | 0 | 1 | WARN |
+| `tools/qa/perf_artifact_bundle_gate.py` | 0 | 0 | 0 | 1 | WARN |
+| `tools/qa/perf_evidence_gate.py` | 0 | 0 | 1 | 3 | WARN |
+| `tools/qa/perf_snapshot_compare_gate.py` | 0 | 0 | 0 | 1 | WARN |
+| `tools/qa/perf_snapshot_digest_verify.py` | 0 | 0 | 0 | 1 | WARN |
+| `tools/qa/pin_audit.py` | 0 | 1 | 2 | 7 | PASS |
+| `tools/qa/pr_claim_check.py` | 1 | 0 | 2 | 5 | PASS |
+| `tools/qa/pr_dependency_gate.py` | 0 | 0 | 0 | 1 | WARN |
+| `tools/qa/size_gate_sweep.py` | 0 | 0 | 0 | 1 | WARN |
+| `tools/qa/stale_base_gate.py` | 0 | 0 | 0 | 2 | WARN |
+| `tools/qa/state_matrix.py` | 0 | 0 | 2 | 5 | PASS |
+| `tools/qa/state_matrix_verify.py` | 1 | 0 | 1 | 1 | PASS |
+| `tools/qa/visual_gate.py` | 0 | 0 | 1 | 1 | WARN |
+| `tools/validate_five_production_icons.py` | 0 | 1 | 1 | 2 | PASS |
+
+---
+
 
 Verified against `integration/canopy-plasma6-20261127` `6424af24`, merged into
 this branch on 2026-12-08. Every path below resolves at that commit, and every
@@ -81,7 +154,7 @@ remaining costs in this group are historical notes, not measurements at this tip
 
 | Gate | Prevents | Lives in | Reads | Motivated by | Checked |
 |---|---|---|---|---|---|
-| Fake-GIO launch fixture | a desktop-id mapping or a GIO refusal changing silently, the no-GIO build launching, or the tested production source not being the pinned source | `.github/workflows/classic-launch-fixture.yml`; `tools/qa/fake_gio_launch_fixture/run_fixture.sh`; `tools/qa/fake_gio_evidence_gate.py` | fixture: **a 12-case core group, 4 capability cases and 1 no-GIO refusal** (seventeen total, one log per group), six mappings, four capability cases, five refusals (including a present-but-`Hidden=true` entry whose file exists but GIO returns NULL for it), SHA-256 of `SystemAppLauncher.cpp/.h`; the gate reads each group against its own count, so the core group's twelve cases stay twelve | a shim's mappings and refusals are not exercised by a real GIO run in CI, so the fixture pins them case by case; the gate labels its output SYNTHETIC and pins the production source hashes it compiled against | tree |
+| Fake-GIO launch fixture | a desktop-id mapping or a GIO refusal changing silently, the no-GIO build launching, or the tested production source not being the pinned source | `.github/workflows/classic-launch-fixture.yml`; `tools/qa/fake_gio_launch_fixture/run_fixture.sh`; `tools/qa/fake_gio_evidence_gate.py` | fixture: **an 11-case core group, 5 capability cases and 1 no-GIO refusal** (seventeen total, one log per group), six mappings, five capability cases including the present-but-`Hidden=true` entry whose file exists but GIO returns NULL for it, four core refusals, SHA-256 of `SystemAppLauncher.cpp/.h`; the gate reads each group against its own count, so the core group's eleven cases stay eleven | a shim's mappings and refusals are not exercised by a real GIO run in CI, so the fixture pins them case by case; the gate labels its output SYNTHETIC and pins the production source hashes it compiled against | tree |
 | Classic user menu | a registration that cannot be reversed, an invalid desktop entry, a modified-file overwrite | `.github/workflows/classic-user-menu.yml`; `tests/test_classic_preview_menu.py`; `tools/register_classic_preview.py` | artifact: a real executable in a disposable XDG home, then `desktop-file-validate` and `install` / `status` / `uninstall` | a preview registration writes into the user's XDG home, so the gate proves the remove leg and refuses a modified file instead of overwriting it | tree |
 | Acceptance capture contract | the capture script losing a flag's fail-closed check, a state trigger disappearing, a screenshot whose bytes do not match the manifest digest, or the manifest's harness digest being absent, not a sha256, or a digest of a different capture script | `tools/qa/capture_classic_acceptance.sh`; `tests/test_c100_acceptance_script_contract.py`, `…_capture.py`, `…_guest.py`; `tests/acceptance_script_contract_support.py` | artifact: a manifest with per-state `screenshot_sha256` over eight named states, recomputed by the script's own `verify` mode, and `capture_script_sha256` compared with the digest of the script running the check | a capture could be described in a report without the frames being the named states; the manifest records a digest per state and `verify` recomputes it, and it also carries the capture script's own digest — which `verify` now compares instead of printing | tree |
 | Acceptance bundle | a report turning an absent or failed part into "verified" | `tools/qa/acceptance_bundle.py`; `tests/test_c100_acceptance_bundle.py`; called by `tools/qa/acceptance_run.sh` | artifact: manifest, startup log, before/after PNGs, build SHA — each optional, each named `missing` when absent; `parts.capture_manifest.capture_script` reports `match` / `mismatch` / `stale` / `absent_from_manifest` with both digests | "six verified behaviours" survived a run where four parts failed or were never produced; the bundle has no code path that synthesises a part. No workflow runs `acceptance_run.sh` | tree |

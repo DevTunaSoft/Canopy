@@ -72,10 +72,15 @@ class FakeGioEvidenceGateTests(unittest.TestCase):
         self.assertEqual(evidence["screen_reader"], "NOT_RUN")
         self.assertEqual(evidence["case_count"], 17)
         self.assertEqual(evidence["case_groups"],
-                         {"core": 12, "capability": 4, "no_gio_fallback": 1})
+                         {"core": 11, "capability": 5, "no_gio_fallback": 1})
         self.assertEqual(len(evidence["mapping"]), 7)
         self.assertEqual(len(evidence["refusals"]), 10)
         self.assertEqual(len(evidence["artifact_sha256"]), 4)
+        # The present-but-Hidden=true case is counted in the capability group,
+        # not in the owner-gated workflow: this counted, non-workflow module
+        # asserts its #1217 regression token directly.
+        self.assertEqual(evidence["refusals"]["refusal:hidden-entry"],
+                         "can=0 refusal=hidden launch=0")
 
     def test_six_dock_mappings_are_exact(self):
         mapping = gate.assess(self.log_dir)["mapping"]
@@ -112,6 +117,15 @@ class FakeGioEvidenceGateTests(unittest.TestCase):
         text = fixture_log().replace(
             "CASE_PASS: mapping:Files | can=1 launch=1 calls=", "", 1)
         (self.log_dir / "gio-fixture.log").write_text(text, encoding="utf-8")
+        with self.assertRaises(gate.FakeGioEvidenceError):
+            gate.assess(self.log_dir)
+        # #1217 conflated a present-but-hidden entry with an absent one; the
+        # counted capability case must fail closed if that token returns.
+        self.write_defaults()
+        text = (self.log_dir / "gio-capability.log").read_text(
+            encoding="utf-8").replace("refusal=hidden launch=0",
+                                      "refusal=not-installed launch=0", 1)
+        (self.log_dir / "gio-capability.log").write_text(text, encoding="utf-8")
         with self.assertRaises(gate.FakeGioEvidenceError):
             gate.assess(self.log_dir)
 

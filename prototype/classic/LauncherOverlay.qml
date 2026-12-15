@@ -69,6 +69,17 @@ FocusScope {
     property var launcherDiscovery: null
     readonly property bool discoveryActive: launcherDiscovery !== null
         && launcherDiscovery.active
+    // The host's own launch permission, the same gate the dock bridges use.
+    // Read through typeof so a standalone QML probe without the context
+    // property still loads this file.
+    readonly property bool systemLaunchApproved:
+        typeof canopySystemLaunchEnabled !== "undefined"
+        && canopySystemLaunchEnabled === true
+    // The dock bridge is host-owned; a probe may load this file without it.
+    readonly property bool nativeLauncherPresent:
+        typeof canopySystemLauncher !== "undefined"
+    readonly property bool launchInProgress: launcher.launcherDiscovery !== null
+        && launcher.launcherDiscovery.launching
     // Opt-in startup attribution. canopyStartupClock exists only when the
     // compiled host is run with CANOPY_STARTUP_TIMING; otherwise this is one
     // boolean test and nothing is printed.
@@ -89,6 +100,7 @@ FocusScope {
             launcherDiscovery = Qt.createQmlObject(
                 "import Canopy.Classic 1.0; LauncherBackend {}",
                 launcher, "canopyLauncherDiscovery")
+            launcherDiscovery.launchEnabled = launcher.systemLaunchApproved
             // The XDG scan is synchronous. These two marks bound it exactly so
             // the startup log can say how much of engine.load it accounts for.
             startupMark("launcher_discovery_start")
@@ -604,20 +616,55 @@ FocusScope {
         if (opened) closeLauncher()
         else openLauncher()
     }
-    function choose(name) {
+    // One discovered tile: the compiled backend owns the gate and the single
+    // spawn. A refusal publishes a bounded reason in the footer; a success
+    // closes the launcher. Never a silent nothing.
+    function launchDiscovered(app) {
+        if (!launcher.discoveryActive || launcher.launchInProgress)
+            return false
+        if (launcher.launcherDiscovery.launch(app.appId)) {
+            launcher.closeLauncher()
+            return true
+        }
+        var reason = launcher.launcherDiscovery.launchMessage
+        launcher.selectionMessage = reason.length > 0
+                ? reason : app.title + " could not be launched"
+        return false
+    }
+    function chooseAt(index) {
+        if (index < 0 || index >= launcher.filteredCount)
+            return false
+        return launcher.choose(launcher.filteredApps[index])
+    }
+    // `target` is either one discovered catalogue row or a fixed fixture title.
+    function choose(target) {
+        if (typeof target === "object" && target !== null
+                && typeof target.appId === "string") {
+            if (launcher.launchDiscovered(target))
+                return true
+            if (launcher.discoveryActive)
+                return false
+        }
+        var name = typeof target === "string" ? target
+                : target !== null && typeof target === "object"
+                  ? target.title : ""
+        if (typeof name !== "string" || name.length === 0)
+            return false
         // Opt-in native launch runs first. A failed launch never claims success.
-        if (canopySystemLaunchEnabled && canopySystemLauncher.launch(name)) {
+        if (launcher.nativeLauncherPresent
+                && canopySystemLaunchEnabled && canopySystemLauncher.launch(name)) {
             closeLauncher()
-            return
+            return true
         }
         applicationSelected(name)
         if (name === "Files") {
             closeLauncher()
-            return
+            return true
         }
         // Distinguish an installed app that failed from one not present, and
         // both from a launcher that never ran: the host answers which it is.
         selectionMessage = launchRefusalLine(name)
+        return false
     }
 
     Rectangle {
@@ -692,7 +739,7 @@ FocusScope {
             Keys.onReturnPressed: {
                 var name = launcher.selectedName()
                 if (name.length > 0)
-                    launcher.choose(name)
+                    launcher.chooseAt(launcher.selectedIndex)
             }
         }
         // Real grid: one fixed column count from the available width, one tile
@@ -775,7 +822,7 @@ FocusScope {
                         Accessible.description: launcher.launchRefusalDescription(modelData.title)
                         ToolTip.visible: hovered
                         ToolTip.text: modelData.title
-                        onClicked: launcher.choose(modelData.title)
+                        onClicked: launcher.choose(modelData)
                         Keys.onTabPressed: function(event) {
                             launcher.focusCycleNext()
                             event.accepted = true
@@ -857,7 +904,7 @@ FocusScope {
                 if (launcher.selectIndex(currentIndex)) {
                     var name = launcher.selectedName()
                     if (name.length > 0)
-                        launcher.choose(name)
+                        launcher.chooseAt(launcher.selectedIndex)
                 }
             }
             Keys.onUpPressed: {

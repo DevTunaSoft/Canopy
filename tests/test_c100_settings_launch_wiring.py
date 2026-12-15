@@ -191,76 +191,107 @@ PAGE_TARGET = {'status': 'module', 'argv': ['systemsettings', 'kcm_pulseaudio'],
 class CapabilityPerEntryTests(unittest.TestCase):
     """`launcher_capability()` reports the truth per entry, not one boolean."""
 
-    def test_dock_label_entry_still_refuses_an_argv(self):
-        entry = capability.entry_capability(capability.DOCK_LABEL_ENTRY); self.assertEqual(entry.accepts, "dock-label")
-        assert_one_rows(self, (
-            ('entry.accepts_argv', self.assertFalse, lambda: entry.accepts_argv),
-            ('entry.arguments_delivered', self.assertFalse, lambda: entry.arguments_delivered),
-            ('entry.can_carry_module', self.assertFalse, lambda: entry.can_carry_module),
-        ))
+    def _folded_check_dock_label_entry_still_refuses_an_argv(self, label):
+        with self.subTest(case=label):
+            entry = capability.entry_capability(capability.DOCK_LABEL_ENTRY); self.assertEqual(entry.accepts, "dock-label")
+            assert_one_rows(self, (
+                ('entry.accepts_argv', self.assertFalse, lambda: entry.accepts_argv),
+                ('entry.arguments_delivered', self.assertFalse, lambda: entry.arguments_delivered),
+                ('entry.can_carry_module', self.assertFalse, lambda: entry.can_carry_module),
+            ))
 
-    def test_settings_argv_entry_carries_the_module(self):
-        entry = capability.entry_capability(capability.SETTINGS_ARGV_ENTRY); self.assertEqual(entry.accepts, "argv")
-        assert_one_rows(self, (
-            ('entry.accepts_argv', self.assertTrue, lambda: entry.accepts_argv),
-            ('entry.arguments_delivered', self.assertTrue, lambda: entry.arguments_delivered),
-            ('entry.can_carry_module', self.assertTrue, lambda: entry.can_carry_module),
-        ))
+    def _folded_check_settings_argv_entry_carries_the_module(self, label):
+        with self.subTest(case=label):
+            entry = capability.entry_capability(capability.SETTINGS_ARGV_ENTRY); self.assertEqual(entry.accepts, "argv")
+            assert_one_rows(self, (
+                ('entry.accepts_argv', self.assertTrue, lambda: entry.accepts_argv),
+                ('entry.arguments_delivered', self.assertTrue, lambda: entry.arguments_delivered),
+                ('entry.can_carry_module', self.assertTrue, lambda: entry.can_carry_module),
+            ))
 
-    def test_settings_home_entry_attaches_no_argument(self):
-        entry = capability.entry_capability(capability.SETTINGS_HOME_ENTRY); self.assertTrue(entry.accepts_argv); self.assertFalse(entry.can_carry_module)
+    def _folded_check_settings_home_entry_attaches_no_argument(self, label):
+        with self.subTest(case=label):
+            entry = capability.entry_capability(capability.SETTINGS_HOME_ENTRY); self.assertTrue(entry.accepts_argv); self.assertFalse(entry.can_carry_module)
 
-    def test_every_entry_names_its_slot_and_its_caller(self):
-        for name, entry in capability.ENTRY_CAPABILITIES.items():
-            with self.subTest(entry=name):
-                self.assertEqual(entry.entry, name); self.assertTrue(entry.slot); self.assertTrue(entry.caller); self.assertRegex(entry.slot, r"canopy[A-Za-z]+\.launch\w*\(")
+    def _folded_check_every_entry_names_its_slot_and_its_caller(self, label):
+        with self.subTest(case=label):
+            for name, entry in capability.ENTRY_CAPABILITIES.items():
+                with self.subTest(entry=name):
+                    self.assertEqual(entry.entry, name); self.assertTrue(entry.slot); self.assertTrue(entry.caller); self.assertRegex(entry.slot, r"canopy[A-Za-z]+\.launch\w*\(")
 
-    def test_every_field_names_the_caller_that_depends_on_it(self):
-        for name, entry in capability.ENTRY_CAPABILITIES.items():
-            with self.subTest(entry=name):
-                self.assertEqual(set(entry.field_callers),
-                                 set(capability.CAPABILITY_FIELDS))
-                for field, note in entry.field_callers.items():
-                    with self.subTest(entry=name, field=field):
-                        self.assertGreater(len(note), 20); self.assertRegex(note, r"\.qml|\.cpp")
+    def _folded_check_every_field_names_the_caller_that_depends_on_it(self, label):
+        with self.subTest(case=label):
+            for name, entry in capability.ENTRY_CAPABILITIES.items():
+                with self.subTest(entry=name):
+                    self.assertEqual(set(entry.field_callers),
+                                     set(capability.CAPABILITY_FIELDS))
+                    for field, note in entry.field_callers.items():
+                        with self.subTest(entry=name, field=field):
+                            self.assertGreater(len(note), 20); self.assertRegex(note, r"\.qml|\.cpp")
 
-    def test_aggregate_is_the_union_not_the_dock_label(self):
-        reported = app_launcher.launcher_capability(); assert_one_rows(self, (('reported.accepts_argv', self.assertTrue, lambda: reported.accepts_argv), ('reported.arguments_delivered', self.assertTrue, lambda: reported.arguments_delivered), ('reported.can_carry_module', self.assertTrue, lambda: reported.can_carry_module), ('reported.entry("dock-label").accepts_argv', self.assertFalse, lambda: reported.entry('dock-label').accepts_argv), ('reported.entry("settings-argv").accepts_argv', self.assertTrue, lambda: reported.entry('settings-argv').accepts_argv)))
+    def _folded_check_aggregate_is_the_union_not_the_dock_label(self, label):
+        with self.subTest(case=label):
+            reported = app_launcher.launcher_capability(); assert_one_rows(self, (('reported.accepts_argv', self.assertTrue, lambda: reported.accepts_argv), ('reported.arguments_delivered', self.assertTrue, lambda: reported.arguments_delivered), ('reported.can_carry_module', self.assertTrue, lambda: reported.can_carry_module), ('reported.entry("dock-label").accepts_argv', self.assertFalse, lambda: reported.entry('dock-label').accepts_argv), ('reported.entry("settings-argv").accepts_argv', self.assertTrue, lambda: reported.entry('settings-argv').accepts_argv)))
 
-    def test_capability_constants_follow_the_entry_table(self):
-        assert_rows(self, (
-            ('app_launcher.LAUNCHER_ARGV_CAPABLE', self.assertIs, lambda: app_launcher.LAUNCHER_ARGV_CAPABLE, lambda: bool(capability.argv_capable_entries())),
-            ('app_launcher.LAUNCHER_ARGUMENTS_DELIVERED', self.assertIs, lambda: app_launcher.LAUNCHER_ARGUMENTS_DELIVERED, lambda: bool(capability.can_carry_module_entries())),
-            ('set(app_launcher.launcher_capability().entries)', self.assertEqual, lambda: set(app_launcher.launcher_capability().entries), lambda: set(capability.ENTRY_CAPABILITIES)),
-        ))
+    def _folded_check_capability_constants_follow_the_entry_table(self, label):
+        with self.subTest(case=label):
+            assert_rows(self, (
+                ('app_launcher.LAUNCHER_ARGV_CAPABLE', self.assertIs, lambda: app_launcher.LAUNCHER_ARGV_CAPABLE, lambda: bool(capability.argv_capable_entries())),
+                ('app_launcher.LAUNCHER_ARGUMENTS_DELIVERED', self.assertIs, lambda: app_launcher.LAUNCHER_ARGUMENTS_DELIVERED, lambda: bool(capability.can_carry_module_entries())),
+                ('set(app_launcher.launcher_capability().entries)', self.assertEqual, lambda: set(app_launcher.launcher_capability().entries), lambda: set(capability.ENTRY_CAPABILITIES)),
+            ))
 
-    def test_only_the_two_settings_slots_accept_an_argv(self):
-        eqs(self, (lambda: capability.argv_capable_entries(), lambda: ('settings-argv', 'settings-home'))); eqs(self, (lambda: capability.can_carry_module_entries(), lambda: ('settings-argv',)))
+    def _folded_check_only_the_two_settings_slots_accept_an_argv(self, label):
+        with self.subTest(case=label):
+            eqs(self, (lambda: capability.argv_capable_entries(), lambda: ('settings-argv', 'settings-home'))); eqs(self, (lambda: capability.can_carry_module_entries(), lambda: ('settings-argv',)))
 
-    def test_unknown_entry_is_a_refusal_not_a_default(self):
-        with self.assertRaises(KeyError):
-            capability.entry_capability("dock-label-and-argv")
-        with self.assertRaises(KeyError):
-            app_launcher.launcher_capability().entry("settings")
+    def _folded_check_unknown_entry_is_a_refusal_not_a_default(self, label):
+        with self.subTest(case=label):
+            with self.assertRaises(KeyError):
+                capability.entry_capability("dock-label-and-argv")
+            with self.assertRaises(KeyError):
+                app_launcher.launcher_capability().entry("settings")
 
-    def test_capability_is_plain_data(self):
-        payload = json.loads(json.dumps(app_launcher.launcher_capability().to_dict())); eqs(self, (lambda: set(payload['entries']), lambda: {'dock-label', 'settings-argv', 'settings-home'}))
-        self.assertFalse(payload["entries"]["dock-label"]["accepts_argv"]); self.assertTrue(payload["entries"]["settings-argv"]["can_carry_module"]); self.assertIs(payload["can_carry_module"], True)
+    def _folded_check_capability_is_plain_data(self, label):
+        with self.subTest(case=label):
+            payload = json.loads(json.dumps(app_launcher.launcher_capability().to_dict())); eqs(self, (lambda: set(payload['entries']), lambda: {'dock-label', 'settings-argv', 'settings-home'}))
+            self.assertFalse(payload["entries"]["dock-label"]["accepts_argv"]); self.assertTrue(payload["entries"]["settings-argv"]["can_carry_module"]); self.assertIs(payload["can_carry_module"], True)
 
-    def test_capability_module_reads_no_host_state(self):
-        tree = ast.parse(CAPABILITY_SOURCE.read_text(encoding="utf-8")); imports = set()
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Import):
-                imports.update(alias.name.split(".")[0]
-                               for alias in node.names)
-            elif isinstance(node, ast.ImportFrom):
-                imports.add((node.module or "").split(".")[0])
-        self.assertLessEqual(imports, {"__future__", "dataclasses", "types",
-                                       "typing"})
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
-                self.assertNotIn(node.func.id,
-                                 {"open", "eval", "exec", "compile", "__import__"})
+    def _folded_check_capability_module_reads_no_host_state(self, label):
+        with self.subTest(case=label):
+            tree = ast.parse(CAPABILITY_SOURCE.read_text(encoding="utf-8")); imports = set()
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Import):
+                    imports.update(alias.name.split(".")[0]
+                                   for alias in node.names)
+                elif isinstance(node, ast.ImportFrom):
+                    imports.add((node.module or "").split(".")[0])
+            self.assertLessEqual(imports, {"__future__", "dataclasses", "types",
+                                           "typing"})
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
+                    self.assertNotIn(node.func.id,
+                                     {"open", "eval", "exec", "compile", "__import__"})
+
+    # PR-scope assertion-preserving fold: one labelled subTest row
+    # per former test method; labels are the exact before ids.
+    _FOLDED_CHECKS = (
+        ("test_c100_settings_launch_wiring.py::CapabilityPerEntryTests::test_dock_label_entry_still_refuses_an_argv", _folded_check_dock_label_entry_still_refuses_an_argv),
+        ("test_c100_settings_launch_wiring.py::CapabilityPerEntryTests::test_settings_argv_entry_carries_the_module", _folded_check_settings_argv_entry_carries_the_module),
+        ("test_c100_settings_launch_wiring.py::CapabilityPerEntryTests::test_settings_home_entry_attaches_no_argument", _folded_check_settings_home_entry_attaches_no_argument),
+        ("test_c100_settings_launch_wiring.py::CapabilityPerEntryTests::test_every_entry_names_its_slot_and_its_caller", _folded_check_every_entry_names_its_slot_and_its_caller),
+        ("test_c100_settings_launch_wiring.py::CapabilityPerEntryTests::test_every_field_names_the_caller_that_depends_on_it", _folded_check_every_field_names_the_caller_that_depends_on_it),
+        ("test_c100_settings_launch_wiring.py::CapabilityPerEntryTests::test_aggregate_is_the_union_not_the_dock_label", _folded_check_aggregate_is_the_union_not_the_dock_label),
+        ("test_c100_settings_launch_wiring.py::CapabilityPerEntryTests::test_capability_constants_follow_the_entry_table", _folded_check_capability_constants_follow_the_entry_table),
+        ("test_c100_settings_launch_wiring.py::CapabilityPerEntryTests::test_only_the_two_settings_slots_accept_an_argv", _folded_check_only_the_two_settings_slots_accept_an_argv),
+        ("test_c100_settings_launch_wiring.py::CapabilityPerEntryTests::test_unknown_entry_is_a_refusal_not_a_default", _folded_check_unknown_entry_is_a_refusal_not_a_default),
+        ("test_c100_settings_launch_wiring.py::CapabilityPerEntryTests::test_capability_is_plain_data", _folded_check_capability_is_plain_data),
+        ("test_c100_settings_launch_wiring.py::CapabilityPerEntryTests::test_capability_module_reads_no_host_state", _folded_check_capability_module_reads_no_host_state),
+    )
+
+    def test_folded_checks(self):
+        for label, check in self._FOLDED_CHECKS:
+            check(self, label)
 
 
 class PanelSourceContractTests(unittest.TestCase):
@@ -313,83 +344,124 @@ class PanelSourceContractTests(unittest.TestCase):
 class PanelBehaviourTests(unittest.TestCase):
     """The extracted handler, executed with counting stubs."""
 
-    def test_page_target_routes_to_the_argv_entry(self):
-        result = run_panel(PAGE_TARGET); self.assertEqual(len(result["calls"]), 1); call = result["calls"][0]
-        assert_rows(self, (
-            ('call["slot"]', self.assertEqual, lambda: call["slot"], lambda: "launchProgram"),
-            ('call["program"]', self.assertEqual, lambda: call["program"], lambda: "systemsettings"),
-            ('call["arguments"]', self.assertEqual, lambda: call["arguments"], lambda: ["kcm_pulseaudio"]),
-        ))
+    def _folded_check_page_target_routes_to_the_argv_entry(self, label):
+        with self.subTest(case=label):
+            result = run_panel(PAGE_TARGET); self.assertEqual(len(result["calls"]), 1); call = result["calls"][0]
+            assert_rows(self, (
+                ('call["slot"]', self.assertEqual, lambda: call["slot"], lambda: "launchProgram"),
+                ('call["program"]', self.assertEqual, lambda: call["program"], lambda: "systemsettings"),
+                ('call["arguments"]', self.assertEqual, lambda: call["arguments"], lambda: ["kcm_pulseaudio"]),
+            ))
 
-    def test_page_target_never_calls_the_control_centre(self):
-        result = run_panel(PAGE_TARGET); eqs(self, (lambda: [call['slot'] for call in result['calls']], lambda: ['launchProgram'])); eqs(self, (lambda: result['failures'], lambda: []))
+    def _folded_check_page_target_never_calls_the_control_centre(self, label):
+        with self.subTest(case=label):
+            result = run_panel(PAGE_TARGET); eqs(self, (lambda: [call['slot'] for call in result['calls']], lambda: ['launchProgram'])); eqs(self, (lambda: result['failures'], lambda: []))
 
-    def test_home_target_routes_to_the_control_centre_slot(self):
-        result = run_panel(HOME_TARGET); self.assertEqual(result["calls"], [{"slot": "launchControlCentre"}]); self.assertEqual(result["failures"], [])
+    def _folded_check_home_target_routes_to_the_control_centre_slot(self, label):
+        with self.subTest(case=label):
+            result = run_panel(HOME_TARGET); self.assertEqual(result["calls"], [{"slot": "launchControlCentre"}]); self.assertEqual(result["failures"], [])
 
-    def test_home_target_never_calls_the_argv_entry(self):
-        result = run_panel(HOME_TARGET); self.assertNotIn('launchProgram', [call['slot'] for call in result['calls']])
+    def _folded_check_home_target_never_calls_the_argv_entry(self, label):
+        with self.subTest(case=label):
+            result = run_panel(HOME_TARGET); self.assertNotIn('launchProgram', [call['slot'] for call in result['calls']])
 
-    def test_no_target_means_the_control_centre(self):
-        result = run_panel(None); self.assertEqual(result["calls"], [{"slot": "launchControlCentre"}])
+    def _folded_check_no_target_means_the_control_centre(self, label):
+        with self.subTest(case=label):
+            result = run_panel(None); self.assertEqual(result["calls"], [{"slot": "launchControlCentre"}])
 
-    def test_undefined_entry_refuses_visibly_and_starts_nothing(self):
-        result = run_panel(PAGE_TARGET, entry_present=False); assert_rows(self, (('result["calls"]', self.assertEqual, lambda: result['calls'], lambda: []), ('result["failures"]', self.assertEqual, lambda: result['failures'], lambda: []), ('"no settings-page launch entry"', self.assertIn, lambda: 'no settings-page launch entry', lambda: result['message'])))
+    def _folded_check_undefined_entry_refuses_visibly_and_starts_nothing(self, label):
+        with self.subTest(case=label):
+            result = run_panel(PAGE_TARGET, entry_present=False); assert_rows(self, (('result["calls"]', self.assertEqual, lambda: result['calls'], lambda: []), ('result["failures"]', self.assertEqual, lambda: result['failures'], lambda: []), ('"no settings-page launch entry"', self.assertIn, lambda: 'no settings-page launch entry', lambda: result['message'])))
 
-    def test_undefined_entry_does_not_fall_back_to_the_dock_label(self):
-        for target in (PAGE_TARGET, HOME_TARGET, None):
-            with self.subTest(target=target):
-                result = run_panel(target, entry_present=False); self.assertEqual(result["calls"], [])
+    def _folded_check_undefined_entry_does_not_fall_back_to_the_dock_label(self, label):
+        with self.subTest(case=label):
+            for target in (PAGE_TARGET, HOME_TARGET, None):
+                with self.subTest(target=target):
+                    result = run_panel(target, entry_present=False); self.assertEqual(result["calls"], [])
 
-    def test_refused_page_never_degrades_to_the_home(self):
-        result = run_panel(PAGE_TARGET, page_ok=False); assert_rows(self, (('[call["slot"] for call in result["calls"]]', self.assertEqual, lambda: [call['slot'] for call in result['calls']], lambda: ['launchProgram']), ('result["failures"]', self.assertEqual, lambda: result['failures'], lambda: []), ('"Sound"', self.assertIn, lambda: 'Sound', lambda: result['message']), ('"nothing was opened"', self.assertIn, lambda: 'nothing was opened', lambda: result['message'])))
+    def _folded_check_refused_page_never_degrades_to_the_home(self, label):
+        with self.subTest(case=label):
+            result = run_panel(PAGE_TARGET, page_ok=False); assert_rows(self, (('[call["slot"] for call in result["calls"]]', self.assertEqual, lambda: [call['slot'] for call in result['calls']], lambda: ['launchProgram']), ('result["failures"]', self.assertEqual, lambda: result['failures'], lambda: []), ('"Sound"', self.assertIn, lambda: 'Sound', lambda: result['message']), ('"nothing was opened"', self.assertIn, lambda: 'nothing was opened', lambda: result['message'])))
 
-    def test_refused_home_reports_one_visible_refusal(self):
-        result = run_panel(HOME_TARGET, home_ok=False); assert_rows(self, (('result["calls"]', self.assertEqual, lambda: result['calls'], lambda: [{'slot': 'launchControlCentre'}]), ('result["failures"]', self.assertEqual, lambda: result['failures'], lambda: []), ('result["message"]', self.assertEqual, lambda: result['message'], lambda: 'Settings bridge could not open system Settings')))
+    def _folded_check_refused_home_reports_one_visible_refusal(self, label):
+        with self.subTest(case=label):
+            result = run_panel(HOME_TARGET, home_ok=False); assert_rows(self, (('result["calls"]', self.assertEqual, lambda: result['calls'], lambda: [{'slot': 'launchControlCentre'}]), ('result["failures"]', self.assertEqual, lambda: result['failures'], lambda: []), ('result["message"]', self.assertEqual, lambda: result['message'], lambda: 'Settings bridge could not open system Settings')))
 
-    def test_page_success_and_home_success_read_differently(self):
-        page = run_panel(PAGE_TARGET)["message"]; home = run_panel(HOME_TARGET)["message"]
-        assert_rows(self, (
-            ('page', self.assertNotEqual, lambda: page, lambda: home),
-            ('"Sound"', self.assertIn, lambda: "Sound", lambda: page),
-            ('"Sound" #2', self.assertNotIn, lambda: "Sound", lambda: home),
-        ))
+    def _folded_check_page_success_and_home_success_read_differently(self, label):
+        with self.subTest(case=label):
+            page = run_panel(PAGE_TARGET)["message"]; home = run_panel(HOME_TARGET)["message"]
+            assert_rows(self, (
+                ('page', self.assertNotEqual, lambda: page, lambda: home),
+                ('"Sound"', self.assertIn, lambda: "Sound", lambda: page),
+                ('"Sound" #2', self.assertNotIn, lambda: "Sound", lambda: home),
+            ))
 
-    def test_missing_entry_text_differs_from_both_successes(self):
-        missing = run_panel(None, entry_present=False)["message"]
-        assert_rows(self, (
-            ('missing', self.assertNotEqual, lambda: missing, lambda: run_panel(PAGE_TARGET)["message"]),
-            ('missing #2', self.assertNotEqual, lambda: missing, lambda: run_panel(HOME_TARGET)["message"]),
-            ('"Unavailable"', self.assertIn, lambda: "Unavailable", lambda: missing),
-        ))
+    def _folded_check_missing_entry_text_differs_from_both_successes(self, label):
+        with self.subTest(case=label):
+            missing = run_panel(None, entry_present=False)["message"]
+            assert_rows(self, (
+                ('missing', self.assertNotEqual, lambda: missing, lambda: run_panel(PAGE_TARGET)["message"]),
+                ('missing #2', self.assertNotEqual, lambda: missing, lambda: run_panel(HOME_TARGET)["message"]),
+                ('"Unavailable"', self.assertIn, lambda: "Unavailable", lambda: missing),
+            ))
 
-    def test_malformed_targets_are_refused_without_a_call(self):
-        malformed = ({'argv': ['systemsettings', 'kcm_audio', 'extra']}, {'argv': ['systemsettings', 'kcm_']}, {'argv': ['systemsettings', 'not_a_module']}, {'argv': ['systemsettings', 'kcm_PulseAudio']}, {'argv': ['systemsettings', 'kcm_pulse audio']}, {'argv': ['/usr/bin/systemsettings', 'kcm_pulseaudio']}, {'argv': ['sh', 'kcm_pulseaudio']}, {'argv': 'systemsettings'}, {}); results = run_panels([_case(target, True, True, True) for target in malformed])
-        for target, result in zip(malformed, results):
-            with self.subTest(target=target):
-                self.assertEqual(result["calls"], []); self.assertEqual(result["failures"], []); self.assertIn("nothing was opened", result["message"])
+    def _folded_check_malformed_targets_are_refused_without_a_call(self, label):
+        with self.subTest(case=label):
+            malformed = ({'argv': ['systemsettings', 'kcm_audio', 'extra']}, {'argv': ['systemsettings', 'kcm_']}, {'argv': ['systemsettings', 'not_a_module']}, {'argv': ['systemsettings', 'kcm_PulseAudio']}, {'argv': ['systemsettings', 'kcm_pulse audio']}, {'argv': ['/usr/bin/systemsettings', 'kcm_pulseaudio']}, {'argv': ['sh', 'kcm_pulseaudio']}, {'argv': 'systemsettings'}, {}); results = run_panels([_case(target, True, True, True) for target in malformed])
+            for target, result in zip(malformed, results):
+                with self.subTest(target=target):
+                    self.assertEqual(result["calls"], []); self.assertEqual(result["failures"], []); self.assertIn("nothing was opened", result["message"])
 
-    def test_overlong_module_is_refused(self):
-        result = run_panel({'argv': ['systemsettings', 'kcm_' + 'a' * 61]}); assert_rows(self, (('result["calls"]', self.assertEqual, lambda: result['calls'], lambda: []), ('result["failures"]', self.assertEqual, lambda: result['failures'], lambda: []), ('"nothing was opened"', self.assertIn, lambda: 'nothing was opened', lambda: result['message'])))
+    def _folded_check_overlong_module_is_refused(self, label):
+        with self.subTest(case=label):
+            result = run_panel({'argv': ['systemsettings', 'kcm_' + 'a' * 61]}); assert_rows(self, (('result["calls"]', self.assertEqual, lambda: result['calls'], lambda: []), ('result["failures"]', self.assertEqual, lambda: result['failures'], lambda: []), ('"nothing was opened"', self.assertIn, lambda: 'nothing was opened', lambda: result['message'])))
 
-    def test_longest_accepted_module_is_routed(self):
-        module = "kcm_" + "a" * 60; result = run_panel({"argv": ["systemsettings", module]}); self.assertEqual(result["calls"][0]["arguments"], [module])
+    def _folded_check_longest_accepted_module_is_routed(self, label):
+        with self.subTest(case=label):
+            module = "kcm_" + "a" * 60; result = run_panel({"argv": ["systemsettings", module]}); self.assertEqual(result["calls"][0]["arguments"], [module])
 
-    def test_one_action_never_makes_two_launch_calls(self):
-        for target, page_ok, home_ok in (
-            (PAGE_TARGET, True, True),
-            (PAGE_TARGET, False, True),
-            (HOME_TARGET, True, True),
-            (HOME_TARGET, True, False),
-            (None, True, True),
-            (None, True, False),
-        ):
-            with self.subTest(target=target, page_ok=page_ok,
-                              home_ok=home_ok):
-                result = run_panel(target, page_ok=page_ok, home_ok=home_ok); self.assertLessEqual(len(result["calls"]), 1)
+    def _folded_check_one_action_never_makes_two_launch_calls(self, label):
+        with self.subTest(case=label):
+            for target, page_ok, home_ok in (
+                (PAGE_TARGET, True, True),
+                (PAGE_TARGET, False, True),
+                (HOME_TARGET, True, True),
+                (HOME_TARGET, True, False),
+                (None, True, True),
+                (None, True, False),
+            ):
+                with self.subTest(target=target, page_ok=page_ok,
+                                  home_ok=home_ok):
+                    result = run_panel(target, page_ok=page_ok, home_ok=home_ok); self.assertLessEqual(len(result["calls"]), 1)
 
-    def test_page_failure_message_names_the_page_not_a_generic_error(self):
-        result = run_panel(PAGE_TARGET, page_ok=False); self.assertIn("could not open the Sound page", result["message"])
+    def _folded_check_page_failure_message_names_the_page_not_a_generic_error(self, label):
+        with self.subTest(case=label):
+            result = run_panel(PAGE_TARGET, page_ok=False); self.assertIn("could not open the Sound page", result["message"])
+
+    # PR-scope assertion-preserving fold: one labelled subTest row
+    # per former test method; labels are the exact before ids.
+    _FOLDED_CHECKS = (
+        ("test_c100_settings_launch_wiring.py::PanelBehaviourTests::test_page_target_routes_to_the_argv_entry", _folded_check_page_target_routes_to_the_argv_entry),
+        ("test_c100_settings_launch_wiring.py::PanelBehaviourTests::test_page_target_never_calls_the_control_centre", _folded_check_page_target_never_calls_the_control_centre),
+        ("test_c100_settings_launch_wiring.py::PanelBehaviourTests::test_home_target_routes_to_the_control_centre_slot", _folded_check_home_target_routes_to_the_control_centre_slot),
+        ("test_c100_settings_launch_wiring.py::PanelBehaviourTests::test_home_target_never_calls_the_argv_entry", _folded_check_home_target_never_calls_the_argv_entry),
+        ("test_c100_settings_launch_wiring.py::PanelBehaviourTests::test_no_target_means_the_control_centre", _folded_check_no_target_means_the_control_centre),
+        ("test_c100_settings_launch_wiring.py::PanelBehaviourTests::test_undefined_entry_refuses_visibly_and_starts_nothing", _folded_check_undefined_entry_refuses_visibly_and_starts_nothing),
+        ("test_c100_settings_launch_wiring.py::PanelBehaviourTests::test_undefined_entry_does_not_fall_back_to_the_dock_label", _folded_check_undefined_entry_does_not_fall_back_to_the_dock_label),
+        ("test_c100_settings_launch_wiring.py::PanelBehaviourTests::test_refused_page_never_degrades_to_the_home", _folded_check_refused_page_never_degrades_to_the_home),
+        ("test_c100_settings_launch_wiring.py::PanelBehaviourTests::test_refused_home_reports_one_visible_refusal", _folded_check_refused_home_reports_one_visible_refusal),
+        ("test_c100_settings_launch_wiring.py::PanelBehaviourTests::test_page_success_and_home_success_read_differently", _folded_check_page_success_and_home_success_read_differently),
+        ("test_c100_settings_launch_wiring.py::PanelBehaviourTests::test_missing_entry_text_differs_from_both_successes", _folded_check_missing_entry_text_differs_from_both_successes),
+        ("test_c100_settings_launch_wiring.py::PanelBehaviourTests::test_malformed_targets_are_refused_without_a_call", _folded_check_malformed_targets_are_refused_without_a_call),
+        ("test_c100_settings_launch_wiring.py::PanelBehaviourTests::test_overlong_module_is_refused", _folded_check_overlong_module_is_refused),
+        ("test_c100_settings_launch_wiring.py::PanelBehaviourTests::test_longest_accepted_module_is_routed", _folded_check_longest_accepted_module_is_routed),
+        ("test_c100_settings_launch_wiring.py::PanelBehaviourTests::test_one_action_never_makes_two_launch_calls", _folded_check_one_action_never_makes_two_launch_calls),
+        ("test_c100_settings_launch_wiring.py::PanelBehaviourTests::test_page_failure_message_names_the_page_not_a_generic_error", _folded_check_page_failure_message_names_the_page_not_a_generic_error),
+    )
+
+    def test_folded_checks(self):
+        for label, check in self._FOLDED_CHECKS:
+            check(self, label)
 
 
 # ---------------------------------------------------------------------------
@@ -600,59 +672,96 @@ class QuickControlsSettingsSourceTests(unittest.TestCase):
 class QuickControlsSettingsBehaviourTests(unittest.TestCase):
     """One click per row, executed against counting stubs."""
 
-    def test_a_resolvable_row_opens_its_own_page(self):
-        result = run_row('network'); assert_rows(self, (('result["resolutions"]', self.assertEqual, lambda: result['resolutions'], lambda: [{'domain': 'network'}]), ('result["calls"]', self.assertEqual, lambda: result['calls'], lambda: [{'slot': 'launchProgram', 'program': 'systemsettings', 'arguments': ['kcm_networkmanagement']}]), ('result["message"]', self.assertEqual, lambda: result['message'], lambda: 'Opened the Network settings page through the host bridge')))
+    def _folded_check_a_resolvable_row_opens_its_own_page(self, label):
+        with self.subTest(case=label):
+            result = run_row('network'); assert_rows(self, (('result["resolutions"]', self.assertEqual, lambda: result['resolutions'], lambda: [{'domain': 'network'}]), ('result["calls"]', self.assertEqual, lambda: result['calls'], lambda: [{'slot': 'launchProgram', 'program': 'systemsettings', 'arguments': ['kcm_networkmanagement']}]), ('result["message"]', self.assertEqual, lambda: result['message'], lambda: 'Opened the Network settings page through the host bridge')))
 
-    def test_a_resolvable_row_never_calls_the_dock_label_launcher(self):
-        result = run_row("network"); self.assertNotIn("legacy-dock-label", launch_slots(result))
+    def _folded_check_a_resolvable_row_never_calls_the_dock_label_launcher(self, label):
+        with self.subTest(case=label):
+            result = run_row("network"); self.assertNotIn("legacy-dock-label", launch_slots(result))
 
-    def test_the_row_is_enabled_even_when_the_state_model_denies_settings(self):
-        # The measured gate: settings.allowed came from the dock-label entry's
-        # own canLaunch(), which is false on Plasma, so the button was disabled.
-        result = run_row("network", view_allowed=False); self.assertTrue(result["enabled"]); self.assertEqual(launch_slots(result), ["launchProgram"])
+    def _folded_check_the_row_is_enabled_even_when_the_state_model_denies_settings(self, label):
+        with self.subTest(case=label):
+            # The measured gate: settings.allowed came from the dock-label entry's
+            # own canLaunch(), which is false on Plasma, so the button was disabled.
+            result = run_row("network", view_allowed=False); self.assertTrue(result["enabled"]); self.assertEqual(launch_slots(result), ["launchProgram"])
 
-    def test_a_refused_target_opens_nothing_and_says_why(self):
-        result = run_row("network", target=QC_TARGETS["refused"]); self.assertEqual(result["calls"], [])
-        self.assertEqual(result["message"],
-                         "This row has no settings page; nothing was opened.")
+    def _folded_check_a_refused_target_opens_nothing_and_says_why(self, label):
+        with self.subTest(case=label):
+            result = run_row("network", target=QC_TARGETS["refused"]); self.assertEqual(result["calls"], [])
+            self.assertEqual(result["message"],
+                             "This row has no settings page; nothing was opened.")
 
-    def test_a_refused_target_is_still_offered_so_it_can_refuse(self):
-        result = run_row("network", target=QC_TARGETS["refused"]); self.assertTrue(result["enabled"])
+    def _folded_check_a_refused_target_is_still_offered_so_it_can_refuse(self, label):
+        with self.subTest(case=label):
+            result = run_row("network", target=QC_TARGETS["refused"]); self.assertTrue(result["enabled"])
 
-    def test_a_home_target_opens_the_control_centre_only(self):
-        result = run_row("network", target=QC_TARGETS["home"]); self.assertEqual(result["calls"], [{"slot": "launchControlCentre"}]); self.assertEqual(result["message"], QC_TARGETS["home"]["disclosure"])
+    def _folded_check_a_home_target_opens_the_control_centre_only(self, label):
+        with self.subTest(case=label):
+            result = run_row("network", target=QC_TARGETS["home"]); self.assertEqual(result["calls"], [{"slot": "launchControlCentre"}]); self.assertEqual(result["message"], QC_TARGETS["home"]["disclosure"])
 
-    def test_a_failed_page_never_degrades_to_the_home(self):
-        result = run_row('network', page_ok=False); assert_rows(self, (('launch_slots(result)', self.assertEqual, lambda: launch_slots(result), lambda: ['launchProgram']), ('"could not open the Network page"', self.assertIn, lambda: 'could not open the Network page', lambda: result['message']), ('"nothing was opened"', self.assertIn, lambda: 'nothing was opened', lambda: result['message'])))
+    def _folded_check_a_failed_page_never_degrades_to_the_home(self, label):
+        with self.subTest(case=label):
+            result = run_row('network', page_ok=False); assert_rows(self, (('launch_slots(result)', self.assertEqual, lambda: launch_slots(result), lambda: ['launchProgram']), ('"could not open the Network page"', self.assertIn, lambda: 'could not open the Network page', lambda: result['message']), ('"nothing was opened"', self.assertIn, lambda: 'nothing was opened', lambda: result['message'])))
 
-    def test_a_refused_home_never_degrades_to_the_page(self):
-        result = run_row("network", target=QC_TARGETS["home"], home_ok=False); self.assertEqual(launch_slots(result), ["launchControlCentre"])
-        self.assertEqual(result["message"],
-                         "Settings bridge could not open system Settings")
+    def _folded_check_a_refused_home_never_degrades_to_the_page(self, label):
+        with self.subTest(case=label):
+            result = run_row("network", target=QC_TARGETS["home"], home_ok=False); self.assertEqual(launch_slots(result), ["launchControlCentre"])
+            self.assertEqual(result["message"],
+                             "Settings bridge could not open system Settings")
 
-    def test_another_program_in_the_target_is_unreadable(self):
-        result = run_row("network", target=QC_TARGETS["wrong_program"]); self.assertEqual(result["calls"], [])
+    def _folded_check_another_program_in_the_target_is_unreadable(self, label):
+        with self.subTest(case=label):
+            result = run_row("network", target=QC_TARGETS["wrong_program"]); self.assertEqual(result["calls"], [])
 
-    def test_a_malformed_module_is_unreadable(self):
-        result = run_row("network", target=QC_TARGETS["bad_module"]); self.assertEqual(result["calls"], [])
+    def _folded_check_a_malformed_module_is_unreadable(self, label):
+        with self.subTest(case=label):
+            result = run_row("network", target=QC_TARGETS["bad_module"]); self.assertEqual(result["calls"], [])
 
-    def test_a_non_map_answer_is_unreadable(self):
-        result = run_row("network", target=None, entry_present=True); self.assertEqual(result["calls"], []); self.assertIn("could not be resolved", result["message"])
+    def _folded_check_a_non_map_answer_is_unreadable(self, label):
+        with self.subTest(case=label):
+            result = run_row("network", target=None, entry_present=True); self.assertEqual(result["calls"], []); self.assertIn("could not be resolved", result["message"])
 
-    def test_every_table_domain_is_asked_for_its_own_target(self):
-        for domain in settings_targets.DOMAINS:
-            with self.subTest(domain=domain):
-                result = run_row(domain); self.assertEqual(result["resolutions"], [{"domain": domain}])
+    def _folded_check_every_table_domain_is_asked_for_its_own_target(self, label):
+        with self.subTest(case=label):
+            for domain in settings_targets.DOMAINS:
+                with self.subTest(domain=domain):
+                    result = run_row(domain); self.assertEqual(result["resolutions"], [{"domain": domain}])
 
-    def test_a_build_without_the_entry_keeps_the_old_route(self):
-        result = run_row('network', entry_present=False); eqs(self, (lambda: result['calls'], lambda: [{'slot': 'legacy-dock-label', 'name': 'Settings'}]))
+    def _folded_check_a_build_without_the_entry_keeps_the_old_route(self, label):
+        with self.subTest(case=label):
+            result = run_row('network', entry_present=False); eqs(self, (lambda: result['calls'], lambda: [{'slot': 'legacy-dock-label', 'name': 'Settings'}]))
 
-    def test_no_route_starts_more_than_one_thing(self):
-        for target in (QC_TARGETS["network"], QC_TARGETS["refused"],
-                       QC_TARGETS["home"], QC_TARGETS["wrong_program"], None):
-            for entry_present in (True, False):
-                with self.subTest(target=target, entry=entry_present):
-                    result = run_row('network', target=target, entry_present=entry_present); self.assertLessEqual(len(result['calls']), 1)
+    def _folded_check_no_route_starts_more_than_one_thing(self, label):
+        with self.subTest(case=label):
+            for target in (QC_TARGETS["network"], QC_TARGETS["refused"],
+                           QC_TARGETS["home"], QC_TARGETS["wrong_program"], None):
+                for entry_present in (True, False):
+                    with self.subTest(target=target, entry=entry_present):
+                        result = run_row('network', target=target, entry_present=entry_present); self.assertLessEqual(len(result['calls']), 1)
+
+    # PR-scope assertion-preserving fold: one labelled subTest row
+    # per former test method; labels are the exact before ids.
+    _FOLDED_CHECKS = (
+        ("test_c100_settings_launch_wiring.py::QuickControlsSettingsBehaviourTests::test_a_resolvable_row_opens_its_own_page", _folded_check_a_resolvable_row_opens_its_own_page),
+        ("test_c100_settings_launch_wiring.py::QuickControlsSettingsBehaviourTests::test_a_resolvable_row_never_calls_the_dock_label_launcher", _folded_check_a_resolvable_row_never_calls_the_dock_label_launcher),
+        ("test_c100_settings_launch_wiring.py::QuickControlsSettingsBehaviourTests::test_the_row_is_enabled_even_when_the_state_model_denies_settings", _folded_check_the_row_is_enabled_even_when_the_state_model_denies_settings),
+        ("test_c100_settings_launch_wiring.py::QuickControlsSettingsBehaviourTests::test_a_refused_target_opens_nothing_and_says_why", _folded_check_a_refused_target_opens_nothing_and_says_why),
+        ("test_c100_settings_launch_wiring.py::QuickControlsSettingsBehaviourTests::test_a_refused_target_is_still_offered_so_it_can_refuse", _folded_check_a_refused_target_is_still_offered_so_it_can_refuse),
+        ("test_c100_settings_launch_wiring.py::QuickControlsSettingsBehaviourTests::test_a_home_target_opens_the_control_centre_only", _folded_check_a_home_target_opens_the_control_centre_only),
+        ("test_c100_settings_launch_wiring.py::QuickControlsSettingsBehaviourTests::test_a_failed_page_never_degrades_to_the_home", _folded_check_a_failed_page_never_degrades_to_the_home),
+        ("test_c100_settings_launch_wiring.py::QuickControlsSettingsBehaviourTests::test_a_refused_home_never_degrades_to_the_page", _folded_check_a_refused_home_never_degrades_to_the_page),
+        ("test_c100_settings_launch_wiring.py::QuickControlsSettingsBehaviourTests::test_another_program_in_the_target_is_unreadable", _folded_check_another_program_in_the_target_is_unreadable),
+        ("test_c100_settings_launch_wiring.py::QuickControlsSettingsBehaviourTests::test_a_malformed_module_is_unreadable", _folded_check_a_malformed_module_is_unreadable),
+        ("test_c100_settings_launch_wiring.py::QuickControlsSettingsBehaviourTests::test_a_non_map_answer_is_unreadable", _folded_check_a_non_map_answer_is_unreadable),
+        ("test_c100_settings_launch_wiring.py::QuickControlsSettingsBehaviourTests::test_every_table_domain_is_asked_for_its_own_target", _folded_check_every_table_domain_is_asked_for_its_own_target),
+        ("test_c100_settings_launch_wiring.py::QuickControlsSettingsBehaviourTests::test_a_build_without_the_entry_keeps_the_old_route", _folded_check_a_build_without_the_entry_keeps_the_old_route),
+        ("test_c100_settings_launch_wiring.py::QuickControlsSettingsBehaviourTests::test_no_route_starts_more_than_one_thing", _folded_check_no_route_starts_more_than_one_thing),
+    )
+
+    def test_folded_checks(self):
+        for label, check in self._FOLDED_CHECKS:
+            check(self, label)
 
 
 if __name__ == "__main__":

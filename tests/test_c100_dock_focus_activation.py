@@ -38,6 +38,7 @@ NOT PROVEN, and deliberately not claimed:
 * SYNTHETIC: every assertion below reads source text. Nothing here measures
   latency, pixels, screen-reader output or window-manager behaviour.
 """
+from __future__ import annotations
 
 import unittest
 from pathlib import Path

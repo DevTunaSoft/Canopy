@@ -54,7 +54,7 @@ whichever table answered it.
 | `expected-source-sha256.txt` | Pinned unmodified production source hashes (the launcher) |
 | `expected-observation-sha256.txt` | Pinned hashes of the shared `LaunchObservation` the launcher reports from |
 | `fake_gio/` | Minimal fake GIO declarations and call-logging shim |
-| `harness/system_app_launcher_fixture.cpp` | 12 core cases, 4 capability cases (two argv groups) + 1 no-GIO case |
+| `harness/system_app_launcher_fixture.cpp` | 11 core cases, 5 capability cases (two argv groups, incl. present-but-hidden entry) + 1 no-GIO case |
 | `../fake_gio_evidence_gate.py` | Text-level evidence gate; emits labelled JSON |
 | `../../../tests/test_fake_gio_evidence_gate.py` | Deterministic gate tests |
 
@@ -64,14 +64,15 @@ The GIO binary takes a case group as its second argument and reports that
 group's own count, so a group's size is stated by the run that measured it:
 
 ```text
-gio_fixture <fake-gio-log-path> core         # 12 cases -> gio-fixture.log
-gio_fixture <fake-gio-log-path> capability   #  4 cases -> gio-capability.log
+gio_fixture <fake-gio-log-path> core         # 11 cases -> gio-fixture.log
+gio_fixture <fake-gio-log-path> capability   #  5 cases -> gio-capability.log
 gio_fixture_fallback <fake-gio-log-path>     #  1 case  -> gio-fallback.log
 ```
 
-`core` is the twelve cases this fixture carries (six mappings, the
-Browser fallback order, five GIO refusals including the present-but-hidden entry); `capability` is the four cases
-that measure the registry fallback and the dock's population answer. The group
+`core` is the eleven cases this fixture carries (six mappings, the
+Browser fallback order, four GIO refusals); `capability` is the five cases
+that measure the registry fallback and the dock's population answer plus the
+present-but-hidden entry regression. The group
 argument is required and anything else is a hard usage error: one invocation
 runs one set and cannot describe it
 as another. `run_fixture.sh` runs `capability` **first**, because every case

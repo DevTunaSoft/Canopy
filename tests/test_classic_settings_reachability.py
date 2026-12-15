@@ -25,6 +25,7 @@ These tests keep the fixes honest:
   reason on its own status line - never the launcher, never a success.
 """
 
+from __future__ import annotations
 
 import os
 import re

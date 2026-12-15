@@ -627,7 +627,7 @@ def _launcher(arg: str) -> dict:
     funcs += _fns(text, ("launchRefusalLine", "refusalToken"))
     return {"funcs": funcs,
             "state": {"modelData": {"title": arg}, "applicationName": arg},
-            "handlers": [statement(text, "onClicked: launcher.choose(modelData.title)",
+            "handlers": [statement(text, "onClicked: launcher.choose(modelData)",
                                    "onClicked"),
                          block_after(qml("Main.qml"), MAIN_SELECTED)]}
 

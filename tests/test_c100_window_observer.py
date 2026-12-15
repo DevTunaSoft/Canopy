@@ -38,6 +38,7 @@ NOT PROVEN
 * SYNTHETIC: every client list below is constructed in Python. No latency,
   X round-trip count or window-manager behaviour is measured here.
 """
+from __future__ import annotations
 
 import re
 import unittest

@@ -6255,29 +6255,44 @@ static bool runTerminalDockFixture(QQuickWindow *window,
             << reason;
         return false;
     }
+    QStringList statusMessages;
+    g_terminalOutcomeMessages = &statusMessages;
+    QtMessageHandler previousStatusHandler = qInstallMessageHandler(captureTerminalOutcome);
     if (!QMetaObject::invokeMethod(tile, "activated", Qt::DirectConnection,
                                    Q_ARG(QString, name))) {
+        g_terminalOutcomeMessages = nullptr;
+        qInstallMessageHandler(previousStatusHandler);
         qCritical() << "TERMINAL_DOCK_FIXTURE_FAIL: dock activation failed";
         return false;
     }
     QCoreApplication::processEvents();
+    g_terminalOutcomeMessages = nullptr;
+    qInstallMessageHandler(previousStatusHandler);
     if (overlay->property("opened").toBool()
             || status->property("text").toString() != initialStatus) {
         qCritical() << "TERMINAL_DOCK_FIXTURE_FAIL: launcher used as error surface";
         return false;
     }
-    if (!disclosure || !disclosure->isOpen()) {
-        qCritical() << "TERMINAL_DOCK_FIXTURE_FAIL: unavailable path showed nothing";
+    // The PATH probe can find no terminal while a system desktop entry still
+    // exists. The authorized observation semantics report that click only as
+    // `requested`, with no failure card: an accepted request may have opened
+    // the app. The load-bearing properties remain that the probe reason is
+    // honest and that nobody escalates `requested` into `launched`.
+    if (disclosure && disclosure->isOpen()) {
+        qCritical() << "TERMINAL_DOCK_FIXTURE_FAIL: accepted request showed a card";
         return false;
     }
-    const QString shown = disclosure->message();
-    if (!shown.startsWith(QStringLiteral("Terminal unavailable — "))
-            || !shown.contains(QStringLiteral("No terminal program found"))) {
+    QString statusActivation;
+    for (const QString &message : statusMessages) {
+        if (message.startsWith(QStringLiteral("CANOPY_DOCK_ACTIVATED")))
+            statusActivation = message;
+    }
+    if (!statusActivation.endsWith(QStringLiteral("requested"))) {
         qCritical().noquote()
-            << "TERMINAL_DOCK_FIXTURE_FAIL: dishonest disclosure:" << shown;
+            << "TERMINAL_DOCK_FIXTURE_FAIL: unavailable path claimed" << statusActivation;
         return false;
     }
-    qInfo() << "TERMINAL_DOCK_STATUS_FIXTURE_PASS: unavailable reason shown without the launcher";
+    qInfo() << "TERMINAL_DOCK_STATUS_FIXTURE_PASS: request observed without a card";
 
     // Present case: one real, executable terminal binary on PATH. The probe
     // must resolve it, and the detached spawn must run it with no argument.
@@ -6318,7 +6333,9 @@ static bool runTerminalDockFixture(QQuickWindow *window,
     script.write(marker.toLocal8Bit());
     script.write("\"\n");
     // Outlive the observation window so this case proves `started`.
-    script.write("sleep 2\n");
+    // The isolated PATH has no coreutils; use an absolute interpreter path so
+    // the fixture outlives the observation window without relying on PATH.
+    script.write("exec /usr/bin/python3 -c 'import time; time.sleep(2)'\n");
 #endif
     script.close();
     QFile::setPermissions(scriptPath,

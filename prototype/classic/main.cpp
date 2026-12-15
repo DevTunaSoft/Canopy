@@ -378,6 +378,8 @@ inline int selfTest()
 // QNativeInterface::QX11Application: the xcb connection Qt's own platform
 // plugin already owns. Public API since Qt 6.2; no direct xcb headers needed
 // for the connection type itself.
+#include <QElapsedTimer>
+#include <QLibrary>
 #include <QtGui/qguiapplication_platform.h>
 #endif
 
@@ -1346,6 +1348,551 @@ static bool reportUndecidedClick(const QString &name,
     return true;
 }
 
+// ---------------------------------------------------------------------------
+// Active-window observation: the EWMH read-back
+// ---------------------------------------------------------------------------
+//
+// `focused` in the dock log means "the raise request was accepted by the
+// window system". ForeignWindowRaiser cannot know more: requestActivate()
+// hands libxcb a client message and returns. It cannot tell a raise the window
+// manager honoured from one it swallowed. The only stable answer is the same
+// property the request targets: `_NET_ACTIVE_WINDOW` on the root window.
+//
+// This observer reads that property through Qt's own xcb connection (the one
+// the qxcb platform plugin already owns, obtained through the public
+// QNativeInterface::QX11Application). Qt exposes no public API to read an
+// arbitrary X property, so the protocol requests are resolved from the libxcb
+// already mapped into this process. No second connection, no link flag, no
+// CMake change, no helper process, no external window-control tool.
+//
+// It is OBSERVATIONAL, never authoritative:
+//   * nothing here feeds WindowActivationState or the FOCUS/LAUNCH decision;
+//   * no observation can turn an accepted raise into a refusal -- `focused`
+//     is emitted first, with the observed value beside it on the same line;
+//   * a platform with no observer reports `unsupported`, an unreadable
+//     property reports `not_observed`, and neither is an error.
+//
+// Attribution mirrors the approved dock set: `_NET_WM_PID` first (with
+// /proc/<pid>/exe), `WM_CLASS` second, disagreement left unattributed. An
+// owner row requires a pid, so a window whose client has already vanished is
+// still observed (the id) but publishes no owner.
+
+static constexpr int kMaxObservedPid = 2147483647;
+// A click may wait this long for the WM to settle one focus change. Bounded
+// and polling: the loop re-reads until the requested id is active or the
+// deadline passes; it never sleeps a fixed time and then claims.
+static constexpr int kActiveWindowPollBudgetMs = 500;
+
+struct ObservedAppToken {
+    const char *token;
+    const char *app;
+};
+
+// Mirrors canopy_features/windows/active_window_observation.py.
+static const ObservedAppToken kObservedExecutableTokens[] = {
+    {"firefox", "Browser"}, {"firefox-esr", "Browser"},
+    {"firefox-bin", "Browser"}, {"chromium", "Browser"},
+    {"chromium-browser", "Browser"}, {"google-chrome", "Browser"},
+    {"google-chrome-stable", "Browser"}, {"epiphany", "Browser"},
+    {"epiphany-browser", "Browser"},
+    {"thunderbird", "Mail"}, {"thunderbird-bin", "Mail"},
+    {"evolution", "Mail"},
+    {"nemo", "Files"}, {"nautilus", "Files"}, {"thunar", "Files"},
+    {"gnome-calendar", "Calendar"}, {"evolution", "Calendar"},
+    {"pix", "Photos"}, {"loupe", "Photos"}, {"gthumb", "Photos"},
+    {"rhythmbox", "Music"}, {"lollypop", "Music"},
+    {"gnome-terminal", "Terminal"}, {"mate-terminal", "Terminal"},
+    {"xfce4-terminal", "Terminal"}, {"konsole", "Terminal"},
+    {"cinnamon-settings", "Settings"},
+    {"gnome-control-center", "Settings"},
+    {"xfce4-settings-manager", "Settings"},
+};
+
+static const ObservedAppToken kObservedClassTokens[] = {
+    {"firefox", "Browser"}, {"navigator", "Browser"},
+    {"chromium", "Browser"}, {"google-chrome", "Browser"},
+    {"epiphany", "Browser"}, {"epiphany-browser", "Browser"},
+    {"thunderbird", "Mail"}, {"evolution", "Mail"},
+    {"nemo", "Files"}, {"nautilus", "Files"}, {"thunar", "Files"},
+    {"org.gnome.nautilus", "Files"},
+    {"gnome-calendar", "Calendar"}, {"org.gnome.calendar", "Calendar"},
+    {"evolution", "Calendar"},
+    {"pix", "Photos"}, {"loupe", "Photos"}, {"gthumb", "Photos"},
+    {"org.gnome.loupe", "Photos"},
+    {"rhythmbox", "Music"}, {"lollypop", "Music"},
+    {"org.gnome.rhythmbox3", "Music"},
+    {"gnome-terminal", "Terminal"}, {"mate-terminal", "Terminal"},
+    {"xfce4-terminal", "Terminal"}, {"konsole", "Terminal"},
+    {"cinnamon-settings", "Settings"},
+    {"gnome-control-center", "Settings"},
+    {"xfce4-settings-manager", "Settings"}, {"org.gnome.settings", "Settings"},
+};
+
+static QString observedAppForToken(const QString &token,
+                                   const ObservedAppToken *table, int count)
+{
+    QString match;
+    for (int index = 0; index < count; ++index) {
+        if (token != QLatin1String(table[index].token))
+            continue;
+        const QString app = QString::fromLatin1(table[index].app);
+        if (match.isEmpty())
+            match = app;
+        else if (match != app)
+            return QString();  // two approved apps claim the token: ambiguous
+    }
+    return match;
+}
+
+static QString observedAppForExecutable(const QString &path)
+{
+    QString base = path.trimmed();
+    if (base.endsWith(QStringLiteral(" (deleted)")))
+        base.chop(int(qstrlen(" (deleted)")));
+    base = base.section(QLatin1Char('/'), -1).toLower().trimmed();
+    if (base.isEmpty())
+        return QString();
+    return observedAppForToken(base, kObservedExecutableTokens,
+                               int(sizeof(kObservedExecutableTokens)
+                                   / sizeof(ObservedAppToken)));
+}
+
+static QString observedAppForWindowClass(const QString &raw)
+{
+    QString classPart = raw;
+    const QStringList parts = raw.split(QChar::Null);
+    if (parts.size() > 1 && !parts.at(1).isEmpty())
+        classPart = parts.at(1);
+    else if (!parts.isEmpty())
+        classPart = parts.at(0);
+    classPart = classPart.toLower().trimmed();
+    if (classPart.size() > 128)
+        classPart.truncate(128);
+    if (classPart.isEmpty())
+        return QString();
+    return observedAppForToken(classPart, kObservedClassTokens,
+                               int(sizeof(kObservedClassTokens)
+                                   / sizeof(ObservedAppToken)));
+}
+
+enum class ActiveWindowState {
+    Active,        // the observed window is exactly the requested window
+    OtherActive,   // a different window is active
+    NotObserved,   // no readable property or no active window
+    Unsupported    // this platform has no observer
+};
+
+static QString activeWindowStateToken(ActiveWindowState state)
+{
+    switch (state) {
+    case ActiveWindowState::Active:
+        return QStringLiteral("active");
+    case ActiveWindowState::OtherActive:
+        return QStringLiteral("other_active");
+    case ActiveWindowState::Unsupported:
+        return QStringLiteral("unsupported");
+    case ActiveWindowState::NotObserved:
+        break;
+    }
+    return QStringLiteral("not_observed");
+}
+
+struct ActiveWindowObservation {
+    ActiveWindowState state = ActiveWindowState::NotObserved;
+    bool supported = false;
+    bool observed = false;
+    quint32 windowId = 0;  // unsigned: 0xFFFFFFFF is a legal X id
+    int pid = 0;
+    QString appId;
+    QString reason;
+
+    // The `owners` rows hostActivationSnapshot may publish. A row is a pid
+    // and an app id; a window missing either publishes nothing.
+    QVariantList owners() const
+    {
+        QVariantList rows;
+        if (observed && pid > 0 && !appId.isEmpty()) {
+            QVariantMap row;
+            row.insert(QStringLiteral("pid"), pid);
+            row.insert(QStringLiteral("app_id"), appId);
+            rows.append(row);
+        }
+        return rows;
+    }
+};
+
+static ActiveWindowObservation classifyActiveWindow(
+        const ActiveWindowObservation &raw, quint32 requested)
+{
+    ActiveWindowObservation result = raw;
+    if (!raw.supported) {
+        result.state = ActiveWindowState::Unsupported;
+        return result;
+    }
+    if (!raw.observed || raw.windowId == 0) {
+        result.state = ActiveWindowState::NotObserved;
+        return result;
+    }
+    if (requested == 0)
+        result.state = ActiveWindowState::OtherActive;
+    else
+        result.state = raw.windowId == requested ? ActiveWindowState::Active
+                                                 : ActiveWindowState::OtherActive;
+    return result;
+}
+
+class ActiveWindowObserver : public QObject {
+public:
+    explicit ActiveWindowObserver(QObject *parent = nullptr) : QObject(parent) {}
+    // False when this backend cannot read an active window at all. The caller
+    // reports `unsupported` rather than inventing an observation.
+    virtual bool supported() const { return false; }
+    virtual ActiveWindowObservation observe()
+    {
+        ActiveWindowObservation result;
+        result.supported = false;
+        result.state = ActiveWindowState::Unsupported;
+        result.reason = QStringLiteral("no observer");
+        return result;
+    }
+};
+
+#if defined(Q_OS_LINUX)
+namespace canopy_active_x11 {
+
+// Opaque protocol types. The connection comes from Qt; every pointer below is
+// only passed back to libxcb, never dereferenced here.
+struct Connection;
+struct Cookie {
+    quint32 sequence;
+};
+struct InternAtomReply {
+    quint8 responseType;
+    quint8 pad0;
+    quint16 sequence;
+    quint32 length;
+    quint32 atom;
+};
+struct GetPropertyReply {
+    quint8 responseType;
+    quint8 format;
+    quint16 sequence;
+    quint32 length;
+    quint32 type;
+    quint32 bytesAfter;
+    quint32 valueLength;
+    quint8 pad[12];
+};
+struct QueryTreeReply {
+    quint8 responseType;
+    quint8 pad0;
+    quint16 sequence;
+    quint32 length;
+    quint32 root;
+    quint32 parent;
+    quint16 childrenLength;
+    quint8 pad1[14];
+};
+
+using InternAtomFn = Cookie (*)(Connection *, quint8, quint16, const char *);
+using InternAtomReplyFn = InternAtomReply *(*)(Connection *, Cookie, void *);
+using GetPropertyFn = Cookie (*)(Connection *, quint8, quint32, quint32,
+                                 quint32, quint32, quint32);
+using GetPropertyReplyFn = GetPropertyReply *(*)(Connection *, Cookie, void *);
+using QueryTreeFn = Cookie (*)(Connection *, quint32);
+using QueryTreeReplyFn = QueryTreeReply *(*)(Connection *, Cookie, void *);
+
+// xcb_get_property_value[_length] are static inline in the xcb headers, so
+// they are not exported symbols. The reply layout above makes both exact: the
+// value starts immediately after the 32-byte reply header.
+inline int propertyLength(const GetPropertyReply *reply)
+{
+    return reply->format ? int(reply->valueLength) * (reply->format / 8) : 0;
+}
+inline const char *propertyValue(const GetPropertyReply *reply)
+{
+    return reinterpret_cast<const char *>(reply + 1);
+}
+
+}  // namespace canopy_active_x11
+#endif  // Q_OS_LINUX
+
+class X11ActiveWindowObserver final : public ActiveWindowObserver {
+public:
+    explicit X11ActiveWindowObserver(QObject *parent = nullptr)
+        : ActiveWindowObserver(parent) {}
+
+    bool supported() const override
+    {
+#if defined(Q_OS_LINUX)
+        return QGuiApplication::platformName().toLower()
+                .contains(QStringLiteral("xcb"));
+#else
+        return false;
+#endif
+    }
+
+    bool attach(QWindow *shellWindow)
+    {
+#if defined(Q_OS_LINUX)
+        if (!supported()) {
+            m_reason = QStringLiteral("not an xcb backend");
+            return false;
+        }
+        auto *gui = qobject_cast<QGuiApplication *>(QCoreApplication::instance());
+        auto *native = gui
+                ? gui->nativeInterface<QNativeInterface::QX11Application>()
+                : nullptr;
+        // connection() is the xcb_connection_t; display() is the Xlib
+        // Display*. Passing the latter to xcb would block forever on the
+        // first reply, so the two are never interchanged.
+        if (!native || !native->connection()) {
+            m_reason = QStringLiteral("no xcb connection");
+            return false;
+        }
+        m_connection = reinterpret_cast<canopy_active_x11::Connection *>(
+                    native->connection());
+        if (!loadSymbols())
+            return false;
+        // The WM owns _NET_ACTIVE_WINDOW. onlyIfExists=true means a session
+        // without EWMH is "not observed", never a property this shell creates.
+        m_activeAtom = intern("_NET_ACTIVE_WINDOW", true);
+        m_pidAtom = intern("_NET_WM_PID", false);
+        m_classAtom = intern("WM_CLASS", false);
+        if (m_activeAtom == 0) {
+            m_reason = QStringLiteral("_NET_ACTIVE_WINDOW absent");
+            return false;
+        }
+        if (!resolveRoot(shellWindow))
+            return false;
+        m_ready = true;
+        return true;
+#else
+        Q_UNUSED(shellWindow);
+        m_reason = QStringLiteral("not a Linux xcb session");
+        return false;
+#endif
+    }
+
+    ActiveWindowObservation observe() override
+    {
+        ActiveWindowObservation result;
+        result.supported = supported();
+        result.state = ActiveWindowState::Unsupported;
+        if (!result.supported) {
+            result.reason = QStringLiteral("not an xcb backend");
+            return result;
+        }
+        result.state = ActiveWindowState::NotObserved;
+#if defined(Q_OS_LINUX)
+        if (!m_ready || !m_connection) {
+            result.reason = m_reason.isEmpty()
+                    ? QStringLiteral("observer not attached") : m_reason;
+            return result;
+        }
+        const canopy_active_x11::Cookie cookie = m_getProperty(
+            m_connection, 0, m_root, m_activeAtom, 0, 0, 1);
+        auto *reply = m_getPropertyReply(m_connection, cookie, nullptr);
+        if (!reply) {
+            result.reason = QStringLiteral("_NET_ACTIVE_WINDOW read failed");
+            return result;
+        }
+        if (reply->type == 0 || reply->format != 32
+                || canopy_active_x11::propertyLength(reply) < 4) {
+            std::free(reply);
+            result.reason = QStringLiteral("_NET_ACTIVE_WINDOW unavailable");
+            return result;
+        }
+        quint32 windowId = 0;
+        std::memcpy(&windowId, canopy_active_x11::propertyValue(reply), 4);
+        std::free(reply);
+        result.observed = true;
+        result.windowId = windowId;
+        if (windowId == 0) {
+            result.reason = QStringLiteral("no active window");
+            return result;
+        }
+        resolveOwner(windowId, result);
+        return result;
+#else
+        result.reason = QStringLiteral("not a Linux xcb session");
+        return result;
+#endif
+    }
+
+private:
+#if defined(Q_OS_LINUX)
+    bool loadSymbols()
+    {
+        m_library.setFileName(QStringLiteral("xcb"));
+        if (!m_library.load()) {
+            m_reason = QStringLiteral("libxcb unavailable");
+            return false;
+        }
+        m_internAtom = reinterpret_cast<canopy_active_x11::InternAtomFn>(
+                    m_library.resolve("xcb_intern_atom"));
+        m_internAtomReply = reinterpret_cast<canopy_active_x11::InternAtomReplyFn>(
+                    m_library.resolve("xcb_intern_atom_reply"));
+        m_getProperty = reinterpret_cast<canopy_active_x11::GetPropertyFn>(
+                    m_library.resolve("xcb_get_property"));
+        m_getPropertyReply = reinterpret_cast<canopy_active_x11::GetPropertyReplyFn>(
+                    m_library.resolve("xcb_get_property_reply"));
+        m_queryTree = reinterpret_cast<canopy_active_x11::QueryTreeFn>(
+                    m_library.resolve("xcb_query_tree"));
+        m_queryTreeReply = reinterpret_cast<canopy_active_x11::QueryTreeReplyFn>(
+                    m_library.resolve("xcb_query_tree_reply"));
+        if (!m_internAtom || !m_internAtomReply || !m_getProperty
+                || !m_getPropertyReply || !m_queryTree || !m_queryTreeReply) {
+            m_reason = QStringLiteral("libxcb symbols unavailable");
+            return false;
+        }
+        return true;
+    }
+
+    quint32 intern(const char *name, bool onlyIfExists)
+    {
+        const canopy_active_x11::Cookie cookie = m_internAtom(
+            m_connection, onlyIfExists ? 1 : 0,
+            quint16(qstrlen(name)), name);
+        auto *reply = m_internAtomReply(m_connection, cookie, nullptr);
+        if (!reply)
+            return 0;
+        const quint32 atom = reply->atom;
+        std::free(reply);
+        return atom;
+    }
+
+    bool resolveRoot(QWindow *shellWindow)
+    {
+        quint32 window = 0;
+        if (shellWindow && shellWindow->winId() != 0) {
+            window = quint32(shellWindow->winId());
+        } else if (QWindow *focused = QGuiApplication::focusWindow()) {
+            window = quint32(focused->winId());
+        } else if (!QGuiApplication::allWindows().isEmpty()) {
+            window = quint32(QGuiApplication::allWindows().constFirst()->winId());
+        }
+        if (window == 0) {
+            m_reason = QStringLiteral("no shell window");
+            return false;
+        }
+        const canopy_active_x11::Cookie cookie = m_queryTree(m_connection, window);
+        auto *reply = m_queryTreeReply(m_connection, cookie, nullptr);
+        if (!reply) {
+            m_reason = QStringLiteral("root window query failed");
+            return false;
+        }
+        m_root = reply->root;
+        std::free(reply);
+        if (m_root == 0) {
+            m_reason = QStringLiteral("root window absent");
+            return false;
+        }
+        return true;
+    }
+
+    void resolveOwner(quint32 windowId, ActiveWindowObservation &out)
+    {
+        int pid = 0;
+        QString wmClass;
+
+        const canopy_active_x11::Cookie pidCookie = m_getProperty(
+            m_connection, 0, windowId, m_pidAtom, 0, 0, 1);
+        auto *pidReply = m_getPropertyReply(m_connection, pidCookie, nullptr);
+        if (pidReply) {
+            if (pidReply->format == 32
+                    && canopy_active_x11::propertyLength(pidReply) >= 4) {
+                quint32 raw = 0;
+                std::memcpy(&raw, canopy_active_x11::propertyValue(pidReply), 4);
+                if (raw >= 1 && raw <= quint32(kMaxObservedPid))
+                    pid = int(raw);
+            }
+            std::free(pidReply);
+        }
+
+        const canopy_active_x11::Cookie classCookie = m_getProperty(
+            m_connection, 0, windowId, m_classAtom, 0, 0, 32);
+        auto *classReply = m_getPropertyReply(m_connection, classCookie, nullptr);
+        if (classReply) {
+            if (classReply->format == 8) {
+                const int length = canopy_active_x11::propertyLength(classReply);
+                if (length > 0) {
+                    wmClass = QString::fromUtf8(
+                        canopy_active_x11::propertyValue(classReply), length);
+                }
+            }
+            std::free(classReply);
+        }
+
+        out.pid = pid;
+        QString executable;
+        if (pid > 0) {
+            executable = QFileInfo(
+                QStringLiteral("/proc/%1/exe").arg(pid)).symLinkTarget();
+        }
+        const QString pidApp = observedAppForExecutable(executable);
+        const QString classApp = observedAppForWindowClass(wmClass);
+        if (!pidApp.isEmpty() && !classApp.isEmpty()) {
+            if (pidApp == classApp)
+                out.appId = pidApp;
+            // Else: the two evidence channels disagree. Neither wins.
+        } else {
+            out.appId = pidApp.isEmpty() ? classApp : pidApp;
+        }
+        if (out.appId.isEmpty())
+            out.reason = QStringLiteral("active window has no readable owner");
+    }
+
+    QLibrary m_library;
+    canopy_active_x11::Connection *m_connection = nullptr;
+    canopy_active_x11::InternAtomFn m_internAtom = nullptr;
+    canopy_active_x11::InternAtomReplyFn m_internAtomReply = nullptr;
+    canopy_active_x11::GetPropertyFn m_getProperty = nullptr;
+    canopy_active_x11::GetPropertyReplyFn m_getPropertyReply = nullptr;
+    canopy_active_x11::QueryTreeFn m_queryTree = nullptr;
+    canopy_active_x11::QueryTreeReplyFn m_queryTreeReply = nullptr;
+    quint32 m_root = 0;
+    quint32 m_activeAtom = 0;
+    quint32 m_pidAtom = 0;
+    quint32 m_classAtom = 0;
+#endif  // Q_OS_LINUX
+    bool m_ready = false;
+    QString m_reason;
+};
+
+// Read the root property after a raise, within a bounded window. Polling,
+// never sleep-then-claim: each pass re-reads and stops the moment the
+// requested id is active or the deadline passes. The return value is only
+// evidence; the caller has already decided the raise was accepted.
+static ActiveWindowObservation observeAfterRaise(ActiveWindowObserver *observer,
+                                                 quint32 requested)
+{
+    ActiveWindowObservation last;
+    const bool supported = observer && observer->supported();
+    last.supported = supported;
+    last.state = supported ? ActiveWindowState::NotObserved
+                           : ActiveWindowState::Unsupported;
+    last.reason = supported ? QStringLiteral("no observation")
+                            : QStringLiteral("no observer");
+    if (!supported)
+        return last;
+
+    QElapsedTimer timer;
+    timer.start();
+    for (;;) {
+        last = observer->observe();
+        if (!last.observed)
+            break;  // unreadable property: polling cannot improve it
+        if (requested != 0 && last.windowId == requested)
+            break;
+        if (timer.elapsed() >= kActiveWindowPollBudgetMs)
+            break;
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+        QThread::msleep(10);
+    }
+    return classifyActiveWindow(last, requested);
+}
+
 // FOCUS: raise the tile's own live window instead of starting it again.
 //
 // The intent has already been decided by WindowActivationState, and liveness is
@@ -1364,11 +1911,15 @@ static bool reportUndecidedClick(const QString &name,
 //
 // `focused` claims the request reached the window system -- the same evidence
 // level as `launched`, which claims GIO accepted a launch request. It does not
-// claim the window is now active: nothing in this tree reads
-// _NET_ACTIVE_WINDOW back (see ForeignWindowRaiser above).
+// claim the window is now active. The observed `_NET_ACTIVE_WINDOW` is read
+// AFTER that decision and rides beside it on the same activation line:
+// `active`, `other_active`, `not_observed` or `unsupported`. The observation
+// is evidence, never a gate: a missing observer cannot turn an accepted raise
+// into a refusal, and a disagreeing observation is reported, not acted on.
 static bool reportDockFocus(WindowActivationState &state,
                             const SystemAppLauncher &launcher,
                             ForeignWindowRaiser *raiser,
+                            ActiveWindowObserver *activeObserver,
                             DockDisclosure *disclosure,
                             const QString &name, const QString &intent)
 {
@@ -1413,7 +1964,26 @@ static bool reportDockFocus(WindowActivationState &state,
     // The request reached the window system; the window coming forward is the
     // feedback, so no card is opened for a request that was sent.
     logDockCompanion(decision);
-    logDockDecision(decision);
+    // Read the same property the request targets, bounded and by polling. The
+    // result rides beside the focused token, never rewriting it.
+    const ActiveWindowObservation observed =
+        observeAfterRaise(activeObserver, quint32(windowId));
+    const QString observedDetail =
+        QStringLiteral("requested=%1 observed=%2 active=%3")
+            .arg(windowId)
+            .arg(observed.windowId)
+            .arg(activeWindowStateToken(observed.state));
+    logDockDecision(decision, observedDetail);
+    if (observed.state == ActiveWindowState::OtherActive && observed.observed) {
+        // The most valuable signal this feature can produce: the raise was
+        // accepted and the window manager chose a different window anyway.
+        qWarning().noquote() << QStringLiteral(
+            "CANOPY_DOCK_FOCUS_DISAGREEMENT \"%1\" requested=%2 observed=%3 active=%4")
+            .arg(name)
+            .arg(windowId)
+            .arg(observed.windowId)
+            .arg(activeWindowStateToken(observed.state));
+    }
     return true;
 }
 
@@ -1615,10 +2185,13 @@ class FilesDockLaunchBridge final : public QObject {
     Q_OBJECT
 public:
     FilesDockLaunchBridge(SystemAppLauncher &launcher, WindowActivationState &state,
-                          ForeignWindowRaiser *raiser, DockWindowSource *windows, DockDisclosure *disclosure,
+                          ForeignWindowRaiser *raiser, DockWindowSource *windows,
+                          ActiveWindowObserver *activeObserver,
+                          DockDisclosure *disclosure,
                           QObject *parent = nullptr)
         : QObject(parent), m_launcher(launcher), m_state(state),
-          m_raiser(raiser), m_windows(windows), m_disclosure(disclosure) {}
+          m_raiser(raiser), m_windows(windows), m_activeObserver(activeObserver),
+          m_disclosure(disclosure) {}
 
 public slots:
     void activate(const QString &name) {
@@ -1629,7 +2202,7 @@ public slots:
         const QString intent = m_state.resolveActivation(
             name, QStringLiteral("Canopy"));
         if (intent != QStringLiteral("LAUNCH")) {
-            if (reportDockFocus(m_state, m_launcher, m_raiser, m_disclosure, name, intent))
+            if (reportDockFocus(m_state, m_launcher, m_raiser, m_activeObserver, m_disclosure, name, intent))
                 return;
             qWarning() << "CANOPY_FILES_DOCK_INTENT_REFUSED" << intent;
             // An entry whose desktop file exists but that this session does
@@ -1700,6 +2273,7 @@ private:
     SystemAppLauncher &m_launcher;
     WindowActivationState &m_state;
     ForeignWindowRaiser *m_raiser;
+    ActiveWindowObserver *m_activeObserver;
     DockWindowSource *m_windows;
     DockDisclosure *m_disclosure;
 };
@@ -1728,10 +2302,13 @@ class BrowserDockLaunchBridge final : public QObject {
     Q_OBJECT
 public:
     BrowserDockLaunchBridge(SystemAppLauncher &launcher, WindowActivationState &state,
-                            ForeignWindowRaiser *raiser, DockWindowSource *windows, DockDisclosure *disclosure,
+                            ForeignWindowRaiser *raiser, DockWindowSource *windows,
+                            ActiveWindowObserver *activeObserver,
+                            DockDisclosure *disclosure,
                             QObject *parent = nullptr)
         : QObject(parent), m_launcher(launcher), m_state(state),
-          m_raiser(raiser), m_windows(windows), m_disclosure(disclosure) {}
+          m_raiser(raiser), m_windows(windows), m_activeObserver(activeObserver),
+          m_disclosure(disclosure) {}
 
 public slots:
     void activate(const QString &name) {
@@ -1742,7 +2319,7 @@ public slots:
         const QString intent = m_state.resolveActivation(
             name, QStringLiteral("Canopy"));
         if (intent != QStringLiteral("LAUNCH")) {
-            if (reportDockFocus(m_state, m_launcher, m_raiser, m_disclosure, name, intent))
+            if (reportDockFocus(m_state, m_launcher, m_raiser, m_activeObserver, m_disclosure, name, intent))
                 return;
             // The gate did refuse, so its own token stays in the audit trail.
             // What it refused is still to be established: name the cause next
@@ -1828,6 +2405,7 @@ private:
     SystemAppLauncher &m_launcher;
     WindowActivationState &m_state;
     ForeignWindowRaiser *m_raiser;
+    ActiveWindowObserver *m_activeObserver;
     DockWindowSource *m_windows;
     DockDisclosure *m_disclosure;
 };
@@ -1843,10 +2421,13 @@ class MailDockLaunchBridge final : public QObject {
     Q_OBJECT
 public:
     MailDockLaunchBridge(SystemAppLauncher &launcher, WindowActivationState &state,
-                         ForeignWindowRaiser *raiser, DockWindowSource *windows, DockDisclosure *disclosure,
+                         ForeignWindowRaiser *raiser, DockWindowSource *windows,
+                         ActiveWindowObserver *activeObserver,
+                         DockDisclosure *disclosure,
                          QObject *parent = nullptr)
         : QObject(parent), m_launcher(launcher), m_state(state),
-          m_raiser(raiser), m_windows(windows), m_disclosure(disclosure) {}
+          m_raiser(raiser), m_windows(windows), m_activeObserver(activeObserver),
+          m_disclosure(disclosure) {}
 
 public slots:
     void activate(const QString &name) {
@@ -1857,7 +2438,7 @@ public slots:
         const QString intent = m_state.resolveActivation(
             name, QStringLiteral("Canopy"));
         if (intent != QStringLiteral("LAUNCH")) {
-            if (reportDockFocus(m_state, m_launcher, m_raiser, m_disclosure, name, intent))
+            if (reportDockFocus(m_state, m_launcher, m_raiser, m_activeObserver, m_disclosure, name, intent))
                 return;
             qWarning() << "CANOPY_MAIL_DOCK_INTENT_REFUSED" << intent;
             // No allowlisted mail entry exists at all: that is a machine
@@ -1940,6 +2521,7 @@ private:
     SystemAppLauncher &m_launcher;
     WindowActivationState &m_state;
     ForeignWindowRaiser *m_raiser;
+    ActiveWindowObserver *m_activeObserver;
     DockWindowSource *m_windows;
     DockDisclosure *m_disclosure;
 };
@@ -2815,10 +3397,12 @@ public:
                              TerminalBackend &backend,
                              WindowActivationState &state,
                              ForeignWindowRaiser *raiser, DockWindowSource *windows,
+                             ActiveWindowObserver *activeObserver,
                              DockDisclosure *disclosure,
                              QObject *parent = nullptr)
         : QObject(parent), m_launcher(launcher), m_backend(backend),
-          m_state(state), m_raiser(raiser), m_windows(windows), m_disclosure(disclosure) {}
+          m_state(state), m_raiser(raiser), m_windows(windows),
+          m_activeObserver(activeObserver), m_disclosure(disclosure) {}
 
 public slots:
     void activate(const QString &name) {
@@ -2832,7 +3416,7 @@ public slots:
         if (m_state.isRunning(name)) {
             const QString intent = m_state.resolveActivation(
                 name, QStringLiteral("Canopy"));
-            if (!reportDockFocus(m_state, m_launcher, m_raiser, m_disclosure, name, intent))
+            if (!reportDockFocus(m_state, m_launcher, m_raiser, m_activeObserver, m_disclosure, name, intent))
                 reportRunningDockRefusal(m_state, m_launcher, m_disclosure, name, intent);
             return;
         }
@@ -2930,6 +3514,7 @@ private:
     TerminalBackend &m_backend;
     WindowActivationState &m_state;
     ForeignWindowRaiser *m_raiser;
+    ActiveWindowObserver *m_activeObserver;
     DockWindowSource *m_windows;
     DockDisclosure *m_disclosure;
 };
@@ -2945,10 +3530,12 @@ public:
     RemainingDockLaunchBridge(SystemAppLauncher &launcher,
                               WindowActivationState &state,
                               ForeignWindowRaiser *raiser, DockWindowSource *windows,
+                              ActiveWindowObserver *activeObserver,
                               DockDisclosure *disclosure, const QString &name,
                               QObject *parent = nullptr)
         : QObject(parent), m_launcher(launcher), m_state(state),
-          m_raiser(raiser), m_windows(windows), m_disclosure(disclosure), m_name(name) {}
+          m_raiser(raiser), m_windows(windows), m_activeObserver(activeObserver),
+          m_disclosure(disclosure), m_name(name) {}
 
     static bool isRemainingDockName(const QString &name) {
         return name == QStringLiteral("Calendar")
@@ -2968,7 +3555,7 @@ public slots:
         if (m_state.isRunning(name)) {
             const QString intent = m_state.resolveActivation(
                 name, QStringLiteral("Canopy"));
-            if (!reportDockFocus(m_state, m_launcher, m_raiser, m_disclosure, name, intent))
+            if (!reportDockFocus(m_state, m_launcher, m_raiser, m_activeObserver, m_disclosure, name, intent))
                 reportRunningDockRefusal(m_state, m_launcher, m_disclosure, name, intent);
             return;
         }
@@ -3025,6 +3612,7 @@ private:
     SystemAppLauncher &m_launcher;
     WindowActivationState &m_state;
     ForeignWindowRaiser *m_raiser;
+    ActiveWindowObserver *m_activeObserver;
     DockWindowSource *m_windows;
     DockDisclosure *m_disclosure;
     QString m_name;
@@ -3052,7 +3640,8 @@ static QString activationBackendId()
 
 static QVariantMap hostActivationSnapshot(SystemAppLauncher &launcher,
                                           const QString &backend,
-                                          int sequence)
+                                          int sequence,
+                                          const ActiveWindowObservation *observed = nullptr)
 {
     QVariantMap snapshot;
     snapshot.insert(QStringLiteral("schema"), WindowActivationState::kSchema);
@@ -3085,7 +3674,11 @@ static QVariantMap hostActivationSnapshot(SystemAppLauncher &launcher,
             installed.append(name);
     }
     snapshot.insert(QStringLiteral("installed"), installed);
-    snapshot.insert(QStringLiteral("owners"), QVariantList());
+    // `owners` is the one observed field. It is filled only from a window the
+    // observer actually read; otherwise it stays empty rather than inventing
+    // telemetry. It never feeds an activation decision.
+    snapshot.insert(QStringLiteral("owners"),
+                    observed ? observed->owners() : QVariantList());
     snapshot.insert(QStringLiteral("grants"), QVariantList());
     return snapshot;
 }
@@ -4377,10 +4970,13 @@ class IntentDockBridge final : public QObject {
     Q_OBJECT
 public:
     IntentDockBridge(SystemAppLauncher &launcher, WindowActivationState &state,
-                     ForeignWindowRaiser *raiser, DockWindowSource *windows, DockDisclosure *disclosure,
+                     ForeignWindowRaiser *raiser, DockWindowSource *windows,
+                     ActiveWindowObserver *activeObserver,
+                     DockDisclosure *disclosure,
                      QObject *parent = nullptr)
         : QObject(parent), m_launcher(launcher), m_state(state),
-          m_raiser(raiser), m_windows(windows), m_disclosure(disclosure) {}
+          m_raiser(raiser), m_windows(windows), m_activeObserver(activeObserver),
+          m_disclosure(disclosure) {}
 
 public slots:
     void activate(const QString &name) {
@@ -4421,7 +5017,7 @@ public slots:
             }
             return;
         }
-        if (reportDockFocus(m_state, m_launcher, m_raiser, m_disclosure, name, intent))
+        if (reportDockFocus(m_state, m_launcher, m_raiser, m_activeObserver, m_disclosure, name, intent))
             return;
         // An allowlisted entry whose desktop file exists but that this session
         // does not show is a fact about the machine, not a policy opinion and
@@ -4455,6 +5051,7 @@ private:
     SystemAppLauncher &m_launcher;
     WindowActivationState &m_state;
     ForeignWindowRaiser *m_raiser;
+    ActiveWindowObserver *m_activeObserver;
     DockWindowSource *m_windows;
     DockDisclosure *m_disclosure;
 };
@@ -11500,6 +12097,26 @@ int main(int argc, char *argv[]) {
     // app requests `_NET_ACTIVE_WINDOW` instead of starting a second instance.
     auto *windowRaiser = new X11ForeignWindowRaiser(&app);
 
+    // One observer for the read-back. It reads _NET_ACTIVE_WINDOW from the
+    // root through Qt's own xcb connection; on any other platform it reports
+    // `unsupported` and every accepted raise keeps its `focused` outcome.
+    auto *activeWindowObserver = new X11ActiveWindowObserver(&app);
+    if (activeWindowObserver->supported())
+        activeWindowObserver->attach(window);
+    // Report, never apply: this snapshot carries the observed owner in the
+    // existing shape, but the intent state was already fed from the trusted
+    // snapshot, so no FOCUS/LAUNCH decision consumes it.
+    if (activeWindowObserver->supported()) {
+        const ActiveWindowObservation startupObservation =
+            activeWindowObserver->observe();
+        const QVariantMap observedSnapshot = hostActivationSnapshot(
+            systemLauncher, activationBackend, 1, &startupObservation);
+        qInfo().noquote() << QStringLiteral("CANOPY_ACTIVE_WINDOW_SNAPSHOT %1")
+            .arg(QString::fromUtf8(QJsonDocument(
+                QJsonObject::fromVariantMap(observedSnapshot))
+                .toJson(QJsonDocument::Compact)));
+    }
+
     // The in-window files view is a local surface, not a system application:
     // it is resolved once here and shared by the Files relay and Trash.
     auto *filesView = findVisualItem(window->contentItem(),
@@ -11593,7 +12210,7 @@ int main(int argc, char *argv[]) {
                                               QStringLiteral("Files"));
         if (filesLaunchTile && !filesView) {
             auto *filesBridge = new FilesDockLaunchBridge(
-                systemLauncher, activationState, windowRaiser, windowObserver,
+                systemLauncher, activationState, windowRaiser, windowObserver, activeWindowObserver,
                 &dockDisclosure, &app);
             QObject::connect(filesLaunchTile, SIGNAL(activated(QString)),
                              filesBridge, SLOT(activate(QString)));
@@ -11609,7 +12226,7 @@ int main(int argc, char *argv[]) {
                                                 QStringLiteral("Browser"));
         if (browserLaunchTile) {
             auto *browserBridge = new BrowserDockLaunchBridge(
-                systemLauncher, activationState, windowRaiser, windowObserver,
+                systemLauncher, activationState, windowRaiser, windowObserver, activeWindowObserver,
                 &dockDisclosure, &app);
             QObject::connect(browserLaunchTile, SIGNAL(activated(QString)),
                              browserBridge, SLOT(activate(QString)));
@@ -11624,7 +12241,7 @@ int main(int argc, char *argv[]) {
                                             QStringLiteral("Mail"));
         if (mailLaunchTile) {
             auto *mailBridge = new MailDockLaunchBridge(
-                systemLauncher, activationState, windowRaiser, windowObserver,
+                systemLauncher, activationState, windowRaiser, windowObserver, activeWindowObserver,
                 &dockDisclosure, &app);
             QObject::connect(mailLaunchTile, SIGNAL(activated(QString)),
                              mailBridge, SLOT(activate(QString)));
@@ -11632,14 +12249,14 @@ int main(int argc, char *argv[]) {
         }
 
         auto *intentBridge = new IntentDockBridge(
-            systemLauncher, activationState, windowRaiser, windowObserver,
+            systemLauncher, activationState, windowRaiser, windowObserver, activeWindowObserver,
             &dockDisclosure, &app);
         // Terminal has its own backend. It reports on the dock status line
         // declared above, so the card is shared with Files and Trash and is
         // still created on first use: startup composition is untouched.
         auto *terminalDockBridge = new TerminalDockLaunchBridge(
             systemLauncher, terminalBackend, activationState, windowRaiser,
-            windowObserver, &dockDisclosure, &app);
+            windowObserver, activeWindowObserver, &dockDisclosure, &app);
         static const QStringList remainingDockNames = {
             QStringLiteral("Calendar"), QStringLiteral("Photos"),
             QStringLiteral("Terminal")
@@ -11655,7 +12272,7 @@ int main(int argc, char *argv[]) {
                     continue;
                 }
                 auto *bridge = new RemainingDockLaunchBridge(
-                    systemLauncher, activationState, windowRaiser, windowObserver,
+                    systemLauncher, activationState, windowRaiser, windowObserver, activeWindowObserver,
                     &dockDisclosure, name, &app);
                 QObject::connect(tile, SIGNAL(activated(QString)),
                                  bridge, SLOT(activate(QString)));
@@ -12134,7 +12751,7 @@ int main(int argc, char *argv[]) {
         };
         RecordingRaiser recording;
         auto *focusBridge = new IntentDockBridge(
-            systemLauncher, activationState, &recording, nullptr,
+            systemLauncher, activationState, &recording, nullptr, nullptr,
             &dockDisclosure, &app);
 
         // 1. Running app with a live, owned window: the click raises THAT id

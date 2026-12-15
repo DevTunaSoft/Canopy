@@ -38,7 +38,9 @@ from canopy_features.dock import dock_activation_outcome as table
 from tests.subtest_tables_support import assert_rows
 
 
-LINE = re.compile(r'^CANOPY_DOCK_ACTIVATED "([^"]+)" (\S+)$')
+LINE = re.compile(
+    r'^CANOPY_DOCK_ACTIVATED "([^"]+)" (\S+)'
+    r'(?: requested=(\d+) observed=(\d+) active=(\w+))?$')
 
 CLASSIC = ROOT / "prototype" / "classic"
 MAIN_CPP = CLASSIC / "main.cpp"
@@ -184,7 +186,7 @@ class VocabularyTests(unittest.TestCase):
         outcome = table.decide(attributed("Browser"))
         assert_rows(self, (
             ("line 185", self.assertEqual, lambda: outcome.token, lambda: 'focused'),
-            ("line 186", self.assertEqual, lambda: outcome.line, lambda: 'CANOPY_DOCK_ACTIVATED "Browser" focused'),
+            ("line 186", self.assertEqual, lambda: outcome.line, lambda: 'CANOPY_DOCK_ACTIVATED "Browser" focused requested=11 observed=0 active=not_observed'),
         ))
 
     def test_every_outcome_matches_the_1114_line_grammar(self):
@@ -591,11 +593,15 @@ class VerificationTests(unittest.TestCase):
             ("table.VERIFICATION_READ_BACK", self.assertEqual, lambda: table.VERIFICATION_READ_BACK, lambda: "read_back"),
         ))
 
-    def test_a_contradicting_read_back_downgrades_to_a_refusal(self):
+    def test_a_contradicting_read_back_is_reported_not_downgraded(self):
+        # Observational, not authoritative: the raise was accepted, so the
+        # token stays `focused`; the disagreement rides beside it.
         outcome = table.decide(attributed("Browser", read_back=False))
         assert_rows(self, (
-            ("line 569", self.assertEqual, lambda: outcome.token, lambda: 'refused:raise_failed'),
-            ("line 570", self.assertEqual, lambda: outcome.focus_log, lambda: 'CANOPY_DOCK_FOCUS_RAISE_FAILED "Browser" not-active'),
+            ("line 569", self.assertEqual, lambda: outcome.token, lambda: 'focused'),
+            ("line 570", self.assertEqual, lambda: outcome.observed_active, lambda: 'other_active'),
+            ("line 571", self.assertIn, lambda: "active=other_active", lambda: outcome.line),
+            ("line 572", self.assertIn, lambda: "requested=11", lambda: outcome.line),
         ))
 
     def test_a_confirming_read_back_is_recorded_without_a_new_token(self):
@@ -603,7 +609,17 @@ class VerificationTests(unittest.TestCase):
         assert_rows(self, (
             ("line 575", self.assertEqual, lambda: outcome.token, lambda: 'focused'),
             ("line 576", self.assertEqual, lambda: outcome.verification, lambda: table.VERIFICATION_READ_BACK),
+            ("line 577", self.assertEqual, lambda: outcome.observed_active, lambda: 'active'),
+            ("line 578", self.assertIn, lambda: "active=active", lambda: outcome.line),
         ))
+
+    def test_a_missing_observer_reports_not_observed_or_unsupported(self):
+        for state in ("not_observed", "unsupported"):
+            with self.subTest(state=state):
+                outcome = table.decide(
+                    attributed("Browser", observed_active=state))
+                self.assertEqual(outcome.token, "focused")
+                self.assertIn("active=" + state, outcome.line)
 
     def test_no_outcome_claims_a_read_back_basis_without_the_fact(self):
         for label, make, _intent, _token in STATE_TABLE:
@@ -611,7 +627,7 @@ class VerificationTests(unittest.TestCase):
                 fact = make()
                 outcome = table.decide(fact)
                 if outcome.verification == table.VERIFICATION_READ_BACK:
-                    self.assertIs(fact.read_back, True)
+                    self.assertIn(fact.observed_active, ("active", "other_active"))
 
     def test_focused_cannot_be_logged_without_an_accepted_raise(self):
         fact = attributed("Browser", raise_accepted=None)
@@ -790,6 +806,10 @@ class MergedSurfaceTests(unittest.TestCase):
         assert_rows(self, (
             ("line 755", self.assertEqual, lambda: self.cpp.count('logDockActivated(name, QStringLiteral("focused"))'), lambda: 0),
             ("line 756", self.assertIn, lambda: 'dock::decide(name.toStdString(), sheet)', lambda: self.focus),
+            # The observed read-back rides beside the focused token on the
+            # same line, through the fold owner's detail argument.
+            ("line 757", self.assertIn, lambda: "logDockDecision(decision, observedDetail)", lambda: self.focus),
+            ("line 758", self.assertIn, lambda: "requested=%1 observed=%2 active=%3", lambda: self.cpp),
         ))
 
     def test_every_focus_refusal_reason_is_documented_in_the_table(self):

@@ -163,20 +163,21 @@ grant, the xcb backend and an accepted raise, in that order.
 What ``focused`` claims, and what it does not
 ---------------------------------------------
 ``focused`` claims that an activation request was handed to the window system
-for the tile's own live window id. It does not claim the window is now active.
-That is the same epistemic level as ``launched``, which claims GIO accepted a
-launch request, not that a window appeared; demanding a read-back for one and
-not the other would be a double standard, and would leave ``focused``
-permanently unproducible in this tree.
+for the tile's own live window id. That is the same epistemic level as
+``launched``, which claims GIO accepted a launch request, not that a window
+appeared. The stronger evidence is now available and is reported **beside**
+the claim, never instead of it.
 
-The stronger claim is available the moment a producer supplies it. ``read_back``
-is a three-state fact: ``None`` (no read-back exists -- today's tree),
-``True`` (the raised id is ``_NET_ACTIVE_WINDOW``) and ``False`` (it is not).
-``False`` downgrades the click to ``refused:raise_failed``; ``True`` sets
-``verification="read_back"``. To claim *observed* focus a reader must fold
-``_NET_ACTIVE_WINDOW`` from the root window in the same pass that folds
-``_NET_CLIENT_LIST``, publish it with the same generation serial, and compare it
-to the raised id inside a bounded wait; nothing else in the tree reads it.
+``observed_active`` is a closed vocabulary: ``active`` (the raised id is now
+``_NET_ACTIVE_WINDOW``), ``other_active`` (a different window is active, or
+the request named none), ``not_observed`` (no readable property, no active
+window, or no observer) and ``unsupported`` (a platform with no observer).
+A read-back that disagrees does **not** downgrade the click to a refusal: the
+window manager may honour the request late, and a missing observer must never
+turn a successful raise into a failure. The disagreement is the signal, and it
+rides on the same activation line as the request::
+
+    CANOPY_DOCK_ACTIVATED "Browser" focused requested=4194307 observed=4194311 active=other_active
 
 Non-claims: no Qt, no X server, no window manager and no Mint guest is touched
 here. ``SYNTHETIC`` -- every fact below is constructed by the caller and every
@@ -193,6 +194,7 @@ from canopy_features.dock.click_intents import APPROVED_DOCK_NAMES
 __all__ = [
     "BARE_OUTCOMES",
     "BACKENDS",
+    "OBSERVED_ACTIVE_STATES",
     "MAX_WINDOW_ID",
     "OUTCOMES",
     "REASONS",
@@ -268,6 +270,15 @@ INTENTS = frozenset({"FOCUS", "LAUNCH", "REJECT", "IGNORE", "PREVIEW", "PANEL"})
 VERIFICATION_NONE = ""
 VERIFICATION_REQUEST = "request"
 VERIFICATION_READ_BACK = "read_back"
+
+# The closed vocabulary of the observed-active read-back. `focused` keeps its
+# meaning (the raise was accepted); these values ride beside it on the same
+# line and are never a gate on the outcome.
+ACTIVE = "active"
+OTHER_ACTIVE = "other_active"
+NOT_OBSERVED = "not_observed"
+UNSUPPORTED = "unsupported"
+OBSERVED_ACTIVE_STATES = (ACTIVE, OTHER_ACTIVE, NOT_OBSERVED, UNSUPPORTED)
 
 MAX_WINDOW_ID = 0xFFFF_FFFF
 
@@ -347,7 +358,12 @@ class ClickFacts:
     launcher_enabled: bool = True
     windows: Tuple[WindowFact, ...] = ()
     raise_accepted: Optional[bool] = None
+    # Legacy three-state read-back. It is retained as an input alias but is
+    # OBSERVATIONAL: `False` no longer downgrades the click. The explicit
+    # observed_active/observed_window pair is preferred.
     read_back: Optional[bool] = None
+    observed_active: str = NOT_OBSERVED
+    observed_window: int = 0
     launch_accepted: Optional[bool] = None
     # Did the caller *see* a live process after its bounded wait? None and
     # False both mean "not observed"; only True can produce `launched`. The GIO
@@ -406,6 +422,25 @@ class ClickFacts:
                             ("preview_visible", self.preview_visible)):
             if value is not None:
                 _check_bool(value, name)
+        if type(self.observed_active) is not str:
+            raise TypeError("observed_active must be a string")
+        if self.observed_active not in OBSERVED_ACTIVE_STATES:
+            raise OutcomeError("observed_active outside the closed vocabulary")
+        if type(self.observed_window) is not int \
+                or isinstance(self.observed_window, bool):
+            raise TypeError("observed_window must be an int")
+        if not 0 <= self.observed_window <= MAX_WINDOW_ID:
+            raise OutcomeError("observed_window out of range")
+        # A caller that still supplies the legacy flag gets a consistent
+        # observation. It never changes the token; it only fills the field.
+        if self.read_back is not None and self.observed_active == NOT_OBSERVED:
+            object.__setattr__(
+                self, "observed_active",
+                ACTIVE if self.read_back else OTHER_ACTIVE)
+        if self.read_back is True and self.observed_active == OTHER_ACTIVE:
+            raise OutcomeError("read_back and observed_active disagree")
+        if self.read_back is False and self.observed_active == ACTIVE:
+            raise OutcomeError("read_back and observed_active disagree")
         # An unobservable launch is by definition one the OS accepted; a caller
         # that pairs it with a refusal would be asking for both the request and
         # the absence of one.
@@ -437,6 +472,8 @@ class Outcome:
     # from the view after the click. Empty only for outcomes that are not the
     # preview toggle.
     detail: str = ""
+    observed_active: str = NOT_OBSERVED
+    observed_window: int = 0
 
     def __post_init__(self) -> None:
         if self.intent not in INTENTS:
@@ -476,6 +513,15 @@ class Outcome:
             raise OutcomeError("window id must not be negative")
         if self.focus_log.startswith("CANOPY_DOCK_ACTIVATED"):
             raise OutcomeError("a click writes exactly one activation line")
+        if self.observed_active not in OBSERVED_ACTIVE_STATES:
+            raise OutcomeError("observed_active outside the closed vocabulary")
+        if type(self.observed_window) is not int \
+                or isinstance(self.observed_window, bool):
+            raise TypeError("observed_window must be an int")
+        if not 0 <= self.observed_window <= MAX_WINDOW_ID:
+            raise OutcomeError("observed_window out of range")
+        if self.token != "focused" and self.observed_active != NOT_OBSERVED:
+            raise OutcomeError("only focused carries an observation")
         if self.detail:
             if self.token != "preview":
                 raise OutcomeError("only a preview names a view state")
@@ -484,10 +530,18 @@ class Outcome:
 
     @property
     def line(self) -> str:
-        """The exact #1114 line: quoted tile, one bare token, optional state."""
+        """The #1114 line, with the observation beside a focused token.
+
+        Non-FOCUS outcomes keep the original shape. A ``focused`` line carries
+        what was requested and what is now active on the same line, so the two
+        claims are distinguishable by a grep.
+        """
         line = 'CANOPY_DOCK_ACTIVATED "%s" %s' % (self.tile, self.token)
         if self.detail:
             line += " " + self.detail
+        if self.token == "focused":
+            line += " requested=%d observed=%d active=%s" % (
+                self.window_id, self.observed_window, self.observed_active)
         return line
 
     @property
@@ -664,18 +718,20 @@ def decide(facts: ClickFacts) -> Outcome:
                         focus_log=_focus_log(facts.tile, "request-refused"))
 
     verification = VERIFICATION_REQUEST
-    if facts.read_back is not None:
-        if not facts.read_back:
-            # The one read-back the tree could add says the request did not
-            # take: the stronger evidence contradicts the weaker claim.
-            return _refusal(facts, intent, "raise_failed", message,
-                            window_id=window_id,
-                            focus_log=_focus_log(facts.tile, "not-active"))
+    observed_active = facts.observed_active
+    observed_window = facts.observed_window
+    if observed_active in (ACTIVE, OTHER_ACTIVE):
+        # A read-back happened. It is recorded, never used to rewrite the
+        # outcome: `focused` still means the raise request was accepted.
         verification = VERIFICATION_READ_BACK
+        if observed_active == ACTIVE and observed_window == 0:
+            observed_window = window_id
 
     return Outcome(
         facts.tile, intent, "focused", window_id=window_id,
         verification=verification,
+        observed_active=observed_active,
+        observed_window=observed_window,
         focus_log='CANOPY_DOCK_FOCUS_RAISE_REQUESTED "%s" %d'
                   % (facts.tile, window_id),
     )

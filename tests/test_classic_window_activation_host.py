@@ -88,8 +88,10 @@ class ClassicWindowActivationHostTests(unittest.TestCase):
 
     def test_no_process_or_window_telemetry_is_invented(self):
         cpp = self.cpp
-        self.assertIn('snapshot.insert(QStringLiteral("owners"), QVariantList())',
-                      cpp)
+        # Owners are observational now: they may be filled only from a window
+        # the observer actually read, and stay an empty list otherwise.
+        self.assertIn('snapshot.insert(QStringLiteral("owners"),', cpp)
+        self.assertIn("observed ? observed->owners() : QVariantList()", cpp)
         self.assertIn('snapshot.insert(QStringLiteral("grants"), QVariantList())',
                       cpp)
         # One child exists in the shell: the argv-only status probe

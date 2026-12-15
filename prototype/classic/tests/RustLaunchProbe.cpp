@@ -253,7 +253,29 @@ int main() {
                     "presence=visible\nrunning=yes\nauthorised=yes\n"
                     "window=7:Browser\nraise=accepted\nread_back=matched\n",
                     0, CANOPY_ACTIVATION_FOCUS, 0, 7, CANOPY_ACTIVATION_READ_BACK,
-                    "focused", "CANOPY_DOCK_ACTIVATED \"Browser\" focused", "",
+                    "focused",
+                    "CANOPY_DOCK_ACTIVATED \"Browser\" focused requested=7 "
+                    "observed=7 active=active", "",
+                    "CANOPY_DOCK_FOCUS_RAISE_REQUESTED \"Browser\" 7");
+    // No read-back: the accepted raise keeps the request basis and the line
+    // names the absence of an observation.
+    checkActivation("Browser",
+                    "presence=visible\nrunning=yes\nauthorised=yes\n"
+                    "window=7:Browser\nraise=accepted\nread_back=unobserved\n",
+                    0, CANOPY_ACTIVATION_FOCUS, 0, 7, CANOPY_ACTIVATION_REQUEST,
+                    "focused",
+                    "CANOPY_DOCK_ACTIVATED \"Browser\" focused requested=7 "
+                    "observed=0 active=not_observed", "",
+                    "CANOPY_DOCK_FOCUS_RAISE_REQUESTED \"Browser\" 7");
+    // A disagreeing read-back is reported, not acted on: still `focused`, no
+    // card, and the read-back on the same line.
+    checkActivation("Browser",
+                    "presence=visible\nrunning=yes\nauthorised=yes\n"
+                    "window=7:Browser\nraise=accepted\nread_back=mismatched\n",
+                    0, CANOPY_ACTIVATION_FOCUS, 0, 7, CANOPY_ACTIVATION_READ_BACK,
+                    "focused",
+                    "CANOPY_DOCK_ACTIVATED \"Browser\" focused requested=7 "
+                    "observed=0 active=other_active", "",
                     "CANOPY_DOCK_FOCUS_RAISE_REQUESTED \"Browser\" 7");
     checkActivation("Terminal",
                     "presence=visible\nrunning=yes\nauthorised=yes\n"

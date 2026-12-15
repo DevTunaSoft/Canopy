@@ -2047,7 +2047,34 @@ mod tests {
         assert_eq!(out.window_id, 7);
         assert_eq!(out.verification, 2, "read_back");
         assert_eq!(token_text(out.token), "focused");
-        assert_eq!(text_of(&line), "CANOPY_DOCK_ACTIVATED \"Browser\" focused");
+        assert_eq!(
+            text_of(&line),
+            "CANOPY_DOCK_ACTIVATED \"Browser\" focused requested=7 observed=7 active=active"
+        );
+        assert_eq!(text_of(&sentence), "");
+        assert_eq!(
+            text_of(&focus),
+            "CANOPY_DOCK_FOCUS_RAISE_REQUESTED \"Browser\" 7"
+        );
+    }
+
+    /// A disagreeing read-back is an observation, never a gate: the accepted
+    /// raise stays `focused`, no card opens, and the line names what was
+    /// observed beside the request.
+    #[test]
+    fn a_disagreeing_read_back_is_reported_beside_the_focused_claim() {
+        let facts = "presence=visible\nrunning=yes\nauthorised=yes\nwindow=7:Browser\nraise=accepted\nread_back=mismatched\n";
+        let (rc, out, line, sentence, focus) = activation_call("Browser", facts, 128, 128, 128);
+        assert_eq!(rc, 0);
+        assert_eq!(out.intent, 0, "FOCUS");
+        assert_eq!(out.refused, 0, "an observation opens no card");
+        assert_eq!(out.window_id, 7, "the attempted window is still named");
+        assert_eq!(out.verification, 2, "read_back");
+        assert_eq!(token_text(out.token), "focused");
+        assert_eq!(
+            text_of(&line),
+            "CANOPY_DOCK_ACTIVATED \"Browser\" focused requested=7 observed=0 active=other_active"
+        );
         assert_eq!(text_of(&sentence), "");
         assert_eq!(
             text_of(&focus),

@@ -446,8 +446,22 @@ fn the_backend_outranks_the_window_and_the_raise() {
 }
 
 #[test]
-fn a_settled_read_back_is_the_stronger_claim_and_a_mismatched_one_downgrades() {
+fn a_read_back_is_reported_beside_the_focused_claim() {
     for tile in APP_TILES {
+        let unobserved = render(
+            tile,
+            &format!(
+                "presence=visible\nrunning=yes\nauthorised=yes\nraise=accepted\nread_back=unobserved\nwindow=7:{tile}"
+            ),
+        )
+        .expect("legal facts");
+        assert_eq!(unobserved.token, "focused");
+        assert_eq!(unobserved.verification, Some(Verification::Request));
+        assert_eq!(
+            unobserved.line,
+            format!("CANOPY_DOCK_ACTIVATED \"{tile}\" focused requested=7 observed=0 active=not_observed")
+        );
+
         let matched = render(
             tile,
             &format!(
@@ -457,6 +471,12 @@ fn a_settled_read_back_is_the_stronger_claim_and_a_mismatched_one_downgrades() {
         .expect("legal facts");
         assert_eq!(matched.token, "focused");
         assert_eq!(matched.verification, Some(Verification::ReadBack));
+        assert_eq!(
+            matched.line,
+            format!(
+                "CANOPY_DOCK_ACTIVATED \"{tile}\" focused requested=7 observed=7 active=active"
+            )
+        );
 
         let mismatched = render(
             tile,
@@ -465,14 +485,26 @@ fn a_settled_read_back_is_the_stronger_claim_and_a_mismatched_one_downgrades() {
             ),
         )
         .expect("legal facts");
-        assert_eq!(mismatched.token, "refused:raise_failed");
+        assert_eq!(
+            mismatched.token, "focused",
+            "{tile}: an observation never changes the token"
+        );
+        assert_eq!(mismatched.verification, Some(Verification::ReadBack));
         assert_eq!(
             mismatched.window_id, 7,
             "{tile}: the attempted window is still named"
         );
         assert_eq!(
+            mismatched.sentence, "",
+            "{tile}: a disagreement opens no card"
+        );
+        assert_eq!(
+            mismatched.line,
+            format!("CANOPY_DOCK_ACTIVATED \"{tile}\" focused requested=7 observed=0 active=other_active")
+        );
+        assert_eq!(
             mismatched.focus_log,
-            format!("CANOPY_DOCK_FOCUS_RAISE_FAILED \"{tile}\" not-active")
+            format!("CANOPY_DOCK_FOCUS_RAISE_REQUESTED \"{tile}\" 7")
         );
     }
 }

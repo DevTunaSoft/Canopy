@@ -180,7 +180,8 @@ Decision refused(const std::string &tile, Intent intent, Cause cause,
 }
 
 Decision focused(const std::string &tile, std::uint32_t windowId,
-                 Verification verification)
+                 Verification verification, std::uint32_t observedWindow,
+                 const char *observedActive)
 {
     Decision decision;
     decision.produced = true;
@@ -189,7 +190,11 @@ Decision focused(const std::string &tile, std::uint32_t windowId,
     decision.windowId = windowId;
     decision.verification = verification;
     decision.token = "focused";
-    decision.line = "CANOPY_DOCK_ACTIVATED \"" + tile + "\" focused";
+    // The read-back rides beside the accepted raise on the same line. It is
+    // evidence, never a gate: the token is `focused` in all three cases.
+    decision.line = "CANOPY_DOCK_ACTIVATED \"" + tile + "\" focused requested="
+            + std::to_string(windowId) + " observed="
+            + std::to_string(observedWindow) + " active=" + observedActive;
     decision.focusLog = "CANOPY_DOCK_FOCUS_RAISE_REQUESTED \"" + tile + "\" "
             + std::to_string(windowId);
     return decision;
@@ -242,13 +247,17 @@ bool focusOutcome(const std::string &tile, const Facts &facts, Decision *out)
     }
     switch (facts.readBack) {
     case Facts::ReadBack::Unobserved:
-        *out = focused(tile, windowId, Verification::Request);
+        *out = focused(tile, windowId, Verification::Request, 0, "not_observed");
         return true;
     case Facts::ReadBack::Mismatched:
-        *out = refused(tile, Intent::Focus, Cause::NotActive, windowId);
+        // A disagreeing read-back opens no card and never rewrites the accepted
+        // raise: only the observation fields on the line change.
+        *out = focused(tile, windowId, Verification::ReadBack, 0, "other_active");
         return true;
     case Facts::ReadBack::Matched:
-        *out = focused(tile, windowId, Verification::ReadBack);
+        // A confirmed read-back with no explicit id names the requested window,
+        // matching the owner's normalization.
+        *out = focused(tile, windowId, Verification::ReadBack, windowId, "active");
         return true;
     }
     return false;

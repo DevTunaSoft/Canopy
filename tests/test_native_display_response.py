@@ -19,7 +19,11 @@ MERGED_SHA256 = {
     # Pin refreshed by tools/qa/pin_refresh.py: Authorized #871 pin refresh:
     # the present-terminal fixture now uses an absolute interpreter for its
     # observation window; no visual, token or geometry line changed.
-    "prototype/classic/main.cpp": "659defbdc2529ab56affe15be5a20a223fdb556dcd7021d04dca591e72eed9ce",
+    # Pin refreshed by tools/qa/pin_refresh.py: Carried the EWMH active-window
+    # read-back onto the live integration tip; prototype/classic/main.cpp now
+    # carries the observer and the focused-line detail, so its file and
+    # git-blob digests moved.
+    "prototype/classic/main.cpp": "ffee0a7c77502e718d05303e1cf65c08a91ed2f74ece3c2739738454bf7d5455",
     "tests/test_native_display_contract.py": "440118874a8c53a8817d2f161101b97d5e717b1eb1a1e9b6c0f4cd3e15e24432",
     "scratch/native_host_wiring/canonical_vectors.json": "0898e5748a54238244561e176300ee52d564ce8baae88dd704683adebc424d97",
     "docs/NATIVE_DISPLAY_RESPONSE.md": "ad44c3db448ded7285eba16e9a38106ca7e3702ad715aa0dfa269a922c343b31",

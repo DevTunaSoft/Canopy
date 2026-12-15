@@ -195,6 +195,9 @@ pub enum Raise {
 }
 
 /// What a read-back of `_NET_ACTIVE_WINDOW` said about the raise.
+///
+/// This is a fact the caller supplies, not a gate: a disagreement is reported
+/// beside the accepted raise and never rewrites the `focused` token.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ReadBack {
     /// Nothing read the active window back; the claim stays at `request`.
@@ -203,6 +206,35 @@ pub enum ReadBack {
     Matched,
     /// The raised id was not `_NET_ACTIVE_WINDOW`.
     Mismatched,
+}
+
+/// The owner's closed `active` vocabulary for the observation written beside a
+/// `focused` line.
+///
+/// These are the three states this fold can derive from [`ReadBack`]. The
+/// fourth owner state (`unsupported`) belongs to a platform with no observer;
+/// this pure fold has no such fact, so it cannot claim one. A read-back never
+/// changes the token: it only fills these fields and the verification basis.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ObservedActive {
+    /// The raised id was observed active.
+    Active,
+    /// A different window was active, or the request named none.
+    OtherActive,
+    /// No readable property, no active window, and no read-back fact.
+    NotObserved,
+}
+
+impl ObservedActive {
+    /// The exact word the Python table writes in `active=`.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            ObservedActive::Active => "active",
+            ObservedActive::OtherActive => "other_active",
+            ObservedActive::NotObserved => "not_observed",
+        }
+    }
 }
 
 /// What became of the start request the click sent.
@@ -940,6 +972,11 @@ pub enum Resolution {
         window_id: u32,
         /// The basis of the claim.
         verification: Verification,
+        /// The window the read-back saw, or `0` when it saw none. A matching
+        /// read-back with no explicit id names the requested window.
+        observed_window: u32,
+        /// What the read-back said, reported beside the claim.
+        observed_active: ObservedActive,
     },
     /// The in-window preview is in this state after the click.
     Previewed {
@@ -1090,10 +1127,13 @@ impl<'a> ActivationPlan<'a> {
     /// The exact `CANOPY_DOCK_ACTIVATED` line this click writes.
     ///
     /// One quoted tile, one token, and the preview direction when there is one,
-    /// so a `preview opened` can never be read as the panel closing.
+    /// so a `preview opened` can never be read as the panel closing. A focused
+    /// line also carries what was requested and what the read-back saw, so the
+    /// two claims are distinguishable by a grep. The observation is beside the
+    /// accepted raise, never a gate on it.
     #[must_use]
     pub fn line(&self) -> String {
-        let mut line = String::with_capacity(self.tile.len() + 32);
+        let mut line = String::with_capacity(self.tile.len() + 64);
         line.push_str("CANOPY_DOCK_ACTIVATED \"");
         line.push_str(self.tile);
         line.push_str("\" ");
@@ -1101,6 +1141,18 @@ impl<'a> ActivationPlan<'a> {
         if let Some(detail) = self.detail() {
             line.push(' ');
             line.push_str(detail);
+        }
+        if let Resolution::Focused {
+            window_id,
+            observed_window,
+            observed_active,
+            ..
+        } = self.resolution
+        {
+            line.push_str(&format!(
+                " requested={window_id} observed={observed_window} active={}",
+                observed_active.name()
+            ));
         }
         line
     }
@@ -1295,13 +1347,15 @@ fn focus_outcome<'a>(facts: &ActivationFacts<'a>) -> Result<ActivationPlan<'a>, 
         Raise::Refused => return Ok(refusal(tile, Intent::Focus, Cause::RaiseRefused, window_id)),
         Raise::Accepted => {}
     }
-    let verification = match facts.read_back {
-        ReadBack::Unobserved => Verification::Request,
-        // The stronger evidence contradicts the weaker claim.
-        ReadBack::Mismatched => {
-            return Ok(refusal(tile, Intent::Focus, Cause::NotActive, window_id))
-        }
-        ReadBack::Matched => Verification::ReadBack,
+    // The read-back is observational: the raise was accepted, so the token is
+    // `focused` in all three cases. A disagreement never opens a card; it only
+    // upgrades the verification basis and fills the fields beside the claim.
+    // A confirmed read-back with no explicit id names the requested window,
+    // matching the owner's normalization.
+    let (verification, observed_window, observed_active) = match facts.read_back {
+        ReadBack::Unobserved => (Verification::Request, 0, ObservedActive::NotObserved),
+        ReadBack::Matched => (Verification::ReadBack, window_id, ObservedActive::Active),
+        ReadBack::Mismatched => (Verification::ReadBack, 0, ObservedActive::OtherActive),
     };
     Ok(ActivationPlan {
         tile,
@@ -1309,6 +1363,8 @@ fn focus_outcome<'a>(facts: &ActivationFacts<'a>) -> Result<ActivationPlan<'a>, 
         resolution: Resolution::Focused {
             window_id,
             verification,
+            observed_window,
+            observed_active,
         },
     })
 }
@@ -1497,7 +1553,10 @@ mod tests {
         .expect("the row is legal");
         assert_eq!(plan.window_id(), 7);
         assert_eq!(plan.verification(), Some(Verification::Request));
-        assert_eq!(plan.line(), "CANOPY_DOCK_ACTIVATED \"Browser\" focused");
+        assert_eq!(
+            plan.line(),
+            "CANOPY_DOCK_ACTIVATED \"Browser\" focused requested=7 observed=0 active=not_observed"
+        );
         assert_eq!(
             plan.focus_log(),
             "CANOPY_DOCK_FOCUS_RAISE_REQUESTED \"Browser\" 7"
@@ -1541,17 +1600,27 @@ mod tests {
     }
 
     #[test]
-    fn a_read_back_that_disagrees_downgrades_the_claim() {
+    fn a_disagreeing_read_back_is_reported_beside_the_focused_claim() {
         let plan = activation_plan(
             "Browser",
             "presence=visible\nrunning=yes\nauthorised=yes\nwindow=7:Browser\nraise=accepted\nread_back=mismatched",
         )
         .expect("the row is legal");
-        assert_eq!(plan.token(), "refused:raise_failed");
+        assert_eq!(
+            plan.token(),
+            "focused",
+            "an observation never changes the token"
+        );
         assert_eq!(plan.window_id(), 7, "the attempted window is still named");
+        assert_eq!(plan.verification(), Some(Verification::ReadBack));
+        assert_eq!(plan.sentence(), "", "a disagreement opens no card");
+        assert_eq!(
+            plan.line(),
+            "CANOPY_DOCK_ACTIVATED \"Browser\" focused requested=7 observed=0 active=other_active"
+        );
         assert_eq!(
             plan.focus_log(),
-            "CANOPY_DOCK_FOCUS_RAISE_FAILED \"Browser\" not-active"
+            "CANOPY_DOCK_FOCUS_RAISE_REQUESTED \"Browser\" 7"
         );
     }
 
@@ -1564,6 +1633,14 @@ mod tests {
         .expect("the row is legal");
         assert_eq!(plan.token(), "focused");
         assert_eq!(plan.verification(), Some(Verification::ReadBack));
+        assert_eq!(
+            plan.line(),
+            "CANOPY_DOCK_ACTIVATED \"Browser\" focused requested=7 observed=7 active=active"
+        );
+        assert_eq!(
+            plan.focus_log(),
+            "CANOPY_DOCK_FOCUS_RAISE_REQUESTED \"Browser\" 7"
+        );
     }
 
     #[test]

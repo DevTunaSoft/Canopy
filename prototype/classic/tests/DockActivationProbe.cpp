@@ -204,6 +204,10 @@ struct Row {
     const char *token;
     const char *sentence;
     const char *focusLog;
+    // The exact CANOPY_DOCK_ACTIVATED line, including the observation fields a
+    // focused click writes beside its token. Compared byte for byte: a line is
+    // the product's visible claim, not a string a caller may recompose.
+    const char *line;
     // An accepted launch is only a hand-off until something was observed.
     Facts::LaunchObservation observation = Facts::LaunchObservation::Unobserved;
 };
@@ -215,74 +219,86 @@ void documentedRows()
         {"Photos", Facts::Presence::Absent, false, false, true,
          Facts::Backend::Xcb, Facts::Raise::Unattempted,
          Facts::Launch::Unattempted, 0, "",
-         "refused:unavailable", "Photos is not installed on this system", ""},
+         "refused:unavailable", "Photos is not installed on this system", "",
+         "CANOPY_DOCK_ACTIVATED \"Photos\" refused:unavailable"},
         // present but hidden
         {"Photos", Facts::Presence::Hidden, false, false, true,
          Facts::Backend::Xcb, Facts::Raise::Unattempted,
          Facts::Launch::Unattempted, 0, "",
-         "refused:hidden", "Photos is present but hidden from this session", ""},
+         "refused:hidden", "Photos is present but hidden from this session", "",
+         "CANOPY_DOCK_ACTIVATED \"Photos\" refused:hidden"},
         // stopped, the start was accepted
         {"Mail", Facts::Presence::Visible, false, false, true,
          Facts::Backend::Xcb, Facts::Raise::Unattempted,
          Facts::Launch::Accepted, 0, "", "launched", "", "",
+         "CANOPY_DOCK_ACTIVATED \"Mail\" launched",
          Facts::LaunchObservation::Started},
         // stopped, the start was accepted but nobody watched it: a request,
         // not a start and not a failure.
         {"Browser", Facts::Presence::Visible, false, false, true,
          Facts::Backend::Xcb, Facts::Raise::Unattempted,
-         Facts::Launch::Accepted, 0, "", "requested", "", ""},
+         Facts::Launch::Accepted, 0, "", "requested", "", "",
+         "CANOPY_DOCK_ACTIVATED \"Browser\" requested"},
         // stopped, a watched spawn was alive and then gone.
         {"Mail", Facts::Presence::Visible, false, false, true,
          Facts::Backend::Xcb, Facts::Raise::Unattempted,
          Facts::Launch::Accepted, 0, "", "refused:launch_unverified",
          "Mail \xE2\x80\x94 the launch could not be verified", "",
+         "CANOPY_DOCK_ACTIVATED \"Mail\" refused:launch_unverified",
          Facts::LaunchObservation::Ended},
         // stopped, the start was refused
         {"Mail", Facts::Presence::Visible, false, false, true,
          Facts::Backend::Xcb, Facts::Raise::Unattempted,
          Facts::Launch::Refused, 0, "",
-         "refused:unavailable", "Mail could not be launched", ""},
+         "refused:unavailable", "Mail could not be launched", "",
+         "CANOPY_DOCK_ACTIVATED \"Mail\" refused:unavailable"},
         // running, attributed live window, raise accepted
         {"Browser", Facts::Presence::Visible, true, true, true,
          Facts::Backend::Xcb, Facts::Raise::Accepted,
          Facts::Launch::Unattempted, 7, "Browser", "focused", "",
-         "CANOPY_DOCK_FOCUS_RAISE_REQUESTED \"Browser\" 7"},
+         "CANOPY_DOCK_FOCUS_RAISE_REQUESTED \"Browser\" 7",
+         "CANOPY_DOCK_ACTIVATED \"Browser\" focused requested=7 observed=0 active=not_observed"},
         // running, no addressable window
         {"Browser", Facts::Presence::Visible, true, true, true,
          Facts::Backend::Xcb, Facts::Raise::Accepted,
          Facts::Launch::Unattempted, 0, "",
          "refused:no_window", "Browser is running; focus is unavailable",
-         "CANOPY_DOCK_FOCUS_RAISE_FAILED \"Browser\" no-live-window"},
+         "CANOPY_DOCK_FOCUS_RAISE_FAILED \"Browser\" no-live-window",
+         "CANOPY_DOCK_ACTIVATED \"Browser\" refused:no_window"},
         // running, only an unattributed window that still carries evidence
         {"Browser", Facts::Presence::Visible, true, true, true,
          Facts::Backend::Xcb, Facts::Raise::Accepted,
          Facts::Launch::Unattempted, 12, "",
          "refused:no_window", "Browser is running; focus is unavailable",
-         "CANOPY_DOCK_FOCUS_RAISE_FAILED \"Browser\" no-live-window"},
+         "CANOPY_DOCK_FOCUS_RAISE_FAILED \"Browser\" no-live-window",
+         "CANOPY_DOCK_ACTIVATED \"Browser\" refused:no_window"},
         // wayland
         {"Terminal", Facts::Presence::Visible, true, true, true,
          Facts::Backend::Wayland, Facts::Raise::Accepted,
          Facts::Launch::Unattempted, 7, "Terminal",
          "refused:unsupported", "Terminal is running; focus is unavailable",
-         "CANOPY_DOCK_FOCUS_RAISE_FAILED \"Terminal\" unsupported-backend"},
+         "CANOPY_DOCK_FOCUS_RAISE_FAILED \"Terminal\" unsupported-backend",
+         "CANOPY_DOCK_ACTIVATED \"Terminal\" refused:unsupported"},
         // xcb but no grant
         {"Terminal", Facts::Presence::Visible, true, false, true,
          Facts::Backend::Xcb, Facts::Raise::Unattempted,
          Facts::Launch::Unattempted, 7, "Terminal",
-         "refused:no_grant", "Terminal is running; focus is unavailable", ""},
+         "refused:no_grant", "Terminal is running; focus is unavailable", "",
+         "CANOPY_DOCK_ACTIVATED \"Terminal\" refused:no_grant"},
         // launcher disabled while running
         {"Browser", Facts::Presence::Visible, true, true, false,
          Facts::Backend::Xcb, Facts::Raise::Accepted,
          Facts::Launch::Unattempted, 7, "Browser",
          "refused:intent_ignore",
-         "Browser activation ignored: launcher disabled", ""},
+         "Browser activation ignored: launcher disabled", "",
+         "CANOPY_DOCK_ACTIVATED \"Browser\" refused:intent_ignore"},
         // launcher disabled while stopped
         {"Music", Facts::Presence::Visible, false, false, false,
          Facts::Backend::Xcb, Facts::Raise::Unattempted,
          Facts::Launch::Unattempted, 0, "",
          "refused:intent_reject",
          "Music cannot be launched: system app launching is off in this session",
-         ""},
+         "", "CANOPY_DOCK_ACTIVATED \"Music\" refused:intent_reject"},
     };
     int index = 0;
     for (const Row &row : rows) {
@@ -307,12 +323,14 @@ void documentedRows()
         const Decision decision = canopy::dock::decide(row.tile, sheet);
         const bool ok = decision.produced && decision.token == row.token
                 && decision.sentence == row.sentence
-                && decision.focusLog == row.focusLog;
+                && decision.focusLog == row.focusLog
+                && decision.line == row.line;
         if (!ok) {
             ++failures;
-            std::printf("FAIL row %d %-8s token=%s sentence=%s focus=%s\n", index,
-                        row.tile, decision.token.c_str(),
-                        decision.sentence.c_str(), decision.focusLog.c_str());
+            std::printf("FAIL row %d %-8s token=%s sentence=%s focus=%s line=%s\n",
+                        index, row.tile, decision.token.c_str(),
+                        decision.sentence.c_str(), decision.focusLog.c_str(),
+                        decision.line.c_str());
         }
     }
 }

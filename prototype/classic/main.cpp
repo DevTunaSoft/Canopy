@@ -10545,7 +10545,9 @@ static bool verifySettingsRows(QQuickItem *overlay, QString *reason,
         }
         titles << name;
         if (!sentence.startsWith(QStringLiteral("Unavailable — "))
-                && !sentence.startsWith(QStringLiteral("Saved for the host"))) {
+                && !sentence.startsWith(QStringLiteral("Saved for the host"))
+                && !sentence.startsWith(QStringLiteral(
+                       "Saved in the XDG config directory; "))) {
             *reason = QStringLiteral("row %1 (%2) states \"%3\", which is"
                                      " neither a refusal nor a save")
                           .arg(i).arg(name, sentence);
@@ -12915,8 +12917,12 @@ int main(int argc, char *argv[]) {
         QTimer::singleShot(0, &app, &QCoreApplication::quit);
     }
     if (args.contains(QStringLiteral("--self-test-quick-controls"))) {
-        const bool settingsExpected =
-            enableSystemApps && systemLauncher.canLaunch(QStringLiteral("Settings"));
+        // The QML button follows canOpenSettings(): #1110 publishes the
+        // allowlisted argv-entry resolver unconditionally beside the dock-label
+        // launcher, so with system apps enabled the row is enabled by design.
+        // A refused target still discloses its own refusal, so no refusal path
+        // is dropped by using the flag the host was actually given.
+        const bool settingsExpected = enableSystemApps;
         // Built on first open: the fixture builds it here, before it reads any
         // property, and names a null instead of dereferencing it.
         QQuickItem *quickControlsOverlay = quickControlsPanel.get();

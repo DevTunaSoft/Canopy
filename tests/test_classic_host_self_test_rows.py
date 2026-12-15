@@ -41,6 +41,12 @@ BINARY_NAMES = ("canopy-classic-spike", "canopy-classic-spike.exe")
 # is the session *control's* disclosure; a status line may never be one.
 CONTROL_DISCLOSURE = "privileged host changes are not performed"
 
+# The panel's canonical saved sentence: preferences_store.py DISCLOSURE_SAVED,
+# mirrored by savedDisclosure() in the compiled shell. A row that reports a
+# saved preference legitimately renders this prefix, so the closed vocabulary
+# below must include it; refusal rows still have to say "Unavailable — ".
+SAVED_DISCLOSURE = "Saved in the XDG config directory; "
+
 
 
 def _decode(data: bytes) -> str:
@@ -220,7 +226,8 @@ class HostSelfTestRows(unittest.TestCase):
                               {"Read-only", "Editable", "Unavailable"})
                 self.assertTrue(
                     row["sentence"].startswith("Unavailable — ")
-                    or row["sentence"].startswith("Saved for the host"),
+                    or row["sentence"].startswith("Saved for the host")
+                    or row["sentence"].startswith(SAVED_DISCLOSURE),
                     row["sentence"])
                 if row["choices"]:
                     self.assertGreater(row["enabled"], 0,
@@ -233,7 +240,9 @@ class HostSelfTestRows(unittest.TestCase):
                                     "a row with no choices hides its badge")
         # The panel reads one store. A row may not claim there is no store
         # while another row reports a preference saved in it.
-        if any(row["sentence"].startswith("Saved for the host") for row in rows):
+        if any(row["sentence"].startswith("Saved for the host")
+               or row["sentence"].startswith(SAVED_DISCLOSURE)
+               for row in rows):
             for row in rows:
                 with self.subTest(row=row["title"]):
                     self.assertNotIn("no persisted preference store",

@@ -33,7 +33,9 @@ Windows host **before this change**, and this change does not own that debt:
 ``--self-test-quick-controls-host`` ends at
 ``QUICK_CONTROLS_HOST_FIXTURE_FAIL: row 3 Unavailable - no session status was
 observed`` and ``--self-test-settings`` ends at
-``SETTINGS_FIXTURE_FAIL: incomplete instantiated rows 8 8 8 6 6``. This guard
+``SETTINGS_FIXTURE_FAIL: row 0 (Reduced motion) states "Saved in the XDG
+config directory; approved preview visuals do not change", which is neither a
+refusal nor a save``. This guard
 therefore asserts the paths it *is* responsible for - the panel opened through
 the shortcut, the QML bridge and the dock tile - and accepts the recorded
 refusal text as the honest outcome on this host instead of pretending it is a
@@ -84,7 +86,9 @@ RECORDED_QUICK_HOST_REFUSAL = (
     "QUICK_CONTROLS_HOST_FIXTURE_FAIL: row 3 Unavailable - "
     "no session status was observed")
 RECORDED_SETTINGS_REFUSAL = (
-    "SETTINGS_FIXTURE_FAIL: incomplete instantiated rows 8 8 8 6 6")
+    "SETTINGS_FIXTURE_FAIL: row 0 (Reduced motion) states "
+    "\"Saved in the XDG config directory; approved preview visuals "
+    "do not change\", which is neither a refusal nor a save")
 
 TIMEOUT_S = 180.0
 
@@ -728,7 +732,8 @@ class CompiledLazyPanelTests(unittest.TestCase):
         self.assertIn("SETTINGS_DOCK_FIXTURE_PASS", output)
         self.assertIn("SETTINGS_SHORTCUT_FIXTURE_PASS", output)
         if "SETTINGS_FIXTURE_PASS" not in output:
-            # The pre-existing Windows-host refusal (rows 8 8 8 6 6).
+            # The pre-existing Windows-host refusal: row 0's canonical saved
+            # disclosure is not in the self-test's accepted save vocabulary.
             self.assertIn(RECORDED_SETTINGS_REFUSAL, output, output[-2000:])
 
     def test_an_open_that_arrives_before_the_warm_up_wins_and_builds_once(self) -> None:

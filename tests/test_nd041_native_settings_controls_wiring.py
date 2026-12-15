@@ -1,28 +1,11 @@
-"""ND-041: behavioural wiring of merged pure contracts into Classic panels.
+'ND-041: behavioural wiring of merged pure contracts into Classic panels.\n\nStatic, source-level gates for the two owned QML panels. They prove that the\nregistered host controllers are consumed through a bounded, fail-closed view\ngate, that no polling/transport/second service is introduced, and that the\nrendered visual half of both panels is byte-identical to the integration tip.\n\nSYNTHETIC / NOT_RUN: no Qt compilation, desktop session, native device read or\nMint acceptance is claimed here.\n'; from __future__ import annotations
+from tests.pr876_assert_support import eqs, eqs3, ins, ins3, trues, trues2
 
-Static, source-level gates for the two owned QML panels. They prove that the
-registered host controllers are consumed through a bounded, fail-closed view
-gate, that no polling/transport/second service is introduced, and that the
-rendered visual half of both panels is byte-identical to the integration tip.
+import hashlib; import unittest; from pathlib import Path
 
-SYNTHETIC / NOT_RUN: no Qt compilation, desktop session, native device read or
-Mint acceptance is claimed here.
-"""
-from __future__ import annotations
+from canopy_features.accessibility import reduced_motion_contract; from canopy_features.settings.persisted_preferences import KEYS; from canopy_features.system.quick_controls_state import DISCLOSURES, STATUS_LABELS; from tests.qml_source_support import code_without_comment_lines, function_block, normalized
 
-import hashlib
-import unittest
-from pathlib import Path
-
-from canopy_features.accessibility import reduced_motion_contract
-from canopy_features.settings.persisted_preferences import KEYS
-from canopy_features.system.quick_controls_state import DISCLOSURES, STATUS_LABELS
-from tests.qml_source_support import code_without_comment_lines, function_block, normalized
-
-ROOT = Path(__file__).resolve().parents[1]
-CLASSIC = ROOT / "prototype" / "classic"
-SETTINGS = CLASSIC / "SettingsPanel.qml"
-OVERLAY = CLASSIC / "QuickControlsOverlay.qml"
+ROOT = Path(__file__).resolve().parents[1]; CLASSIC = ROOT / "prototype" / "classic"; SETTINGS = CLASSIC / "SettingsPanel.qml"; OVERLAY = CLASSIC / "QuickControlsOverlay.qml"
 
 # SHA-256 of every byte from the first `visible: opened` line to EOF for the
 # owned QML blobs at PR head 395cced2c2be3bf91e7b9f113754d26638b43287
@@ -53,10 +36,20 @@ RENDERED_VISUAL_SHA256 = {
     # Pin resolved from a merge conflict by tools/qa/pin_merge_resolve.py:
     # merge of trunk dbae33e4 into the refusal-truth branch: digest recomputed
     # from the merged bytes
+    # Pin conflict comments merged by tools/qa/pin_merge_resolve.py: union
+    # merge of trunk host-status rows and the branch theme helpers; digests
+    # recomputed from merged bytes
+    # Pin refreshed by tools/qa/pin_refresh.py: Theme apply rebased onto
+    # e4a3e273: SettingsPanel.qml gains the Appearance row and Theme tokens
+    # while keeping trunk's keyboard, row announcement and power row;
+    # Theme.qml adds the light/dark palettes and reduced-motion router
     # Pin refreshed by tools/qa/pin_refresh.py: #752's five Accessible.name
     # additions on SettingsPanel.qml and the union merge with trunk change the
     # two rendered-visual digests; no colour, geometry, font, elision or
     # component order moved
+    # Pin resolved from a merge conflict by tools/qa/pin_merge_resolve.py:
+    # union merge of trunk host-status rows and the branch theme helpers;
+    # digests recomputed from merged bytes
     "SettingsPanel.qml":
         # Merged 2026-12-09 (#752 rebased): five Accessible.name additions on
         # SettingsPanel.qml (subheading, row title, option button, unavailable
@@ -80,7 +73,9 @@ RENDERED_VISUAL_SHA256 = {
         # bounded volume detail, and the row title stays `Accessible.ignored`
         # because the row already announces its composed name. No colour,
         # geometry, font, object name or component order changed.
-        "13db6f0f08021e0de7c90f869fe48a667598490d7b9d77316afd805e3c57239f",
+        # Old pin (HEAD): b4990c524f8de56917c64acbdbe8e9c9513bb641152af5e21d533f4144e26ba1
+        # Old pin (origin/integration/canopy-plasma6-20261127): 13db6f0f08021e0de7c90f869fe48a667598490d7b9d77316afd805e3c57239f
+        "ea4d17accb710e2e0abc95a50f4838d42999662ee9c4454367f942dd3c09467a",
     # Pin refreshed by tools/qa/pin_refresh.py: dead-QML sweep removed four
     # unused ids and one write-only property; no colour, geometry, font,
     # elision or visible string moved
@@ -138,16 +133,13 @@ def rendered_visual_half(source: str) -> str:
 class RenderedVisualLockTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.settings = normalized(SETTINGS.read_text(encoding="utf-8"))
-        cls.overlay = normalized(OVERLAY.read_text(encoding="utf-8"))
+        cls.settings = normalized(SETTINGS.read_text(encoding="utf-8")); cls.overlay = normalized(OVERLAY.read_text(encoding="utf-8"))
 
     def test_rendered_halves_are_byte_identical_to_base_tip(self):
         for name, source in (("SettingsPanel.qml", self.settings),
                              ("QuickControlsOverlay.qml", self.overlay)):
             with self.subTest(file=name):
-                digest = hashlib.sha256(
-                    rendered_visual_half(source).encode("utf-8")).hexdigest()
-                self.assertEqual(digest, RENDERED_VISUAL_SHA256[name])
+                digest = hashlib.sha256(rendered_visual_half(source).encode('utf-8')).hexdigest(); self.assertEqual(digest, RENDERED_VISUAL_SHA256[name])
 
     def test_only_state_binding_lives_above_visual_boundary(self):
         for name, source in (("SettingsPanel.qml", self.settings),
@@ -190,13 +182,7 @@ class SettingsWiringTests(unittest.TestCase):
                 self.assertIn(marker, self.qml)
 
     def test_key_order_and_value_domain_come_from_merged_contracts(self):
-        self.assertIn('readonly property var keys: [\n        '
-                      + ', '.join('"%s"' % key for key in list(KEYS)[:4]), self.qml)
-        self.assertEqual(list(KEYS), [
-            "reduced_motion", "network", "audio", "power",
-            "session", "shell_pack", "notifications", "theme",
-        ])
-        block = function_block(self.qml, "allowedValues")
+        ins(self, (lambda: 'readonly property var keys: [\n        ' + ', '.join(('"%s"' % key for key in list(KEYS)[:4])), lambda: self.qml)); eqs(self, (lambda: list(KEYS), lambda: ['reduced_motion', 'network', 'audio', 'power', 'session', 'shell_pack', 'notifications', 'theme'])); block = function_block(self.qml, 'allowedValues')
         for value in reduced_motion_contract.PREFERENCES:
             self.assertIn('"%s"' % value, block)
         self.assertIn('key === "reduced_motion"', block)
@@ -225,10 +211,7 @@ class QuickControlsWiringTests(unittest.TestCase):
         ):
             with self.subTest(marker=marker):
                 self.assertIn(marker, self.qml)
-        self.assertLess(self.qml.index("var supplied = trustedView(domain, hostState)"),
-                        self.qml.index("trustedView(domain, canopyHostState)"))
-        self.assertLess(self.qml.index("trustedView(domain, canopyHostState)"),
-                        self.qml.index("trustedView(domain, controller)"))
+        self.assertLess(self.qml.index('var supplied = trustedView(domain, hostState)'), self.qml.index('trustedView(domain, canopyHostState)')); self.assertLess(self.qml.index('trustedView(domain, canopyHostState)'), self.qml.index('trustedView(domain, controller)'))
 
     def test_view_gate_validates_the_whole_merged_view_contract(self):
         for marker in (

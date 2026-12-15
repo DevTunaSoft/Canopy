@@ -1,0 +1,15 @@
+[package]
+name = "canopy-shellpack"
+description = "Dependency-free Rust port of the Canopy Shell Pack loader decision engine"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+# Licensing is inherited from the repository root (LICENSE, LICENSE.GPL-3.0);
+# this crate is not published, so it declares no separate SPDX claim.
+publish = false
+
+# Intentionally empty: this crate is a policy decision engine over caller-owned
+# bytes, so it must build from std alone. Adding any entry here changes the
+# supply-chain contract and needs an explicit review.
+[dependencies]

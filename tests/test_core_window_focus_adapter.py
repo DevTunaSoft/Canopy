@@ -6,18 +6,21 @@ come from the already-validated in-memory policy module.
 from dataclasses import FrozenInstanceError, replace
 import ast
 from pathlib import Path
-import subprocess
 import sys
 import unittest
 
 from canopy_features.windows.focus_intents import PermissionPolicy
 
-from canopy_core import window_focus_adapter as adapter_module
 from canopy_core.window_focus_adapter import (
     ADAPTER_VERSION, DENIED, GRANTED, REJECTED, REPLAYED, STALE_TARGET,
     UNKNOWN_TARGET, AdapterInputError, AdapterTrustError, FocusDecisionView,
     FocusRequest, WindowFocusAdapter, WindowHandle, issue_host_authority,
 )
+
+try:  # direct execution: tests/ is sys.path[0], tests is not importable
+    from tests.test_c100_subprocess_bounds import run_required
+except ImportError:  # pragma: no cover - only the direct-script path
+    from test_c100_subprocess_bounds import run_required
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "canopy_core" / "window_focus_adapter.py"
@@ -62,10 +65,10 @@ assert host.module_loaded is True
 assert key in sys.modules, 'module not imported on first use'
 print('LAZY_OK')
 """
-        result = subprocess.run(
-            [sys.executable, "-c", script], cwd=str(ROOT),
-            capture_output=True, text=True, timeout=30,
-        )
+        result = run_required(
+            [sys.executable, "-c", script], 30, cwd=str(ROOT),
+            label="python -c window focus adapter lazy import",
+            )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("LAZY_OK", result.stdout)
 

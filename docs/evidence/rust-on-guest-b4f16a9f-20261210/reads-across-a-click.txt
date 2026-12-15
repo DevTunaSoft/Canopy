@@ -1,0 +1,83 @@
+== canopy_launch_activation_reads() across one real click, both builds
+
+canopy_launch_activation_reads() is a per-thread Cell in
+rust/canopy-launch-capi/src/capi.rs (ACTIVATION_READS), incremented at the top of
+canopy_launch_activation_plan(). The product never prints it: `dock::decisions()`
+in DockActivation.cpp is its only reader, and no caller in main.cpp reads that.
+So the counter is read the one way a live product run can be asked: gdb attaches
+to the running shell, selects the GUI (main) thread, and calls the export. No
+breakpoint is planted, nothing is written to the inferior, and detaching leaves
+the process stopped in the same syscall it was stopped in.
+
+The click is one ordinary X11 click at the Browser tile's centre, 765,832, taken
+from the harness's own live AT-SPI derivation (click-round-on/tiles.tsv, and the
+OFF round's tiles.tsv is byte-identical to it). The pointer is moved, then
+clicked 300 ms later; the shell is raised first, because a click that lands on an
+application window proves nothing about the dock.
+
+Prerequisite, stated because it is a change to the guest and not to the tree:
+`kernel.yama.ptrace_scope` was 1 and gdb's attach was refused
+("ptrace: Inappropriate ioctl for device"), so it was set to 0 for the
+measurement and set back to 1 afterwards (README 7).
+
+---------------------------------------------------------------- process ON
+
+== on/Browser second click (FOCUS branch, ON build) ==
+pid=13148 alive=yes
+reads_before=0
+clicked_at=765,832 window=65011724
+line=CANOPY_DOCK_ACTIVATED "Browser" focused
+  log: CANOPY_DOCK_FOCUS_RAISE_REQUESTED "Browser" 67108885
+  log: CANOPY_DOCK_ACTIVATED "Browser" focused
+reads_after=1
+delta=1
+
+and twice more, on the shell that had just run the eight-tile round (pid 4942),
+where the counter had read 0 before any focus click:
+
+== on/Browser second click (FOCUS branch) ==
+reads_before=1
+line=CANOPY_DOCK_ACTIVATED "Browser" focused
+  log: CANOPY_DOCK_FOCUS_RAISE_REQUESTED "Browser" 67108885
+  log: CANOPY_DOCK_ACTIVATED "Browser" focused
+reads_after=2
+delta=1
+
+== on/Mail second click (FOCUS branch) ==
+reads_before=2
+line=CANOPY_DOCK_ACTIVATED "Mail" focused
+  log: CANOPY_DOCK_FOCUS_RAISE_REQUESTED "Mail" 69206037
+  log: CANOPY_DOCK_ACTIVATED "Mail" focused
+reads_after=3
+delta=1
+
+---------------------------------------------------------------- process OFF
+
+== off/Mail second click (FOCUS branch, OFF build) ==
+pid=10206 alive=yes
+reads_before=NO-SYMBOL
+clicked_at=830,832 window=65011724
+line=CANOPY_DOCK_ACTIVATED "Mail" focused
+  log: CANOPY_DOCK_FOCUS_RAISE_REQUESTED "Mail" 69206037
+  log: CANOPY_DOCK_ACTIVATED "Mail" focused
+reads_after=NO-SYMBOL
+
+gdb's own words on the OFF artifact:
+
+  No symbol "canopy_launch_activation_reads" in current context.
+
+---------------------------------------------------------------- what this is and is not
+
+It is: on the ON artifact, the Rust-owned counter advances by exactly one across
+a click that produced CANOPY_DOCK_ACTIVATED "Browser" focused, so the line and
+the counter come from the same call, and that call is in Rust. On the OFF
+artifact the same click produces the same two lines, and the counter does not
+exist to advance — DockActivation.cpp's OFF arm returns 0 from `decisions()`
+without calling anything.
+
+It is not: a claim that every click reads the fold. It does not. `dock::decide()`
+has exactly two product call sites in main.cpp, reportDockFocus() (line 989) and
+reportRunningDockRefusal() (line 1026); a click that LAUNCHES a tile is decided
+by WindowActivationState and never enters the fold. That is why the counter reads
+0 after a whole eight-tile launch round and 1 after the first focus click — both
+measured here — and it is a property of the tree, not of the build option.

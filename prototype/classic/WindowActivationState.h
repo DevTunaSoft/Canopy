@@ -65,8 +65,13 @@ public:
     Q_INVOKABLE bool applySnapshot(const QVariantMap &snapshot);
 
     Q_INVOKABLE bool isRunning(const QString &appId) const;
-    Q_INVOKABLE int runningPidCount(const QString &appId) const;
     Q_INVOKABLE bool isActive(const QString &appId) const;
+
+    // The launcher opt-in the activation resolver already reads. Exposed
+    // read-only so a caller naming a refusal cause does not have to infer it
+    // from an intent name: REJECT alone cannot tell "no entry on this machine"
+    // from "launching is switched off".
+    Q_INVOKABLE bool launcherEnabled() const;
 
     // Resolve one dock activation to FOCUS, LAUNCH, REJECT or IGNORE.
     // Returns an intent only; this class never actuates it.
@@ -85,6 +90,14 @@ public:
     Q_INVOKABLE QString referenceStatus(int windowId, int serial,
                                         const QString &owner) const;
     Q_INVOKABLE int liveWindowCount() const;
+
+    // The address a trusted host has published for one app's window: the
+    // lowest live window id whose owner is exactly `appId`, or 0 when the last
+    // snapshot carried no live registry or named no window for that app.
+    // Decision-only: this class never raises, activates or observes anything.
+    // A foreign window id is only ever used by the caller's raiser, and 0
+    // means "no addressable window", never "guess".
+    Q_INVOKABLE int liveWindowFor(const QString &appId) const;
 
 signals:
     void stateChanged();

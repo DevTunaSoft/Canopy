@@ -1,0 +1,38 @@
+PLAN ref=b4f16a9f commit=b4f16a9fba55365b1d738cb7f558d11c161b8b85
+PLAN tiles=8 Browser,Mail,Files,Calendar,Photos,Music,Terminal,Settings
+PLAN source=Main.qml approved branch; compiled allowlist agrees
+PLAN build=existing artifact /home/canopy/on-build/canopy-rust-on-b4f16a9f/prototype/classic/build/canopy-classic-spike
+PLAN ssh=canopy@127.0.0.1 port=2223 key=set
+PLAN out=docs/evidence/rust-on-guest-b4f16a9f-20261210/click-round-off
+ARTIFACT check /home/canopy/on-build/canopy-rust-on-b4f16a9f/prototype/classic/build/canopy-classic-spike
+ARTIFACT /home/canopy/on-build/canopy-rust-on-b4f16a9f/prototype/classic/build/canopy-classic-spike sha256=29ff95dc080fc9a3fbb12c56a85d5c42c0dd8dabd07654d6ce668fee8ee06df3
+SHELL restart artifact=/home/canopy/on-build/canopy-rust-on-b4f16a9f/prototype/classic/build/canopy-classic-spike art=/home/canopy/on-build/canopy-rust-on-b4f16a9f/prototype/classic/assets/approved keep=0
+LAUNCHED pid=10206 log=/home/canopy/canopy-launch.log
+WINDOW_READY=1
+WITHHELD Calendar
+WINDOW id=65011724
+WINDOW_GEOMETRY WINDOW=65011724
+WINDOW_GEOMETRY X=360
+WINDOW_GEOMETRY Y=152
+WINDOW_GEOMETRY WIDTH=1200
+WINDOW_GEOMETRY HEIGHT=750
+WINDOW_GEOMETRY SCREEN=0
+TILES=Browser,Mail,Files,Photos,Music,Terminal,Settings
+CLICK tile=Browser centre=765,832
+CLICK tile=Mail centre=830,832
+CLICK tile=Files centre=895,832
+CLICK tile=Photos centre=960,832
+CLICK tile=Music centre=1025,832
+CLICK tile=Terminal centre=1090,832
+CLICK tile=Settings centre=1155,832
+ROUND_DONE tiles=7 withheld=1
+EVIDENCE pull /home/canopy/click-acceptance-b4f16a9fba55 -> docs/evidence/rust-on-guest-b4f16a9f-20261210/click-round-off
+TILE Browser -> reported launched window=67108885 -> title Mozilla Firefox [Navigator, firefox_firefox] -> PASS (window=67108885)
+TILE Mail -> reported launched window=69206037 -> title Mozilla Thunderbird [Mail, thunderbird_thunderbird] -> PASS (window=69206037)
+TILE Files -> reported preview -> title - [-] -> PASS (in_window_preview)
+TILE Photos -> reported launched window=71303181 -> title Gwenview [gwenview, gwenview] -> PASS (window=71303181)
+TILE Music -> reported launched window=73400338 -> title Elisa [elisa, elisa] -> PASS (window=73400338)
+TILE Terminal -> reported launched window=75497485 -> title Built-in — Konsole [konsole, konsole] -> PASS (window=75497485)
+TILE Settings -> reported panel -> title - [-] -> PASS (in_window_panel)
+TILE Calendar -> withheld -> not-installed (reason stated by the shell)
+VERDICT: PASS offered=7 pass=7 fail=0 withheld=1

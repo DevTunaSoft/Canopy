@@ -26,6 +26,7 @@ DESKTOP_IDS = {
 }
 
 
+from tests.subtest_tables_support import assert_rows
 class ClassicRemainingDockIntegrationTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -37,32 +38,40 @@ class ClassicRemainingDockIntegrationTests(unittest.TestCase):
 
     def test_named_bridge_reuses_the_single_host_launcher(self):
         cpp = self.cpp
-        self.assertIn("class RemainingDockLaunchBridge final : public QObject", cpp)
-        self.assertIn('name == QStringLiteral("Calendar")', cpp)
-        self.assertIn('name == QStringLiteral("Photos")', cpp)
-        self.assertIn('name == QStringLiteral("Terminal")', cpp)
-        self.assertIn("name != m_name", cpp)
-        self.assertIn("m_launcher.launch(name)", cpp)
-        self.assertIn("CANOPY_REMAINING_DOCK_REJECTED", cpp)
-        self.assertIn("CANOPY_REMAINING_DOCK_LAUNCH_REQUESTED", cpp)
-        self.assertIn("CANOPY_REMAINING_DOCK_LAUNCH_REFUSED", cpp)
+        assert_rows(self, (
+            ("line 40", self.assertIn, lambda: 'class RemainingDockLaunchBridge final : public QObject', lambda: cpp),
+            ("line 41", self.assertIn, lambda: 'name == QStringLiteral("Calendar")', lambda: cpp),
+            ("line 42", self.assertIn, lambda: 'name == QStringLiteral("Photos")', lambda: cpp),
+            ("line 43", self.assertIn, lambda: 'name == QStringLiteral("Terminal")', lambda: cpp),
+            ("line 44", self.assertIn, lambda: 'name != m_name', lambda: cpp),
+            ("line 45", self.assertIn, lambda: 'm_launcher.launchOutcome(name)', lambda: cpp),
+            ("line 46", self.assertIn, lambda: 'CANOPY_REMAINING_DOCK_REJECTED', lambda: cpp),
+            ("line 47", self.assertIn, lambda: 'CANOPY_REMAINING_DOCK_LAUNCH_REQUESTED', lambda: cpp),
+            ("line 48", self.assertIn, lambda: 'CANOPY_REMAINING_DOCK_LAUNCH_REFUSED', lambda: cpp),
+        ))
         for name in NAMES:
             with self.subTest(name=name):
                 self.assertIn(f'QStringLiteral("{name}")', self.launcher_cpp)
                 self.assertIn(f'QStringLiteral("{DESKTOP_IDS[name]}")',
                               self.launcher_cpp)
-        # No second launch path and no user-controlled process input.
-        for forbidden in ("QProcess", "build_launch_argv", "gio launch",
+        # No second launch path and no user-controlled process input. One child
+        # exists in the shell and it is the argv-only status probe
+        # (tests/test_c100_probe_consumption.py); its argv is a literal.
+        for forbidden in ("build_launch_argv", "gio launch",
                           "g_app_info_launch", "QUrl(name)"):
             with self.subTest(forbidden=forbidden):
                 self.assertNotIn(forbidden, cpp)
+        self.assertEqual(cpp.count("QProcess probe;"), 1)
+        self.assertNotIn("startDetached", cpp,
+                         "the one probe child is never detached")
 
     def test_each_remaining_tile_has_one_exact_connection(self):
         cpp = self.cpp
-        self.assertIn("static const QStringList remainingDockNames", cpp)
-        self.assertIn("QObject::connect(tile, SIGNAL(activated(QString)),\n"
-                      "                                 bridge, SLOT(activate(QString)))", cpp)
-        self.assertIn("CANOPY_REMAINING_DOCK_NATIVE_LAUNCH_CONNECTED", cpp)
+        assert_rows(self, (
+            ("line 67", self.assertIn, lambda: 'static const QStringList remainingDockNames', lambda: cpp),
+            ("line 68", self.assertIn, lambda: 'QObject::connect(tile, SIGNAL(activated(QString)),\n                                 bridge, SLOT(activate(QString)))', lambda: cpp),
+            ("line 70", self.assertIn, lambda: 'CANOPY_REMAINING_DOCK_NATIVE_LAUNCH_CONNECTED', lambda: cpp),
+        ))
         block = cpp.split("static const QStringList remainingDockNames = {", 1)[1]
         block = block.split("};", 1)[0]
         for name in NAMES:
@@ -76,13 +85,23 @@ class ClassicRemainingDockIntegrationTests(unittest.TestCase):
 
     def test_refusal_is_visible_and_never_claims_success(self):
         cpp = self.cpp
-        self.assertIn('"openLauncher"', cpp)
-        self.assertIn("setProperty(\"selectionMessage\"", cpp)
-        self.assertIn("could not be launched", cpp)
-        self.assertIn("CANOPY_REMAINING_DOCK_STATUS_UNAVAILABLE", cpp)
+        assert_rows(self, (
+            ("line 84", self.assertIn, lambda: 'could not be launched', lambda: cpp),
+            ("line 85", self.assertIn, lambda: 'CANOPY_REMAINING_DOCK_STATUS_UNAVAILABLE', lambda: cpp),
+        ))
+        # Calendar and Photos answer on the dock card, naming the tile; the
+        # launcher footer is not an error surface.
+        body = cpp[cpp.index("class RemainingDockLaunchBridge final : public QObject"):]
+        body = body[:body.index("\n};")]
+        assert_rows(self, (
+            ("line 90", self.assertIn, lambda: 'm_disclosure->show(', lambda: body),
+            ("line 91", self.assertNotIn, lambda: 'setProperty("selectionMessage"', lambda: body),
+        ))
         overlay = (SOURCE / "LauncherOverlay.qml").read_text(encoding="utf-8")
-        self.assertIn('objectName: "canopyLauncherStatus"', overlay)
-        self.assertIn("launcher.selectionMessage", overlay)
+        assert_rows(self, (
+            ("line 93", self.assertIn, lambda: 'objectName: "canopyLauncherStatus"', lambda: overlay),
+            ("line 94", self.assertIn, lambda: 'launcher.selectionMessage', lambda: overlay),
+        ))
 
     def test_compiled_fixtures_expose_launch_and_status_cases(self):
         cpp = self.cpp
@@ -112,9 +131,10 @@ class ClassicRemainingDockIntegrationTests(unittest.TestCase):
                 self.assertIn(f"--self-test-{low}-dock-status", wf)
                 self.assertIn(f"{low}-dock-launch-marker", wf)
                 self.assertIn(DESKTOP_IDS[name], wf)
-        self.assertIn("--approved-art-dir prototype/classic/assets/approved "
-                      "--self-test-terminal-dock-fixture", wf)
-        self.assertIn("tests.test_classic_remaining_dock_integration", wf)
+        assert_rows(self, (
+            ("line 124", self.assertIn, lambda: '--approved-art-dir prototype/classic/assets/approved --self-test-terminal-dock-fixture', lambda: wf),
+            ("line 126", self.assertIn, lambda: 'tests.test_classic_remaining_dock_integration', lambda: wf),
+        ))
 
     def test_frozen_visual_dock_and_assets_unchanged(self):
         main = (SOURCE / "Main.qml").read_text(encoding="utf-8")

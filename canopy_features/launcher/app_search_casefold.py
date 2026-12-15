@@ -37,6 +37,58 @@ class Match:
     index: int
 
 
+# Python's str.casefold() is Unicode *full* folding: it folds one code point
+# into a sequence, so 'ß' becomes 'ss' and 'ﬅ' becomes 'st'. Qt's
+# QString::toCaseFolded() is Unicode *simple* (1:1) folding, and the compiled
+# shell is the shipping behaviour: the C++ LauncherModel.h and the QML
+# LauncherOverlay.qml both fold with Qt, so a query of 'strasse' finds nothing
+# named 'Straße' there. A Python superset is not a second opinion, it is a
+# different product -- the same query returning different rows depending on
+# which path runs.
+#
+# So this module performs Qt's fold, not Python's. The two rules agree on every
+# code point Python's Unicode tables and Qt 6.12 share except three, where Qt
+# uses the simple mapping and the full fold is still a sequence; those are
+# pinned by measurement in _SIMPLE_FOLD and cross-checked against the real
+# toolchain by tests/test_c100_launcher_casefold_qt_parity.py.
+_SIMPLE_FOLD = {
+    0x1FD3: "\u0390",   # GREEK SMALL LETTER IOTA WITH DIALYTIKA AND OXIA
+    0x1FE3: "\u03B0",   # GREEK SMALL LETTER UPSILON WITH DIALYTIKA AND OXIA
+    0xFB05: "\uFB06",   # LATIN SMALL LIGATURE LONG S T
+}
+
+
+def _fold_char(char):
+    """One code point, folded the way Qt folds it: at most one character."""
+    folded = char.casefold()
+    if len(folded) == 1:
+        return folded
+    overridden = _SIMPLE_FOLD.get(ord(char))
+    if overridden is not None:
+        return overridden
+    # A 1:1 simple mapping that is not the full fold is the lowercase form for
+    # every remaining code point (U+1E9E -> ß, U+0149 -> ŉ, ...). Where even
+    # that expands (U+0130 İ), the code point has no simple fold and stays.
+    lowered = char.lower()
+    return lowered if len(lowered) == 1 else char
+
+
+def fold(text):
+    """Return the 1:1 caseless form Qt's QString::toCaseFolded() returns.
+
+    This is the single folding rule the Python matcher, the C++ LauncherModel
+    and the QML overlay share. ASCII is unchanged by it, and a string whose
+    full fold is the same length folds in one C call -- casefold never
+    contracts, so equal length proves every code point mapped 1:1.
+    """
+    if text.isascii():
+        return text.lower()
+    folded = text.casefold()
+    if len(folded) == len(text):
+        return folded
+    return "".join(_fold_char(char) for char in text)
+
+
 def _normalize(text, max_chars, max_normalized, label):
     if type(text) is not str:
         raise AppSearchError(label + " must be a string")
@@ -47,15 +99,15 @@ def _normalize(text, max_chars, max_normalized, label):
     except UnicodeError as exc:
         raise AppSearchError(label + " is not valid Unicode") from exc
     if text.isascii():
-        # ASCII casefold and NFKC are identity, so one pass is already
+        # ASCII folding and NFKC are identity, so one pass is already
         # exact and keeps the bounded-allocation path for blank queries.
-        key = unicodedata.normalize("NFKC", text.casefold()).strip()
+        key = unicodedata.normalize("NFKC", fold(text)).strip()
     else:
-        # Compatibility decomposition can create a cased character after
-        # casefold has already run (U+1D2C -> 'A'), leaving an uppercase
-        # key that is not idempotent. Fold the NFKC form instead.
+        # Compatibility decomposition can create a cased character after the
+        # fold has already run (U+1D2C -> 'A'), leaving an uppercase key that
+        # is not idempotent. Fold the NFKC form instead.
         key = unicodedata.normalize(
-            "NFKC", unicodedata.normalize("NFKC", text).casefold()).strip()
+            "NFKC", fold(unicodedata.normalize("NFKC", text))).strip()
     if len(key) > max_normalized:
         raise AppSearchError("normalized " + label + " exceeds bound")
     return key

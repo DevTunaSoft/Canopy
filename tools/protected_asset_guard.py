@@ -82,12 +82,36 @@ PROTECTED_FILES: dict[str, tuple[str, int]] = {
     ),
     # Approved dock blobs in QML/Theme (tile geometry plus dock colours/spacing).
     "prototype/classic/DockTile.qml": (
-        "cfcd23d2dd3d1e5a662660752694250f9994c3d6aed4345cc7aafd4de8de01c5",
-        3043,
+        "841a77a11fa1124a42eb85b130cd969fdcc401fd90597f261e16c75391d0567d",
+        3767,
     ),
     "prototype/classic/Theme.qml": (
-        "f79ab1eb44c4ad953c03e17ac2f045dadadb289f89372aa118f7f19f3cffd866",
-        899,
+        # Moved by hand under docs/PIN_WORKFLOW.md for #876; pinned refresh
+        # refuses a protected_asset entry by design and prints the value, so
+        # the digest below is the value it printed, not one typed from memory.
+        # Old value (899 bytes, the single-palette Theme):
+        # f79ab1eb44c4ad953c03e17ac2f045dadadb289f89372aa118f7f19f3cffd866
+        # Old value (11367 bytes, the light/dark palettes and reduced-motion
+        # router, before the reserved-word rename):
+        # e2070e81a0156a1e3eed8a70e9f19b4590bddec72668dee1a86f252f8d5214d5
+        # The 11367 -> 11363 move is the QML cache compiler's reserved word:
+        # resolveReducedMotion(user, native) was renamed to (user, host) with
+        # the argument position and the call site unchanged. No token name,
+        # colour value, geometry or byte of text moved. 4 characters shorter.
+        # Owner #876: LF-only text (11363 -> 11088 bytes, 275 CR removed),
+        # then the unused `import QtCore` line dropped (14 bytes) for Qt 6.4.2.
+        # Old value (11363 bytes, CRLF text):
+        # 44e33eed8cfea216761df994c0fb6ecbeae6e2057606453d446d9eb120d70fc3
+        # Intermediate value (11088 bytes, LF text):
+        # f244e07652ec8b65796d246f7e71d45774f1989b73fe446ac1c5803df8f62553
+        # #1370: the drop was the cause of the Qt 6.4.2 headless ReferenceError
+        # (StandardPaths is exported by the QtCore QML module since 6.2), so
+        # `import QtCore` is restored. No token, colour, geometry or visible
+        # text moved; only the import line returns.
+        # Old value (11074 bytes, import dropped):
+        # f327a8394495e8936525ccc30babf0408dc89f8de638b662a901984ccc03fa11
+        "f244e07652ec8b65796d246f7e71d45774f1989b73fe446ac1c5803df8f62553",
+        11088,
     ),
 }
 

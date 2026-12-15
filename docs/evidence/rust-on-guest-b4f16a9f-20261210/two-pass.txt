@@ -1,0 +1,64 @@
+== the two-pass configure, measured in both directions
+
+prototype/classic/CMakeLists.txt drops an explicit -DCANOPY_RUST_LAUNCH=OFF from
+a build tree whose cache has no CANOPY_RUST_LAUNCH_DEFAULT_ESTABLISHED marker,
+so that the ON default introduced later can take effect at all. The task asked
+for two configures so that this drop happens and the option that sticks is the
+one that was asked for. Both directions were measured, and they do not behave
+the same way, which is the point of writing them down.
+
+== ON, on a fresh tree: no drop to make
+
+pass 1  $ cmake -S prototype/classic -B prototype/classic/build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release -DCANOPY_RUST_LAUNCH=ON
+        -- Configuring done (3.8s)
+        -- Generating done (0.2s)
+        exit=0   wall=3.99s
+        cache: CANOPY_RUST_LAUNCH:BOOL=ON
+               CANOPY_RUST_LAUNCH_DEFAULT_ESTABLISHED:INTERNAL=ON
+
+pass 2  the same line, again
+        -- Configuring done (0.8s)
+        -- Generating done (0.2s)
+        exit=0   wall=1.08s
+        cache: CANOPY_RUST_LAUNCH:BOOL=ON
+
+        No NOTICE is printed and nothing is dropped, because there is nothing
+        stale to drop: on a fresh tree no cache entry exists, so the condition
+        `DEFINED CANOPY_RUST_LAUNCH AND NOT CANOPY_RUST_LAUNCH` is false. Pass 1
+        therefore already establishes ON, and pass 2 is identical to it.
+
+== OFF, on a fresh tree: the drop, verbatim
+
+pass 1  $ cmake -S prototype/classic -B prototype/classic/build-twopass -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release -DCANOPY_RUST_LAUNCH=OFF
+        CANOPY_RUST_LAUNCH was OFF in this build tree's cache; the new default
+        is ON, so the stale entry is dropped. Configure once more with
+        -DCANOPY_RUST_LAUNCH=OFF to keep it off in this tree.
+        -- Configuring done (3.7s)
+        -- Generating done (0.1s)
+        exit=0   wall=~4s
+        cache: CANOPY_RUST_LAUNCH:BOOL=ON        <- the request was dropped
+               CANOPY_RUST_LAUNCH_DEFAULT_ESTABLISHED:INTERNAL=ON
+
+pass 2  the same line, again
+        -- Configuring done (1.0s)
+        -- Generating done (0.2s)
+        exit=0
+        cache: CANOPY_RUST_LAUNCH:BOOL=OFF       <- the request is honoured
+               CANOPY_RUST_LAUNCH_DEFAULT_ESTABLISHED:INTERNAL=ON
+
+        This is the two-pass contract exactly as the CMakeLists documents it: a
+        tree that wants OFF configures once to establish the default, then once
+        more with OFF. Note that pass 1 exits 0 here, where the earlier guest
+        evidence (docs/evidence/guest-acceptance-f53762eb-20261210) recorded
+        pass1_exit=1: that failure was find_program(cargo REQUIRED) inside the
+        ON branch, and it no longer happens now that the guest has cargo.
+
+== what this means for the ON build
+
+The instruction "configure twice so the ON cache drop actually happens" cannot
+happen for ON on a fresh tree: the drop is only ever triggered by a cached OFF.
+The ON build in this packet therefore reports its two passes as measured
+(pass 1 = pass 2 = ON, no NOTICE), and the drop itself is demonstrated above in
+the direction where it exists.

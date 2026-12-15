@@ -1,0 +1,12 @@
+{
+  "schema": "canopy.sbom-base-acceptance/1",
+  "accepted_bases": [
+    {
+      "base_commit": "5ac9badf55a98b818077e09301b33097247a5e90",
+      "accepted_by": "Hermes (acting project manager), under the owner's standing directive to close the three hollow gates; this is an agent decision, not an owner sign-off",
+      "accepted_on": "2026-12-06",
+      "expires_on": "2027-03-06",
+      "reason": "The SBOM inventories first-party license/NOTICE texts (verified byte-exact by tools/check_foss_evidence.py) plus environment packages, and there is no generator to re-base it. Accepting the reviewed base keeps the gap visible and time-boxed instead of hiding it behind a constant. Re-review by the expiry date or the gate is red."
+    }
+  ]
+}

@@ -37,12 +37,17 @@ class AppSearchRankingTests(unittest.TestCase):
         self.assertEqual(rank_applications("\tfire\n", apps), expected)
         self.assertTrue(all(m.tier == PREFIX for m in expected))
 
-    def test_unicode_casefold_not_plain_lower(self):
-        # casefold maps both to "strasse"; str.lower() would not.
+    def test_unicode_fold_is_qt_simple_fold_not_full_casefold(self):
+        # Qt's toCaseFolded() leaves ß alone, and Qt is the shipping behaviour:
+        # "STRASSE" matches the ASCII spellings and NOT "Straße". Python's full
+        # casefold would have matched all three, which was the drift.
         apps = ["Straße", "STRASSE", "strasse"]
         result = rank_applications("STRASSE", apps)
-        self.assertEqual([m.name for m in result], apps)
+        self.assertEqual([m.name for m in result], ["STRASSE", "strasse"])
         self.assertTrue(all(m.tier == EXACT for m in result))
+        # The sharp s still matches itself, case-insensitively.
+        sharp = rank_applications("straße", ["Straße", "STRASSE", "strasse"])
+        self.assertEqual([m.name for m in sharp], ["Straße"])
 
     def test_fuzzy_subsequence_excludes_out_of_order_and_ranks_tighter(self):
         apps = ["a________b", "ba", "a___b", "a_b"]

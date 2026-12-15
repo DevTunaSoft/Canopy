@@ -1,0 +1,22 @@
+== case: a published target the resolver refuses (argv empty)
+modules_mode=full
+modules_count=76
+module_present_network=1
+LAUNCHED pid=11409 log=/home/canopy/canopy-settings-round.log target=bluetooth
+WINDOW_READY=1
+canopy-classic-spike	button	Open system Settings	896,718 128x31	showing,visible,sensitive,enabled
+BUTTON_ROW: canopy-classic-spike	button	Open system Settings	896,718 128x31	showing,visible,sensitive,enabled
+CLICK Open system Settings at 960,733
+-- windows that appeared
+-- systemsettings processes
+none
+-- alert lines from the settings panel
+MESSAGE: canopy-classic-spike	alert	System Settings — Unavailable — the resolved settings target could not be read; nothing was opened	710,700 500x14	showing,visible,sensitive,enabled
+MESSAGE: canopy-classic-spike	alert	Unavailable — no host notification source	0,0 0x0	sensitive,enabled
+MESSAGE: canopy-classic-spike	alert	Select an installed application to launch	0,0 0x0	sensitive,enabled
+-- product log
+CANOPY_SETTINGS_TARGET_PUBLISHED: "refused" "unknown-domain"
+SHOT /home/canopy/evidence/settings-round/target-refused/screenshot.png
+-- what the resolver itself says for this token
+status=refused reason=unknown-domain argv=()
+disclosure=This row has no settings page; nothing was opened.

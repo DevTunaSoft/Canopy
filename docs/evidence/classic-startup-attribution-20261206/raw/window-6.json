@@ -1,0 +1,837 @@
+{
+  "tool": "canopy.classic-startup-attribution/1",
+  "runs": 6,
+  "label_order": [
+    "window"
+  ],
+  "runs_data": [
+    {
+      "load": "100",
+      "stage_ms": {
+        "process_begin": 0,
+        "gui_app_constructed": 24,
+        "instance_guard": 37,
+        "engine_created": 47,
+        "engine_context_ready": 68,
+        "probe_window_begin": 68,
+        "probe_window_created": 69,
+        "probe_window_destroyed": 71,
+        "qml_root": 603,
+        "dock": 718,
+        "badgeLayer": 728,
+        "notificationCenter": 730,
+        "launcher": 730,
+        "aboutDialog": 736,
+        "topBar": 747,
+        "menuBar": 749,
+        "preview": 749,
+        "wallpaper": 751,
+        "theme": 751,
+        "main_qml_loaded": 751,
+        "window_visible": 759,
+        "event_loop_enter": 781,
+        "frame.first": 852
+      },
+      "counts": {},
+      "wall_ms": 1137.5,
+      "pre_main_ms": 285.5,
+      "pre_main_epoch_ms": 285,
+      "ordered": [
+        [
+          "process_begin",
+          0
+        ],
+        [
+          "gui_app_constructed",
+          24
+        ],
+        [
+          "instance_guard",
+          37
+        ],
+        [
+          "engine_created",
+          47
+        ],
+        [
+          "engine_context_ready",
+          68
+        ],
+        [
+          "probe_window_begin",
+          68
+        ],
+        [
+          "probe_window_created",
+          69
+        ],
+        [
+          "probe_window_destroyed",
+          71
+        ],
+        [
+          "qml_root",
+          603
+        ],
+        [
+          "dock",
+          718
+        ],
+        [
+          "badgeLayer",
+          728
+        ],
+        [
+          "notificationCenter",
+          730
+        ],
+        [
+          "launcher",
+          730
+        ],
+        [
+          "aboutDialog",
+          736
+        ],
+        [
+          "topBar",
+          747
+        ],
+        [
+          "menuBar",
+          749
+        ],
+        [
+          "preview",
+          749
+        ],
+        [
+          "wallpaper",
+          751
+        ],
+        [
+          "theme",
+          751
+        ],
+        [
+          "main_qml_loaded",
+          751
+        ],
+        [
+          "window_visible",
+          759
+        ],
+        [
+          "event_loop_enter",
+          781
+        ],
+        [
+          "frame.first",
+          852
+        ]
+      ],
+      "stderr_tail": [
+        "OpenThemeData() failed for theme 0 (BUTTON). (The handle is invalid.)",
+        "OpenThemeData() failed for theme 0 (BUTTON). (The handle is invalid.)",
+        "OpenThemeData() failed for theme 0 (BUTTON). (The handle is invalid.)",
+        "OpenThemeData() failed for theme 0 (BUTTON). (The handle is invalid.)"
+      ],
+      "label": "window",
+      "cycle": 1,
+      "binary": "C:\\tmp\\startup-attrib-20261206\\bin\\probe.exe",
+      "arm_env": {
+        "CANOPY_STARTUP_PROBE": "window"
+      }
+    },
+    {
+      "load": "100",
+      "stage_ms": {
+        "process_begin": 0,
+        "gui_app_constructed": 25,
+        "instance_guard": 32,
+        "engine_created": 42,
+        "engine_context_ready": 129,
+        "probe_window_begin": 129,
+        "probe_window_created": 130,
+        "probe_window_destroyed": 131,
+        "qml_root": 674,
+        "dock": 988,
+        "badgeLayer": 989,
+        "notificationCenter": 990,
+        "launcher": 1060,
+        "aboutDialog": 1113,
+        "topBar": 1121,
+        "menuBar": 1123,
+        "preview": 1163,
+        "wallpaper": 1190,
+        "theme": 1212,
+        "main_qml_loaded": 1276,
+        "window_visible": 1377,
+        "event_loop_enter": 1410,
+        "frame.first": 1494
+      },
+      "counts": {},
+      "wall_ms": 1678.7,
+      "pre_main_ms": 184.7,
+      "pre_main_epoch_ms": 184,
+      "ordered": [
+        [
+          "process_begin",
+          0
+        ],
+        [
+          "gui_app_constructed",
+          25
+        ],
+        [
+          "instance_guard",
+          32
+        ],
+        [
+          "engine_created",
+          42
+        ],
+        [
+          "engine_context_ready",
+          129
+        ],
+        [
+          "probe_window_begin",
+          129
+        ],
+        [
+          "probe_window_created",
+          130
+        ],
+        [
+          "probe_window_destroyed",
+          131
+        ],
+        [
+          "qml_root",
+          674
+        ],
+        [
+          "dock",
+          988
+        ],
+        [
+          "badgeLayer",
+          989
+        ],
+        [
+          "notificationCenter",
+          990
+        ],
+        [
+          "launcher",
+          1060
+        ],
+        [
+          "aboutDialog",
+          1113
+        ],
+        [
+          "topBar",
+          1121
+        ],
+        [
+          "menuBar",
+          1123
+        ],
+        [
+          "preview",
+          1163
+        ],
+        [
+          "wallpaper",
+          1190
+        ],
+        [
+          "theme",
+          1212
+        ],
+        [
+          "main_qml_loaded",
+          1276
+        ],
+        [
+          "window_visible",
+          1377
+        ],
+        [
+          "event_loop_enter",
+          1410
+        ],
+        [
+          "frame.first",
+          1494
+        ]
+      ],
+      "stderr_tail": [
+        "OpenThemeData() failed for theme 0 (BUTTON). (The handle is invalid.)",
+        "OpenThemeData() failed for theme 0 (BUTTON). (The handle is invalid.)",
+        "OpenThemeData() failed for theme 0 (BUTTON). (The handle is invalid.)",
+        "OpenThemeData() failed for theme 0 (BUTTON). (The handle is invalid.)"
+      ],
+      "label": "window",
+      "cycle": 2,
+      "binary": "C:\\tmp\\startup-attrib-20261206\\bin\\probe.exe",
+      "arm_env": {
+        "CANOPY_STARTUP_PROBE": "window"
+      }
+    },
+    {
+      "load": "100",
+      "stage_ms": {
+        "process_begin": 0,
+        "gui_app_constructed": 20,
+        "instance_guard": 28,
+        "engine_created": 34,
+        "engine_context_ready": 76,
+        "probe_window_begin": 77,
+        "probe_window_created": 77,
+        "probe_window_destroyed": 77,
+        "qml_root": 554,
+        "dock": 709,
+        "badgeLayer": 715,
+        "notificationCenter": 716,
+        "launcher": 726,
+        "aboutDialog": 727,
+        "topBar": 729,
+        "menuBar": 730,
+        "preview": 731,
+        "wallpaper": 734,
+        "theme": 738,
+        "main_qml_loaded": 894,
+        "window_visible": 904,
+        "event_loop_enter": 917,
+        "frame.first": 1044
+      },
+      "counts": {},
+      "wall_ms": 1236.1,
+      "pre_main_ms": 192.1,
+      "pre_main_epoch_ms": 192,
+      "ordered": [
+        [
+          "process_begin",
+          0
+        ],
+        [
+          "gui_app_constructed",
+          20
+        ],
+        [
+          "instance_guard",
+          28
+        ],
+        [
+          "engine_created",
+          34
+        ],
+        [
+          "engine_context_ready",
+          76
+        ],
+        [
+          "probe_window_begin",
+          77
+        ],
+        [
+          "probe_window_created",
+          77
+        ],
+        [
+          "probe_window_destroyed",
+          77
+        ],
+        [
+          "qml_root",
+          554
+        ],
+        [
+          "dock",
+          709
+        ],
+        [
+          "badgeLayer",
+          715
+        ],
+        [
+          "notificationCenter",
+          716
+        ],
+        [
+          "launcher",
+          726
+        ],
+        [
+          "aboutDialog",
+          727
+        ],
+        [
+          "topBar",
+          729
+        ],
+        [
+          "menuBar",
+          730
+        ],
+        [
+          "preview",
+          731
+        ],
+        [
+          "wallpaper",
+          734
+        ],
+        [
+          "theme",
+          738
+        ],
+        [
+          "main_qml_loaded",
+          894
+        ],
+        [
+          "window_visible",
+          904
+        ],
+        [
+          "event_loop_enter",
+          917
+        ],
+        [
+          "frame.first",
+          1044
+        ]
+      ],
+      "stderr_tail": [
+        "OpenThemeData() failed for theme 0 (BUTTON). (The handle is invalid.)",
+        "OpenThemeData() failed for theme 0 (BUTTON). (The handle is invalid.)",
+        "OpenThemeData() failed for theme 0 (BUTTON). (The handle is invalid.)",
+        "OpenThemeData() failed for theme 0 (BUTTON). (The handle is invalid.)"
+      ],
+      "label": "window",
+      "cycle": 3,
+      "binary": "C:\\tmp\\startup-attrib-20261206\\bin\\probe.exe",
+      "arm_env": {
+        "CANOPY_STARTUP_PROBE": "window"
+      }
+    },
+    {
+      "load": "100",
+      "stage_ms": {
+        "process_begin": 0,
+        "gui_app_constructed": 17,
+        "instance_guard": 39,
+        "engine_created": 46,
+        "engine_context_ready": 67,
+        "probe_window_begin": 67,
+        "probe_window_created": 69,
+        "probe_window_destroyed": 69,
+        "qml_root": 823,
+        "dock": 945,
+        "badgeLayer": 945,
+        "notificationCenter": 945,
+        "launcher": 947,
+        "aboutDialog": 948,
+        "topBar": 949,
+        "menuBar": 950,
+        "preview": 950,
+        "wallpaper": 952,
+        "theme": 952,
+        "main_qml_loaded": 952,
+        "window_visible": 953,
+        "event_loop_enter": 955,
+        "frame.first": 1011
+      },
+      "counts": {},
+      "wall_ms": 1189.1,
+      "pre_main_ms": 178.1,
+      "pre_main_epoch_ms": 177,
+      "ordered": [
+        [
+          "process_begin",
+          0
+        ],
+        [
+          "gui_app_constructed",
+          17
+        ],
+        [
+          "instance_guard",
+          39
+        ],
+        [
+          "engine_created",
+          46
+        ],
+        [
+          "engine_context_ready",
+          67
+        ],
+        [
+          "probe_window_begin",
+          67
+        ],
+        [
+          "probe_window_created",
+          69
+        ],
+        [
+          "probe_window_destroyed",
+          69
+        ],
+        [
+          "qml_root",
+          823
+        ],
+        [
+          "dock",
+          945
+        ],
+        [
+          "badgeLayer",
+          945
+        ],
+        [
+          "notificationCenter",
+          945
+        ],
+        [
+          "launcher",
+          947
+        ],
+        [
+          "aboutDialog",
+          948
+        ],
+        [
+          "topBar",
+          949
+        ],
+        [
+          "menuBar",
+          950
+        ],
+        [
+          "preview",
+          950
+        ],
+        [
+          "wallpaper",
+          952
+        ],
+        [
+          "theme",
+          952
+        ],
+        [
+          "main_qml_loaded",
+          952
+        ],
+        [
+          "window_visible",
+          953
+        ],
+        [
+          "event_loop_enter",
+          955
+        ],
+        [
+          "frame.first",
+          1011
+        ]
+      ],
+      "stderr_tail": [
+        "OpenThemeData() failed for theme 0 (BUTTON). (The handle is invalid.)",
+        "OpenThemeData() failed for theme 0 (BUTTON). (The handle is invalid.)",
+        "OpenThemeData() failed for theme 0 (BUTTON). (The handle is invalid.)",
+        "OpenThemeData() failed for theme 0 (BUTTON). (The handle is invalid.)"
+      ],
+      "label": "window",
+      "cycle": 4,
+      "binary": "C:\\tmp\\startup-attrib-20261206\\bin\\probe.exe",
+      "arm_env": {
+        "CANOPY_STARTUP_PROBE": "window"
+      }
+    },
+    {
+      "load": "100",
+      "stage_ms": {
+        "process_begin": 0,
+        "gui_app_constructed": 53,
+        "instance_guard": 62,
+        "engine_created": 68,
+        "engine_context_ready": 123,
+        "probe_window_begin": 123,
+        "probe_window_created": 123,
+        "probe_window_destroyed": 124,
+        "qml_root": 734,
+        "dock": 940,
+        "badgeLayer": 946,
+        "notificationCenter": 956,
+        "launcher": 980,
+        "aboutDialog": 982,
+        "topBar": 983,
+        "menuBar": 991,
+        "preview": 991,
+        "wallpaper": 998,
+        "theme": 998,
+        "main_qml_loaded": 998,
+        "window_visible": 1020,
+        "event_loop_enter": 1068,
+        "frame.first": 1104
+      },
+      "counts": {},
+      "wall_ms": 1661.8,
+      "pre_main_ms": 557.8,
+      "pre_main_epoch_ms": 557,
+      "ordered": [
+        [
+          "process_begin",
+          0
+        ],
+        [
+          "gui_app_constructed",
+          53
+        ],
+        [
+          "instance_guard",
+          62
+        ],
+        [
+          "engine_created",
+          68
+        ],
+        [
+          "engine_context_ready",
+          123
+        ],
+        [
+          "probe_window_begin",
+          123
+        ],
+        [
+          "probe_window_created",
+          123
+        ],
+        [
+          "probe_window_destroyed",
+          124
+        ],
+        [
+          "qml_root",
+          734
+        ],
+        [
+          "dock",
+          940
+        ],
+        [
+          "badgeLayer",
+          946
+        ],
+        [
+          "notificationCenter",
+          956
+        ],
+        [
+          "launcher",
+          980
+        ],
+        [
+          "aboutDialog",
+          982
+        ],
+        [
+          "topBar",
+          983
+        ],
+        [
+          "menuBar",
+          991
+        ],
+        [
+          "preview",
+          991
+        ],
+        [
+          "wallpaper",
+          998
+        ],
+        [
+          "theme",
+          998
+        ],
+        [
+          "main_qml_loaded",
+          998
+        ],
+        [
+          "window_visible",
+          1020
+        ],
+        [
+          "event_loop_enter",
+          1068
+        ],
+        [
+          "frame.first",
+          1104
+        ]
+      ],
+      "stderr_tail": [
+        "OpenThemeData() failed for theme 0 (BUTTON). (The handle is invalid.)",
+        "OpenThemeData() failed for theme 0 (BUTTON). (The handle is invalid.)",
+        "OpenThemeData() failed for theme 0 (BUTTON). (The handle is invalid.)",
+        "OpenThemeData() failed for theme 0 (BUTTON). (The handle is invalid.)"
+      ],
+      "label": "window",
+      "cycle": 5,
+      "binary": "C:\\tmp\\startup-attrib-20261206\\bin\\probe.exe",
+      "arm_env": {
+        "CANOPY_STARTUP_PROBE": "window"
+      }
+    },
+    {
+      "load": "100",
+      "stage_ms": {
+        "process_begin": 0,
+        "gui_app_constructed": 21,
+        "instance_guard": 27,
+        "engine_created": 36,
+        "engine_context_ready": 122,
+        "probe_window_begin": 123,
+        "probe_window_created": 124,
+        "probe_window_destroyed": 124,
+        "qml_root": 682,
+        "dock": 818,
+        "badgeLayer": 826,
+        "notificationCenter": 837,
+        "launcher": 848,
+        "aboutDialog": 848,
+        "topBar": 852,
+        "menuBar": 853,
+        "preview": 854,
+        "wallpaper": 855,
+        "theme": 857,
+        "main_qml_loaded": 858,
+        "window_visible": 870,
+        "event_loop_enter": 883,
+        "frame.first": 933
+      },
+      "counts": {},
+      "wall_ms": 1230.0,
+      "pre_main_ms": 297.0,
+      "pre_main_epoch_ms": 295,
+      "ordered": [
+        [
+          "process_begin",
+          0
+        ],
+        [
+          "gui_app_constructed",
+          21
+        ],
+        [
+          "instance_guard",
+          27
+        ],
+        [
+          "engine_created",
+          36
+        ],
+        [
+          "engine_context_ready",
+          122
+        ],
+        [
+          "probe_window_begin",
+          123
+        ],
+        [
+          "probe_window_created",
+          124
+        ],
+        [
+          "probe_window_destroyed",
+          124
+        ],
+        [
+          "qml_root",
+          682
+        ],
+        [
+          "dock",
+          818
+        ],
+        [
+          "badgeLayer",
+          826
+        ],
+        [
+          "notificationCenter",
+          837
+        ],
+        [
+          "launcher",
+          848
+        ],
+        [
+          "aboutDialog",
+          848
+        ],
+        [
+          "topBar",
+          852
+        ],
+        [
+          "menuBar",
+          853
+        ],
+        [
+          "preview",
+          854
+        ],
+        [
+          "wallpaper",
+          855
+        ],
+        [
+          "theme",
+          857
+        ],
+        [
+          "main_qml_loaded",
+          858
+        ],
+        [
+          "window_visible",
+          870
+        ],
+        [
+          "event_loop_enter",
+          883
+        ],
+        [
+          "frame.first",
+          933
+        ]
+      ],
+      "stderr_tail": [
+        "OpenThemeData() failed for theme 0 (BUTTON). (The handle is invalid.)",
+        "OpenThemeData() failed for theme 0 (BUTTON). (The handle is invalid.)",
+        "OpenThemeData() failed for theme 0 (BUTTON). (The handle is invalid.)",
+        "OpenThemeData() failed for theme 0 (BUTTON). (The handle is invalid.)"
+      ],
+      "label": "window",
+      "cycle": 6,
+      "binary": "C:\\tmp\\startup-attrib-20261206\\bin\\probe.exe",
+      "arm_env": {
+        "CANOPY_STARTUP_PROBE": "window"
+      }
+    }
+  ]
+}

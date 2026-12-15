@@ -34,10 +34,12 @@ from canopy_features.catalog.native_catalog_refresh import (
     RefreshReport,
 )
 
-SOURCE = object()
-OTHER_SOURCE = object()
-ONE = "org.example.One.desktop"
-BROWSER = "org.example.Browser.desktop"
+SOURCE, OTHER_SOURCE, ONE, BROWSER = (
+    object(),
+    object(),
+    "org.example.One.desktop",
+    "org.example.Browser.desktop",
+)
 
 
 def write_entry(folder, name, title):
@@ -100,8 +102,7 @@ class RefreshTests(unittest.TestCase):
             apps = Path(tmp) / "applications"
             apps.mkdir()
             write_entry(apps, ONE, "One")
-            before = produce_catalog_bytes(apps)
-            calls = []
+            before, calls = produce_catalog_bytes(apps), []
 
             def counting_producer(path):
                 calls.append(path)
@@ -125,8 +126,10 @@ class RefreshTests(unittest.TestCase):
             apps.mkdir()
             write_entry(apps, ONE, "One")
             bridge = make_bridge(apps)
-            first = bridge.ingest(SOURCE, REFRESH_TOPIC, {"item_count": 1})
-            second = bridge.ingest(SOURCE, REFRESH_TOPIC, {"item_count": 1})
+            first, second = (
+                bridge.ingest(SOURCE, REFRESH_TOPIC, {"item_count": 1}),
+                bridge.ingest(SOURCE, REFRESH_TOPIC, {"item_count": 1}),
+            )
             self.assertEqual(first.outcome, OUTCOME_OK)
             self.assertEqual(second.outcome, OUTCOME_UNCHANGED)
             self.assertEqual(second.installed_count, 0)
@@ -239,9 +242,11 @@ class RejectionTests(unittest.TestCase):
             write_entry(apps, ONE, "One")
             bridge = make_bridge(apps)
             bridge.ingest(SOURCE, REFRESH_TOPIC, {"item_count": 1})
-            wire = bridge.snapshot()
-            before_probe_calls = bridge.state(ONE).probe_calls
-            before_refresh = bridge.state(ONE).refresh_count
+            wire, before_probe_calls, before_refresh = (
+                bridge.snapshot(),
+                bridge.state(ONE).probe_calls,
+                bridge.state(ONE).refresh_count,
+            )
 
             with self.assertRaises(EventTrustError):
                 bridge.ingest(OTHER_SOURCE, REFRESH_TOPIC, {"item_count": 2})
@@ -328,8 +333,7 @@ class FailureAtomicityTests(unittest.TestCase):
             write_entry(apps, ONE, "One")
             bridge = make_bridge(apps)
             bridge.ingest(SOURCE, REFRESH_TOPIC, {"item_count": 1})
-            wire = bridge.snapshot()
-            state = bridge.state(ONE)
+            wire, state = bridge.snapshot(), bridge.state(ONE)
             before_refresh = state.refresh_count
 
             # A hostile desktop entry with a valid id refuses the whole

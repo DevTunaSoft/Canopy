@@ -125,13 +125,23 @@ Ran 21 tests ... OK; rc=0
 ## Pin refresh after the #825 single-instance and URI gate (2026-12-02)
 
 `SystemAppLauncher.cpp` and `SystemAppLauncher.h` changed in #825, so the
-digests quoted above are historical for this head. The current values, computed
-with sha256 over the committed file bytes at this head, are:
+digests quoted above are historical for this head. The values below were
+recomputed with sha256 over the committed file bytes, most recently after the
+Mail dock tile added the Ubuntu snap Thunderbird id (2026-12-05):
 
-- `SystemAppLauncher.cpp` `29d4207819190d5d72bbc3416bb434df6d710cf5d630d6083204cf2700dbe374`
-- `SystemAppLauncher.h` `4e9c7389a8d0f820930abcab887385c1fe191a83e7ff4e20ceefda16ea42ca75`
+- `SystemAppLauncher.cpp` `a358d253ed323a828016b815a57dcd4c575da576bd5546dfc9dd00fc6f283c5b`
+- `SystemAppLauncher.h` `9bf1140d48bded4c9d8d7f459a18a102466d07f4ad5d3f9561bf01377b3131fd`
 
 Both pin files, `tools/qa/fake_gio_launch_fixture/expected-source-sha256.txt`
-and `tools/qa/fake_gio_evidence_gate.py`, carry these values. The fixture case
-contract is unchanged: 11 mapping and refusal cases plus the no-GIO fallback
-case, all passing locally.
+and `tools/qa/fake_gio_evidence_gate.py`, carried these values at that change;
+the current values live in those files and nowhere else. The fixture case
+contract at that change was 11 mapping and refusal cases plus the no-GIO
+fallback case, all passing locally. It is now 15 plus the no-GIO case, run as
+two argv groups in two logs: the eleven original mapping/refusal cases stay
+`gio-fixture.log` (`gio_fixture ... core`, `SUMMARY: cases=11`) and the
+capability fallback's `capability:fixed-ids-win`,
+`capability:resolves-the-image-calendar`,
+`refusal:capability-rejects-a-mail-client` and `capability:tile-offered` run as
+`gio_fixture ... capability` into `gio-capability.log` (`SUMMARY: cases=5`, including the present-but-hidden entry).
+The group argument is required,
+so no run reports one set's count while it measured another's.

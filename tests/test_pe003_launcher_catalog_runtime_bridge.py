@@ -17,9 +17,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 PROTO = ROOT / "prototype" / "classic"
-MAIN = PROTO / "main.cpp"
-QML = PROTO / "LauncherOverlay.qml"
-CMAKE = PROTO / "CMakeLists.txt"
+MAIN, QML, CMAKE = PROTO / "main.cpp", PROTO / "LauncherOverlay.qml", PROTO / "CMakeLists.txt"
 
 
 def main_source() -> str:
@@ -51,17 +49,21 @@ class RuntimeBridgeWiringTests(unittest.TestCase):
 
     def test_model_and_bridge_outlive_the_qml_engine(self):
         source = main_source()
-        model_at = source.index("LauncherCatalogModel launcherCatalog;")
-        bridge_at = source.index("LauncherCatalogBridge launcherCatalogBridge(launcherCatalog);")
-        engine_at = source.index("QQmlApplicationEngine engine;")
+        model_at, bridge_at, engine_at = (
+            source.index("LauncherCatalogModel launcherCatalog;"),
+            source.index("LauncherCatalogBridge launcherCatalogBridge(launcherCatalog);"),
+            source.index("QQmlApplicationEngine engine;"),
+        )
         self.assertLess(model_at, bridge_at)
         self.assertLess(bridge_at, engine_at)
         self.assertIn(
             'QStringLiteral("canopyLauncherCatalog"), &launcherCatalogBridge);',
             source,
         )
-        registered_at = source.index('QStringLiteral("canopyLauncherCatalog")')
-        loaded_at = source.index('engine.load(QUrl(QStringLiteral("qrc:/Canopy/Classic/Main.qml")))')
+        registered_at, loaded_at = (
+            source.index('QStringLiteral("canopyLauncherCatalog")'),
+            source.index('engine.load(QUrl(QStringLiteral("qrc:/Canopy/Classic/Main.qml")))'),
+        )
         self.assertLess(registered_at, loaded_at)
         self.assertIn('typeof canopyLauncherCatalog', QML.read_text(encoding="utf-8"))
 

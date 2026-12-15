@@ -1,0 +1,93 @@
+CANOPY_APPROVED_ART_VERIFIED: eight exact PNG icons and legacy blue wave
+DOCK_CLEAN_EDGES_ACTIVE: exact approved source cleanup selected for normal startup; frozen PNGs and QML geometry unchanged
+CANOPY_ROUNDED_DOCK_VERIFIED: eight original icons, padded, alpha-clipped
+WINDOW_ACTIVATION_ADAPTER_LOADED
+CANOPY_SETTINGS_TARGET_PUBLISHED: "control-centre" "no-row-requested"
+CANOPY_QUICK_CONTROLS_HOST_INJECTED: in-process view() only
+CANOPY_QUICK_CONTROLS_STATUS_INJECTED: bounded read-only probe
+CANOPY_NOTIFICATIONS_STREAM: unavailable reason=notify-filter-unavailable
+CANOPY_CLASSIC_WINDOW_READY
+CANOPY_WINDOW_OBSERVER_STAGE: connection
+CANOPY_WINDOW_OBSERVER_STAGE: symbols "libxcb.so"
+CANOPY_WINDOW_OBSERVER_STAGE: atoms 448 337 67
+CANOPY_WINDOW_OBSERVER_STAGE: root 572
+CANOPY_WINDOW_OBSERVER_APPLIED observed 3 attributed 0 owners 0 refs 0
+CANOPY_WINDOW_OBSERVER_READY: _NET_CLIENT_LIST 2000 ms
+CANOPY_QUICK_CONTROLS_REGISTERED: hidden until requested, one narrow pointer bridge, no visual asset changes
+CANOPY_SETTINGS_PANEL_REGISTERED: hidden until requested, one contract-backed preference, no approved visual changes
+CLASSIC_OVERLAY_ORDER launcher rank 2 z 103
+CLASSIC_OVERLAY_DEFERRED quick_controls rank 3 z 102
+CLASSIC_OVERLAY_DEFERRED settings rank 4 z 101
+CLASSIC_OVERLAY_ORDER notifications rank 5 z 100
+CLASSIC_OVERLAY_ORDER_OK: one ordering drives z and focus rank
+CANOPY_FILES_DOCK_PREVIEW_CONNECTED: toggle owned by the dock delegate
+CANOPY_SYSTEM_APP_DOCK_CONNECTED: opt-in, fixed allowlist only
+CANOPY_BROWSER_DOCK_NATIVE_LAUNCH_CONNECTED
+CANOPY_MAIL_DOCK_NATIVE_LAUNCH_CONNECTED
+CANOPY_REMAINING_DOCK_NATIVE_LAUNCH_CONNECTED "Photos"
+CANOPY_TERMINAL_DOCK_NATIVE_LAUNCH_CONNECTED
+CANOPY_INTENT_DOCK_CONNECTED "Music"
+CANOPY_SETTINGS_DOCK_PANEL_CONNECTED
+CANOPY_DOCK_TILE_WITHHELD Calendar not-installed
+CANOPY_DOCK_TILES_OFFERED offered=7 declared=8
+qrc:/Canopy/Classic/SettingsPanel.qml:1379: TypeError: Property 'settableValues' of object SettingsPanel_QMLTYPE_139(0x5ce3bcf89a60, "canopySettingsPanel") is not a function
+qrc:/Canopy/Classic/SettingsPanel.qml:1379: TypeError: Property 'settableValues' of object SettingsPanel_QMLTYPE_139(0x5ce3bcf89a60, "canopySettingsPanel") is not a function
+qrc:/Canopy/Classic/SettingsPanel.qml:1379: TypeError: Property 'settableValues' of object SettingsPanel_QMLTYPE_139(0x5ce3bcf89a60, "canopySettingsPanel") is not a function
+qrc:/Canopy/Classic/SettingsPanel.qml:1379: TypeError: Property 'settableValues' of object SettingsPanel_QMLTYPE_139(0x5ce3bcf89a60, "canopySettingsPanel") is not a function
+qrc:/Canopy/Classic/SettingsPanel.qml:1379: TypeError: Property 'settableValues' of object SettingsPanel_QMLTYPE_139(0x5ce3bcf89a60, "canopySettingsPanel") is not a function
+qrc:/Canopy/Classic/SettingsPanel.qml:1379: TypeError: Property 'settableValues' of object SettingsPanel_QMLTYPE_139(0x5ce3bcf89a60, "canopySettingsPanel") is not a function
+qrc:/Canopy/Classic/SettingsPanel.qml:1379: TypeError: Property 'settableValues' of object SettingsPanel_QMLTYPE_139(0x5ce3bcf89a60, "canopySettingsPanel") is not a function
+qrc:/Canopy/Classic/SettingsPanel.qml:1379: TypeError: Property 'settableValues' of object SettingsPanel_QMLTYPE_139(0x5ce3bcf89a60, "canopySettingsPanel") is not a function
+CLASSIC_OVERLAY_ORDER launcher rank 2 z 103
+CLASSIC_OVERLAY_DEFERRED quick_controls rank 3 z 102
+CLASSIC_OVERLAY_ORDER settings rank 4 z 101
+CLASSIC_OVERLAY_ORDER notifications rank 5 z 100
+CLASSIC_OVERLAY_ORDER launcher rank 2 z 103
+CLASSIC_OVERLAY_ORDER quick_controls rank 3 z 102
+CLASSIC_OVERLAY_ORDER settings rank 4 z 101
+CLASSIC_OVERLAY_ORDER notifications rank 5 z 100
+qt.accessibility.atspi: AtSpiAdaptor::applicationInterface does not implement "GetApplicationBusAddress" "/org/a11y/atspi/accessible/root"
+CANOPY_APP_LAUNCH_REQUESTED: "Browser"
+CANOPY_BROWSER_DOCK_LAUNCH_REQUESTED
+update.go:193: cannot change mount namespace according to change mount (/var/lib/snapd/hostfs/usr/local/share/doc /usr/local/share/doc none bind,ro 0 0): cannot write to "/var/lib/snapd/hostfs/usr/local/share/doc" because it would affect the host in "/var/lib/snapd"
+update.go:193: cannot change mount namespace according to change mount (/var/lib/snapd/hostfs/usr/share/gimp/2.0/help /usr/share/gimp/2.0/help none bind,ro 0 0): cannot write to "/var/lib/snapd/hostfs/usr/share/gimp/2.0/help" because it would affect the host in "/var/lib/snapd"
+update.go:193: cannot change mount namespace according to change mount (/var/lib/snapd/hostfs/usr/share/gtk-doc /usr/share/gtk-doc none bind,ro 0 0): cannot write to "/var/lib/snapd/hostfs/usr/share/gtk-doc" because it would affect the host in "/var/lib/snapd"
+update.go:193: cannot change mount namespace according to change mount (/var/lib/snapd/hostfs/usr/share/libreoffice/help /usr/share/libreoffice/help none bind,ro 0 0): cannot write to "/var/lib/snapd/hostfs/usr/share/libreoffice/help" because it would affect the host in "/var/lib/snapd"
+update.go:193: cannot change mount namespace according to change mount (/var/lib/snapd/hostfs/usr/share/sphinx_rtd_theme /usr/share/sphinx_rtd_theme none bind,ro 0 0): cannot write to "/var/lib/snapd/hostfs/usr/share/sphinx_rtd_theme" because it would affect the host in "/var/lib/snapd"
+update.go:193: cannot change mount namespace according to change mount (/var/lib/snapd/hostfs/usr/share/xubuntu-docs /usr/share/xubuntu-docs none bind,ro 0 0): cannot write to "/var/lib/snapd/hostfs/usr/share/xubuntu-docs" because it would affect the host in "/var/lib/snapd"
+[Parent 5140, Main Thread] WARNING: Theme parsing error: gtk.css:1:21: Failed to import: Error opening file /home/canopy/snap/firefox/8107/.config/gtk-3.0/colors.css: No such file or directory: 'glib warning', file /build/firefox/parts/firefox/build/toolkit/xre/nsSigHandlers.cpp:201
+
+(firefox_firefox:5140): Gtk-WARNING **: 15:39:06.409: Theme parsing error: gtk.css:1:21: Failed to import: Error opening file /home/canopy/snap/firefox/8107/.config/gtk-3.0/colors.css: No such file or directory
+Gtk-Message: 15:39:06.497: Failed to load module "colorreload-gtk-module"
+Gtk-Message: 15:39:06.497: Failed to load module "window-decorations-gtk-module"
+CANOPY_WINDOW_OBSERVER_APPLIED observed 4 attributed 1 owners 1 refs 1
+CANOPY_DOCK_ACTIVATED "Browser" launched launch_window=late window=67108885 raise=accepted latency_ms=9841
+CANOPY_APP_LAUNCH_REQUESTED: "Mail"
+CANOPY_MAIL_DOCK_LAUNCH_REQUESTED
+[Parent 5721, Main Thread] WARNING: Theme parsing error: gtk.css:1:21: Failed to import: Error opening file /home/canopy/snap/thunderbird/1346/.config/gtk-3.0/colors.css: No such file or directory: 'glib warning', file toolkit/xre/nsSigHandlers.cpp:244
+
+(thunderbird_thunderbird:5721): Gtk-WARNING **: 15:39:23.486: Theme parsing error: gtk.css:1:21: Failed to import: Error opening file /home/canopy/snap/thunderbird/1346/.config/gtk-3.0/colors.css: No such file or directory
+Gtk-Message: 15:39:23.608: Failed to load module "colorreload-gtk-module"
+Gtk-Message: 15:39:23.609: Failed to load module "window-decorations-gtk-module"
+CANOPY_WINDOW_OBSERVER_APPLIED observed 5 attributed 2 owners 2 refs 2
+CANOPY_DOCK_ACTIVATED "Mail" launched launch_window=late window=69206037 raise=accepted latency_ms=16928
+CANOPY_DOCK_ACTIVATED "Files" preview opened
+CANOPY_APP_LAUNCH_REQUESTED: "Photos"
+CANOPY_REMAINING_DOCK_LAUNCH_REQUESTED "Photos"
+QPainter::begin: Paint device returned engine == 0, type: 2
+QPainter::setOpacity: Painter not active
+QPainter::end: Painter not active, aborted
+CANOPY_WINDOW_OBSERVER_APPLIED observed 6 attributed 3 owners 3 refs 3
+CANOPY_DOCK_ACTIVATED "Photos" launched launch_window=late window=71303181 raise=accepted latency_ms=4942
+CANOPY_APP_LAUNCH_REQUESTED: "Music"
+CANOPY_INTENT_DOCK_LAUNCH_REQUESTED "Music"
+CANOPY_WINDOW_OBSERVER_APPLIED observed 7 attributed 4 owners 4 refs 4
+CANOPY_DOCK_ACTIVATED "Music" launched launch_window=found window=73400338 raise=accepted latency_ms=1941
+CANOPY_APP_LAUNCH_REQUESTED: "Terminal"
+CANOPY_TERMINAL_DOCK_LAUNCH_REQUESTED
+CANOPY_WINDOW_OBSERVER_APPLIED observed 8 attributed 5 owners 5 refs 5
+CANOPY_DOCK_ACTIVATED "Terminal" launched launch_window=found window=75497485 raise=accepted latency_ms=1628
+CANOPY_STATUS_PROBE: probe-absent
+CLASSIC_OVERLAY_EVENT open overlay=settings target= rank= 4
+CANOPY_SETTINGS_DOCK_PANEL_OPENED
+CANOPY_DOCK_ACTIVATED "Settings" panel

@@ -1,0 +1,24 @@
+== second click on Browser with Firefox already up (attribution test)
+-- source: /home/canopy/canopy-launch.log
+
+-- the two lines the second click wrote, with their line numbers
+105:CANOPY_DOCK_FOCUS_RAISE_REQUESTED "Browser" 50331669
+106:CANOPY_DOCK_ACTIVATED "Browser" focused
+
+-- every CANOPY_DOCK_ACTIVATED line the round wrote, in file order
+CANOPY_DOCK_ACTIVATED "Browser" launched launch_window=late window=50331669 raise=accepted latency_ms=36720
+CANOPY_DOCK_ACTIVATED "Mail" launched launch_window=not_found waited_ms=60059
+CANOPY_DOCK_ACTIVATED "Files" preview opened
+CANOPY_DOCK_ACTIVATED "Photos" launched launch_window=late window=69206029 raise=accepted latency_ms=8348
+CANOPY_DOCK_ACTIVATED "Music" launched launch_window=late window=71303186 raise=accepted latency_ms=8413
+CANOPY_DOCK_ACTIVATED "Terminal" launched launch_window=late window=73400333 raise=accepted latency_ms=4591
+CANOPY_DOCK_ACTIVATED "Settings" panel
+CANOPY_DOCK_ACTIVATED "Browser" focused
+
+-- every CANOPY_WINDOW_OBSERVER_APPLIED line, in file order (last 6)
+CANOPY_WINDOW_OBSERVER_APPLIED observed 5 attributed 2 owners 2 refs 2
+CANOPY_WINDOW_OBSERVER_APPLIED observed 6 attributed 3 owners 3 refs 3
+CANOPY_WINDOW_OBSERVER_APPLIED observed 7 attributed 4 owners 4 refs 4
+CANOPY_WINDOW_OBSERVER_APPLIED observed 8 attributed 5 owners 5 refs 5
+CANOPY_WINDOW_OBSERVER_APPLIED observed 4 attributed 1 owners 1 refs 1
+CANOPY_WINDOW_OBSERVER_APPLIED observed 3 attributed 0 owners 0 refs 0

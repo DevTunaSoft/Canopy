@@ -15,6 +15,7 @@ from canopy_core.shell_host import (
     CapabilityReportError, capability_event_payload,
 )
 from tests.test_core_shell_host_capability_report import host, records
+from tests.subtest_tables_support import assert_rows
 
 PAYLOAD_KEYS = frozenset({
     "status", "schema", "component_count", "component_codes",
@@ -45,13 +46,15 @@ class CapabilityEventTests(unittest.TestCase):
         token = bus.subscribe(CAPABILITIES_TOPIC,
                               bus._trusted[CAPABILITIES_TOPIC][0])
         result = host().publish_capability_report(records(), bus)
-        self.assertEqual(result.delivered, 1)
-        self.assertEqual(result.callback_failures, 0)
-        self.assertEqual(result.event.topic, CAPABILITIES_TOPIC)
-        self.assertEqual(result.event.version, PROTOCOL_VERSION)
-        self.assertEqual(result.event.sequence, 1)
-        self.assertEqual(len(events), 1)
-        self.assertIs(events[0], result.event)
+        assert_rows(self, (
+            ('result.delivered', self.assertEqual, lambda: result.delivered, lambda: 1),
+            ('result.callback_failures', self.assertEqual, lambda: result.callback_failures, lambda: 0),
+            ('result.event.topic', self.assertEqual, lambda: result.event.topic, lambda: CAPABILITIES_TOPIC),
+            ('result.event.version', self.assertEqual, lambda: result.event.version, lambda: PROTOCOL_VERSION),
+            ('result.event.sequence', self.assertEqual, lambda: result.event.sequence, lambda: 1),
+            ('len(events)', self.assertEqual, lambda: len(events), lambda: 1),
+            ('events[0]', self.assertIs, lambda: events[0], lambda: result.event),
+        ))
         bus.unsubscribe(token)
 
     def test_only_explicit_calls_emit(self):
@@ -90,18 +93,18 @@ class CapabilityEventTests(unittest.TestCase):
         bus.subscribe(CAPABILITIES_TOPIC, bus._trusted[CAPABILITIES_TOPIC][0])
         host().publish_capability_report(records(), bus)
         payload = events[0].payload
-        self.assertEqual(frozenset(payload), PAYLOAD_KEYS)
-        self.assertEqual(payload["status"], "CAPABILITY_REPORT")
-        self.assertEqual(payload["schema"], 1)
-        self.assertEqual(payload["component_count"], 8)
-        self.assertEqual(payload["component_codes"].split("|"), [
-            "OK", "READINESS_SNAPSHOT", "SNAPSHOT", "SUCCEEDED",
-            "OK", "OK", "OK", "READY"])
-        self.assertIs(type(payload["has_active_pack"]), bool)
-        self.assertIs(type(payload["needs_recovery"]), bool)
-        self.assertIn("release=not_approved", payload["negative_claims"])
-        self.assertIn("process=not_launched", payload["negative_claims"])
-        self.assertIn("io=none", payload["negative_claims"])
+        assert_rows(self, (
+            ('frozenset(payload)', self.assertEqual, lambda: frozenset(payload), lambda: PAYLOAD_KEYS),
+            ("payload['status']", self.assertEqual, lambda: payload['status'], lambda: 'CAPABILITY_REPORT'),
+            ("payload['schema']", self.assertEqual, lambda: payload['schema'], lambda: 1),
+            ("payload['component_count']", self.assertEqual, lambda: payload['component_count'], lambda: 8),
+            ("payload['component_codes'].split('|')", self.assertEqual, lambda: payload['component_codes'].split('|'), lambda: ['OK', 'READINESS_SNAPSHOT', 'SNAPSHOT', 'SUCCEEDED', 'OK', 'OK', 'OK', 'READY']),
+            ("type(payload['has_active_pack'])", self.assertIs, lambda: type(payload['has_active_pack']), lambda: bool),
+            ("type(payload['needs_recovery'])", self.assertIs, lambda: type(payload['needs_recovery']), lambda: bool),
+            ("'release=not_approved'", self.assertIn, lambda: 'release=not_approved', lambda: payload['negative_claims']),
+            ("'process=not_launched'", self.assertIn, lambda: 'process=not_launched', lambda: payload['negative_claims']),
+            ("'io=none'", self.assertIn, lambda: 'io=none', lambda: payload['negative_claims']),
+        ))
 
     def test_no_raw_value_echo_in_event(self):
         bus, events = observed()

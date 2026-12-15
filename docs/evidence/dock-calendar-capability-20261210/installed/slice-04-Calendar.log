@@ -1,0 +1,13 @@
+CANOPY_APP_LAUNCH_REQUESTED: "Calendar"
+CANOPY_REMAINING_DOCK_LAUNCH_REQUESTED "Calendar"
+console.error: services.settings: 
+  Message: BackendError: Backend error: Error: HTTP 400 Invalid parameters: Invalid request parameter (_since in querystring: The value should be integer between double quotes.)
+  Stack:
+    APIError@resource://services-settings/RemoteSettingsClient.sys.mjs:90:1
+BackendError@resource://services-settings/RemoteSettingsClient.sys.mjs:115:5
+_adjustedError@resource://services-settings/RemoteSettingsClient.sys.mjs:1002:14
+maybeSync@resource://services-settings/RemoteSettingsClient.sys.mjs:893:38
+
+console.error: (new BackendError("Backend error: Error: HTTP 400 Invalid parameters: Invalid request parameter (_since in querystring: The value should be integer between double quotes.)", "resource://services-settings/RemoteSettingsClient.sys.mjs", 90))
+CANOPY_WINDOW_OBSERVER_APPLIED observed 7 attributed 3 owners 3 refs 3
+CANOPY_DOCK_ACTIVATED "Calendar" launched launch_window=late window=60817413 raise=accepted latency_ms=18215

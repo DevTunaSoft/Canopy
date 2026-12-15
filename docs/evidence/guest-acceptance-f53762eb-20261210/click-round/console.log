@@ -1,0 +1,38 @@
+PLAN ref=f53762eb commit=f53762eb6a0bfb7da09c5071ddeba226d0b372b5
+PLAN tiles=8 Browser,Mail,Files,Calendar,Photos,Music,Terminal,Settings
+PLAN source=Main.qml approved branch; compiled allowlist agrees
+PLAN build=existing artifact /home/canopy/canopy-accept-f53762eb/prototype/classic/build/canopy-classic-spike
+PLAN ssh=canopy@127.0.0.1 port=2223 key=set
+PLAN out=docs/evidence/guest-acceptance-f53762eb-20261210/click-round
+ARTIFACT check /home/canopy/canopy-accept-f53762eb/prototype/classic/build/canopy-classic-spike
+ARTIFACT /home/canopy/canopy-accept-f53762eb/prototype/classic/build/canopy-classic-spike sha256=1c50105a7fb80a950b26901502cf1e440d802c32aa496e36a99e0e0f148da602
+SHELL restart artifact=/home/canopy/canopy-accept-f53762eb/prototype/classic/build/canopy-classic-spike art=/home/canopy/canopy-accept-f53762eb/prototype/classic/assets/approved keep=0
+LAUNCHED pid=5681 log=/home/canopy/canopy-launch.log
+WINDOW_READY=1
+WITHHELD Calendar
+WINDOW id=48234508
+WINDOW_GEOMETRY WINDOW=48234508
+WINDOW_GEOMETRY X=360
+WINDOW_GEOMETRY Y=152
+WINDOW_GEOMETRY WIDTH=1200
+WINDOW_GEOMETRY HEIGHT=750
+WINDOW_GEOMETRY SCREEN=0
+TILES=Browser,Mail,Files,Photos,Music,Terminal,Settings
+CLICK tile=Browser centre=765,832
+CLICK tile=Mail centre=830,832
+CLICK tile=Files centre=895,832
+CLICK tile=Photos centre=960,832
+CLICK tile=Music centre=1025,832
+CLICK tile=Terminal centre=1090,832
+CLICK tile=Settings centre=1155,832
+ROUND_DONE tiles=7 withheld=1
+EVIDENCE pull /home/canopy/click-acceptance-f53762eb6a0b -> docs/evidence/guest-acceptance-f53762eb-20261210/click-round
+TILE Browser -> reported launched window=50331669 -> title Mozilla Firefox [Navigator, firefox_firefox] -> PASS (window=50331669)
+TILE Mail -> reported launched window=0x04000015 -> title Mozilla Thunderbird [Mail, thunderbird_thunderbird] -> PASS (window=0x04000015)
+TILE Files -> reported preview -> title - [-] -> PASS (in_window_preview)
+TILE Photos -> reported launched window=69206029 -> title Gwenview [gwenview, gwenview] -> PASS (window=69206029)
+TILE Music -> reported launched window=71303186 -> title Elisa [elisa, elisa] -> PASS (window=71303186)
+TILE Terminal -> reported launched window=73400333 -> title canopy-accept-f53762eb : bash — Konsole [konsole, konsole] -> PASS (window=73400333)
+TILE Settings -> reported panel -> title - [-] -> PASS (in_window_panel)
+TILE Calendar -> withheld -> not-installed (reason stated by the shell)
+VERDICT: PASS offered=7 pass=7 fail=0 withheld=1

@@ -8,6 +8,7 @@ import unittest
 
 from canopy_features.mint import guest_acceptance_summary as summary
 from canopy_features.mint.guest_acceptance_summary import SummaryError
+from tests.subtest_tables_support import assert_rows
 
 
 COMMANDS = {
@@ -59,48 +60,53 @@ def all_pass():
 class MintGuestAcceptanceSummaryTests(unittest.TestCase):
     def test_empty_results_fail_closed(self):
         result = summary.compose([])
-        self.assertEqual(result["status"], "NO_EVIDENCE")
-        self.assertEqual(result["missing_gates"], list(summary.REQUIRED_GATES))
-        self.assertEqual(result["guest_execution"], "NOT_RUN")
-        self.assertEqual(result["mint_guest_acceptance"], "NOT_ESTABLISHED")
-        self.assertIs(result["linux_mint_execution_independently_proven"], False)
-        self.assertEqual(result["owner_visual_approval"], "NOT_ESTABLISHED")
+        assert_rows(self, (
+            ("result['status']", self.assertEqual, lambda: result['status'], lambda: 'NO_EVIDENCE'),
+            ("result['missing_gates']", self.assertEqual, lambda: result['missing_gates'], lambda: list(summary.REQUIRED_GATES)),
+            ("result['guest_execution']", self.assertEqual, lambda: result['guest_execution'], lambda: 'NOT_RUN'),
+            ("result['mint_guest_acceptance']", self.assertEqual, lambda: result['mint_guest_acceptance'], lambda: 'NOT_ESTABLISHED'),
+            ("result['linux_mint_execution_independently_...", self.assertIs, lambda: result['linux_mint_execution_independently_proven'], lambda: False),
+            ("result['owner_visual_approval']", self.assertEqual, lambda: result['owner_visual_approval'], lambda: 'NOT_ESTABLISHED'),
+        ))
 
     def test_skipped_guest_execution_never_becomes_acceptance(self):
         results = [record(gate, "PASS") for gate in summary.REQUIRED_GATES
                    if gate != "mint_qt_smoke"]
         results.append(record("mint_qt_smoke", "SKIPPED"))
         result = summary.compose(results)
-        self.assertEqual(result["status"], "EVIDENCE_INCOMPLETE")
-        self.assertEqual(result["guest_execution"], "SKIPPED")
-        self.assertEqual(result["skipped_gates"], ["mint_qt_smoke"])
-        self.assertEqual(result["missing_gates"], [])
-        self.assertEqual(result["mint_guest_acceptance"], "NOT_ESTABLISHED")
-        self.assertIs(result["linux_mint_execution_independently_proven"], False)
-        self.assertNotIn("ACCEPTED", json.dumps(result))
+        assert_rows(self, (
+            ("result['status']", self.assertEqual, lambda: result['status'], lambda: 'EVIDENCE_INCOMPLETE'),
+            ("result['guest_execution']", self.assertEqual, lambda: result['guest_execution'], lambda: 'SKIPPED'),
+            ("result['skipped_gates']", self.assertEqual, lambda: result['skipped_gates'], lambda: ['mint_qt_smoke']),
+            ("result['missing_gates']", self.assertEqual, lambda: result['missing_gates'], lambda: []),
+            ("result['mint_guest_acceptance']", self.assertEqual, lambda: result['mint_guest_acceptance'], lambda: 'NOT_ESTABLISHED'),
+            ("result['linux_mint_execution_independently_...", self.assertIs, lambda: result['linux_mint_execution_independently_proven'], lambda: False),
+            ("'ACCEPTED'", self.assertNotIn, lambda: 'ACCEPTED', lambda: json.dumps(result)),
+        ))
 
     def test_not_run_guest_execution_counts_as_skipped(self):
         results = all_pass()
         smoke = record("mint_qt_smoke", "PASS")
         results[results.index(smoke)] = record("mint_qt_smoke", "NOT_RUN")
         result = summary.compose(results)
-        self.assertEqual(result["status"], "EVIDENCE_INCOMPLETE")
-        self.assertEqual(result["guest_execution"], "SKIPPED")
-        self.assertEqual(result["skipped_gates"], ["mint_qt_smoke"])
-        self.assertEqual(result["mint_guest_acceptance"], "NOT_ESTABLISHED")
+        assert_rows(self, (
+            ("result['status']", self.assertEqual, lambda: result['status'], lambda: 'EVIDENCE_INCOMPLETE'),
+            ("result['guest_execution']", self.assertEqual, lambda: result['guest_execution'], lambda: 'SKIPPED'),
+            ("result['skipped_gates']", self.assertEqual, lambda: result['skipped_gates'], lambda: ['mint_qt_smoke']),
+            ("result['mint_guest_acceptance']", self.assertEqual, lambda: result['mint_guest_acceptance'], lambda: 'NOT_ESTABLISHED'),
+        ))
 
     def test_incomplete_evidence_missing_gates_fail_closed(self):
         results = [record("mint_guest_preflight", "PASS"),
                    record("qt_build", "PASS")]
         result = summary.compose(results)
-        self.assertEqual(result["status"], "EVIDENCE_INCOMPLETE")
-        self.assertEqual(result["passed_gates"],
-                         ["mint_guest_preflight", "qt_build"])
-        self.assertEqual(result["missing_gates"], [
-            "mint_qt_smoke", "evidence_integrity", "runtime_app_launch",
-        ])
-        self.assertEqual(result["guest_execution"], "NOT_RUN")
-        self.assertEqual(result["mint_guest_acceptance"], "NOT_ESTABLISHED")
+        assert_rows(self, (
+            ("result['status']", self.assertEqual, lambda: result['status'], lambda: 'EVIDENCE_INCOMPLETE'),
+            ("result['passed_gates']", self.assertEqual, lambda: result['passed_gates'], lambda: ['mint_guest_preflight', 'qt_build']),
+            ("result['missing_gates']", self.assertEqual, lambda: result['missing_gates'], lambda: ['mint_qt_smoke', 'evidence_integrity', 'runtime_app_launch']),
+            ("result['guest_execution']", self.assertEqual, lambda: result['guest_execution'], lambda: 'NOT_RUN'),
+            ("result['mint_guest_acceptance']", self.assertEqual, lambda: result['mint_guest_acceptance'], lambda: 'NOT_ESTABLISHED'),
+        ))
 
     def test_failed_or_blocked_gate_fails_closed(self):
         for failed_status in ("FAIL", "BLOCKED"):
@@ -119,14 +125,16 @@ class MintGuestAcceptanceSummaryTests(unittest.TestCase):
 
     def test_all_automated_gates_pass_still_requires_independent_proof(self):
         result = summary.compose(all_pass())
-        self.assertEqual(result["status"], "AUTOMATED_GATES_PASS")
-        self.assertEqual(result["passed_gates"], list(summary.REQUIRED_GATES))
-        self.assertEqual(result["guest_execution"], "COMMAND_RESULT_RECEIVED")
-        self.assertIs(result["linux_mint_execution_independently_proven"], False)
-        self.assertEqual(result["mint_guest_acceptance"], "NOT_ESTABLISHED")
-        self.assertEqual(result["real_application_launch"], "NOT_RUN")
-        self.assertEqual(result["compositor_session_switching"], "NOT_RUN")
-        self.assertEqual(result["owner_visual_approval"], "NOT_ESTABLISHED")
+        assert_rows(self, (
+            ("result['status']", self.assertEqual, lambda: result['status'], lambda: 'AUTOMATED_GATES_PASS'),
+            ("result['passed_gates']", self.assertEqual, lambda: result['passed_gates'], lambda: list(summary.REQUIRED_GATES)),
+            ("result['guest_execution']", self.assertEqual, lambda: result['guest_execution'], lambda: 'COMMAND_RESULT_RECEIVED'),
+            ("result['linux_mint_execution_independently_...", self.assertIs, lambda: result['linux_mint_execution_independently_proven'], lambda: False),
+            ("result['mint_guest_acceptance']", self.assertEqual, lambda: result['mint_guest_acceptance'], lambda: 'NOT_ESTABLISHED'),
+            ("result['real_application_launch']", self.assertEqual, lambda: result['real_application_launch'], lambda: 'NOT_RUN'),
+            ("result['compositor_session_switching']", self.assertEqual, lambda: result['compositor_session_switching'], lambda: 'NOT_RUN'),
+            ("result['owner_visual_approval']", self.assertEqual, lambda: result['owner_visual_approval'], lambda: 'NOT_ESTABLISHED'),
+        ))
         for gate in summary.REMAINING_ACCEPTANCE_GATES:
             self.assertIn(gate, result["remaining_acceptance_gates"])
 
@@ -207,10 +215,12 @@ class MintGuestAcceptanceSummaryTests(unittest.TestCase):
                             excerpt="/home/secret PRIVATE_TOKEN=hidden "
                                     "MINT_GUEST_PREFLIGHT_READY_FOR_TESTS")
         serialized = json.dumps(summary.compose(results))
-        self.assertNotIn("/home/secret", serialized)
-        self.assertNotIn("PRIVATE_TOKEN", serialized)
-        self.assertNotIn("hidden", serialized)
-        self.assertNotIn(COMMANDS["mint_guest_preflight"], serialized)
+        assert_rows(self, (
+            ("'/home/secret'", self.assertNotIn, lambda: '/home/secret', lambda: serialized),
+            ("'PRIVATE_TOKEN'", self.assertNotIn, lambda: 'PRIVATE_TOKEN', lambda: serialized),
+            ("'hidden'", self.assertNotIn, lambda: 'hidden', lambda: serialized),
+            ("COMMANDS['mint_guest_preflight']", self.assertNotIn, lambda: COMMANDS['mint_guest_preflight'], lambda: serialized),
+        ))
 
     def test_composition_is_deterministic(self):
         self.assertEqual(summary.compose(all_pass()), summary.compose(all_pass()))

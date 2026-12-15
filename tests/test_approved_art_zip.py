@@ -5,7 +5,6 @@ Test PNG bytes are synthetic fixtures only, not approved artwork or GUI proof.
 import hashlib
 import json
 import stat
-import subprocess
 import sys
 import tempfile
 import unittest
@@ -15,6 +14,18 @@ from zipfile import ZipFile, ZipInfo
 
 from tools.install_approved_art_zip import ArtworkError, install_archive
 from tools.prepare_approved_art import read_manifest
+
+try:  # direct execution: tests/ is sys.path[0], tests is not importable
+    from tests.test_c100_subprocess_bounds import run_required
+except ImportError:  # pragma: no cover - only the direct-script path
+    from test_c100_subprocess_bounds import run_required
+
+# Measured per site over three runs of this module at this tip (2026-12-04,
+# loaded host): the slowest child took 0.81 s, the median child
+# 0.63 s.  The bound is six times the median, never less than twice the
+# slowest observation, rounded up to a 30 s multiple; the per-site table is
+# pinned in tests/test_c100_subprocess_bounds.py (MEASUREMENTS).
+CHILD_TIMEOUT_SECONDS = 30
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -68,57 +79,34 @@ class ApprovedZipInstallerTests(unittest.TestCase):
                                  content)
             self.assertEqual(len(list(output.rglob("*.png"))), 9)
             install_archive(archive, output, manifest)
+    # One row per former method: the fixture it built, the reason it must
+    # refuse with, and whether the refusal has to leave no destination behind.
+    REFUSAL_ROWS = (
+        ("test_missing_asset_fails_without_destination",
+         {"omit": "approved-art/icons/Browser_Option_3.png"}, "missing", True),
+        ("test_tampered_asset_fails_without_destination",
+         {"tamper": "approved-art/icons/Files_Option_2.png"},
+         "SHA-256 mismatch", True),
+        ("test_extra_traversal_path_is_refused",
+         {"unexpected": "../escape.png"}, "unexpected ZIP path", True),
+        ("test_duplicate_member_is_refused",
+         {"duplicate": "approved-art/icons/Browser_Option_3.png"},
+         "Duplicate", False),
+        ("test_provenance_manifest_must_match_local_lock",
+         {"changed_manifest": True}, "provenance", False),
+        ("test_symlink_member_is_refused",
+         {"link": "approved-art/icons/Browser_Option_3.png"}, "symlink", False),
+    )
 
-    def test_missing_asset_fails_without_destination(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            missing = "approved-art/icons/Browser_Option_3.png"
-            archive, manifest, _ = fixture(root, omit=missing)
-            output = root / "artwork"
-            with self.assertRaisesRegex(ArtworkError, "missing"):
-                install_archive(archive, output, manifest)
-            self.assertFalse(output.exists())
-
-    def test_tampered_asset_fails_without_destination(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            archive, manifest, _ = fixture(
-                root, tamper="approved-art/icons/Files_Option_2.png")
-            output = root / "artwork"
-            with self.assertRaisesRegex(ArtworkError, "SHA-256 mismatch"):
-                install_archive(archive, output, manifest)
-            self.assertFalse(output.exists())
-
-    def test_extra_traversal_path_is_refused(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            archive, manifest, _ = fixture(root, unexpected="../escape.png")
-            with self.assertRaisesRegex(ArtworkError, "unexpected ZIP path"):
-                install_archive(archive, root / "artwork", manifest)
-            self.assertFalse((root / "artwork").exists())
-
-    def test_duplicate_member_is_refused(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            archive, manifest, _ = fixture(
-                root, duplicate="approved-art/icons/Browser_Option_3.png")
-            with self.assertRaisesRegex(ArtworkError, "Duplicate"):
-                install_archive(archive, root / "artwork", manifest)
-
-    def test_provenance_manifest_must_match_local_lock(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            archive, manifest, _ = fixture(root, changed_manifest=True)
-            with self.assertRaisesRegex(ArtworkError, "provenance"):
-                install_archive(archive, root / "artwork", manifest)
-
-    def test_symlink_member_is_refused(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            archive, manifest, _ = fixture(
-                root, link="approved-art/icons/Browser_Option_3.png")
-            with self.assertRaisesRegex(ArtworkError, "symlink"):
-                install_archive(archive, root / "artwork", manifest)
+    def test_each_broken_archive_is_refused_by_its_own_reason(self):
+        for label, options, reason, leaves_no_destination in self.REFUSAL_ROWS:
+            with self.subTest(label), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                archive, manifest, _ = fixture(root, **options)
+                with self.assertRaisesRegex(ArtworkError, reason):
+                    install_archive(archive, root / "artwork", manifest)
+                if leaves_no_destination:
+                    self.assertFalse((root / "artwork").exists())
 
     def test_existing_modified_install_refuses_overwrite(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -142,9 +130,10 @@ class ApprovedZipInstallerTests(unittest.TestCase):
                 install_archive(link, root / "artwork", manifest)
 
     def test_direct_cli_invocation_has_working_imports(self):
-        result = subprocess.run(
+        result = run_required(
             [sys.executable, "tools/install_approved_art_zip.py", "--help"],
-            cwd=ROOT, capture_output=True, text=True, check=False,
+            CHILD_TIMEOUT_SECONDS, label="install_approved_art_zip --help",
+            cwd=ROOT,
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("--archive", result.stdout)

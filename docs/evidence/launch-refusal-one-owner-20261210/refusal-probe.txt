@@ -1,0 +1,9 @@
+PASS capability, no row: offered code=0 token=available id=org.kde.korganizer.desktop sentence="Calendar could not be launched"
+PASS capability of the wrong kind: not installed code=1 token=not-installed id=- sentence="Calendar is not installed on this system"
+PASS capability hidden: not installed (existing answer) code=1 token=not-installed id=- sentence="Calendar is not installed on this system"
+PASS row hidden: present but hidden code=4 token=hidden id=- sentence="Calendar is present but hidden from this session"
+PASS row entry outranks the capability code=0 token=available id=org.gnome.Calendar.desktop sentence="Calendar could not be launched"
+PASS disabled: opt-in outranks the capability code=2 token=disabled id=- sentence="Calendar cannot be launched: system app launching is off in this session"
+PASS unsupported: the build cannot see entries code=3 token=unsupported id=- sentence="Calendar cannot be launched: this build has no desktop entry support"
+PASS unapproved label: not installed code=1 token=not-installed id=- sentence="NotATile is not installed on this system"
+PASS launch refusal: 14205 worlds compared, 0 disagreement(s), 4 sheet(s) refused for a foreign MIME clause

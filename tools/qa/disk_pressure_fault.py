@@ -49,12 +49,6 @@ MAX_REPORT_SAMPLES = 256
 MAX_CAPTURE_BYTES = 16384
 
 
-def _kib(value):
-    if type(value) is not int or value < 0:
-        raise ValueError("bound must be a non-negative integer")
-    return value * 1024
-
-
 def free_kib(path):
     """Available bytes for a non-root caller, in KiB.
 

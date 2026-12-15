@@ -16,6 +16,13 @@ this module never executes it.  No runtime, accessibility or visual result is
 claimed here.  A second compositor or duplicated service is never introduced:
 there is exactly one authoritative snapshot and one plan fold per call.
 
+Every EWMH property and client message the module reasons about has an explicit
+policy entry below.  Input outside those tables, a non-positive window id, a
+desktop index outside the declared count, an over-bound payload or string, and
+a backwards sequence number are refused with a named ``ContractError.code``;
+nothing falls through to a generic default.  The module has no mutable global
+state and imports only pure standard-library modules.
+
 Scope boundaries: this is not the legacy workspace-inventory normalizer, the
 window activation event boundary, the focus-intent authorizer or a compiled Qt
 adapter.  Those modules are reused conceptually and are not modified.
@@ -27,14 +34,18 @@ from types import MappingProxyType
 import re
 import unicodedata
 
-__all__ = [
-    "CAPABILITY_METHODS", "DBUS_PATH", "DBUS_SERVICE", "EWMH_PROPERTIES",
-    "FACILITIES", "INTENTS", "KWIN_INTERFACE", "KWIN_PATH", "KWIN_SERVICE",
-    "MAX_HISTORY", "MAX_NAME_BYTES", "MAX_SOURCE_BYTES", "MAX_WINDOWS",
-    "MAX_WORKSPACES", "SCHEMA", "WorkspaceRef", "WindowRef",
+__all__ = (
+    "CAPABILITY_METHODS", "CLIENT_MESSAGE_POLICIES", "DBUS_PATH", "DBUS_SERVICE",
+    "EWMH_CLIENT_MESSAGES", "EWMH_PROPERTIES", "FACILITIES", "INTENTS",
+    "KWIN_INTERFACE", "KWIN_PATH", "KWIN_SERVICE", "MAX_HISTORY", "MAX_NAME_BYTES",
+    "MAX_SOURCE_BYTES", "MAX_TEXT_BYTES", "MAX_WINDOWS", "MAX_WORKSPACES",
+    "PROPERTY_POLICIES", "REJECTION_CODES", "SCHEMA", "WorkspaceRef", "WindowRef",
     "DesktopSnapshot", "NativeCommand", "RecoveryPlan", "SnapshotError",
-    "ManagerClosed", "NativeWindowManager", "parse_snapshot",
-]
+    "ContractError", "ManagerClosed", "NativeWindowManager",
+    "client_message_policy", "parse_snapshot", "property_policy",
+    "validate_desktop_index", "validate_property_payload", "validate_sequence",
+    "validate_text", "validate_window_id",
+)
 
 SCHEMA = 1
 
@@ -49,10 +60,6 @@ EWMH_CLIENT_LIST = "_NET_CLIENT_LIST"
 EWMH_CURRENT_DESKTOP = "_NET_CURRENT_DESKTOP"
 EWMH_DESKTOP_NAMES = "_NET_DESKTOP_NAMES"
 EWMH_SUPPORTED = "_NET_SUPPORTED"
-EWMH_PROPERTIES = frozenset({
-    EWMH_ACTIVE_WINDOW, EWMH_CLIENT_LIST, EWMH_CURRENT_DESKTOP,
-    EWMH_DESKTOP_NAMES, EWMH_SUPPORTED,
-})
 
 FACILITY_KWIN = "kwin-dbus"
 FACILITY_DBUS = "freedesktop-dbus"
@@ -68,6 +75,9 @@ MAX_ID_BYTES = 64
 MAX_WORKSPACES = 64
 MAX_WINDOWS = 256
 MAX_HISTORY = 16
+MAX_TEXT_BYTES = 256
+MAX_WINDOW_ID_BYTES = 8
+MAX_SUPPORTED_BYTES = 2048
 
 _SLUG = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}\Z")
 _WINDOW_ID = re.compile(r"0x[0-9a-f]{1,16}\Z")
@@ -78,13 +88,198 @@ NO_ACTIVE_WINDOW = ""
 NO_COMMAND = "no_command"
 NO_FALLBACK = "no_eligible_fallback"
 
+# Every refusal the contract can issue names its reason here.  A caller can
+# branch on ``ContractError.code`` without parsing prose.
+REJECTION_CODES = MappingProxyType({
+    "unknown_property": "property is not one of the EWMH properties reasoned about",
+    "unknown_client_message": "message is not one of the EWMH client messages reasoned about",
+    "invalid_window_id": "window id is not a positive integer",
+    "invalid_desktop_count": "declared workspace count is outside the contract bound",
+    "desktop_index_out_of_range": "desktop index is outside the declared range",
+    "invalid_property_payload": "property payload is not a byte string",
+    "property_payload_over_bound": "property payload exceeds its declared byte bound",
+    "invalid_string": "value is not a string",
+    "string_contains_control": "string contains a control character",
+    "string_over_bound": "string exceeds its declared byte bound",
+    "invalid_sequence_number": "sequence number is not a non-negative integer",
+    "sequence_regression": "sequence number goes backwards",
+    "invalid_command_intent": "command intent is not in the allowlist",
+    "unapproved_facility": "command facility is not in the allowlist",
+    "invalid_command_operation": "command operation is empty",
+    "unknown_capability_method": "KWin method is not in the allowlist",
+    "unknown_verification_property": "command verification target is not allowlisted",
+})
+
 
 class SnapshotError(ValueError):
     """Malformed, contradictory or out-of-bound trusted host snapshot."""
 
 
+class ContractError(SnapshotError):
+    """Named refusal for input the EWMH contract cannot reason about."""
+
+    __slots__ = ("code",)
+
+    def __init__(self, code, message):
+        super().__init__(message)
+        self.code = code
+
+
 class ManagerClosed(RuntimeError):
     """Operation attempted after explicit cleanup."""
+
+
+@dataclass(frozen=True)
+class PropertyPolicy:
+    """Explicit treatment for one EWMH root property.
+
+    ``treatment`` says why the property is read, ``payload_kind`` names the
+    wire shape and ``payload_bound`` is the inclusive maximum payload size.
+    No property is read, written or defaulted to a generic behaviour.
+    """
+
+    name: str
+    treatment: str
+    payload_kind: str
+    payload_bound: int
+    readback: bool
+    activation_target: bool
+
+
+@dataclass(frozen=True)
+class ClientMessagePolicy:
+    """Explicit treatment for one EWMH client message the contract may plan."""
+
+    name: str
+    intent: str
+    target: str
+    argument: str
+
+
+PROPERTY_POLICIES = MappingProxyType({
+    EWMH_ACTIVE_WINDOW: PropertyPolicy(
+        name=EWMH_ACTIVE_WINDOW, treatment="activation-target-and-readback",
+        payload_kind="window-id", payload_bound=MAX_WINDOW_ID_BYTES,
+        readback=True, activation_target=True,
+    ),
+    EWMH_CLIENT_LIST: PropertyPolicy(
+        name=EWMH_CLIENT_LIST, treatment="inventory-read-only",
+        payload_kind="window-id-list", payload_bound=MAX_WINDOWS * MAX_WINDOW_ID_BYTES,
+        readback=False, activation_target=False,
+    ),
+    EWMH_CURRENT_DESKTOP: PropertyPolicy(
+        name=EWMH_CURRENT_DESKTOP, treatment="workspace-readback-and-switch-target",
+        payload_kind="desktop-index", payload_bound=4,
+        readback=True, activation_target=False,
+    ),
+    EWMH_DESKTOP_NAMES: PropertyPolicy(
+        name=EWMH_DESKTOP_NAMES, treatment="inventory-read-only",
+        payload_kind="utf8-name-list", payload_bound=MAX_WORKSPACES * MAX_NAME_BYTES,
+        readback=False, activation_target=False,
+    ),
+    EWMH_SUPPORTED: PropertyPolicy(
+        name=EWMH_SUPPORTED, treatment="capability-read-only",
+        payload_kind="atom-list", payload_bound=MAX_SUPPORTED_BYTES,
+        readback=False, activation_target=False,
+    ),
+})
+EWMH_PROPERTIES = frozenset(PROPERTY_POLICIES)
+
+CLIENT_MESSAGE_POLICIES = MappingProxyType({
+    EWMH_ACTIVE_WINDOW: ClientMessagePolicy(
+        name=EWMH_ACTIVE_WINDOW, intent="activate", target="window",
+        argument="window_id",
+    ),
+    EWMH_CURRENT_DESKTOP: ClientMessagePolicy(
+        name=EWMH_CURRENT_DESKTOP, intent="switch_workspace", target="root",
+        argument="desktop_index",
+    ),
+})
+EWMH_CLIENT_MESSAGES = frozenset(CLIENT_MESSAGE_POLICIES)
+
+
+def property_policy(name):
+    """Return the explicit policy for ``name`` or refuse it by name."""
+    policy = PROPERTY_POLICIES.get(name) if type(name) is str else None
+    if policy is None:
+        raise ContractError("unknown_property", "EWMH property is not allowlisted")
+    return policy
+
+
+def client_message_policy(name):
+    """Return the explicit policy for ``name`` or refuse it by name."""
+    policy = CLIENT_MESSAGE_POLICIES.get(name) if type(name) is str else None
+    if policy is None:
+        raise ContractError(
+            "unknown_client_message", "EWMH client message is not allowlisted")
+    return policy
+
+
+def validate_window_id(value):
+    """Accept only a live XID: a positive ``int``, never a ``bool``."""
+    if type(value) is not int or value <= 0:
+        raise ContractError(
+            "invalid_window_id", "window id must be a positive integer")
+    return value
+
+
+def validate_desktop_index(value, workspace_count):
+    """Accept only a zero-based index inside the declared workspace count."""
+    if type(workspace_count) is not int or not 1 <= workspace_count <= MAX_WORKSPACES:
+        raise ContractError(
+            "invalid_desktop_count",
+            "workspace count must be an integer in the declared bound")
+    if type(value) is not int or not 0 <= value < workspace_count:
+        raise ContractError(
+            "desktop_index_out_of_range",
+            "desktop index must be inside the declared range")
+    return value
+
+
+def validate_property_payload(name, payload):
+    """Check a raw property payload against that property's declared bound."""
+    policy = property_policy(name)
+    if type(payload) is not bytes:
+        raise ContractError(
+            "invalid_property_payload", "property payload must be bytes")
+    if len(payload) > policy.payload_bound:
+        raise ContractError(
+            "property_payload_over_bound",
+            "property payload exceeds its declared bound")
+    return len(payload)
+
+
+def validate_text(value, limit=MAX_TEXT_BYTES):
+    """Check a caller-supplied string for control characters and byte length."""
+    if type(value) is not str:
+        raise ContractError("invalid_string", "value must be a string")
+    if any(unicodedata.category(char) in ("Cc", "Cs") for char in value):
+        raise ContractError(
+            "string_contains_control", "string contains a control character")
+    try:
+        size = len(value.encode("utf-8", "strict"))
+    except UnicodeEncodeError:
+        raise ContractError("invalid_string", "string is not valid UTF-8") from None
+    if size > limit:
+        raise ContractError("string_over_bound", "string exceeds its declared bound")
+    return value
+
+
+def validate_sequence(value, previous=None):
+    """Refuse a sequence number that does not advance past ``previous``."""
+    if type(value) is not int or value < 0:
+        raise ContractError(
+            "invalid_sequence_number",
+            "sequence number must be a non-negative integer")
+    if previous is not None:
+        if type(previous) is not int or previous < 0:
+            raise ContractError(
+                "invalid_sequence_number",
+                "previous sequence number must be a non-negative integer")
+        if value < previous:
+            raise ContractError(
+                "sequence_regression", "sequence number goes backwards")
+    return value
 
 
 def _text(value, label, pattern, limit):
@@ -283,25 +478,33 @@ class NativeCommand:
 
     def __post_init__(self):
         if type(self.intent) is not str or self.intent not in INTENTS:
-            raise SnapshotError("invalid command intent")
+            raise ContractError("invalid_command_intent", "invalid command intent")
         if type(self.facility) is not str or self.facility not in FACILITIES:
-            raise SnapshotError("unapproved command facility")
+            raise ContractError("unapproved_facility", "unapproved command facility")
         if type(self.operation) is not str or not self.operation:
-            raise SnapshotError("invalid command operation")
+            raise ContractError(
+                "invalid_command_operation", "invalid command operation")
         if type(self.arguments) is not tuple:
             raise SnapshotError("command arguments must be a tuple")
         if type(self.verify_property) is not str or not self.verify_property:
-            raise SnapshotError("invalid verification property")
+            raise ContractError(
+                "unknown_verification_property", "invalid verification property")
         if self.facility == FACILITY_KWIN:
             if self.operation not in CAPABILITY_METHODS:
-                raise SnapshotError("KWin operation is not allowlisted")
+                raise ContractError(
+                    "unknown_capability_method", "KWin operation is not allowlisted")
             if self.verify_property != "currentDesktop":
-                raise SnapshotError("KWin command must be read back via currentDesktop")
+                raise ContractError(
+                    "unknown_verification_property",
+                    "KWin command must be read back via currentDesktop")
         if self.facility == FACILITY_EWMH:
-            if self.operation not in EWMH_PROPERTIES:
-                raise SnapshotError("EWMH property is not allowlisted")
+            # The property policy table is the only allowlist; there is no
+            # generic EWMH branch that accepts an unlisted property.
+            property_policy(self.operation)
             if self.verify_property != EWMH_ACTIVE_WINDOW:
-                raise SnapshotError("activation must be read back via _NET_ACTIVE_WINDOW")
+                raise ContractError(
+                    "unknown_verification_property",
+                    "activation must be read back via _NET_ACTIVE_WINDOW")
 
     def to_dict(self):
         """Fresh read-only projection in fixed order."""
@@ -443,7 +646,8 @@ class NativeWindowManager:
         snapshot = self._require_snapshot()
         if type(window_id) is not str:
             self._rejections += 1
-            raise SnapshotError("activation requires a string window id")
+            raise ContractError(
+                "invalid_window_id", "activation requires a string window id")
         window = snapshot.window(window_id)
         if window is None:
             return RecoveryPlan(NO_COMMAND, "unknown_window", None)
@@ -469,7 +673,8 @@ class NativeWindowManager:
         snapshot = self._require_snapshot()
         if type(lost_window_id) is not str:
             self._rejections += 1
-            raise SnapshotError("recovery requires a string window id")
+            raise ContractError(
+                "invalid_window_id", "recovery requires a string window id")
         candidates = [window for window in snapshot.windows
                       if window.workspace == snapshot.current_workspace
                       and window.window_id != lost_window_id]

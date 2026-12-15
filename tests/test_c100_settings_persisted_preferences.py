@@ -104,20 +104,23 @@ class PersistedPreferencesTests(unittest.TestCase):
         with self.assertRaises(PersistedPreferencesError):
             store.set("secret_admin_override", "on")
 
-    def test_corrupt_state_starts_empty(self):
-        self.path.parent.mkdir(parents=True)
-        self.path.write_text("{not json")
-        store = PersistedPreferences(self.path)
-        self.assertEqual(store.view("reduced_motion").value, motion.UNSET)
+    # One row per former sibling method; the label is that method's name.
+    CORRUPT_STATE_ROWS_CASES = (
+        # label, v0, v1, v2
+        ('test_corrupt_state_starts_empty', True, '{not json', 'reduced_motion'),
+        ('test_duplicate_keys_are_rejected', True, '{"version":1,"values":{"reduced_motion":"reduce"},"values":{"reduced_motion":"full"}}', 'reduced_motion'),
+    )
 
-    def test_duplicate_keys_are_rejected(self):
-        self.path.parent.mkdir(parents=True)
-        self.path.write_text(
-            '{"version":1,"values":{"reduced_motion":"reduce"},'
-            '"values":{"reduced_motion":"full"}}'
-        )
-        store = PersistedPreferences(self.path)
-        self.assertEqual(store.view("reduced_motion").value, motion.UNSET)
+    def test_corrupt_state_rows(self):
+        for label, v0, v1, v2 in self.CORRUPT_STATE_ROWS_CASES:
+            with self.subTest(label):
+                # The fixture is per-row: setUp() is what a method
+                # used to get from unittest, and the row mutates it.
+                self.setUp()
+                self.path.parent.mkdir(parents=v0)
+                self.path.write_text(v1)
+                store = PersistedPreferences(self.path)
+                self.assertEqual(store.view(v2).value, motion.UNSET)
 
     def test_unknown_and_unavailable_persisted_keys_are_discarded(self):
         self.path.parent.mkdir(parents=True)
@@ -210,38 +213,42 @@ class HostEventTopicSourceContractTests(unittest.TestCase):
             gate, "settings source contract must expose a topic-set gate")
         return gate
 
-    def test_duplicate_topic_with_one_omitted_is_rejected_on_load(self):
+    # One row per former sibling method; the label is that method's name.
+    DUPLICATE_TOPIC_WITH_ONE_OMITTED_ROWS_CASES = (
+        # label, v0, v1, v2, v3
         # Four entries, capabilities.report present and no "settings.changed":
         # both old checks pass even though session.state.changed is omitted.
-        crafted = ("app.catalog.changed", "window.state.changed",
-                   "window.state.changed", "capabilities.report")
-        with self.assertRaises(RuntimeError):
-            self._load_with_topics(crafted)
-
-    def test_unapproved_extra_topic_with_one_omitted_is_rejected_on_load(self):
+        ('test_duplicate_topic_with_one_omitted_is_rejected_on_load', 'app.catalog.changed', 'window.state.changed', 'window.state.changed', 'capabilities.report'),
         # Same length, capabilities.report present, no "settings.changed",
         # but session.state.changed was replaced by a private-looking topic.
-        crafted = ("app.catalog.changed", "window.state.changed",
-                   "capabilities.report", "capabilities.extra")
-        with self.assertRaises(RuntimeError):
-            self._load_with_topics(crafted)
+        ('test_unapproved_extra_topic_with_one_omitted_is_rejected_on_load', 'app.catalog.changed', 'window.state.changed', 'capabilities.report', 'capabilities.extra'),
+    )
+
+    def test_duplicate_topic_with_one_omitted_rows(self):
+        for label, v0, v1, v2, v3 in self.DUPLICATE_TOPIC_WITH_ONE_OMITTED_ROWS_CASES:
+            with self.subTest(label):
+                crafted = (v0, v1, v2, v3)
+                with self.assertRaises(RuntimeError):
+                    self._load_with_topics(crafted)
 
     def test_duplicate_appended_to_approved_set_is_rejected_on_load(self):
         crafted = self.APPROVED_TOPICS + ("capabilities.report",)
         with self.assertRaises(RuntimeError):
             self._load_with_topics(crafted)
 
-    def test_topic_gate_rejects_duplicate_with_one_omitted(self):
-        crafted = ("app.catalog.changed", "window.state.changed",
-                   "window.state.changed", "capabilities.report")
-        with self.assertRaises(PersistedPreferencesError):
-            self._topic_gate()(crafted)
+    # One row per former sibling method; the label is that method's name.
+    TOPIC_GATE_REJECTS_ROWS_CASES = (
+        # label, v0, v1, v2, v3
+        ('test_topic_gate_rejects_duplicate_with_one_omitted', 'app.catalog.changed', 'window.state.changed', 'window.state.changed', 'capabilities.report'),
+        ('test_topic_gate_rejects_unapproved_extra_topic', 'app.catalog.changed', 'window.state.changed', 'capabilities.report', 'capabilities.extra'),
+    )
 
-    def test_topic_gate_rejects_unapproved_extra_topic(self):
-        crafted = ("app.catalog.changed", "window.state.changed",
-                   "capabilities.report", "capabilities.extra")
-        with self.assertRaises(PersistedPreferencesError):
-            self._topic_gate()(crafted)
+    def test_topic_gate_rejects_rows(self):
+        for label, v0, v1, v2, v3 in self.TOPIC_GATE_REJECTS_ROWS_CASES:
+            with self.subTest(label):
+                crafted = (v0, v1, v2, v3)
+                with self.assertRaises(PersistedPreferencesError):
+                    self._topic_gate()(crafted)
 
     def test_topic_gate_accepts_only_the_approved_set(self):
         gate = self._topic_gate()

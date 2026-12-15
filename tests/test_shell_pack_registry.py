@@ -1,7 +1,6 @@
 """Metadata-only Shell Pack registry regression and negative-control tests."""
 
 import json
-import subprocess
 import sys
 from pathlib import Path
 import tempfile
@@ -14,6 +13,16 @@ from canopy_core.registry import (
     scan_shell_packs,
 )
 from tools.check_shell_pack import PackValidationError
+
+try:  # direct execution: tests/ is sys.path[0], tests is not importable
+    from tests.test_c100_subprocess_bounds import run_required
+except ImportError:  # pragma: no cover - only the direct-script path
+    from test_c100_subprocess_bounds import run_required
+
+# Measured max for one CLI run at this tip: 2.77 s for the missing-catalog
+# case, 1.95 s for the invalid-pack case (3 runs each, loaded host,
+# 2026-12-04).  60 s is a ~20x margin; a wedged interpreter fails by name.
+CLI_TIMEOUT_SECONDS = 60
 
 
 class ShellPackRegistryTests(unittest.TestCase):
@@ -195,8 +204,9 @@ class ShellPackRegistryTests(unittest.TestCase):
         self.add_pack("classic", "com.example.classic")
         self.add_pack("modern", "com.example.modern")
         cmd = [sys.executable, "-m", "canopy_core", str(self.root), "--json"]
-        proc = subprocess.run(
-            cmd, capture_output=True, text=True, check=False,
+        proc = run_required(
+            cmd, CLI_TIMEOUT_SECONDS,
+            label="canopy_core --json over two packs",
             cwd=Path(__file__).resolve().parents[1],
         )
         self.assertEqual(proc.returncode, 0, proc.stderr)
@@ -211,9 +221,10 @@ class ShellPackRegistryTests(unittest.TestCase):
         folder, manifest = self.add_pack("bad", "com.example.bad")
         manifest["permissions"] = ["root"]
         self.write_manifest(folder, manifest)
-        proc = subprocess.run(
+        proc = run_required(
             [sys.executable, "-m", "canopy_core", str(self.root), "--json"],
-            capture_output=True, text=True, check=False,
+            CLI_TIMEOUT_SECONDS,
+            label="canopy_core --json over an invalid pack",
             cwd=Path(__file__).resolve().parents[1],
         )
         self.assertEqual(proc.returncode, 1, proc.stderr)
@@ -222,10 +233,11 @@ class ShellPackRegistryTests(unittest.TestCase):
         self.assertIn("permissions", report["problems"][0]["reason"])
 
     def test_cli_missing_catalog_nonzero(self):
-        proc = subprocess.run(
+        proc = run_required(
             [sys.executable, "-m", "canopy_core",
              str(self.root / "not-installed")],
-            capture_output=True, text=True, check=False,
+            CLI_TIMEOUT_SECONDS,
+            label="canopy_core over a missing catalog",
             cwd=Path(__file__).resolve().parents[1],
         )
         self.assertEqual(proc.returncode, 2)

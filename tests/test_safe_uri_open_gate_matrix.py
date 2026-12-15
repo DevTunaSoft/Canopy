@@ -49,11 +49,16 @@ import atexit
 import os
 import re
 import shutil
-import subprocess
 import tempfile
 import unittest
 from collections import namedtuple
 from pathlib import Path
+
+try:  # direct execution: tests/ is sys.path[0], tests is not importable
+    from tests.test_c100_subprocess_bounds import run_required
+except ImportError:  # pragma: no cover - only the direct-script path
+    from test_c100_subprocess_bounds import run_required
+from tests.compiled_probe_cache import cached_build
 
 ROOT = Path(__file__).resolve().parents[1]
 CLASSIC = ROOT / "prototype" / "classic"
@@ -64,6 +69,10 @@ LAUNCHER_H = CLASSIC / "SystemAppLauncher.h"
 
 QT_PREFIX_ENV = "CANOPY_SAFE_URI_QT6_PREFIX"
 MSYS_UCRT64 = Path("C:/msys64/ucrt64")
+# pkg-config answers in well under a second; 30 s is a cold-start margin.  The
+# compile is the expensive child (measured max for the whole module: 29.3 s,
+# 3 runs, loaded host, 2026-12-04); 150 s keeps ~5x headroom over the compile.
+PKG_CONFIG_TIMEOUT_SECONDS = 30
 COMPILE_TIMEOUT_SECONDS = 150
 RUN_TIMEOUT_SECONDS = 120
 
@@ -164,6 +173,8 @@ int main() {
 """
 
 
+from tests.subtest_tables_support import assert_rows
+from tests.launch_obs_assert_support import assert_rows3
 def _qt_toolchain():
     """Return (compiler, compile_args, link_args, runtime_dirs) or None."""
     prefixes = []
@@ -182,13 +193,17 @@ def _qt_toolchain():
                             ["-L" + (prefix / "lib").as_posix(), "-lQt6Core"],
                             [str(prefix / "bin")])
     if shutil.which("pkg-config"):
-        probe = subprocess.run(["pkg-config", "--exists", "Qt6Core"], capture_output=True)
+        probe = run_required(["pkg-config", "--exists", "Qt6Core"],
+                             PKG_CONFIG_TIMEOUT_SECONDS,
+                             label="pkg-config --exists Qt6Core")
         compiler = os.environ.get("CXX") or shutil.which("g++") or shutil.which("clang++")
         if probe.returncode == 0 and compiler:
-            cflags = subprocess.run(["pkg-config", "--cflags", "Qt6Core"],
-                                    capture_output=True, text=True).stdout.split()
-            libs = subprocess.run(["pkg-config", "--libs", "Qt6Core"],
-                                  capture_output=True, text=True).stdout.split()
+            cflags = run_required(["pkg-config", "--cflags", "Qt6Core"],
+                                  PKG_CONFIG_TIMEOUT_SECONDS,
+                                  label="pkg-config --cflags Qt6Core").stdout.split()
+            libs = run_required(["pkg-config", "--libs", "Qt6Core"],
+                                PKG_CONFIG_TIMEOUT_SECONDS,
+                                label="pkg-config --libs Qt6Core").stdout.split()
             return (compiler, cflags, libs, [])
     return None
 
@@ -217,8 +232,13 @@ def _harness():
                    + compile_args
                    + [source.as_posix(), GATE_CPP.as_posix(), "-o", exe.as_posix()]
                    + link_args)
-        built = subprocess.run(command, cwd=str(work), capture_output=True, text=True,
-                               timeout=COMPILE_TIMEOUT_SECONDS, env=env)
+        built = cached_build(
+            command, cwd=str(work), env=env,
+            label="Qt6 SafeUriOpen harness compile",
+            run=lambda argv: run_required(
+                argv, COMPILE_TIMEOUT_SECONDS,
+                label="Qt6 SafeUriOpen harness compile",
+                cwd=str(work), env=env))
         if built.returncode != 0 or not exe.is_file():
             raise AssertionError("SafeUriOpen harness failed to compile (rc=%s): %s"
                                  % (built.returncode, built.stderr[-1500:]))
@@ -237,8 +257,9 @@ def _decide(cases):
     payload = "".join(
         "%s\t%s\n" % (policy, uri.encode("utf-16-be", "surrogatepass").hex())
         for policy, uri in cases).encode("utf-8")
-    run = subprocess.run([str(exe)], input=payload, capture_output=True,
-                         timeout=RUN_TIMEOUT_SECONDS, env=env)
+    run = run_required([str(exe)], RUN_TIMEOUT_SECONDS,
+                       label="SafeUriOpen harness run",
+                       input=payload, env=env, text=False)
     lines = run.stdout.decode("ascii", "replace").splitlines()
     if run.returncode != 0 or len(lines) != len(cases) or any(l.startswith("ERR") for l in lines):
         raise AssertionError("harness protocol failure: rc=%s rows=%d expected=%d stderr=%r"
@@ -712,6 +733,13 @@ URI_LAUNCH_PATTERNS = (
 REVIEWED_LAUNCH_SITES = {
     ("SystemAppLauncher.cpp", "g_app_info_launch("): 1,       # app launch, nullptr file list
     ("SystemAppLauncher.cpp", "g_app_info_launch_uris("): 1,  # URI launch, gated first
+    # LauncherBackend.cpp (#871): the launcher's one gated spawn. "QProcess" is
+    # one include plus one `QProcess::startDetached` call; the absolute program
+    # and argv come from the parsed/resolved LaunchIntent, never a URI, shell,
+    # command string, QML property or caller path. The tile passes a catalogue
+    # row; the backend's launchEnabled gate refuses every request by default.
+    ("LauncherBackend.cpp", "QProcess"): 2,
+    ("LauncherBackend.cpp", "startDetached("): 1,
     # FileManagerBackend.cpp: the ordered file-manager probe. "QProcess" is one
     # include plus one detached spawn of an absolute program resolved from the
     # fixed nine-name allowlist; the argument list is empty except xdg-open's
@@ -725,9 +753,28 @@ REVIEWED_LAUNCH_SITES = {
     # absolute terminal program resolved from the fixed twelve-name table; the
     # argv list is empty and no caller string, dock label, QML property or URI
     # can reach it. SystemAppLauncher.cpp keeps its two reviewed GIO sites and
-    # stays free of QProcess: the launcher never spawns.
+    # stays free of QProcess; the launcher's own spawn is the reviewed
+    # LauncherBackend.cpp site above.
     ("TerminalBackend.cpp", "QProcess"): 2,
     ("TerminalBackend.cpp", "startDetached("): 1,
+    # main.cpp: the one allowlisted argv entry (SettingsTargetLaunch). It spawns
+    # the fixed program `systemsettings` with at most one validated KCM module
+    # through g_spawn_async over an explicit argv vector: no shell, no command
+    # string, no caller path or URI, and the dock-label path still uses GIO in
+    # SystemAppLauncher.cpp. A second program is a source edit to the allowlist.
+    ("main.cpp", "g_spawn_async("): 1,
+    # main.cpp: the host-status probe child (#1092). Six `QProcess` tokens, each
+    # named in tests/test_c100_probe_consumption.py so that deleting one fails a
+    # test and not just this number: the include; `QProcess probe;` (one stack
+    # child with a fixed argv list, "probe"); `QProcess::SeparateChannels` (the
+    # channel setup); `QProcess::nullDevice()` (child stderr discarded);
+    # `QProcess::NotRunning` (the read loop's exit test); and
+    # `QProcess::NormalExit` (the exit-status read). Never detached, no shell,
+    # no caller string: the argument vector is a literal and the child's stdout
+    # is read under one deadline and one byte cap, then parsed against the
+    # document contract. This count is bookkeeping; the shape gate -- one object,
+    # one `.start()`, no detach -- is tests/test_c100_probe_consumption.py.
+    ("main.cpp", "QProcess"): 6,
 }
 
 
@@ -754,16 +801,20 @@ class SafeUriOpenSourceContractTests(unittest.TestCase):
         gate = body.index("SafeUriOpen::validate(uri)")
         refusal = body.index("if (!decision.allowed)")
         gio = body.index("g_app_info_launch_uris(")
-        self.assertLess(gate, refusal, "gate call must precede the refusal branch")
-        self.assertLess(refusal, gio, "refusal branch must return before GIO is touched")
-        self.assertEqual(body.count("SafeUriOpen::validate("), 1)
-        self.assertEqual(body.count("g_app_info_launch_uris("), 1)
+        assert_rows3(self, (
+            ("line 794", self.assertLess, lambda: gate, lambda: refusal, 'gate call must precede the refusal branch'),
+            ("line 795", self.assertLess, lambda: refusal, lambda: gio, 'refusal branch must return before GIO is touched'),
+        ))
         # GIO receives the gate's normalized string, never the raw caller text.
-        self.assertIn("decision.normalized.toUtf8()", body)
-        self.assertNotIn("uri.toUtf8()", body)
+        assert_rows(self, (
+            ("line 796", self.assertEqual, lambda: body.count('SafeUriOpen::validate('), lambda: 1),
+            ("line 797", self.assertEqual, lambda: body.count('g_app_info_launch_uris('), lambda: 1),
+            ("line 799", self.assertIn, lambda: 'decision.normalized.toUtf8()', lambda: body),
+            ("line 800", self.assertNotIn, lambda: 'uri.toUtf8()', lambda: body),
+        ))
 
     def test_app_launch_has_no_uri_payload_and_is_dock_label_allowlisted(self):
-        body = _function_body(LAUNCHER_CPP, "bool SystemAppLauncher::launch(")
+        body = _function_body(LAUNCHER_CPP, "LaunchOutcome SystemAppLauncher::launchOutcome(")
         self.assertLess(body.index("candidatesFor(dockName)"), body.index("g_app_info_launch("))
         pattern = re.compile(r"g_app_info_launch\(\s*G_APP_INFO\(info\),\s*nullptr,"
                              r"\s*nullptr,\s*&error\)")
@@ -859,13 +910,38 @@ class SafeUriOpenGateMatrixTests(unittest.TestCase):
 
 
 class SafeUriOpenKnownDivergenceTests(unittest.TestCase):
-    """One test per production divergence from the reference (all fixed; asserted as normal tests).
+    """Every production divergence from the reference, replayed as a row table.
 
-    Minimal repro for every method: SafeUriOpen::validate(QString(uri)).allowed == true
-    (M1 and M3 compare the reason code).
+    Minimal repro for every row: SafeUriOpen::validate(QString(uri)).allowed ==
+    true (M1 and M3 compare the reason code).  A row keeps the name the case
+    reported under when it was its own method, so a failure names the case.
     setUp proves the harness works, so a harness failure is an ERROR, never a
     masked expected failure.
     """
+
+    # One row per former method: the label it reported under, and the defect id
+    # whose reference refusal and reason code this row replays.
+    DIVERGENCE_ROWS = (
+        ("test_D1a_second_colon_in_host_with_valid_port", "D1a"),
+        ("test_D1b_empty_port_after_second_colon", "D1b"),
+        ("test_D1c_several_colons_in_host", "D1c"),
+        ("test_D1d_several_colons_in_file_authority", "D1d"),
+        ("test_D2_unbracketed_ipv6_literal", "D2"),
+        ("test_D3a_stray_open_bracket_in_host", "D3a"),
+        ("test_D3b_stray_close_bracket_in_host", "D3b"),
+        ("test_D4a_nfkc_fullwidth_commercial_at_in_host", "D4a"),
+        ("test_D4b_nfkc_fullwidth_solidus_in_host", "D4b"),
+        ("test_D4c_nfkc_letterlike_symbol_expands_to_slash_in_host", "D4c"),
+        ("test_D5a_empty_brackets_file_authority", "D5a"),
+        ("test_D5b_empty_brackets_mailto_path", "D5b"),
+        ("test_D5c_fullwidth_right_bracket_inside_ipv6", "D5c"),
+        ("test_D5d_percent_digits_in_brackets", "D5d"),
+        ("test_D5e_empty_brackets_mailto_fragment", "D5e"),
+        ("test_D5f_empty_brackets_file_fullwidth_path", "D5f"),
+        ("test_D5g_empty_hextet_in_brackets", "D5g"),
+        ("test_M1_empty_ipv6_brackets_reason_code", "M1"),
+        ("test_M3_length_check_order_with_lone_surrogate", "M3"),
+    )
 
     def setUp(self):
         (got,) = _decide([(DEFAULT, "https://example.com/")])
@@ -879,62 +955,10 @@ class SafeUriOpenKnownDivergenceTests(unittest.TestCase):
         self.assertEqual(got.reason, ref_reason, "%s (%s): reason code differs"
                          % (defect_id, location))
 
-    def test_D1a_second_colon_in_host_with_valid_port(self):
-        self._assert_refused_as_reference("D1a")
-
-    def test_D1b_empty_port_after_second_colon(self):
-        self._assert_refused_as_reference("D1b")
-
-    def test_D1c_several_colons_in_host(self):
-        self._assert_refused_as_reference("D1c")
-
-    def test_D1d_several_colons_in_file_authority(self):
-        self._assert_refused_as_reference("D1d")
-
-    def test_D2_unbracketed_ipv6_literal(self):
-        self._assert_refused_as_reference("D2")
-
-    def test_D3a_stray_open_bracket_in_host(self):
-        self._assert_refused_as_reference("D3a")
-
-    def test_D3b_stray_close_bracket_in_host(self):
-        self._assert_refused_as_reference("D3b")
-
-    def test_D4a_nfkc_fullwidth_commercial_at_in_host(self):
-        self._assert_refused_as_reference("D4a")
-
-    def test_D4b_nfkc_fullwidth_solidus_in_host(self):
-        self._assert_refused_as_reference("D4b")
-
-    def test_D4c_nfkc_letterlike_symbol_expands_to_slash_in_host(self):
-        self._assert_refused_as_reference("D4c")
-
-    def test_D5a_empty_brackets_file_authority(self):
-        self._assert_refused_as_reference("D5a")
-
-    def test_D5b_empty_brackets_mailto_path(self):
-        self._assert_refused_as_reference("D5b")
-
-    def test_D5c_fullwidth_right_bracket_inside_ipv6(self):
-        self._assert_refused_as_reference("D5c")
-
-    def test_D5d_percent_digits_in_brackets(self):
-        self._assert_refused_as_reference("D5d")
-
-    def test_D5e_empty_brackets_mailto_fragment(self):
-        self._assert_refused_as_reference("D5e")
-
-    def test_D5f_empty_brackets_file_fullwidth_path(self):
-        self._assert_refused_as_reference("D5f")
-
-    def test_D5g_empty_hextet_in_brackets(self):
-        self._assert_refused_as_reference("D5g")
-
-    def test_M1_empty_ipv6_brackets_reason_code(self):
-        self._assert_refused_as_reference("M1")
-
-    def test_M3_length_check_order_with_lone_surrogate(self):
-        self._assert_refused_as_reference("M3")
+    def test_each_divergence_is_refused_exactly_as_the_reference_refuses(self):
+        for label, defect_id in self.DIVERGENCE_ROWS:
+            with self.subTest(label):
+                self._assert_refused_as_reference(defect_id)
 
 
 class SafeUriOpenResidualOverRefusalTests(unittest.TestCase):
@@ -947,9 +971,10 @@ class SafeUriOpenResidualOverRefusalTests(unittest.TestCase):
     def test_known_over_refusal_zone_id_bracket_stays_refused(self):
         uri = "https://[fe80::1%25a[b]/"
         (got,) = _decide([(DEFAULT, uri)])
-        self.assertFalse(got.allowed, "gate changed: %r is now allowed (reference allows it "
-                                      "too, so update the module doc and drop this pin)" % uri)
-        self.assertEqual(got.reason, "malformed")
+        assert_rows(self, (
+            ("line 960", self.assertFalse, lambda: got.allowed, lambda: 'gate changed: %r is now allowed (reference allows it too, so update the module doc and drop this pin)' % uri),
+            ("line 962", self.assertEqual, lambda: got.reason, lambda: 'malformed'),
+        ))
 
 
 if __name__ == "__main__":

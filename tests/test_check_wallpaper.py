@@ -20,8 +20,7 @@ from tools.check_wallpaper import (
     sha256_file,
 )
 
-REPO = Path(__file__).resolve().parents[1]
-SIGNATURE = b"\x89PNG\r\n\x1a\n"
+REPO, SIGNATURE = Path(__file__).resolve().parents[1], b"\x89PNG\r\n\x1a\n"
 
 
 def fake_png(width=1920, height=1080):
@@ -38,7 +37,8 @@ def write_fixture(root: Path, raw: bytes):
             path.write_bytes(raw)
         elif relative == MAIN_QML:
             path.write_text(
-                "Wallpaper { anchors.fill: parent }\n"
+                "Wallpaper { anchors.fill: parent; Component.onCompleted: "
+                "root.startupMark(\"wallpaper\") }\n"
                 f"{MASTER_NAME}\napprovedMasterWallpaperUrl\n"
                 "Qt.binding\ncanopyLandscapeWallpaperUrl.length > 0\n"
                 'child.objectName === "canopyWallpaperImage"\n',
@@ -65,16 +65,14 @@ class ApprovedWallpaperGateTests(unittest.TestCase):
 
     def test_green_fixture_passes(self):
         with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            raw = fake_png()
+            root, raw = Path(tmp), fake_png()
             write_fixture(root, raw)
             result = check(root, hashlib.sha256(raw).hexdigest(), len(raw))
             self.assertEqual(result["status"], "PASS", result["problems"])
 
     def test_tampered_master_fails_closed(self):
         with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            raw = fake_png()
+            root, raw = Path(tmp), fake_png()
             write_fixture(root, raw)
             (root / APPROVED_ASSET).write_bytes(raw + b"substitute")
             result = check(root, hashlib.sha256(raw).hexdigest(), len(raw) + len(b"substitute"))
@@ -83,8 +81,7 @@ class ApprovedWallpaperGateTests(unittest.TestCase):
 
     def test_blue_wave_default_fails_closed(self):
         with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            raw = fake_png()
+            root, raw = Path(tmp), fake_png()
             write_fixture(root, raw)
             main = root / MAIN_QML
             main.write_text(main.read_text(encoding="utf-8") + 'source: "blue-current.svg"\n',
@@ -95,8 +92,7 @@ class ApprovedWallpaperGateTests(unittest.TestCase):
 
     def test_wrong_dimensions_fail_closed(self):
         with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            raw = fake_png(1200, 750)
+            root, raw = Path(tmp), fake_png(1200, 750)
             write_fixture(root, raw)
             result = check(root, hashlib.sha256(raw).hexdigest(), len(raw))
             self.assertEqual(result["status"], "FAIL")
@@ -104,8 +100,7 @@ class ApprovedWallpaperGateTests(unittest.TestCase):
 
     def test_generated_candidate_is_rejected(self):
         with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            raw = fake_png()
+            root, raw = Path(tmp), fake_png()
             write_fixture(root, raw)
             (root / APPROVED_ASSET.parent / "generated-lookalike.png").write_bytes(raw)
             result = check(root, hashlib.sha256(raw).hexdigest(), len(raw))

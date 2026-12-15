@@ -33,7 +33,10 @@ inline constexpr std::array<std::string_view, 11> kValueOptions = {
     "--self-test-settings-entrypoint",
 };
 
-inline constexpr std::array<std::string_view, 49> kFlagOptions = {
+// The extent is the count of listed flags: the two terminal-dock self-test
+// flags below join the trunk set, and std::array enforces the match at compile
+// time. Keep this number equal to the entry count.
+inline constexpr std::array<std::string_view, 51> kFlagOptions = {
     "--native-host-events",
     "--native-host-event-json",
     "--self-test-native-host-events",
@@ -79,6 +82,8 @@ inline constexpr std::array<std::string_view, 49> kFlagOptions = {
     "--self-test-photos-dock-fixture",
     "--self-test-terminal-dock-status",
     "--self-test-terminal-dock-fixture",
+    "--self-test-terminal-dock-exit",
+    "--self-test-terminal-dock-survive",
     "--self-test-dock-activation",
     "--self-test-dock-disclosure-queue",
     "--self-test-files-trash-row",

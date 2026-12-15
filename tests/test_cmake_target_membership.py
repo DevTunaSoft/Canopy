@@ -58,14 +58,15 @@ class CMakeParserTests(unittest.TestCase):
         )
         self.assertEqual(cmake_target_forms(text, "app"), [])
 
-    def test_unterminated_command_fails_closed(self):
-        with self.assertRaises(ValueError):
-            cmake_target_forms("qt_add_executable(app main.cpp", "app")
-
-    def test_file_set_form_fails_closed(self):
-        with self.assertRaises(ValueError):
-            cmake_target_forms("target_sources(app FILE_SET HEADERS FILES a.h)\n", "app")
-
+    def test_unterminated_and_file_set_forms_fail_closed(self):
+        # Folded from 2 same-setup siblings; each original body and
+        # scenario label is kept verbatim in its own subTest row.
+        with self.subTest(case="test_unterminated_command_fails_closed"):
+            with self.assertRaises(ValueError):
+                cmake_target_forms("qt_add_executable(app main.cpp", "app")
+        with self.subTest(case="test_file_set_form_fails_closed"):
+            with self.assertRaises(ValueError):
+                cmake_target_forms("target_sources(app FILE_SET HEADERS FILES a.h)\n", "app")
 
 class ClassicTargetTreeTests(unittest.TestCase):
     def test_real_classic_target_is_defined_by_parsed_forms(self):

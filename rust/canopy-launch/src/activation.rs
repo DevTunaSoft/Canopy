@@ -17,14 +17,15 @@
 //! One channel, one cause
 //! ---------------------
 //! The Python table takes two nullable booleans (`raise_accepted`,
-//! `launch_accepted`), a nullable `read_back` and a nullable
-//! `preview_visible` — four arguments a C caller would have to pass as
-//! pointers, and four chances to pass `NULL` for "the caller could not
+//! `launch_accepted`), a nullable `read_back`, a nullable
+//! `preview_visible` and the launch-observation facts (`launch_observed`,
+//! `launch_ended`, `launch_unobservable`) — arguments a C caller would have
+//! to pass as pointers, and chances to pass `NULL` for "the caller could not
 //! observe". Here each of them is a closed set whose *unknown* member is a
 //! stated value (`raise=unattempted`, `launch=unattempted`,
-//! `read_back=unobserved`, `preview=unobserved`), so there is no absent
-//! argument to omit: a fact that has not been observed is spelled, not
-//! dropped.
+//! `launch_observation=unobserved`, `read_back=unobserved`,
+//! `preview=unobserved`), so there is no absent argument to omit: a fact that
+//! has not been observed is spelled, not dropped.
 //!
 //! Presence is one value, not two booleans. [`Presence`] is the same enum
 //! `crate::decide` already uses: `Absent`, `Hidden`, `Visible`. "Hidden" is a
@@ -69,9 +70,9 @@ pub const MAX_FACT_LINE_BYTES: usize = 256;
 /// Most non-empty fact lines one sheet may carry.
 ///
 /// This is the sheet's only structural bound: every window row is a line, so
-/// the same cap bounds the window list, and the ten value keys cannot reach it
-/// on their own. The cap is fixed and generous - the widest legal sheet states
-/// ten facts and no more than the remaining lines' worth of windows.
+/// The same cap bounds the window list, and the eleven value keys cannot reach
+/// it on their own. The cap is fixed and generous - the widest legal sheet states
+/// eleven facts and no more than the remaining lines' worth of windows.
 pub const MAX_FACT_LINES: usize = 32;
 
 /// Largest X window id the fold accepts (`0xFFFF_FFFF`).
@@ -215,6 +216,25 @@ pub enum LaunchAttempt {
     Refused,
 }
 
+/// What the shell saw after an accepted start request.
+///
+/// `launch=accepted` is only the hand-off: GIO can return TRUE for a request
+/// nobody answers. Python's three launch-observation facts are one closed set
+/// here, so an accepted request that was not watched is `Unobserved`, not a
+/// start. The four values mirror `LaunchOutcome::State` in the compiled
+/// producer (`Requested`, `Accepted`, `Ended`, `Started`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum LaunchObservation {
+    /// The request left this process, but no process was seen either way.
+    Unobserved,
+    /// A process was seen and was still alive after the bounded wait.
+    Started,
+    /// A process this tree spawned was seen, then was gone inside the wait.
+    Ended,
+    /// The entry named no program, so nothing could be observed.
+    Unobservable,
+}
+
 /// The visible state a preview click produced, as the caller read it off the
 /// view afterwards.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -273,6 +293,8 @@ pub enum Cause {
     Hidden,
     /// The launcher accepted the request to start and the start failed.
     LaunchRefused,
+    /// A watched spawn existed and was gone before the bounded wait ended.
+    LaunchUnverified,
     /// The launcher is off and the app is running, so nothing may be done.
     LauncherDisabledWhileRunning,
     /// The launcher is off and the app is stopped, so nothing may start.
@@ -302,6 +324,7 @@ impl Cause {
         match self {
             Cause::NotInstalled | Cause::LaunchRefused => "refused:unavailable",
             Cause::Hidden => "refused:hidden",
+            Cause::LaunchUnverified => "refused:launch_unverified",
             Cause::LauncherDisabledWhileRunning => "refused:intent_ignore",
             Cause::LauncherDisabledWhileStopped => "refused:intent_reject",
             Cause::NoGrant => "refused:no_grant",
@@ -323,6 +346,7 @@ impl Cause {
         match self {
             Cause::NotInstalled | Cause::LaunchRefused => "unavailable",
             Cause::Hidden => "hidden",
+            Cause::LaunchUnverified => "launch_unverified",
             Cause::LauncherDisabledWhileRunning => "intent_ignore",
             Cause::LauncherDisabledWhileStopped => "intent_reject",
             Cause::NoGrant => "no_grant",
@@ -345,6 +369,7 @@ impl Cause {
             Cause::NotInstalled => " is not installed on this system",
             Cause::Hidden => " is present but hidden from this session",
             Cause::LaunchRefused => " could not be launched",
+            Cause::LaunchUnverified => " \u{2014} the launch could not be verified",
             Cause::LauncherDisabledWhileRunning => " activation ignored: launcher disabled",
             Cause::LauncherDisabledWhileStopped => {
                 " cannot be launched: system app launching is off in this session"
@@ -454,6 +479,8 @@ pub enum ActivationError {
     },
     /// The click may launch, but no `launch=` fact says what the attempt did.
     LaunchNotStated,
+    /// An observation was stated for a launch the OS did not accept.
+    LaunchObservationRequiresAccept,
     /// The click may focus, but no `raise=` fact says what the attempt did.
     RaiseNotStated,
     /// A preview tile was clicked, but no `preview=` fact says what it showed.
@@ -509,6 +536,9 @@ impl fmt::Display for ActivationError {
                     "launch= is required: a click cannot log launched without an attempt"
                 )
             }
+            ActivationError::LaunchObservationRequiresAccept => {
+                write!(formatter, "an observed launch requires an accepted launch")
+            }
             ActivationError::RaiseNotStated => {
                 write!(
                     formatter,
@@ -545,6 +575,7 @@ pub struct ActivationFacts<'a> {
     raise: Raise,
     read_back: ReadBack,
     launch: LaunchAttempt,
+    observation: LaunchObservation,
     preview: PreviewVisibility,
     windows: Vec<WindowFact<'a>>,
 }
@@ -575,6 +606,7 @@ impl<'a> ActivationFacts<'a> {
             raise: Raise::Unattempted,
             read_back: ReadBack::Unobserved,
             launch: LaunchAttempt::Unattempted,
+            observation: LaunchObservation::Unobserved,
             preview: PreviewVisibility::Unobserved,
             windows: Vec::new(),
         };
@@ -642,6 +674,10 @@ impl<'a> ActivationFacts<'a> {
                     facts.launch =
                         launch_value(value).ok_or(ActivationError::UnknownValue { line })?
                 }
+                "launch_observation" => {
+                    facts.observation =
+                        observation_value(value).ok_or(ActivationError::UnknownValue { line })?
+                }
                 "preview" => {
                     facts.preview =
                         preview_value(value).ok_or(ActivationError::UnknownValue { line })?
@@ -659,6 +695,17 @@ impl<'a> ActivationFacts<'a> {
                 }
                 _ => return Err(ActivationError::UnknownFact { line }),
             }
+        }
+        // An observed end or an unobservable entry is only meaningful after an
+        // accepted request: Python refuses that pair in ClickFacts, so this side
+        // must refuse it too instead of folding a failure nobody watched.
+        if facts.launch != LaunchAttempt::Accepted
+            && matches!(
+                facts.observation,
+                LaunchObservation::Ended | LaunchObservation::Unobservable
+            )
+        {
+            return Err(ActivationError::LaunchObservationRequiresAccept);
         }
         Ok(facts)
     }
@@ -721,6 +768,12 @@ impl<'a> ActivationFacts<'a> {
     #[must_use]
     pub fn launch(&self) -> LaunchAttempt {
         self.launch
+    }
+
+    /// What the shell saw after the start request, if one was sent.
+    #[must_use]
+    pub fn launch_observation(&self) -> LaunchObservation {
+        self.observation
     }
 
     /// The visible state the preview click produced, if the caller looked.
@@ -805,6 +858,16 @@ fn launch_value(value: &str) -> Option<LaunchAttempt> {
     }
 }
 
+fn observation_value(value: &str) -> Option<LaunchObservation> {
+    match value {
+        "unobserved" => Some(LaunchObservation::Unobserved),
+        "started" => Some(LaunchObservation::Started),
+        "ended" => Some(LaunchObservation::Ended),
+        "unobservable" => Some(LaunchObservation::Unobservable),
+        _ => None,
+    }
+}
+
 fn preview_value(value: &str) -> Option<PreviewVisibility> {
     match value {
         "unobserved" => Some(PreviewVisibility::Unobserved),
@@ -866,8 +929,11 @@ fn window_fact<'a>(value: &'a str, line: usize) -> Result<WindowFact<'a>, Activa
 /// The one decision a click resolves to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Resolution {
-    /// The start was requested and accepted.
+    /// The start was requested and a process was observed alive.
     Launched,
+    /// The request was accepted but no process was observed: no claim beyond
+    /// the hand-off, and no failure card.
+    Requested,
     /// An activation request for this window was accepted.
     Focused {
         /// The window id the request named.
@@ -947,6 +1013,7 @@ impl<'a> ActivationPlan<'a> {
     pub fn token(&self) -> &'static str {
         match self.resolution {
             Resolution::Launched => "launched",
+            Resolution::Requested => "requested",
             Resolution::Focused { .. } => "focused",
             Resolution::Previewed { .. } => "preview",
             Resolution::Panel => "panel",
@@ -1161,11 +1228,23 @@ fn fold<'a>(facts: &ActivationFacts<'a>) -> Result<ActivationPlan<'a>, Activatio
     let intent = app_intent(facts);
     match intent {
         AppIntent::Launch => match facts.launch {
-            LaunchAttempt::Accepted => Ok(ActivationPlan {
-                tile,
-                intent: intent.intent(),
-                resolution: Resolution::Launched,
-            }),
+            LaunchAttempt::Accepted => match facts.observation {
+                LaunchObservation::Started => Ok(ActivationPlan {
+                    tile,
+                    intent: intent.intent(),
+                    resolution: Resolution::Launched,
+                }),
+                LaunchObservation::Ended => {
+                    Ok(refusal(tile, intent.intent(), Cause::LaunchUnverified, 0))
+                }
+                LaunchObservation::Unobserved | LaunchObservation::Unobservable => {
+                    Ok(ActivationPlan {
+                        tile,
+                        intent: intent.intent(),
+                        resolution: Resolution::Requested,
+                    })
+                }
+            },
             LaunchAttempt::Refused => Ok(refusal(tile, intent.intent(), Cause::LaunchRefused, 0)),
             LaunchAttempt::Unattempted => Err(ActivationError::LaunchNotStated),
         },
@@ -1288,10 +1367,10 @@ fn preview_outcome<'a>(facts: &ActivationFacts<'a>) -> Result<ActivationPlan<'a>
 mod tests {
     use super::*;
 
-    /// The eleven rows the Python module's docstring declares, as sheets.
+    /// The thirteen rows the Python module's docstring declares, as sheets.
     ///
     /// Each entry is (name, tile, sheet, intent, token, sentence).
-    const STATE_TABLE: [(&str, &str, &str, Intent, &str, &str); 11] = [
+    const STATE_TABLE: [(&str, &str, &str, Intent, &str, &str); 13] = [
         (
             "not installed",
             "Photos",
@@ -1309,12 +1388,28 @@ mod tests {
             "Photos is present but hidden from this session",
         ),
         (
-            "installed, stopped",
+            "installed, stopped, observed start",
             "Mail",
-            "presence=visible\nlaunch=accepted",
+            "presence=visible\nlaunch=accepted\nlaunch_observation=started",
             Intent::Launch,
             "launched",
             "",
+        ),
+        (
+            "installed, stopped, launch unobserved",
+            "Mail",
+            "presence=visible\nlaunch=accepted\nlaunch_observation=unobserved",
+            Intent::Launch,
+            "requested",
+            "",
+        ),
+        (
+            "installed, stopped, watched spawn ended",
+            "Mail",
+            "presence=visible\nlaunch=accepted\nlaunch_observation=ended",
+            Intent::Launch,
+            "refused:launch_unverified",
+            "Mail \u{2014} the launch could not be verified",
         ),
         (
             "installed, launch refused",
@@ -1425,7 +1520,7 @@ mod tests {
         // LAUNCH, not FOCUS: liveness is raised only by the tile's own window.
         let stopped = activation_plan(
             "Browser",
-            "presence=visible\nwindow=9:Mail\nlaunch=accepted",
+            "presence=visible\nwindow=9:Mail\nlaunch=accepted\nlaunch_observation=started",
         )
         .expect("a foreign window is a legal fact");
         assert_eq!(stopped.intent(), Intent::Launch);

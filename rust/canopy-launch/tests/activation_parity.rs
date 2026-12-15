@@ -159,7 +159,7 @@ fn every_refusal_reason_is_the_python_reason_vocabulary() {
 
     // And the bare outcomes are the Python tuple.
     let bare = quoted(between(&python, "BARE_OUTCOMES = (", ")"));
-    for token in ["launched", "focused", "preview", "panel"] {
+    for token in ["launched", "focused", "preview", "panel", "requested"] {
         assert!(
             bare.iter().any(|value| value == token),
             "{token} is not a bare outcome in the Python table"
@@ -176,9 +176,10 @@ fn every_activation_sentence_is_the_text_python_and_the_composer_write() {
     let python = python_table();
     let cpp = read("prototype/classic/DockRefusalText.cpp");
     // The causes the compiled composer renders. The three in-window causes
-    // (no preview, no panel target, no Trash folder) are Python-only: the
-    // compiled paths answer those with their own surface text and never reach
-    // `activationRefusal`.
+    // (no preview, no panel target, no Trash folder) and the launch-verification
+    // refusal (`launch_unverified`) are Python-only: the compiled paths answer
+    // those with their own surface text and `main.cpp`'s launch card text, and
+    // never reach `activationRefusal`.
     let compiled = [
         Cause::NotInstalled,
         Cause::Hidden,
@@ -238,6 +239,7 @@ fn all_causes() -> Vec<Cause> {
         Cause::NotInstalled,
         Cause::Hidden,
         Cause::LaunchRefused,
+        Cause::LaunchUnverified,
         Cause::LauncherDisabledWhileRunning,
         Cause::LauncherDisabledWhileStopped,
         Cause::NoGrant,
@@ -290,6 +292,9 @@ for raw in sys.stdin.read().splitlines():
         raise_accepted=None,
         read_back=None,
         launch_accepted=None,
+        launch_observed=None,
+        launch_ended=False,
+        launch_unobservable=False,
         preview_visible=None,
     )
     windows = []
@@ -322,6 +327,19 @@ for raw in sys.stdin.read().splitlines():
             kw["launch_accepted"] = (
                 None if value == "unattempted" else value == "accepted"
             )
+        elif key == "launch_observation":
+            # One closed fact for Python's three launch-observation fields.
+            # `unobserved` covers both None and an explicit False in the table.
+            if value == "started":
+                kw["launch_observed"] = True
+            elif value == "unobserved":
+                kw["launch_observed"] = None
+            elif value == "ended":
+                kw["launch_ended"] = True
+            elif value == "unobservable":
+                kw["launch_unobservable"] = True
+            else:
+                raise SystemExit("oracle: bad launch observation " + value)
         elif key == "preview":
             kw["preview_visible"] = (
                 None if value == "unobserved" else value == "opened"
@@ -385,6 +403,7 @@ fn corpus() -> Vec<(String, String)> {
     const RAISES: [&str; 3] = ["unattempted", "accepted", "refused"];
     const READ_BACKS: [&str; 3] = ["unobserved", "matched", "mismatched"];
     const LAUNCHES: [&str; 3] = ["unattempted", "accepted", "refused"];
+    const OBSERVATIONS: [&str; 4] = ["unobserved", "started", "ended", "unobservable"];
 
     let mut cases = Vec::new();
     for tile in ["Browser", "Mail"] {
@@ -405,21 +424,24 @@ fn corpus() -> Vec<(String, String)> {
                             for raise in RAISES {
                                 for read_back in READ_BACKS {
                                     for launch in LAUNCHES {
-                                        for window in &windows {
-                                            let mut facts = vec![
-                                                format!("presence={presence}"),
-                                                format!("running={running}"),
-                                                format!("backend={backend}"),
-                                                format!("authorised={authorised}"),
-                                                format!("launcher={launcher}"),
-                                                format!("raise={raise}"),
-                                                format!("read_back={read_back}"),
-                                                format!("launch={launch}"),
-                                            ];
-                                            if !window.is_empty() {
-                                                facts.push(window.clone());
+                                        for observation in OBSERVATIONS {
+                                            for window in &windows {
+                                                let mut facts = vec![
+                                                    format!("presence={presence}"),
+                                                    format!("running={running}"),
+                                                    format!("backend={backend}"),
+                                                    format!("authorised={authorised}"),
+                                                    format!("launcher={launcher}"),
+                                                    format!("raise={raise}"),
+                                                    format!("read_back={read_back}"),
+                                                    format!("launch={launch}"),
+                                                    format!("launch_observation={observation}"),
+                                                ];
+                                                if !window.is_empty() {
+                                                    facts.push(window.clone());
+                                                }
+                                                cases.push((tile.to_string(), facts.join("\n")));
                                             }
-                                            cases.push((tile.to_string(), facts.join("\n")));
                                         }
                                     }
                                 }
@@ -482,13 +504,13 @@ impl Answer {
 #[test]
 fn the_python_table_and_this_crate_decide_every_world_the_same_way() {
     let cases = corpus();
-    // 2 application tiles x 3 x 2 x 3 x 2 x 2 x 3 x 3 x 3 x 5 window worlds,
-    // plus 3 surface tiles x 2 x 3 x 2 x 2. The exact number is asserted so a
-    // loop that silently stops enumerating is a red test, not a smaller corpus
-    // nobody notices.
+    // 2 application tiles x 3 x 2 x 3 x 2 x 2 x 3 x 3 x 3 x 4 observation
+    // worlds x 5 window worlds, plus 3 surface tiles x 2 x 3 x 2 x 2. The
+    // exact number is asserted so a loop that silently stops enumerating is a
+    // red test, not a smaller corpus nobody notices.
     assert_eq!(
         cases.len(),
-        19_512,
+        77_832,
         "the corpus is not the documented enumeration"
     );
 

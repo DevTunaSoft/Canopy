@@ -92,6 +92,21 @@ const char *launchWord(Facts::Launch value)
     return "unattempted";
 }
 
+const char *launchObservationWord(Facts::LaunchObservation value)
+{
+    switch (value) {
+    case Facts::LaunchObservation::Unobserved:
+        return "unobserved";
+    case Facts::LaunchObservation::Started:
+        return "started";
+    case Facts::LaunchObservation::Ended:
+        return "ended";
+    case Facts::LaunchObservation::Unobservable:
+        return "unobservable";
+    }
+    return "unobserved";
+}
+
 const char *previewWord(Facts::Preview value)
 {
     switch (value) {
@@ -180,6 +195,13 @@ Sheet &Sheet::launch(Facts::Launch value)
 {
     m_facts.launch = value;
     put("launch", launchWord(value));
+    return *this;
+}
+
+Sheet &Sheet::launchObservation(Facts::LaunchObservation value)
+{
+    m_facts.launchObservation = value;
+    put("launch_observation", launchObservationWord(value));
     return *this;
 }
 

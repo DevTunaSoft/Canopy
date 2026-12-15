@@ -129,8 +129,8 @@ digests quoted above are historical for this head. The values below were
 recomputed with sha256 over the committed file bytes, most recently after the
 Mail dock tile added the Ubuntu snap Thunderbird id (2026-12-05):
 
-- `SystemAppLauncher.cpp` `1bd68c723f2bfdff7514e94f59b696d178b0e06d1da3f822649689b3f0abf790`
-- `SystemAppLauncher.h` `4e9c7389a8d0f820930abcab887385c1fe191a83e7ff4e20ceefda16ea42ca75`
+- `SystemAppLauncher.cpp` `a358d253ed323a828016b815a57dcd4c575da576bd5546dfc9dd00fc6f283c5b`
+- `SystemAppLauncher.h` `9bf1140d48bded4c9d8d7f459a18a102466d07f4ad5d3f9561bf01377b3131fd`
 
 Both pin files, `tools/qa/fake_gio_launch_fixture/expected-source-sha256.txt`
 and `tools/qa/fake_gio_evidence_gate.py`, carried these values at that change;

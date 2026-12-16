@@ -952,6 +952,27 @@ class PowerStatusMatrixTests(_ProviderFixture):
             self.write("sys/power_supply/z%03d/type" % index, "Mains\n")
         power = self.probe_power(); self.assert_status(power, "charging", "Charging", 73); self.assertEqual(power.value.device, "BAT0")
 
+    def test_battery_is_found_regardless_of_directory_order(self):
+        for index in range(70):
+            self.write("sys/power_supply/z%03d/type" % index, "Mains\n")
+        self.battery(capacity="73\n", status="Charging\n")
+        real_scandir = provider.os.scandir
+
+        class ReversedScandir:
+            def __init__(self, path):
+                self.entries = list(real_scandir(path))
+
+            def __enter__(self):
+                return reversed(self.entries)
+
+            def __exit__(self, *exc):
+                return False
+
+        with patch.object(provider.os, "scandir", side_effect=ReversedScandir):
+            power = self.probe_power()
+        self.assert_status(power, "charging", "Charging", 73)
+        self.assertEqual(power.value.device, "BAT0")
+
     def test_overfull_directory_without_a_battery_is_not_called_absent(self):
         for index in range(70):
             self.write("sys/power_supply/z%03d/type" % index, "Mains\n")

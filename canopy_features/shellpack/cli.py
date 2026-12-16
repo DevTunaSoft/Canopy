@@ -20,9 +20,10 @@ Four verbs, each printing one fact per line in a fixed order:
 ``recover <journal>``
     Calls the installer's ``recover`` entry point when this revision has one
     and renders its ``RecoveryReport``; a refusal carries the report's own
-    bounded sentence. With no entry point, refuses with
-    ``RECOVERY_UNAVAILABLE`` instead of pretending that resuming an install is
-    the same thing as recovering it.
+    bounded sentence. The recovery record adds ``state_found`` and ``kept``
+    after the install fields, matching the installer's own ``--recover``
+    output. With no entry point, refuses with ``RECOVERY_UNAVAILABLE`` instead
+    of pretending that resuming an install is the same thing as recovering it.
 
 Contracts kept deliberately narrow: argparse only, no third-party package, no
 shell, no subprocess, no colour, no emoji. A refusal is an expected outcome,
@@ -311,6 +312,37 @@ def _install_payload(
     }
 
 
+def _recover_rows(
+    result: "installer_module.RecoveryReport",
+    state: Optional[host_module.ShellPackState],
+    path: str,
+    journal: str,
+) -> List[Tuple[str, Any]]:
+    """Recovery adds the two facts the installer's own ``--recover`` prints.
+
+    The install record stays byte-for-byte in place; ``state_found`` and
+    ``kept`` are appended, so a reader of the first twelve lines sees the same
+    order as before the carry.
+    """
+    rows = _install_rows(result, state, path, journal)
+    state_found = result.state_found.value if result.state_found is not None else "-"
+    return rows + [("state_found", state_found), ("kept", len(result.kept))]
+
+
+def _recover_payload(
+    result: "installer_module.RecoveryReport",
+    state: Optional[host_module.ShellPackState],
+    path: str,
+    journal: str,
+) -> Dict[str, Any]:
+    payload = _install_payload(result, state, path, journal, verb="recover")
+    payload["state_found"] = (
+        result.state_found.value if result.state_found is not None else None
+    )
+    payload["kept"] = list(result.kept)
+    return payload
+
+
 # ---------------------------------------------------------------------------
 # Verbs
 # ---------------------------------------------------------------------------
@@ -413,9 +445,9 @@ def _run_recover(args: argparse.Namespace) -> int:
         except _Refusal:
             state = None
     if args.json:
-        _emit_json(_install_payload(result, state, "-", journal, verb="recover"))
+        _emit_json(_recover_payload(result, state, "-", journal))
     else:
-        _print_rows(_install_rows(result, state, "-", journal))
+        _print_rows(_recover_rows(result, state, "-", journal))
     return EXIT_OK if result.ok and state is not None and state.verified else (
         EXIT_REFUSED
     )

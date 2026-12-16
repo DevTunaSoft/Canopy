@@ -786,7 +786,9 @@ unsafe fn decide_guarded(
     // the two out-parameters, and `fail_closed` overwrites both before the
     // caller can read them.
     match catch_unwind(AssertUnwindSafe(|| {
-        decide_body(label, enabled, supported, installed, hidden, out, id_out, id_cap)
+        decide_body(
+            label, enabled, supported, installed, hidden, out, id_out, id_cap,
+        )
     })) {
         Ok(code) => code,
         Err(payload) => fail_closed(&*payload, out, id_out, id_cap),
@@ -1414,7 +1416,15 @@ mod tests {
         injected::arm(injected::BEFORE_DECISION);
         let mut out = refusal();
         let mut id = [0u8; 8];
-        let rc = call(b"Browser\0", 1, 1, b"firefox.desktop\0", b"\0", &mut out, &mut id);
+        let rc = call(
+            b"Browser\0",
+            1,
+            1,
+            b"firefox.desktop\0",
+            b"\0",
+            &mut out,
+            &mut id,
+        );
         injected::disarm();
 
         assert_eq!(rc, -1, "a caught panic must not report success");
@@ -1431,7 +1441,15 @@ mod tests {
         injected::arm(injected::AFTER_SUCCESS);
         let mut out = refusal();
         let mut id = [0u8; 64];
-        let rc = call(b"Browser\0", 1, 1, b"firefox.desktop\0", b"\0", &mut out, &mut id);
+        let rc = call(
+            b"Browser\0",
+            1,
+            1,
+            b"firefox.desktop\0",
+            b"\0",
+            &mut out,
+            &mut id,
+        );
         injected::disarm();
 
         assert_eq!(rc, -1, "the return code must not stay 0");
@@ -1464,11 +1482,27 @@ mod tests {
         injected::arm(injected::BEFORE_DECISION);
         let mut out = refusal();
         let mut id = [0u8; 64];
-        let _ = call(b"Browser\0", 1, 1, b"firefox.desktop\0", b"\0", &mut out, &mut id);
+        let _ = call(
+            b"Browser\0",
+            1,
+            1,
+            b"firefox.desktop\0",
+            b"\0",
+            &mut out,
+            &mut id,
+        );
         injected::disarm();
         assert!(last_error().is_some());
 
-        let rc = call(b"Browser\0", 1, 1, b"firefox.desktop\0", b"\0", &mut out, &mut id);
+        let rc = call(
+            b"Browser\0",
+            1,
+            1,
+            b"firefox.desktop\0",
+            b"\0",
+            &mut out,
+            &mut id,
+        );
 
         assert_eq!(rc, 0);
         assert_eq!(out.refusal, 0);
@@ -1732,7 +1766,6 @@ mod tests {
         assert_eq!(out.refusal, 2);
         assert_eq!(token_text(out.token), "disabled");
     }
-
 
     /// The plan entry is the decision entry plus the two values a caller must
     /// not recompute. This helper drives it the way C does.

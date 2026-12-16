@@ -214,10 +214,20 @@ BASE_VISUAL_PROJECTION_SHA256 = {
     # merged bytes
     # Pin refreshed by tools/qa/pin_refresh.py: overlay row id renamed from
     # the swept dead name to qcRow; pins recomputed from merged bytes
+    # Pin conflict comments merged by tools/qa/pin_merge_resolve.py: land
+    # #1398: keyboard cycle handlers merged onto trunk #1394 scroll guards;
+    # digest from merged QML bytes
+    # Pin refreshed by tools/qa/pin_refresh.py: T-RC26 added Tab/Shift+Tab
+    # cycle handlers and their comments to the QuickControlsOverlay row and
+    # disclosure; projected and rendered halves differ only by those
+    # non-visual lines, verified by unified diff against HEAD
     # Pin refreshed by tools/qa/pin_refresh.py: T-CDX12 small-window scroll
     # guards changed only rendered scroll-affordance source in three QML
     # files; no approved artwork, colour, font, elision, pinned copy or
     # geometry token moved
+    # Pin resolved from a merge conflict by tools/qa/pin_merge_resolve.py:
+    # land #1398: keyboard cycle handlers merged onto trunk #1394 scroll
+    # guards; digest from merged QML bytes
     "QuickControlsOverlay.qml":
         # Pin refreshed for the power vocabulary: labelForStatus() names the
         # fifth kernel state ("Fully charged", "Plugged in, not charging") and
@@ -274,7 +284,9 @@ BASE_VISUAL_PROJECTION_SHA256 = {
         # RC32 repair: scroll affordance colours moved to theme tokens; the
         # projection digest is recomputed from the repaired QML bytes.
         # Old: 1b84051312bf5e77e0e6f2c62b7fc732d751095efc999219d1b94ebd86977bd4
-        "8508305bbd13d559d9fafe00ab161396e4a8221c9a22ae657673eadbec8751b8",
+        # Old pin (HEAD): 46af6c01f07d1e0371f88dfdcc215de5de15c6270a78e567cb0af728b2327083
+        # Old pin (origin/integration/canopy-plasma6-20261127): 8508305bbd13d559d9fafe00ab161396e4a8221c9a22ae657673eadbec8751b8
+        "3b268ec4be1ca99e51576d6977f32a28261f900dcedbd1ea492a18159133e70b",
     # Pin resolved from a merge conflict by tools/qa/pin_merge_resolve.py:
     # merge of trunk dbae33e4 into the refusal-truth branch: digest recomputed
     # from the merged bytes

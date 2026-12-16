@@ -1487,6 +1487,17 @@ FocusScope {
                         // reading order of its own contents, so Tab lands on the
                         // row before its disclosure and its controls.
                         activeFocusOnTab: true
+                        // Every tab stop owns its key events: Tab and Shift+Tab
+                        // from this row cycle inside the panel instead of falling
+                        // through to the dock, menus and launcher behind the scrim.
+                        Keys.onTabPressed: function(event) {
+                            quickControls.focusCycleNext()
+                            event.accepted = true
+                        }
+                        Keys.onBacktabPressed: function(event) {
+                            quickControls.focusCyclePrevious()
+                            event.accepted = true
+                        }
                         // One announced node per row: domain, badge and status
                         // sentence composed once by the panel (see
                         // rowAccessibleName). The plain text children below are
@@ -1551,6 +1562,17 @@ FocusScope {
                                 // keyboard reaches the bounded reason before the
                                 // controls, and its ring is bound to activeFocus.
                                 activeFocusOnTab: true
+                                // The disclosure is a tab stop, so it owns the
+                                // cycle too; a key press here must not hand focus
+                                // to the shell behind the modal scrim.
+                                Keys.onTabPressed: function(event) {
+                                    quickControls.focusCycleNext()
+                                    event.accepted = true
+                                }
+                                Keys.onBacktabPressed: function(event) {
+                                    quickControls.focusCyclePrevious()
+                                    event.accepted = true
+                                }
                                 Rectangle {
                                     objectName: "canopyQuickDisclosureFocusRing"
                                     anchors.fill: parent

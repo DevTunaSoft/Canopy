@@ -32,6 +32,9 @@ import tempfile
 import unittest
 
 from tests.qt_toolchain_support import qt_toolchain as _toolchain, toolchain_env
+from canopy_features.system.quick_controls_state import (
+    AVAILABLE, DISCLOSURES, STATUS_LABELS, UNAVAILABLE,
+)
 
 try:  # direct execution: tests/ is sys.path[0], tests is not importable
     from tests.test_c100_subprocess_bounds import run_required
@@ -1275,26 +1278,58 @@ class NotificationSurface(_Scene):
 class QuickControlsSurface(_Scene):
     scene = "quick"
 
+    # Four panel tab stops per domain: the row, its bounded disclosure and
+    # the two buttons. The disclosure is information, not a control, so it
+    # announces one of the product's fixed disclosures instead of an action.
+    STOPS = {
+        "canopyQuickControlRow": "Client",
+        "canopyQuickDisclosure": "StaticText",
+        "canopyQuickSettingsButton": "Button",
+        "canopyQuickControlButton": "Button",
+    }
+
     def test_tab_stays_inside_the_panel_in_both_directions(self):
-        # Red before the fix: the seventh control handed focus to the Tux mark
-        # and the walk carried on through the whole desktop behind the scrim.
+        # Red at the exact head: Shift+Tab from the panel scope escaped onto
+        # seven dock tiles, two affordances, six menus and the launcher before
+        # re-entering the panel (32 stops, 16 of them outside). Every tab stop
+        # now cycles the panel itself, in both directions.
         forward = self.stops("Tab")
         backward = self.stops("Shift+Tab")
-        allowed = {"canopyQuickControlButton", "canopyQuickSettingsButton"}
-        for row in forward + backward:
-            with self.subTest(stop=row[4], direction=row[2]):
-                self.assertIn(row[4], allowed,
-                              "%s is outside the panel" % row[4])
+        for direction, rows in (("Tab", forward), ("Shift+Tab", backward)):
+            with self.subTest(direction=direction):
+                self.assertEqual({row[4] for row in rows}, set(self.STOPS),
+                                 "a tab stop is outside the panel")
+                for row in rows:
+                    self.assertEqual(row[6], self.STOPS[row[4]],
+                                     "%s announced the wrong role" % row[4])
         self.assertEqual(len(forward), len(backward))
-        self.assertGreaterEqual(len(forward), 7)
+        self.assertEqual(len(forward), 16, "four domains times four stops")
 
     def test_every_panel_control_announces_itself_and_acts(self):
         stops = self.stops()
-        names = [row[7] for row in stops]
-        for name in names:
-            self.assertTrue(name.endswith(" control") or name.startswith("Open "),
-                            "%s does not announce what it is" % name)
-        self.assertEqual({row[6] for row in stops}, {"Button"})
+        self.assertEqual({row[4] for row in stops}, set(self.STOPS))
+        for row in stops:
+            name = row[7]
+            self.assertNotEqual(name, "(none)",
+                                "%s announced nothing" % row[4])
+            if row[4] in ("canopyQuickSettingsButton", "canopyQuickControlButton"):
+                self.assertTrue(
+                    name.endswith(" control") or name.startswith("Open "),
+                    "%s does not announce what it is" % name)
+            elif row[4] == "canopyQuickDisclosure":
+                self.assertIn(name, set(DISCLOSURES.values()),
+                              "%s is not a bounded disclosure" % name)
+            else:
+                parts = name.split(" — ")
+                self.assertGreaterEqual(len(parts), 2,
+                                        "the row announced no availability")
+                self.assertIn(parts[1], (AVAILABLE, UNAVAILABLE),
+                              "the row did not announce its availability")
+                self.assertTrue(
+                    any(name.endswith(" — " + detail)
+                        for detail in STATUS_LABELS.values()),
+                    "the row did not announce a bounded detail")
+        self.assertEqual({row[6] for row in stops}, set(self.STOPS.values()))
         acted = self.acted()
         control = acted["canopyQuickControlButton"]["Space"]
         message = self.digest(control)["qmsg"]

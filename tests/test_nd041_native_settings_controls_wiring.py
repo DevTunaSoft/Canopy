@@ -115,10 +115,20 @@ RENDERED_VISUAL_SHA256 = {
     # merged bytes
     # Pin refreshed by tools/qa/pin_refresh.py: overlay row id renamed from
     # the swept dead name to qcRow; pins recomputed from merged bytes
+    # Pin conflict comments merged by tools/qa/pin_merge_resolve.py: land
+    # #1398: keyboard cycle handlers merged onto trunk #1394 scroll guards;
+    # digest from merged QML bytes
+    # Pin refreshed by tools/qa/pin_refresh.py: T-RC26 added Tab/Shift+Tab
+    # cycle handlers and their comments to the QuickControlsOverlay row and
+    # disclosure; projected and rendered halves differ only by those
+    # non-visual lines, verified by unified diff against HEAD
     # Pin refreshed by tools/qa/pin_refresh.py: T-CDX12 small-window scroll
     # guards changed only rendered scroll-affordance source in three QML
     # files; no approved artwork, colour, font, elision, pinned copy or
     # geometry token moved
+    # Pin resolved from a merge conflict by tools/qa/pin_merge_resolve.py:
+    # land #1398: keyboard cycle handlers merged onto trunk #1394 scroll
+    # guards; digest from merged QML bytes
     "QuickControlsOverlay.qml":
         # Same reconciliation, quick-controls half, merged with #752's
         # removal of the duplicate per-domain names: the row's status line
@@ -128,7 +138,9 @@ RENDERED_VISUAL_SHA256 = {
         # three component-local colour literals; digest recomputed from the
         # repaired bytes; no row art, copy, geometry or font moved.
         # Old: 0ddad0119a8f0c532158ca3ce90ab0344fc073ab510e5e692a1042dea49a7c72
-        "eeb6e0153891021b90147ef2fcc63ac0bdb91518d18ef262e6efff648765d543",
+        # Old pin (HEAD): 1faf5e2be8176a1f847f57cc266d834a4c76fc9005e77258c12f2b02251f4a99
+        # Old pin (origin/integration/canopy-plasma6-20261127): eeb6e0153891021b90147ef2fcc63ac0bdb91518d18ef262e6efff648765d543
+        "dc7651ed27897263659375320709fd4e6a427b279a94b6017b56a329ac093f2d",
 }
 
 FORBIDDEN = (

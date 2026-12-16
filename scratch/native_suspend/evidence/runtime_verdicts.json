@@ -100,5 +100,7 @@
       "reason": "guest stopped answering SSH, resumed on first ACPI wake with unchanged plasmashell/kwin PIDs, active unlocked session and continuous uptime"
     }
   },
-  "worktree_head_at_generation": "ec910d7a7275296ecbc8b5e5c459d356205165d1"
+  "worktree_head_at_generation": "ec910d7a7275296ecbc8b5e5c459d356205165d1",
+  "final_head_sha": "6c82c44ed1b0d8075290208f23219d78f13c96ac",
+  "final_head_note": "Exact integration head verified for the CDX30 repair (task-specified head; git ls-remote agreed at repair time). Historical generation head retained verbatim; no real suspend/resume, post-resume re-observation or VM acceptance is claimed."
 }

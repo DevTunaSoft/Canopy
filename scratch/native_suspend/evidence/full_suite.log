@@ -4718,4 +4718,4 @@ FAKE_GIO_EVIDENCE_GATE_PASS: cases=12 classification=SYNTHETIC mint=false output
 FIVE_PRODUCTION_PACK_VERIFIED=1
 CANOPY_INSTALL_RECOVERY: {"reasons": ["status_mismatch", "kind_mismatch:desktop", "kind_mismatch:manifest"], "verdict": "FAIL"}
 CANOPY_INSTALL_RECOVERY: {"reasons": [], "verdict": "PASS"}
-{"cpu_percent_one_core_calculated": 0.5246, "cpu_target_percent_one_core": 1.0, "linux_mint_guest_proven": false, "measured_seconds": 305.0, "memory_target_kib": 204800, "observations": 62, "pss_kib_peak": 65000, "release_approved": false, "scope": "self-reported numeric idle targets only", "status": "PASS", "visual_approval": false}
+{"cpu_percent_one_core_calculated": 0.5246, "cpu_target_percent_one_core": 1.0, "linux_mint_guest_proven": false, "measured_seconds": 305.0, "memory_target_kib": 204800, "observations": 62, "pss_kib_peak": 65000, "release_approved": false, "scope": "self-reported numeric idle targets only", "status": "SYNTHETIC_TARGET_CHECK_PASS", "visual_approval": false}

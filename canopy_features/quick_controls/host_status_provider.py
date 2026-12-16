@@ -127,6 +127,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 import importlib
+import heapq
 import json
 import os
 import re
@@ -253,6 +254,7 @@ SESSION_ENV_KEYS = (
 if len(SESSION_ENV_KEYS) != 8 or len(set(SESSION_ENV_KEYS)) != 8:
     raise RuntimeError("session environment allowlist changed")  # pragma: no cover
 MAX_DIR_ENTRIES = 64
+MAX_POWER_SCAN_ENTRIES = 4096
 MAX_NET_INTERFACES = 32
 MAX_POWER_DEVICES = 8
 MAX_JSON_BYTES = 8192
@@ -860,6 +862,46 @@ def _list_dir_limited(path, limit):
     return names, False
 
 
+def _list_power_candidates(path):
+    """Select device names deterministically under a bounded directory scan.
+
+    The previous probe sorted only the first ``MAX_DIR_ENTRIES`` names returned
+    by ``scandir``. On Linux that made a battery invisible when a directory
+    with more than 64 entries returned it after unrelated supplies. Keep the
+    lexicographically smallest device names instead, so a `BAT0` cannot be
+    hidden by filesystem order, while retaining a hard scan bound and bounded
+    memory. A scan that hits the hard bound is reported as a gap, never as
+    "no battery".
+    """
+    _check_path(path, "directory path")
+    keep = MAX_POWER_DEVICES + 1
+    largest = []
+    scanned = 0
+    gap = False
+    try:
+        with os.scandir(path) as entries:
+            for entry in entries:
+                scanned += 1
+                if scanned > MAX_POWER_SCAN_ENTRIES:
+                    gap = True
+                    break
+                name = entry.name
+                if not _DEVICE.fullmatch(name):
+                    continue
+                if len(largest) < keep:
+                    heapq.heappush(largest, name)
+                elif name < largest[0]:
+                    heapq.heapreplace(largest, name)
+    except FileNotFoundError:
+        raise _Reason("file-absent") from None
+    except NotADirectoryError:
+        raise _Reason("file-unreadable") from None
+    except OSError:
+        raise _Reason("file-unreadable") from None
+    candidates = sorted(largest)
+    return candidates[:MAX_POWER_DEVICES], gap or len(largest) > MAX_POWER_DEVICES
+
+
 def _list_dir(path, limit):
     """List at most ``limit`` entry names; a bounded, read-only scan."""
     names, truncated = _list_dir_limited(path, limit)
@@ -1089,15 +1131,12 @@ def _battery_reading(base, name):
 
 def _probe_power(paths):
     try:
-        names, truncated = _list_dir_limited(paths.sys_power_supply,
-                                             MAX_DIR_ENTRIES)
+        candidates, over_candidates = _list_power_candidates(
+            paths.sys_power_supply)
     except _Reason as exc:
         if exc.reason == "file-absent":
             raise _Reason("no-battery") from None
         raise
-    candidates = [name for name in sorted(names)
-                  if _DEVICE.fullmatch(name)]
-    over_candidates = len(candidates) > MAX_POWER_DEVICES
     type_failure = None
     for name in candidates[:MAX_POWER_DEVICES]:
         base = os.path.join(paths.sys_power_supply, name)
@@ -1118,7 +1157,7 @@ def _probe_power(paths):
         if kind.lower() != "battery":
             continue
         return _battery_reading(base, name)
-    if truncated or over_candidates:
+    if over_candidates:
         # Entries exist beyond the bound, so "no battery" would be a guess.
         raise _Reason("file-too-large")
     if type_failure is not None:

@@ -29,6 +29,16 @@ class ClassicPreviewScrollbarTests(unittest.TestCase):
         self.assertIn('color: "#e8f0f8"', block)
         self.assertIn("contentItem: Rectangle {", block)
         self.assertIn('color: parent.active ? "#8fb0cd" : "#b3c9de"', block)
+        # T-CDX12 F6/F7: both bars must be bound to the overflow condition,
+        # never to the transient-at-rest default that hid the affordance.
+        self.assertIn(
+            "active: sidebarScroll.contentHeight > sidebarScroll.height + 0.5",
+            block)
+        preview = read("PreviewWindow.qml")
+        self.assertIn(
+            "active: folderScroller.contentHeight > folderScroller.height + 0.5",
+            preview)
+        self.assertNotIn("active: folderScroller.movingVertically", preview)
 
     def test_sidebar_geometry_contract_unchanged(self):
         text = read("PreviewWindow.qml")

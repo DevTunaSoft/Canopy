@@ -160,15 +160,33 @@ pub type Grants<'a> = &'a [(&'a str, &'a [&'a str])];
 /// Mirrors Python `decide()`: inputs outside the closed vocabulary clamp
 /// to `""` and are then refused by `decision()` in domain-then-action
 /// order.
-pub fn decide(interfaces: &HostInterfaces, grants: Grants<'_>, domain: &str, action: &str) -> Decision {
-    let domain = if DOMAINS.contains(&domain) { domain } else { "" };
-    let action = if ACTIONS.contains(&action) { action } else { "" };
+pub fn decide(
+    interfaces: &HostInterfaces,
+    grants: Grants<'_>,
+    domain: &str,
+    action: &str,
+) -> Decision {
+    let domain = if DOMAINS.contains(&domain) {
+        domain
+    } else {
+        ""
+    };
+    let action = if ACTIONS.contains(&action) {
+        action
+    } else {
+        ""
+    };
     decision(interfaces, grants, domain, action)
 }
 
 /// The closed table itself (Python `_decision()`), in Python's exact order:
 /// domain -> action -> settings bridge -> privileged -> grant -> bridge.
-fn decision(interfaces: &HostInterfaces, grants: Grants<'_>, domain: &str, action: &str) -> Decision {
+fn decision(
+    interfaces: &HostInterfaces,
+    grants: Grants<'_>,
+    domain: &str,
+    action: &str,
+) -> Decision {
     if !DOMAINS.contains(&domain) {
         return Decision::denied(DecisionReason::InvalidDomain);
     }
@@ -225,11 +243,21 @@ mod tests {
     // above cannot silently agree with itself.
     const T_DOMAINS: [&str; 6] = ["network", "audio", "power", "session", "bluetooth", ""];
     const T_ACTIONS: [&str; 7] = [
-        "open_settings", "toggle_wifi", "toggle_mute", "suspend", "lock", "reboot", "",
+        "open_settings",
+        "toggle_wifi",
+        "toggle_mute",
+        "suspend",
+        "lock",
+        "reboot",
+        "",
     ];
     const T_VALID_DOMAINS: [&str; 4] = ["network", "audio", "power", "session"];
     const T_VALID_ACTIONS: [&str; 5] = [
-        "open_settings", "toggle_wifi", "toggle_mute", "suspend", "lock",
+        "open_settings",
+        "toggle_wifi",
+        "toggle_mute",
+        "suspend",
+        "lock",
     ];
 
     fn control_for(domain: &str) -> &'static str {
@@ -254,10 +282,12 @@ mod tests {
                 .collect(),
             2 => T_VALID_DOMAINS
                 .iter()
-                .map(|d| (*d, {
-                    let c: &'static [&'static str] = Box::leak(Box::new([control_for(d)]));
-                    c
-                }))
+                .map(|d| {
+                    (*d, {
+                        let c: &'static [&'static str] = Box::leak(Box::new([control_for(d)]));
+                        c
+                    })
+                })
                 .collect(),
             3 => T_VALID_DOMAINS
                 .iter()
@@ -393,11 +423,41 @@ mod tests {
         let empty = HostInterfaces::default();
         // Empty state: network control has no grant; power/session
         // controls are privileged outright.
-        assert_decision(&empty, &[], "network", "toggle_wifi", (false, R::NoHostInterface));
-        assert_decision(&empty, &[], "audio", "toggle_mute", (false, R::NoHostInterface));
-        assert_decision(&empty, &[], "power", "suspend", (false, R::PrivilegedHostChange));
-        assert_decision(&empty, &[], "session", "lock", (false, R::PrivilegedHostChange));
-        assert_decision(&empty, &[], "network", "open_settings", (false, R::BridgeDisabled));
+        assert_decision(
+            &empty,
+            &[],
+            "network",
+            "toggle_wifi",
+            (false, R::NoHostInterface),
+        );
+        assert_decision(
+            &empty,
+            &[],
+            "audio",
+            "toggle_mute",
+            (false, R::NoHostInterface),
+        );
+        assert_decision(
+            &empty,
+            &[],
+            "power",
+            "suspend",
+            (false, R::PrivilegedHostChange),
+        );
+        assert_decision(
+            &empty,
+            &[],
+            "session",
+            "lock",
+            (false, R::PrivilegedHostChange),
+        );
+        assert_decision(
+            &empty,
+            &[],
+            "network",
+            "open_settings",
+            (false, R::BridgeDisabled),
+        );
 
         // Settings bridge alone: open_settings allowed for every domain,
         // direct controls still denied.
@@ -408,23 +468,53 @@ mod tests {
         for domain in T_VALID_DOMAINS {
             assert_decision(&settings_only, &[], domain, "open_settings", (true, R::Ok));
         }
-        assert_decision(&settings_only, &[], "network", "toggle_wifi", (false, R::NoHostInterface));
+        assert_decision(
+            &settings_only,
+            &[],
+            "network",
+            "toggle_wifi",
+            (false, R::NoHostInterface),
+        );
 
         // Direct control needs the grant first, then its own bridge.
         let net_grant: &[(&str, &[&str])] = &[("network", &["toggle_wifi"])];
-        assert_decision(&empty, net_grant, "network", "toggle_wifi", (false, R::BridgeDisabled));
+        assert_decision(
+            &empty,
+            net_grant,
+            "network",
+            "toggle_wifi",
+            (false, R::BridgeDisabled),
+        );
         let net_bridge = HostInterfaces {
             network_control_bridge: true,
             ..HostInterfaces::default()
         };
-        assert_decision(&net_bridge, net_grant, "network", "toggle_wifi", (true, R::Ok));
-        assert_decision(&net_bridge, net_grant, "audio", "toggle_mute", (false, R::NoHostInterface));
+        assert_decision(
+            &net_bridge,
+            net_grant,
+            "network",
+            "toggle_wifi",
+            (true, R::Ok),
+        );
+        assert_decision(
+            &net_bridge,
+            net_grant,
+            "audio",
+            "toggle_mute",
+            (false, R::NoHostInterface),
+        );
         let audio_grant: &[(&str, &[&str])] = &[("audio", &["toggle_mute"])];
         let audio_bridge = HostInterfaces {
             audio_control_bridge: true,
             ..HostInterfaces::default()
         };
-        assert_decision(&audio_bridge, audio_grant, "audio", "toggle_mute", (true, R::Ok));
+        assert_decision(
+            &audio_bridge,
+            audio_grant,
+            "audio",
+            "toggle_mute",
+            (true, R::Ok),
+        );
 
         // Privileged actions are refused even with every bridge on and an
         // explicit grant for the action.
@@ -458,17 +548,59 @@ mod tests {
             audio_control_bridge: true,
         };
         let grants: &[(&str, &[&str])] = &[("network", &T_VALID_ACTIONS[..])];
-        assert_decision(&all_on, grants, "bluetooth", "toggle_wifi", (false, R::InvalidDomain));
-        assert_decision(&all_on, grants, "network", "reboot", (false, R::InvalidAction));
+        assert_decision(
+            &all_on,
+            grants,
+            "bluetooth",
+            "toggle_wifi",
+            (false, R::InvalidDomain),
+        );
+        assert_decision(
+            &all_on,
+            grants,
+            "network",
+            "reboot",
+            (false, R::InvalidAction),
+        );
         // Domain is checked before action — and before privileged.
-        assert_decision(&all_on, grants, "bluetooth", "reboot", (false, R::InvalidDomain));
-        assert_decision(&all_on, grants, "bluetooth", "lock", (false, R::InvalidDomain));
-        assert_decision(&all_on, grants, "", "open_settings", (false, R::InvalidDomain));
+        assert_decision(
+            &all_on,
+            grants,
+            "bluetooth",
+            "reboot",
+            (false, R::InvalidDomain),
+        );
+        assert_decision(
+            &all_on,
+            grants,
+            "bluetooth",
+            "lock",
+            (false, R::InvalidDomain),
+        );
+        assert_decision(
+            &all_on,
+            grants,
+            "",
+            "open_settings",
+            (false, R::InvalidDomain),
+        );
         assert_decision(&all_on, grants, "network", "", (false, R::InvalidAction));
         assert_decision(&all_on, grants, "", "", (false, R::InvalidDomain));
         // Case is not folded: the vocabulary is exact.
-        assert_decision(&all_on, grants, "Network", "toggle_wifi", (false, R::InvalidDomain));
-        assert_decision(&all_on, grants, "network", "Toggle_Wifi", (false, R::InvalidAction));
+        assert_decision(
+            &all_on,
+            grants,
+            "Network",
+            "toggle_wifi",
+            (false, R::InvalidDomain),
+        );
+        assert_decision(
+            &all_on,
+            grants,
+            "network",
+            "Toggle_Wifi",
+            (false, R::InvalidAction),
+        );
     }
 
     #[test]
@@ -476,19 +608,38 @@ mod tests {
         use DecisionReason as R;
         // Python Grant accepts any valid action for any domain, and the
         // bridge follows the action, not the domain.
-        let cross: &[(&str, &[&str])] = &[("network", &["toggle_mute"]), ("audio", &["toggle_wifi"])];
+        let cross: &[(&str, &[&str])] =
+            &[("network", &["toggle_mute"]), ("audio", &["toggle_wifi"])];
         let audio_bridge = HostInterfaces {
             audio_control_bridge: true,
             ..HostInterfaces::default()
         };
-        assert_decision(&audio_bridge, cross, "network", "toggle_mute", (true, R::Ok));
-        assert_decision(&audio_bridge, cross, "network", "toggle_wifi", (false, R::NoHostInterface));
+        assert_decision(
+            &audio_bridge,
+            cross,
+            "network",
+            "toggle_mute",
+            (true, R::Ok),
+        );
+        assert_decision(
+            &audio_bridge,
+            cross,
+            "network",
+            "toggle_wifi",
+            (false, R::NoHostInterface),
+        );
         let net_bridge = HostInterfaces {
             network_control_bridge: true,
             ..HostInterfaces::default()
         };
         assert_decision(&net_bridge, cross, "audio", "toggle_wifi", (true, R::Ok));
-        assert_decision(&empty_interfaces(), cross, "audio", "toggle_wifi", (false, R::BridgeDisabled));
+        assert_decision(
+            &empty_interfaces(),
+            cross,
+            "audio",
+            "toggle_wifi",
+            (false, R::BridgeDisabled),
+        );
     }
 
     fn empty_interfaces() -> HostInterfaces {
@@ -528,7 +679,14 @@ mod tests {
         for (reason, token, disclosure) in cases {
             assert_eq!(reason.as_str(), token);
             assert_eq!(reason.disclosure(), disclosure);
-            assert_eq!(Decision { allowed: false, reason }.disclosure(), disclosure);
+            assert_eq!(
+                Decision {
+                    allowed: false,
+                    reason
+                }
+                .disclosure(),
+                disclosure
+            );
         }
     }
 

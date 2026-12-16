@@ -49,7 +49,7 @@ class NonFiniteScreenTests(unittest.TestCase):
         for bad in NONFINITE:
             with self.subTest(value=bad):
                 report = self._check_no_crash(
-                    bad, 750.0, dock_rect=Rect(331.5, 640.0, 537.0, 88.0))
+                    bad, 750.0, dock_rect=Rect(329.5, 632.0, 541.0, 96.0))
                 for value in _rect_fields(report.physical):
                     self.assertTrue(math.isfinite(value))
 

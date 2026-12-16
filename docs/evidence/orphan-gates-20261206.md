@@ -2,8 +2,8 @@
 
 Trunk: `integration/canopy-plasma6-20261127` — audited at `5b81429be7b8a530f15018725b024dd28089be16`,
 rebased onto `62bfd80b4b09b7cf18762cf0bdfee5487281388b`. The intervening merge touched 30 test
-files, two of them cited here (`test_c100_notification_compose.py`, whose skip guard moved to
-`:659-661`, and `test_c100_window_activation_producer.py`); no verdict changed.
+files, two of them cited here (`test_c100_notification_compose.py`, whose skip guards moved to
+`:616` and `:668`, and `test_c100_window_activation_producer.py`); no verdict changed.
 Read-only inventory. No gate was fixed, wired, renamed or deleted by this pass.
 
 ## Verdict
@@ -168,10 +168,19 @@ Per-module counts are test methods in the skip-gated unit / test methods in the 
 | `tests/test_nd038_compiled_catalog_refresh.py` | 1 | 3 | `:236` |
 | `tests/test_c100_classic_startup_timing.py` | 5 (whole class) | 5 | `:74-81` |
 | `tests/test_classic_lazy_host_panels.py` | 3 | 9 | `:565-569` (class `CompiledLazyPanelTests`) |
-| `tests/test_c100_notification_compose.py` | 5 | 24 | `:659-661` |
-| `tests/test_c100_notification_row_end_to_end.py` | 4 | 27 | `:364-366` |
+| `tests/test_c100_notification_compose.py` | 5 | 25 | `:616`, `:668` |
+| `tests/test_c100_notification_row_end_to_end.py` | 4 | 30 | `:335`, `:396` |
 
-The last two skip only their probe-backed tests (5 of 24, 4 of 27); the rest of those two
+Re-anchored at the exact integration head (`7a777aa3`): the two module totals are AST
+method counts re-derived from the HEAD blobs (25 and 30), and the skip sites are the
+`unittest.SkipTest` raises ("Qt 6 C++ toolchain not available") at those lines — `:659-661`
+is `tearDownModule` and `:364-366` is payload parsing. The "Gated tests" column and the rest
+of this 2026-12-06 inventory remain the original snapshot. The "no workflow executes"
+disposition is stale for these two modules: `foundation.yml` runs `check_foundation.py`,
+whose suite step uses `tools/run_tests.py`'s discovery-root shards (the same modules as
+`python -m unittest discover -s tests`). No test run or CI verdict is claimed here.
+
+The last two skip only their probe-backed tests (5 of 25, 4 of 30 at the re-anchored head); the rest of those two
 modules executes against source. The eight above them lose their compiled half entirely.
 
 All ten share `tests/qt_toolchain_support.py` (its own docstring counts seven modules on the

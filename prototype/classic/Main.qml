@@ -557,8 +557,10 @@ ApplicationWindow {
         })
     }
 
-    readonly property var approvedDockTiles:
-        offeredDockTiles(approvedDockCandidates)
+    readonly property var approvedDockTiles: dockPinnedIds.length > 0
+        ? dockComposeTiles(dockPinnedIds, [], dockMaxPins,
+                           root.width, dockMinTileWidth, canopyTheme.dockSpacing)
+        : offeredDockTiles(approvedDockCandidates)
     readonly property var previewDockTiles:
         offeredDockTiles(previewDockCandidates)
     // The candidates this composition does not draw. A person who had a tile
@@ -566,6 +568,51 @@ ApplicationWindow {
     readonly property var withheldTiles:
         withheldDockTiles(canopyApprovedMode ? approvedDockCandidates
                                              : previewDockCandidates)
+
+    // ---- Native dock pin model (CDX-IMPL-ART07) ---------------------------
+    // The verified pin store is an ordered, duplicate-free list capped at 64.
+    // A compiled host publishes it as canopyDockPopulation.pinnedIds; a host
+    // without that bridge keeps the approved composition byte-for-byte. The
+    // list is authoritative only while non-empty, so an empty pin store never
+    // clips or blanks the dock.
+    readonly property int dockMaxPins: 64
+    readonly property real dockMinTileWidth: 56
+    readonly property var dockPinnedIds: (typeof canopyDockPopulation !== "undefined"
+        && canopyDockPopulation && canopyDockPopulation.pinnedIds
+        && typeof canopyDockPopulation.pinnedIds.length === "number")
+        ? canopyDockPopulation.pinnedIds : []
+
+    // dock-pin-composer:begin (pure JS; mirrored and executed by the tests)
+    function dockPinCandidates(ids, maxPins) {
+        var seen = {}
+        var out = []
+        for (var i = 0; i < ids.length && out.length < maxPins; ++i) {
+            var id = ids[i]
+            if (typeof id !== "string" || id.length === 0 || seen[id]) continue
+            seen[id] = true
+            out.push({ title: id })
+        }
+        return out
+    }
+    function dockVisibleCapacity(viewWidth, minTileWidth, spacing) {
+        var step = minTileWidth + spacing
+        return step > 0 ? Math.max(0, Math.floor(Math.max(0, viewWidth - 32) / step)) : 0
+    }
+    function dockComposeTiles(ids, fallback, maxPins, viewWidth, minTileWidth, spacing) {
+        var pins = dockPinCandidates(ids, maxPins)
+        if (pins.length === 0) return fallback.slice(0)
+        var cap = dockVisibleCapacity(viewWidth, minTileWidth, spacing)
+        if (cap <= 0 || pins.length <= cap) return pins
+        var visible = pins.slice(0, Math.max(1, cap - 1))
+        visible.push({ title: "+" + (pins.length - visible.length), overflow: true })
+        return visible
+    }
+    function dockNextPinIndex(index, count) {
+        if (count <= 0) return -1
+        var i = index % count
+        return i < 0 ? i + count : i
+    }
+    // dock-pin-composer:end
 
     // The launcher's own sentence for a withheld label, from the one truth
     // table in DockRefusalText.cpp: the dock does not compose a wording of its

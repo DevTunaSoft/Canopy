@@ -35,6 +35,5 @@ mod capi;
 pub use capi::{
     canopy_launch_activation_plan, canopy_launch_candidates, canopy_launch_candidates_reads,
     canopy_launch_decide_with_hidden, canopy_launch_last_error, canopy_launch_plan,
-    canopy_launch_rank, canopy_launch_rank_reads, CanopyActivationOutcome,
-    CanopyLaunchRefusal,
+    canopy_launch_rank, canopy_launch_rank_reads, CanopyActivationOutcome, CanopyLaunchRefusal,
 };

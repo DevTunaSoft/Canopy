@@ -124,6 +124,17 @@ class FailClosedBoundaryTests(unittest.TestCase):
                       '=== "function"', QUICK)
         self.assertIn("&& bridgeReady()", QUICK)
 
+    def test_quick_controls_rows_are_reachable_at_small_height(self):
+        # T-CDX12 Q2/Q4: rows used to be a plain Column clipped by the card,
+        # so the lower domains vanished with no way to reach them. It is now
+        # a bounded Flickable whose bar appears only on real overflow.
+        self.assertIn("Flickable {\n            id: rows\n", QUICK)
+        self.assertNotIn("        Column {\n            id: rows\n", QUICK)
+        self.assertIn("contentHeight: rowsColumn.implicitHeight", QUICK)
+        self.assertIn("anchors.bottom: message.top", QUICK)
+        self.assertIn("clip: true", QUICK)
+        self.assertIn("active: rows.contentHeight > rows.height + 0.5", QUICK)
+
 
 class DockGeometryInvariantTests(unittest.TestCase):
     def test_approved_tuple_and_bottom_inset_are_not_changed(self):

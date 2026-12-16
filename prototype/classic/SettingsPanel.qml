@@ -1380,6 +1380,21 @@ FocusScope {
             contentHeight: rowsColumn.implicitHeight
             clip: true
             boundsBehavior: Flickable.StopAtBounds
+            // Small-window guard: the viewport already scrolls, but a bar at
+            // the style's transient default leaves no affordance at rest.
+            // Visible only while the eight rows overflow the clipped viewport.
+            ScrollBar.vertical: ScrollBar {
+                policy: ScrollBar.AsNeeded
+                active: rowsViewport.contentHeight > rowsViewport.height + 0.5
+                background: Rectangle {
+                    color: focusTheme.panelSurface
+                    radius: 3
+                }
+                contentItem: Rectangle {
+                    radius: 3
+                    color: parent.active ? focusTheme.accent : focusTheme.muted
+                }
+            }
 
             Column {
                 id: rowsColumn

@@ -50,6 +50,10 @@ RENDERED_VISUAL_SHA256 = {
     # Pin resolved from a merge conflict by tools/qa/pin_merge_resolve.py:
     # union merge of trunk host-status rows and the branch theme helpers;
     # digests recomputed from merged bytes
+    # Pin refreshed by tools/qa/pin_refresh.py: T-CDX12 small-window scroll
+    # guards changed only rendered scroll-affordance source in three QML
+    # files; no approved artwork, colour, font, elision, pinned copy or
+    # geometry token moved
     "SettingsPanel.qml":
         # Merged 2026-12-09 (#752 rebased): five Accessible.name additions on
         # SettingsPanel.qml (subheading, row title, option button, unavailable
@@ -75,7 +79,7 @@ RENDERED_VISUAL_SHA256 = {
         # geometry, font, object name or component order changed.
         # Old pin (HEAD): b4990c524f8de56917c64acbdbe8e9c9513bb641152af5e21d533f4144e26ba1
         # Old pin (origin/integration/canopy-plasma6-20261127): 13db6f0f08021e0de7c90f869fe48a667598490d7b9d77316afd805e3c57239f
-        "ea4d17accb710e2e0abc95a50f4838d42999662ee9c4454367f942dd3c09467a",
+        "db5136f441a58a37b07b8ae68c26bf9c6aaf316cb76a5890bcc3c843fe773631",
     # Pin refreshed by tools/qa/pin_refresh.py: dead-QML sweep removed four
     # unused ids and one write-only property; no colour, geometry, font,
     # elision or visible string moved
@@ -107,12 +111,16 @@ RENDERED_VISUAL_SHA256 = {
     # merged bytes
     # Pin refreshed by tools/qa/pin_refresh.py: overlay row id renamed from
     # the swept dead name to qcRow; pins recomputed from merged bytes
+    # Pin refreshed by tools/qa/pin_refresh.py: T-CDX12 small-window scroll
+    # guards changed only rendered scroll-affordance source in three QML
+    # files; no approved artwork, colour, font, elision, pinned copy or
+    # geometry token moved
     "QuickControlsOverlay.qml":
         # Same reconciliation, quick-controls half, merged with #752's
         # removal of the duplicate per-domain names: the row's status line
         # names the missing observation and the composed accessible name is
         # joined with the em dash. Rendered text only.
-        "b4500496bb4152b40a0a837800497cc0fe1a1d2fd9b31d849e38601d4e587d53",
+        "0ddad0119a8f0c532158ca3ce90ab0344fc073ab510e5e692a1042dea49a7c72",
 }
 
 FORBIDDEN = (

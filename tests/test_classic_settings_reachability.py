@@ -176,6 +176,15 @@ class SettingsReachabilityTests(unittest.TestCase):
             ("line 169", self.assertIn, lambda: 'property bool opened: false', lambda: PANEL),
             ("line 170", self.assertIn, lambda: 'visible: opened', lambda: PANEL),
         ))
+        # T-CDX12 S3/S4: rowsViewport was a Flickable with no ScrollBar at
+        # all, so the eight 40 px rows clipped with no affordance. The bar is
+        # bound to the overflow condition; geometry and row art stay intact.
+        self.assertIn("ScrollBar.vertical: ScrollBar {", PANEL)
+        self.assertIn("contentHeight: rowsColumn.implicitHeight", PANEL)
+        self.assertIn("clip: true", PANEL)
+        self.assertIn(
+            "active: rowsViewport.contentHeight > rowsViewport.height + 0.5",
+            PANEL)
 
     def test_dock_settings_intent_opens_the_panel_deterministically(self):
         body = class_body(MAIN, "class SettingsDockLaunchBridge final : public QObject")

@@ -1387,7 +1387,7 @@ FocusScope {
                 policy: ScrollBar.AsNeeded
                 active: rowsViewport.contentHeight > rowsViewport.height + 0.5
                 background: Rectangle {
-                    color: focusTheme.panelSurface
+                    color: focusTheme.controlSurface
                     radius: 3
                 }
                 contentItem: Rectangle {

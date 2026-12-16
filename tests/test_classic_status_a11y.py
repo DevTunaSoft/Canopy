@@ -271,7 +271,10 @@ BASE_VISUAL_PROJECTION_SHA256 = {
         # Old pin (branch): b7bcf960a01dd6e62e25af7d2834248e5fb158a9b5f3826dfa03db2c0ee0ef24
         # Old pin (HEAD): 6780dd39cd67a0b9ce38a4d580e7d2cf5c41ac337a991947457fcb67c6cde978
         # Old pin (origin/integration/canopy-plasma6-20261127): d3b539fa12dcff1159625ddc9a2e629c029d0c69fe444e98414c2d40481bd3b9
-        "1b84051312bf5e77e0e6f2c62b7fc732d751095efc999219d1b94ebd86977bd4",
+        # RC32 repair: scroll affordance colours moved to theme tokens; the
+        # projection digest is recomputed from the repaired QML bytes.
+        # Old: 1b84051312bf5e77e0e6f2c62b7fc732d751095efc999219d1b94ebd86977bd4
+        "8508305bbd13d559d9fafe00ab161396e4a8221c9a22ae657673eadbec8751b8",
     # Pin resolved from a merge conflict by tools/qa/pin_merge_resolve.py:
     # merge of trunk dbae33e4 into the refusal-truth branch: digest recomputed
     # from the merged bytes
@@ -361,7 +364,11 @@ BASE_VISUAL_PROJECTION_SHA256 = {
         # row delegate are unchanged.
         # Old pin (HEAD): 9acef264deee2a95267c8718b5e77a6e3436c671aa74cb6920a8f5ac4f819957
         # Old pin (origin/integration/canopy-plasma6-20261127): d5addf55b4078ac90079a1bac4d21b43e31630f6e141d92733cce06ef1cdabea
-        "ca68bd13e37be3c8feadac7780e5026c0d266b7add911ff36e926dcf0df0ab8a",
+        # RC32 repair: the duplicate panelSurface binding became the
+        # controlSurface token; projection digest recomputed from repaired
+        # bytes. No row art, copy, geometry or font moved.
+        # Old: ca68bd13e37be3c8feadac7780e5026c0d266b7add911ff36e926dcf0df0ab8a
+        "c8093ecdc2612136c823db20ee36a15f119a5b4d9b083d1c14867a02c7fde806",
     # Refreshed by the integrator for the model-driven centre: the panel now
     # draws the rows its model renders, so the caption, the two empty states
     # and the badge count come from the model rather than from an embedded JS

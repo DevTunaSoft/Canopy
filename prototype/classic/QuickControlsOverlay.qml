@@ -1450,18 +1450,19 @@ FocusScope {
             boundsBehavior: Flickable.StopAtBounds
             // Small-window guard: this was a plain Column clipped by the card,
             // so the lower domains disappeared with no way to reach them.
-            // Bound the viewport above the message and reuse the Files
-            // light-theme scroll affordance. Row art and geometry are intact.
+            // Bound the viewport above the message and drive the scroll
+            // affordance from the panel theme tokens. Row art and geometry
+            // are intact; no component-local colour literal is introduced.
             ScrollBar.vertical: ScrollBar {
                 policy: ScrollBar.AsNeeded
                 active: rows.contentHeight > rows.height + 0.5
                 background: Rectangle {
-                    color: "#e8f0f8"
+                    color: focusTheme.controlSurface
                     radius: 3
                 }
                 contentItem: Rectangle {
                     radius: 3
-                    color: parent.active ? "#8fb0cd" : "#b3c9de"
+                    color: parent.active ? focusTheme.accent : focusTheme.muted
                 }
             }
 

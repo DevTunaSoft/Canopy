@@ -1,7 +1,11 @@
 'CI-visible mirror of the additive #758 KWin/KScreen successor seam.\n\nSYNTHETIC decision logic only. The merged ``DisplayEvent.changes`` contract is\nimported, never duplicated. No Qt import, no compositor, no monitor, no socket,\nno polling, no timer, no thread, no compiled consumer and no native-runtime\nclaim is made here.\n'; import hashlib; import unittest; from pathlib import Path; from canopy_features.dock import display_geometry_contract, display_change_response; from canopy_features.dock.display_change_response import DisplayChangeResponse, DisplayEvent, MAX_CHANGES; from canopy_features.dock.native_display_geometry_mirror import APPROVED, APPROVED_DOCK_GEOMETRY, GeometryContractError, assert_approved, geometry_status, merged_dock_bounds_ok, parse_theme_geometry; from canopy_features.dock.native_display_response import ALLOWED_SOURCES, NativeDisplayResponse; ROOT = Path(__file__).resolve().parents[1]
 MERGED_SHA256 = {
     "canopy_features/dock/display_change_response.py": "99f8dcd2f8ea25cf829dd153fdbce02fe9e611960c42c13ad86d479b4f297856",
-    "canopy_features/dock/display_geometry_contract.py": "1114a532f7b2173d7482ab7e3b8adf8f815ea8980fb84cae5d3fcc9c749016b2",
+    # Pin refreshed by tools/qa/pin_refresh.py: T-RC28 reconciled
+    # display_geometry_contract.py from stale 88/12 to approved 96/14; raw
+    # sha256 recomputed from carrier head b486312c; integrator must recompute
+    # at merge head
+    "canopy_features/dock/display_geometry_contract.py": "5fa077cb5b6af270b5fa4e427a488e57399ffe9d921c7e83b9b45a590370cea6",
     "canopy_features/dock/display_scaling_contract.py": "a1b67e2865142b009f760a1243f3d4d1306f10a3d98fa5fa255e0a981ef6010f",
     "canopy_features/quick_controls/native_display_contract.py": "921ab64eaea12920d517948985328ccf8ec39e358b7d70b4e00f11c2b0f81f6e",
     # Pin recomputed from the merged main.cpp bytes after carrying trunk

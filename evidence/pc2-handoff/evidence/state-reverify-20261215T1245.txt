@@ -1,0 +1,64 @@
+REVERIFIED_LOCAL=2026-12-15T12:42..12:45-08:00 (hourly status run; read-only checks plus observation of already-in-flight guest provisioning. No build/test/screenshot/package campaign was executed by this run.)
+
+--- 1) git ls-remote / checkout (12:42 PST) ---
+git -C C:/Users/X2/CDX-src rev-parse HEAD = 6cd4f264cd82fce4232f619fb40d2d73a3d504da
+git status --porcelain entries = 0 (clean tree)
+git ls-remote https://github.com/DevTunaSoft/Canopy.git refs/heads/integration/canopy-plasma6-20261127
+  = 259b94127b6f6a0c5aed48f0dfc5c59450ef02f7
+RESULT: campaign pin is NOT the live tip. No re-pin occurred. Repository not modified.
+
+--- 2) gh auth + CI check runs at the pin (fresh, 12:44 PST) ---
+gh auth status: logged in to github.com as DevTunaSoft (keyring); scopes gist, read:org, repo
+check-runs at 6cd4f264... (all completed):
+  cargo test / fmt / clippy (ubuntu-latest) = success  https://github.com/DevTunaSoft/Canopy/actions/runs/49438485640/job/152181542757
+  foundation = success  https://github.com/DevTunaSoft/Canopy/actions/runs/49438485378/job/152181542149
+  qt-evidence = success  https://github.com/DevTunaSoft/Canopy/actions/runs/49438485413/job/152181542048
+  fake-gio-launch-fixture = success  https://github.com/DevTunaSoft/Canopy/actions/runs/49438485364/job/152181541563
+NOTE: fake-gio-launch-fixture is explicitly a synthetic fixture; no native-guest or packaging workflow ran. Green CI is not acceptance.
+
+--- 3) host RAM / disk (12:43:52 PST) ---
+RAM total=15.74 GiB avail=5.14 GiB load=67%   (11:39 run: 1.78 GiB free / 88% - headroom recovered)
+DISK C: free=77.09 GiB total=235.29 GiB
+Method: Windows GlobalMemoryStatusEx + shutil.disk_usage, scratch script cdx_probe_20261215T1242.py.
+
+--- 4) VirtualBox VM state (12:43 PST) ---
+VBoxManage showvminfo cdx-plasma6: VMState="running"; VMStateChangeTime="2026-12-15T20:39:18.546Z" (=12:39:18 PST, fresh boot); memory=4096 MB; cpus=4; GuestAdditionsRunLevel=1.
+
+--- 5) media hash recomputed this run ---
+iso/ubuntu-26.04-server-cloudimg-amd64-root.tar.xz bytes=253489784
+sha256=38f3416bfa1a1d806598cf1185752eaaa8d862a0838cc2ef4eb59fb77272ed63
+MATCHES evidence/ubuntu-26.04-cloud-SHA256SUMS line 16.
+(Ubuntu Server ISO sha256 cc8a95cde20f6ced61a322420de00f10cc3c90ced545daa46cb9c1a117f1d927 was verified in earlier intervals; not recomputed this run.)
+
+--- 6) socket probes (12:43:52 PST) ---
+NAT SSH 127.0.0.1:2222 = OPEN banner 'SSH-2.0-OpenSSH_10.2p1 Ubuntu-2ubuntu3.8'
+host-only SSH 192.168.56.10:22 = CLOSED/ERR TimeoutError timed out
+control agent 192.168.56.10:8000 = CLOSED/ERR TimeoutError timed out
+shell listener 192.168.56.1:4444 = CLOSED/ERR TimeoutError timed out
+shell listener 127.0.0.1:4444 = CLOSED/ERR TimeoutError timed out
+netstat: 192.168.68.75:4444 LISTENING (no ESTABLISHED); 127.0.0.1:2222 LISTENING + ESTABLISHED.
+
+--- 7) WSL fallback state (12:43 PST) ---
+wsl --status: Default Version 2; kernel 5.10.16; WSL last updated 12/15/2026.
+wsl -l -v: "Windows Subsystem for Linux has no installed distributions."
+logs/wsl-install.log (mtime 11:47) logged "Ubuntu has been installed." EXITCODE=0, but no distro is registered now.
+logs/wsl-kernel-install.log: WSL Update MSI installation completed successfully, status 0 at 12:14:49.
+WSL is NOT a usable native guest and is not counted as an acceptance path.
+
+--- 8) NATIVE GUEST ACCESS ACHIEVED THIS RUN ---
+Strict key login: ssh -i keys/cdx_plasma6_ed25519 -o IdentitiesOnly=yes -o UserKnownHostsFile=keys/known_hosts_cdx -o StrictHostKeyChecking=yes -o BatchMode=yes -o ConnectTimeout=15 -p 2222 cdxbuild@127.0.0.1 'whoami; hostname; . /etc/os-release; echo OS=$PRETTY_NAME; uname -r'
+EXIT=0; output: cdxbuild / localhost.localdomain / OS=Ubuntu 26.04.1 LTS / 7.0.0-48-generic
+ssh-keyscan -p 2222 -T 10 127.0.0.1: ED25519 SHA256:s002lhUwgdn5nJPNGMmGGslCvVQUZ7GsFh6nNRk258Q (RSA and ECDSA keys also present).
+keys/known_hosts_cdx re-pinned 12:42:03; prior pins known_hosts_temp.old (11:57) and known_hosts_temp (12:38) differ. Pin chain churned at least 3 times; the current pin matches the live guest, but no independent out-of-band host-identity verification is claimed solely from the pin chain.
+
+--- 9) guest console install completion ---
+logs/cdx-plasma6-com1.log: 830 lines, 69381 bytes, mtime 12:39:59 PST; ends "Ubuntu 26.04.1 LTS localhost.localdomain ttyS0" / "localhost login:". ssh.service started and graphical.target reached. The Ubuntu Server autoinstall completed; this is not the earlier initrd/login stall.
+
+--- 10) guest toolchain bootstrap IN PROGRESS (probe 12:44:50 PST) ---
+df -h /: /dev/sda2 79G total, 3.7G used, 71G free (5%).
+Toolchain: cmake=ABSENT ninja=ABSENT g++=ABSENT rustc=ABSENT cargo=ABSENT plasmashell=ABSENT; git=/usr/bin/git, python3=/usr/bin/python3.
+/home/cdxbuild/CDX-src: NO_SRC. /home/cdxbuild/cdx-evidence/provision: apt-update.log complete, apt-install.log actively downloading (last line Get:236 ... poppler-data).
+Running: sudo apt-get install ... build-essential cmake ninja-build ... kubuntu-desktop (PID 2319 sudo / 2322 apt-get, elapsed 1:28). dpkg -l count=727.
+=> Task 10 (guest toolchain) is ACTIVE/in-flight, NOT DONE. No native build is possible until it completes with toolchain-versions.txt and the pin check. This run did not start it.
+
+No synthetic/offscreen/dry-run/Windows-only result counted as native acceptance. No repository or TunerOS modification. Nothing here is release, visual approval, merge or main promotion.

@@ -1,0 +1,21 @@
+CDX live-state re-verification — 2026-12-15 ~15:55-15:57 PST (status run, read-only)
+
+git ls-remote https://github.com/DevTunaSoft/Canopy.git refs/heads/integration/canopy-plasma6-20261127
+  -> 812e720f0a1d3b655b3d090b4ba962a9e6589f6c
+local C:/Users/X2/CDX-src HEAD = 6cd4f264cd82fce4232f619fb40d2d73a3d504da (clean tree, branch integration/canopy-plasma6-20261127)
+
+VBoxManage list runningvms -> "cdx-plasma6" {7c669553-7f69-4c2e-a55d-04e4d1496a24}
+showvminfo: VMState="running"; Forwarding(0)="guestssh,tcp,127.0.0.1,2222,,22"; nic2 hostonly
+
+SSH TCP probe (scratch cdx_ssh_probe_1555.py): 127.0.0.1:2222 OPEN, banner SSH-2.0-OpenSSH_10.2p1 Ubuntu-2ubuntu3.8
+Key login (scripts/ssh_cdx.sh, pinned key + known_hosts, StrictHostKeyChecking=yes): SSH_OK; whoami=cdxbuild; guest date -u=Tue Dec 15 21:56:25 UTC 2026
+queue/guest-gate.txt (mtime 15:53:09 PST) = "WAITING guest_ssh_not_answerable" -- CONTRADICTED by the live probes above; stale/transient gate state.
+
+Host sample (scratch cdx_hostprobe_1556.py; GlobalMemoryStatusEx + shutil.disk_usage):
+  RAM total=15.74 GiB avail=2.53 GiB load=83%
+  DISK C: free=71.70 GiB total=235.29 GiB
+VBox.log: TM catch-up give-up entries=61; last recorded cumulative lag ~3 674 952 990 799 ns (~61 min)
+Guest clock ~2 h behind host UTC (guest 21:56Z vs host ~23:56Z).
+
+No build, test, screenshot, package or acceptance campaign executed by this run.
+No repository or TunerOS modification by this run.

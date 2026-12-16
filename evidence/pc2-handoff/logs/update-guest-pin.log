@@ -1,0 +1,7 @@
+HEAD=812e720f0a1d3b655b3d090b4ba962a9e6589f6c
+STATUS=[]
+=== rebuild in-source fixture at new pin ===
+IN_SOURCE_BUILD_OK
+70cd59816008d41e2007d0f54afeb77ee6ea937814e4b10f696ab06af505f5a4  build-startup/canopy-classic-spike
+STATUS_AFTER=[]
+UPDATE_EXIT=0

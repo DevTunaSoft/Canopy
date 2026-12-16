@@ -1,0 +1,15 @@
+20261215T190810Z CAMPAIGN start pin=259b94127b6f6a0c5aed48f0dfc5c59450ef02f7 source=/home/cdxbuild/CDX-src evidence=/home/cdxbuild/cdx-evidence/campaign-259b941 jobs=2 repro=0
+20261215T190810Z STEP pin_check start
+20261215T190810Z STEP pin_check PASS rc=0 seconds=0 log=/home/cdxbuild/cdx-evidence/campaign-259b941/20261215T190810Z-36123-pin_check.log
+20261215T190810Z STEP toolchain start
+20261215T190815Z STEP toolchain PASS rc=0 seconds=5 log=/home/cdxbuild/cdx-evidence/campaign-259b941/20261215T190810Z-36123-toolchain.log
+20261215T190815Z STEP configure start
+20261215T190816Z STEP configure PASS rc=0 seconds=1 log=/home/cdxbuild/cdx-evidence/campaign-259b941/20261215T190810Z-36123-configure.log
+20261215T190816Z STEP build start
+20261215T190817Z STEP build PASS rc=0 seconds=1 log=/home/cdxbuild/cdx-evidence/campaign-259b941/20261215T190810Z-36123-build.log
+20261215T190817Z STEP binary_hash start
+20261215T190817Z STEP binary_hash FAIL rc=1 seconds=0 log=/home/cdxbuild/cdx-evidence/campaign-259b941/20261215T190810Z-36123-binary_hash.log
+20261215T190817Z FAIL: binary_hash did not pass; later steps will be recorded NOT_RUN
+MANIFEST /home/cdxbuild/cdx-evidence/campaign-259b941/20261215T190810Z-36123-evidence-manifest.json
+CAMPAIGN FAIL
+CAMPAIGN_HOST_EXIT=1

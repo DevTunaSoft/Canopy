@@ -1,0 +1,13 @@
+{
+  "recorded_local": "2026-12-15T04:41-08:00",
+  "vm": "cdx-plasma6",
+  "iso": "kubuntu-26.04.1-desktop-amd64.iso",
+  "iso_sha256_verified": "831e4d4bb85098339ba43d3502cd6619b27e76daf37246a084cd68a6413090b8",
+  "vm_state": "running since 2026-12-15T05:34:55Z",
+  "vdi_bytes": 2097152,
+  "guest_ssh": "not answerable after ~7h; port 2222 NAT forward listening but no guest key",
+  "guest_additions": "not ready",
+  "evidence": "stalled-kubuntu-install-VBox.log shows boot from CD-ROM then no installer progress",
+  "assessment": "Kubuntu Calamares desktop media does not consume autoinstall ds=nocloud; VBoxManage selected Ubuntu autoinstall path. Install did not start. NOT a product defect.",
+  "action": "power off VM, pivot to official Ubuntu Server 26.04 autoinstall then kubuntu-desktop"
+}

@@ -1,0 +1,45 @@
+REVERIFIED_LOCAL=2026-12-15T11:39:34.847813-08:00 (hourly status run; read-only checks only, no build/test/package executed)
+
+--- 1) git ls-remote integration branch ---
+exit=99 stdout='' stderr='PermissionError: [WinError 5] Access is denied'
+
+--- 2) local checkout HEAD / cleanliness ---
+HEAD exit=99 sha='' stderr='PermissionError: [WinError 5] Access is denied'
+status --porcelain exit=99 entries=0 sample=[]
+
+--- 3) VBoxManage showvminfo cdx-plasma6 ---
+memory=4096
+cpus=4
+VMState="running"
+VMStateChangeTime="2026-12-15T19:31:50.846000000"
+GuestAdditionsRunLevel=1
+vminfo exit=0 stderr=''
+
+--- 4) host RAM / disk (Windows GlobalMemoryStatusEx + shutil.disk_usage) ---
+RAM total=15.74 GiB avail=1.78 GiB load=88%
+DISK C: free=84.92 GiB total=235.29 GiB
+
+--- 5) Ubuntu Server ISO SHA-256 recompute this run ---
+size=2927861760 sha256=cc8a95cde20f6ced61a322420de00f10cc3c90ced545daa46cb9c1a117f1d927
+
+--- 6) VDI size / mtime ---
+VDI bytes=11157897216 mtime=2026-12-15T11:39:43.091898-08:00
+
+--- 7) socket probes ---
+NAT SSH forward 127.0.0.1:2222 = OPEN banner='SSH-2.0-OpenSSH_10.2p1 Ubuntu-2ubuntu3.5' (0.41s)
+host-only SSH 192.168.56.10:22 = CLOSED/ERR TimeoutError:timed out (2.50s)
+control agent 192.168.56.10:8000 = CLOSED/ERR ConnectionRefusedError:[WinError 10061] No connection could be made because the target machine actively refused it (2.02s)
+guest shell listener bind 192.168.56.1:4444 = CLOSED/ERR ConnectionRefusedError:[WinError 10061] No connection could be made because the target machine actively refused it (2.00s)
+guest shell listener loopback 127.0.0.1:4444 = CLOSED/ERR ConnectionRefusedError:[WinError 10061] No connection could be made because the target machine actively refused it (2.02s)
+
+--- 8) netstat lines mentioning 4444 ---
+count=1 lines=['TCP    192.168.68.75:4444     0.0.0.0:0              LISTENING']
+
+--- 9) log/evidence file state ---
+logs/cdx-plasma6-com1.log bytes=89470 mtime=2026-12-15T11:39:50.760290-08:00
+logs/final-install.log bytes=321 mtime=2026-12-15T10:50:52.085129-08:00
+logs/wsl-install.log bytes=84 mtime=2026-12-15T11:35:17.577550-08:00
+logs/ubuntu-server-autoinstall.log bytes=1796 mtime=2026-12-15T04:54:04.628503-08:00
+queue/guest-gate.txt bytes=34 mtime=2026-12-15T11:35:09.846352-08:00
+
+No synthetic/offscreen/dry-run/Windows-only result counted as native acceptance. No repository or TunerOS modification. Nothing here is release, visual approval, merge or main promotion.

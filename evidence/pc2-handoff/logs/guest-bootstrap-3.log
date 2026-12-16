@@ -1,0 +1,108 @@
+Hit:1 http://us.archive.ubuntu.com/ubuntu resolute InRelease
+Hit:2 http://us.archive.ubuntu.com/ubuntu resolute-updates InRelease
+Hit:3 http://us.archive.ubuntu.com/ubuntu resolute-backports InRelease
+Hit:4 http://security.ubuntu.com/ubuntu resolute-security InRelease
+Reading package lists...
+Reading package lists...
+Building dependency tree...
+Reading state information...
+build-essential is already the newest version (12.12ubuntu2.26.04.2).
+cmake is already the newest version (4.2.3-2ubuntu2).
+ninja-build is already the newest version (1.13.2-1).
+git is already the newest version (1:2.53.0-1ubuntu1.2).
+git set to manually installed.
+pkg-config is already the newest version (2.5.1-4).
+curl is already the newest version (8.18.0-1ubuntu2.8).
+curl set to manually installed.
+ca-certificates is already the newest version (20261130ubuntu0.26.04.1).
+ca-certificates set to manually installed.
+qt6-base-dev is already the newest version (6.10.2+dfsg-7).
+qt6-base-dev-tools is already the newest version (6.10.2+dfsg-7).
+qt6-declarative-dev is already the newest version (6.10.2+dfsg-3).
+qt6-declarative-dev-tools is already the newest version (6.10.2+dfsg-3).
+qml6-module-qtquick is already the newest version (6.10.2+dfsg-3).
+qml6-module-qtquick-controls is already the newest version (6.10.2+dfsg-3).
+qml6-module-qtquick-layouts is already the newest version (6.10.2+dfsg-3).
+qml6-module-qtquick-window is already the newest version (6.10.2+dfsg-3).
+qml6-module-qtquick-templates is already the newest version (6.10.2+dfsg-3).
+qml6-module-qtqml is already the newest version (6.10.2+dfsg-3).
+qml6-module-qtqml-workerscript is already the newest version (6.10.2+dfsg-3).
+qt6-svg-dev is already the newest version (6.10.2-2).
+libqt6svg6 is already the newest version (6.10.2-2).
+libglib2.0-dev is already the newest version (2.88.0-1ubuntu0.1).
+desktop-file-utils is already the newest version (0.28-1build1).
+xvfb is already the newest version (2:21.1.22-1ubuntu1.3).
+scrot is already the newest version (1.12.1-1build1).
+x11-utils is already the newest version (7.7+7build1).
+kubuntu-desktop is already the newest version (1.496).
+python3 is already the newest version (3.14.3-0ubuntu2).
+python3-pip is already the newest version (25.1.1+dfsg-1ubuntu2).
+Solving dependencies...
+The following packages were automatically installed and are no longer required:
+  linux-headers-7.0.0-30 linux-headers-7.0.0-30-generic
+  linux-image-unsigned-7.0.0-30-generic
+  linux-main-modules-zfs-7.0.0-30-generic linux-modules-7.0.0-30-generic
+  linux-tools-7.0.0-30 linux-tools-7.0.0-30-generic
+Use 'sudo apt autoremove' to remove them.
+0 upgraded, 0 newly installed, 0 to remove and 162 not upgraded.
+info: downloading installer
+warn: it looks like you have an existing rustup settings file at:
+warn: /home/cdxbuild/.rustup/settings.toml
+warn: rustup will install the default toolchain as specified in the settings file,
+warn: instead of the one inferred from the default host tuple.
+
+info: profile set to minimal
+info: default host tuple is x86_64-unknown-linux-gnu
+info: skipping toolchain installation
+
+Rust is installed now. Great!
+
+To get started you need Cargo's bin directory ($HOME/.cargo/bin) in your PATH
+environment variable. This has not been done automatically.
+
+To configure your current shell, you need to source
+the corresponding env file under $HOME/.cargo.
+
+Consider running the right command for your shell (note the leading DOT):
+. "$HOME/.cargo/env" # For sh/ash/dash/pdksh/bash
+cargo:rerun-if-env-changed=CC_x86_64-unknown-linux-gnu
+CC_x86_64-unknown-linux-gnu = None
+cargo:rerun-if-env-changed=CC_x86_64_unknown_linux_gnu
+CC_x86_64_unknown_linux_gnu = None
+cargo:rerun-if-env-changed=HOST_CC
+HOST_CC = None
+cargo:rerun-if-env-changed=CC
+CC = None
+cargo:rerun-if-env-changed=CC_ENABLE_DEBUG_OUTPUT
+cargo:rerun-if-env-changed=CPATH
+cargo:rerun-if-env-changed=C_INCLUDE_PATH
+cargo:rerun-if-env-changed=CPLUS_INCLUDE_PATH
+cargo:rerun-if-env-changed=OBJC_INCLUDE_PATH
+cargo:rerun-if-env-changed=OBJCPLUS_INCLUDE_PATH
+cargo:rerun-if-env-changed=COMPILER_PATH
+cargo:rerun-if-env-changed=SOURCE_DATE_EPOCH
+cargo:rerun-if-env-changed=GCC_EXEC_PREFIX
+cargo:rerun-if-env-changed=CRATE_CC_NO_DEFAULTS
+CRATE_CC_NO_DEFAULTS = None
+cargo:rerun-if-env-changed=CFLAGS
+CFLAGS = None
+cargo:rerun-if-env-changed=HOST_CFLAGS
+HOST_CFLAGS = None
+cargo:rerun-if-env-changed=CFLAGS_x86_64_unknown_linux_gnu
+CFLAGS_x86_64_unknown_linux_gnu = None
+cargo:rerun-if-env-changed=CFLAGS_x86_64-unknown-linux-gnu
+CFLAGS_x86_64-unknown-linux-gnu = None
+info: syncing channel updates for 1.100.1-x86_64-unknown-linux-gnu
+info: latest update on 2026-11-27 for version 1.100.1 (20ddd0171 2026-11-25)
+info: component clippy is up to date
+info: component rustfmt is up to date
+
+  1.100.1-x86_64-unknown-linux-gnu unchanged - rustc 1.100.1 (20ddd0171 2026-11-25)
+
+info: checking for self-update (current version: 1.29.3)
+info: using existing install for 1.100.1-x86_64-unknown-linux-gnu
+
+info: default toolchain set to 1.100.1-x86_64-unknown-linux-gnu
+  1.100.1-x86_64-unknown-linux-gnu unchanged - rustc 1.100.1 (20ddd0171 2026-11-25)
+
+GUEST_BOOTSTRAP_PASS evidence=/home/cdxbuild/cdx-evidence/provision pin=259b94127b6f6a0c5aed48f0dfc5c59450ef02f7

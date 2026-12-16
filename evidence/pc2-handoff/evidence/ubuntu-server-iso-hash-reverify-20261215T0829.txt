@@ -1,0 +1,6 @@
+REVERIFIED_LOCAL=2026-12-15T08:29-08:00 (hourly status run)
+file=ubuntu-26.04.1-live-server-amd64.iso
+sha256_measured=cc8a95cde20f6ced61a322420de00f10cc3c90ced545daa46cb9c1a117f1d927
+expected(evidence/ubuntu-server-26.04-SHA256SUMS)=cc8a95cde20f6ced61a322420de00f10cc3c90ced545daa46cb9c1a117f1d927
+MATCH=yes
+method=sha256sum in C:/Users/X2/CDX-ops/iso via git-bash

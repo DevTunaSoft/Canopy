@@ -1,0 +1,37 @@
+=== start plasma session ===
+=== baseline sample (Plasma only, 60s) ===
+    "starttime_ticks"
+  ]
+}
+=== launch app ===
+0x0040000f -1 localhost.localdomain Desktop @ QRect(0,0 1920x1080) 
+0x0040002a -1 localhost.localdomain plasmashell
+0x0100000e  0 localhost.localdomain Canopy Classic — Technology Spike — Canopy Classic Spike
+WID=16777230
+ACTIVE=Canopy Classic — Technology Spike — Canopy Classic Spike
+  Map State: IsUnMapped
+ACTIVE_RESTORED=Canopy Classic — Technology Spike — Canopy Classic Spike
+  Width: 1920
+  Height: 1008
+  Map State: IsViewable
+=== CDX sample (60s) ===
+    "starttime_ticks"
+  ]
+}
+=== repeated launches and reclamation ===
+closed_1 count=0
+0
+launched_1 count=1
+closed_2 count=0
+0
+launched_2 count=1
+closed_3 count=0
+0
+launched_3 count=1
+final_closed count=0
+0
+               total        used        free      shared  buff/cache   available
+Mem:           3.3Gi       1.1Gi       1.6Gi        49Mi       887Mi       2.2Gi
+Swap:             0B          0B          0B
+=== QA_CAMPAIGN_DONE ===
+QA_EXIT=0

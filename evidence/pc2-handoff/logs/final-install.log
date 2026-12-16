@@ -1,0 +1,6 @@
+VBoxManage.exe: info: VM 'cdx-plasma6' (7c669553-7f69-4c2e-a55d-04e4d1496a24) is ready to be started (e.g. VBoxManage startvm).
+Waiting for VM "cdx-plasma6" to power on...
+VM "cdx-plasma6" has been successfully started.
+C:/Users/X2/CDX-ops/scripts/install_with_agent.sh: line 29: [: 0
+0: integer expected
+AGENT_TIMEOUT

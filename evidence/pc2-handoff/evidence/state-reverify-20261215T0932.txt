@@ -1,0 +1,16 @@
+REVERIFIED_LOCAL=2026-12-15T09:32:16-08:00 (hourly status run, read-only checks only)
+CHECKS PERFORMED THIS RUN (no build/test/package executed):
+git ls-remote refs/heads/integration/canopy-plasma6-20261127 = 259b94127b6f6a0c5aed48f0dfc5c59450ef02f7 (unchanged from 05:20/06:24/07:25/08:29)
+git -C C:/Users/X2/CDX-src rev-parse HEAD = 6cd4f264cd82fce4232f619fb40d2d73a3d504da ; git status --porcelain = empty (clean tree, unchanged)
+VBoxManage showvminfo cdx-plasma6 --machinereadable: VMState="running", memory=4096, cpus=4, VMStateChangeTime="2026-12-15T13:52:59.814000000" (05:52:59 PST), GuestAdditionsRunLevel=1
+RAM: total=15.74 GiB avail=5.16 GiB load=67% ; DISK C: free=87.73 GiB total=235.29 GiB (method: Windows GlobalMemoryStatusEx + shutil.disk_usage)
+SSH2222 TCP banner = SSH-2.0-OpenSSH_10.2p1 Ubuntu-2ubuntu3.8 (guest sshd answers at transport layer)
+ssh-keygen -lf known_hosts_cdx = SHA256:0xmd+vDxD8QRMsdj2P15502pdPUM2fwF7GZDk8sFtW8 (pinned)
+ssh-keygen -lf known_hosts_temp = SHA256:sX+bvUwXR/fq/T4meYnKUVMj5jK87jcED46nEp/vU/U (guest, captured in-band 06:00 - not independent verification)
+Strict ssh probe (cdxbuild@127.0.0.1:2222, pinned key + known_hosts_cdx, StrictHostKeyChecking=yes, BatchMode=yes) = exit 255, REMOTE HOST IDENTIFICATION HAS CHANGED; changed host key NOT accepted
+ISO ubuntu-26.04.1-live-server-amd64.iso: size=2927861760 sha256=cc8a95cde20f6ced61a322420de00f10cc3c90ced545daa46cb9c1a117f1d927 (matches official evidence/ubuntu-server-26.04-SHA256SUMS)
+VDI vms/cdx-plasma6/cdx-plasma6.vdi bytes=7609516032 (unchanged from 06:24/07:25/08:29)
+gh api check-runs at pin 6cd4f264: total_count=4, all success -> cargo test / fmt / clippy (ubuntu-latest); foundation; qt-evidence; fake-gio-launch-fixture (SYNTHETIC fixture, not native acceptance)
+gh issue view 1379 -R DevTunaSoft/Canopy = OPEN, "CDX / Canopy Classic — dedicated build, QA and beta status (PC 2)"
+Serial console logs/cdx-plasma6-com1.log tail = live login prompt: "Ubuntu 26.04.1 LTS localhost.localdomain ttyS0" / "localhost login:" after multi-user.target + graphical.target + ssh.service
+No repository or TunerOS modification. No synthetic/offscreen/dry-run/Windows-only result counted as native acceptance. Nothing here is release, visual approval, merge or main promotion.

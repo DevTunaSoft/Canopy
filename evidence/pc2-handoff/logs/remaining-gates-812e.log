@@ -1,0 +1,1557 @@
+=== rust tests ===
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.14s
+     Running unittests src/lib.rs (target/debug/build/canopy-contracts/907af40ba6ed97d8/out/canopy_contracts-907af40ba6ed97d8)
+
+running 8 tests
+test panel_model::tests::clean_text_removes_controls_then_truncates_by_chars ... ok
+test panel_model::tests::identity_validity_is_lowercase_hex_only ... ok
+test panel_model::tests::identity_refusals_match_the_reference_bounds ... ok
+test panel_model::tests::known_identity_vectors ... ok
+test panel_model::tests::query_failure_only_degrades_when_a_query_would_happen ... ok
+test panel_model::tests::render_dedupes_dismisses_and_keeps_order ... ok
+test panel_model::tests::status_vocabulary_and_lines_are_exact ... ok
+test panel_model::tests::probe_order_matches_the_reference ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/focus_order_matrix.rs (target/debug/build/canopy-contracts/f47d6da5bc02593d/out/focus_order_matrix-f47d6da5bc02593d)
+
+running 24 tests
+test backward_wrap_from_initial ... ok
+test bad_shapes_are_refused ... ok
+test broken_initial_is_reported ... ok
+test close_view_on_an_empty_stack_is_a_no_op ... ok
+test contract_version_and_bounds_match_the_reference ... ok
+test cursor_state_is_validated ... ok
+test declared_rings_are_valid ... ok
+test duplicate_targets_and_views_are_refused ... ok
+test empty_catalogue_models_no_matching_applications ... ok
+test empty_view_has_no_focus_and_is_stable ... ok
+test initial_target_and_forward_wrap ... ok
+test escape_closes_overlay_and_restores_base_cursor ... ok
+test missing_initial_defaults_to_first_enabled ... ok
+test menu_order_matches_menu_bar_declaration ... ok
+test names_are_bounded_and_printable ... ok
+test launcher_and_menus_are_modal_traps ... ok
+test non_wrapping_ring_clamps ... ok
+test oversized_commands_are_refused ... ok
+test set_base_is_refused_while_modal_open ... ok
+test replay_is_identical_across_runs ... ok
+test transitions_do_not_mutate_their_input ... ok
+test unknown_view_is_refused ... ok
+test modal_overlay_keeps_navigation_inside_itself ... ok
+test differential_matrix_matches_the_python_reference ... ok
+
+test result: ok. 24 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
+
+     Running tests/no_panic_corpus.rs (target/debug/build/canopy-contracts/9b6ba81b2c3c5359/out/no_panic_corpus-9b6ba81b2c3c5359)
+
+running 3 tests
+test indicator_contract_does_not_panic_on_generated_input ... ok
+test pin_contract_does_not_panic_on_generated_input ... ok
+test focus_contract_does_not_panic_on_generated_input ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.18s
+
+     Running tests/panel_model_contract.rs (target/debug/build/canopy-contracts/99983ce33e931926/out/panel_model_contract-99983ce33e931926)
+
+running 7 tests
+test dismissed_rows_are_excluded_in_order ... ok
+test degraded_store_renders_every_row_without_dismissal ... ok
+test malformed_records_still_render_their_stated_app_and_arrival ... ok
+test healthy_store_renders_every_row_dismissable ... ok
+test malformed_row_with_a_valid_identity_still_dedupes_and_dismisses ... ok
+test malformed_rows_render_empty_and_identity_less_rows_keep_their_text ... ok
+test public_surface_pins_the_published_identities ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/pinned_items_matrix.rs (target/debug/build/canopy-contracts/bc9483f886bf4694/out/pinned_items_matrix-bc9483f886bf4694)
+
+running 18 tests
+test duplicate_add_is_idempotent ... ok
+test empty_and_append ... ok
+test index_of_missing_id_is_minus_one ... ok
+test duplicate_ids_are_rejected_at_construction ... ok
+test invalid_target_index_is_rejected ... ok
+test move_clamps_target_index ... ok
+test invalid_identifiers_are_rejected ... ok
+test move_never_duplicates_an_id ... ok
+test move_missing_id_is_noop ... ok
+test non_state_inputs_are_rejected ... ok
+test remove_missing_id_is_idempotent ... ok
+test operation_batches_are_bounded_and_validated ... ok
+test replace_cannot_reintroduce_duplicate_ids ... ok
+test remove_preserves_remaining_order ... ok
+test valid_pinned_state_still_constructs ... ok
+test pin_cap_is_bounded ... ok
+test states_are_immutable ... ok
+test differential_matrix_matches_the_python_reference ... ok
+
+test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+
+     Running tests/purity.rs (target/debug/build/canopy-contracts/8ca823bbb8073c0c/out/purity-8ca823bbb8073c0c)
+
+running 5 tests
+test every_module_names_its_python_source ... ok
+test no_module_has_a_panic_path ... ok
+test unsafe_is_forbidden_at_the_crate_root ... ok
+test the_crate_is_std_only ... ok
+test no_module_reaches_for_io_time_or_threads ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/running_indicators_matrix.rs (target/debug/build/canopy-contracts/f6ffc7cc735b5c84/out/running_indicators_matrix-f6ffc7cc735b5c84)
+
+running 19 tests
+test absent_pid_is_not_a_duplicate ... ok
+test batches_are_bounded ... ok
+test app_cap_is_bounded ... ok
+test corrupt_snapshots_cannot_be_built ... ok
+test distinct_pids_same_app_still_approved_by_count ... ok
+test duplicate_owner_pids_are_rejected ... ok
+test duplicate_sequence_and_start_are_idempotent ... ok
+test empty_state_has_no_indicators ... ok
+test event_validation_is_bounded ... ok
+test indicator_ids_are_sorted_and_unique ... ok
+test multiple_processes_keep_indicator_until_last_exit ... ok
+test out_of_order_events_are_ignored ... ok
+test per_app_pid_cap_is_bounded ... ok
+test pid_reuse_transfers_ownership ... ok
+test start_creates_indicator_and_exit_removes_it ... ok
+test stale_exit_cannot_clear_new_pid_owner ... ok
+test state_is_immutable ... ok
+test unknown_owner_exit_is_ignored_but_advances_sequence ... ok
+test differential_matrix_matches_the_python_reference ... ok
+
+test result: ok. 19 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+
+     Running unittests src/lib.rs (target/debug/build/canopy-core/5139ddea179467ad/out/canopy_core-5139ddea179467ad)
+
+running 8 tests
+test path_jail::tests::components_drop_dot_and_empty_segments ... ok
+test path_jail::tests::fold_keeps_expanding_characters_literal ... ok
+test uri_gate::tests::ipv6_accepts_compressed_and_full_forms ... ok
+test path_jail::tests::folded_eq_is_component_local ... ok
+test uri_gate::tests::ipv6_rejects_malformed_forms ... ok
+test uri_gate::tests::percent_decode_is_lenient ... ok
+test uri_gate::tests::ports_are_bounded ... ok
+test uri_gate::tests::scheme_names_follow_rfc3986 ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/no_panic_corpus.rs (target/debug/build/canopy-core/e2361a57c34d130d/out/no_panic_corpus-e2361a57c34d130d)
+
+running 6 tests
+test every_control_and_space_code_point_is_refused ... ok
+test invalid_policies_are_errors_not_panics ... ok
+test uri_length_boundary_is_exact ... ok
+test every_single_and_double_code_point_is_survivable ... ok
+test path_jail_never_panics_and_keeps_its_invariants ... ok
+test uri_gate_never_panics_and_keeps_its_invariants ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+
+     Running tests/path_jail_contract.rs (target/debug/build/canopy-core/9d5106d0edb675ab/out/path_jail_contract-9d5106d0edb675ab)
+
+running 20 tests
+test a_root_that_climbs_is_refused ... ok
+test absolute_candidate_is_refused_where_relative_is_required ... ok
+test containment_defaults_are_explicit_per_host_convention ... ok
+test backslash_is_refused_rather_than_guessed_at ... ok
+test containment_is_component_wise ... ok
+test containment_refuses_non_absolute_input ... ok
+test contains_no_dotdot_component_and_no_double_slash ... ok
+test empty_relative_path_is_the_root ... ok
+test error_codes_are_stable ... ok
+test is_absolute_is_posix_only ... ok
+test joins_plain_relative_paths ... ok
+test length_is_bounded_on_input_and_output ... ok
+test lookalike_separators_are_filename_characters ... ok
+test nul_is_refused_in_both_arguments ... ok
+test parent_segments_are_refused_at_any_position ... ok
+test repeated_and_dot_segments_collapse_without_climbing ... ok
+test relative_root_is_refused ... ok
+test root_slash_contains_everything ... ok
+test unicode_components_are_kept_literally ... ok
+test unicode_components_compare_literally_not_by_normal_form ... ok
+
+test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/uri_gate_matrix.rs (target/debug/build/canopy-core/6402e7777533ae22/out/uri_gate_matrix-6402e7777533ae22)
+
+running 4 tests
+test invalid_policies_are_rejected_without_panicking ... ok
+test a_refusal_never_leaks_uri_text ... ok
+test refused_rows_refuse_with_stable_reason_and_scheme ... ok
+test allowed_rows_allow_with_normalized_output ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/uri_gate_reference_notes.rs (target/debug/build/canopy-core/bd7d18db0933b2b8/out/uri_gate_reference_notes-bd7d18db0933b2b8)
+
+running 3 tests
+test malformed_refusals_carry_no_scheme_like_the_reference ... ok
+test zone_ids_may_carry_a_bracket_like_the_python_reference ... ok
+test refusals_that_need_ill_typed_input_have_no_counterpart ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running unittests src/lib.rs (target/debug/build/canopy-evidence/56e7bbcd10223e6d/out/canopy_evidence-56e7bbcd10223e6d)
+
+running 42 tests
+test json::tests::depth_is_bounded_at_thirty_two ... ok
+test json::tests::empty_and_truncated_inputs_are_refused ... ok
+test json::tests::an_object_key_must_be_a_string ... ok
+test json::tests::duplicate_keys_are_refused_at_any_depth ... ok
+test json::tests::invalid_utf8_is_refused_before_parsing ... ok
+test json::tests::numbers_must_match_the_grammar ... ok
+test json::tests::object_and_array_accessors_report_the_right_types ... ok
+test json::tests::raw_control_characters_are_refused ... ok
+test json::tests::scalars_parse ... ok
+test json::tests::strings_decode_every_escape ... ok
+test json::tests::surrogate_pairs_become_one_scalar ... ok
+test json::tests::string_at_the_limit_is_accepted ... ok
+test json::tests::trailing_commas_are_refused ... ok
+test json::tests::trailing_data_is_refused ... ok
+test json::tests::two_hundred_levels_are_refused_not_overflowed ... ok
+test json::tests::unknown_escapes_are_refused ... ok
+test manifest::tests::guest_and_artifacts_are_checked_when_present ... ok
+test json::tests::one_array_is_bounded_at_ten_thousand_elements ... ok
+test manifest::tests::minimal_manifest_parses ... ok
+test manifest::tests::negative_counts_are_refused ... ok
+test manifest::tests::missing_and_unknown_members_are_named ... ok
+test manifest::tests::types_are_exact ... ok
+test manifest::tests::window_list_must_be_strings ... ok
+test manifest::tests::wrong_schema_is_named ... ok
+test png::tests::a_corrupted_byte_is_a_crc_mismatch ... ok
+test png::tests::a_non_png_is_refused ... ok
+test png::tests::a_real_png_passes ... ok
+test png::tests::crc32_matches_the_check_value ... ok
+test png::tests::trailing_bytes_are_refused ... ok
+test manifest::tests::too_many_states_are_refused ... ok
+test png::tests::truncated_files_are_refused ... ok
+test sha256::tests::digest_formatting_and_comparison ... ok
+test sha256::tests::incremental_matches_one_shot ... ok
+test sha256::tests::known_vectors ... ok
+test verify::tests::approval_scan_finds_top_level_and_nested_claims ... ok
+test json::tests::one_mib_string_is_refused ... ok
+test verify::tests::approval_scan_ignores_false_and_empty_claims ... ok
+test verify::tests::git_shas_and_codes_are_stable ... ok
+test verify::tests::path_jail_refuses_escapes_before_touching_the_filesystem ... ok
+test verify::tests::state_names_are_filename_safe ... ok
+test json::tests::value_count_is_bounded ... ok
+test sha256::tests::million_a_vector ... ok
+
+test result: ok. 42 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.15s
+
+     Running tests/no_panic_corpus.rs (target/debug/build/canopy-evidence/7f1990a604c231f3/out/no_panic_corpus-7f1990a604c231f3)
+
+running 3 tests
+test handcrafted_hostile_documents_are_answered_not_aborted ... ok
+test every_truncation_and_prefix_is_refused_without_panicking ... ok
+test mutated_manifests_never_panic ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+
+     Running tests/verify_manifest.rs (target/debug/build/canopy-evidence/46eb54b66a9ed8a3/out/verify_manifest-46eb54b66a9ed8a3)
+
+running 40 tests
+test a_directory_named_as_a_screenshot_is_refused ... ok
+test a_binary_digest_that_is_not_64_hex_is_refused ... ok
+test a_declared_digest_that_matches_is_counted ... ok
+test a_build_sha_that_is_not_40_hex_is_refused ... ok
+test a_missing_manifest_file_or_a_file_as_root_is_refused ... ok
+test a_manifest_without_declared_digests_still_checks_png_structure ... ok
+test a_missing_screenshot_is_refused ... ok
+test a_missing_run_log_is_refused ... ok
+test a_path_with_a_parent_segment_is_refused ... ok
+test a_state_count_that_disagrees_is_refused ... ok
+test a_single_flipped_byte_in_one_image_is_refused ... ok
+test a_state_name_that_is_a_path_is_refused ... ok
+test a_truncated_png_is_refused_even_when_its_hash_matches ... ok
+test a_valid_manifest_is_verified ... ok
+test a_symlinked_screenshot_outside_the_directory_is_refused ... ok
+test a_valid_png_swapped_for_another_is_caught_by_the_declared_digest ... ok
+test a_zero_state_manifest_is_refused ... ok
+test a_wrong_schema_is_refused ... ok
+test an_image_digest_that_is_not_64_hex_is_refused ... ok
+test an_absolute_or_backslash_path_is_refused ... ok
+test an_approvals_object_claiming_owner_approval_is_refused ... ok
+test an_incomplete_capture_is_refused ... ok
+test an_unknown_or_mistyped_field_is_refused_by_the_schema ... ok
+test an_uppercase_digest_is_the_same_digest ... ok
+test build_and_state_fixtures_render_expected_values ... ok
+test duplicate_json_keys_are_refused ... ok
+test duplicate_state_names_are_refused ... ok
+test every_refusal_has_a_stable_code ... ok
+test garbage_with_a_matching_hash_is_still_not_a_png ... ok
+test an_oversized_manifest_is_refused_before_parsing ... ok
+test non_utf8_input_is_refused ... ok
+test one_hash_wrong_by_a_single_nibble_is_refused ... ok
+test owner_visual_approval_is_refused_with_the_reason ... ok
+test the_manifest_shape_the_capture_script_writes_is_accepted ... ok
+test trailing_data_is_refused ... ok
+test two_hundred_levels_of_nesting_are_refused ... ok
+test release_approval_is_refused_nested_or_not ... ok
+test valid_bytes_verify_without_reading_manifest_json ... ok
+test a_one_mib_string_is_refused ... ok
+test more_than_ten_thousand_array_elements_are_refused ... ok
+
+test result: ok. 40 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+
+     Running unittests src/lib.rs (target/debug/build/canopy-shellpack/5790b01d908b1f14/out/canopy_shellpack-5790b01d908b1f14)
+
+running 16 tests
+test json::tests::duplicate_keys_are_refused_with_the_key ... ok
+test json::tests::integer_classification_survives_overflow ... ok
+test json::tests::depth_is_bounded_without_panicking ... ok
+test json::tests::non_json_constants_are_distinguished_from_syntax_errors ... ok
+test json::tests::strings_decode_escapes_and_refuse_lone_surrogates ... ok
+test json::tests::syntax_is_strict_about_numbers_and_trailing_data ... ok
+test manifest::tests::capability_names_fold_like_the_reference ... ok
+test manifest::tests::digests_and_modes_are_exact ... ok
+test manifest::tests::invalid_utf8_is_malformed ... ok
+test manifest::tests::ids_and_versions_follow_the_closed_grammar ... ok
+test manifest::tests::relative_paths_match_the_reference_shape ... ok
+test manifest::tests::oversized_input_is_too_large_before_it_is_parsed ... ok
+test phase::tests::containment_and_joining_match_the_reference ... ok
+test phase::tests::roots_are_normalised_without_guessing ... ok
+test differential::python_vectors_match_every_verdict ... ok
+test differential::python_extended_vectors_match_every_verdict ... ok
+
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/known_divergences.rs (target/debug/build/canopy-shellpack/d586f29763847349/out/known_divergences-d586f29763847349)
+
+running 6 tests
+test lone_surrogate_escape_is_malformed_not_id_invalid ... ok
+test messages_are_bounded_but_not_byte_identical ... ok
+test printable_non_ascii_roots_are_accepted_by_both ... ok
+test nesting_past_the_depth_bound_is_malformed ... ok
+test format_character_roots_are_accepted_where_python_refuses_them ... ok
+test unicode_whitespace_roots_are_refused_by_both ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/no_panic_corpus.rs (target/debug/build/canopy-shellpack/304551ea9b1d9e21/out/no_panic_corpus-304551ea9b1d9e21)
+
+running 4 tests
+test every_refusal_code_is_unique_and_stable_in_shape ... ok
+test refusal_messages_are_bounded_for_hostile_paths ... ok
+test mutated_manifests_never_panic_and_keep_the_invariants ... ok
+test mutated_roots_and_inventories_never_panic ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.13s
+
+   Doc-tests canopy_contracts
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests canopy_core
+
+running 3 tests
+test canopy-core/src/uri_gate.rs - uri_gate::validate_open_uri (line 260) ... ok
+test canopy-core/src/path_jail.rs - path_jail::is_contained (line 213) ... ok
+test canopy-core/src/path_jail.rs - path_jail::join_within (line 156) ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.85s
+
+   Doc-tests canopy_evidence
+
+running 5 tests
+test canopy-evidence/src/json.rs - json::parse (line 292) ... ok
+test canopy-evidence/src/manifest.rs - manifest::from_value (line 277) ... ok
+test canopy-evidence/src/lib.rs - (line 54) ... ok
+test canopy-evidence/src/png.rs - png::check (line 173) ... ok
+test canopy-evidence/src/verify.rs - verify::verify_dir (line 422) ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.51s
+
+   Doc-tests canopy_shellpack
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+RUST_EXIT=0
+=== qt compiled tests ===
+CONFIGURE: -S /home/cdxbuild/CDX-src/prototype/classic -B /home/cdxbuild/cdx-evidence/gates-812e720f/qt-build -G Ninja -DCMAKE_BUILD_TYPE=Release
+-- The CXX compiler identification is GNU 15.2.0
+-- Detecting CXX compiler ABI info
+-- Detecting CXX compiler ABI info - done
+-- Check for working CXX compiler: /usr/bin/c++ - skipped
+-- Detecting CXX compile features
+-- Detecting CXX compile features - done
+-- Performing Test CMAKE_HAVE_LIBC_PTHREAD
+-- Performing Test CMAKE_HAVE_LIBC_PTHREAD - Success
+-- Found Threads: TRUE
+-- Performing Test HAVE_STDATOMIC
+-- Performing Test HAVE_STDATOMIC - Success
+-- Found WrapAtomic: TRUE
+-- Found OpenGL: /usr/lib/x86_64-linux-gnu/libOpenGL.so
+-- Found WrapOpenGL: TRUE
+-- Found WrapVulkanHeaders: /usr/include
+CMake Warning (dev) at /usr/lib/x86_64-linux-gnu/cmake/Qt6Core/Qt6CoreMacros.cmake:3530 (message):
+  Qt policy QTP0001 is not set: ':/qt/qml/' is the default resource prefix
+  for QML modules.  Check https://doc.qt.io/qt-6/qt-cmake-policy-qtp0001.html
+  for policy details.  Use the qt_policy command to set the policy and
+  suppress this warning.
+
+Call Stack (most recent call first):
+  /usr/lib/x86_64-linux-gnu/cmake/Qt6Qml/Qt6QmlMacros.cmake:741 (__qt_internal_setup_policy)
+  /usr/lib/x86_64-linux-gnu/cmake/Qt6Qml/Qt6QmlMacros.cmake:1417 (qt6_add_qml_module)
+  CMakeLists.txt:14 (qt_add_qml_module)
+This warning is for project developers.  Use -Wno-dev to suppress it.
+
+-- Qt6 DBus present: notification transport compiled (binding is contract-gated)
+-- gio-unix-2.0 dev package present: CANOPY_HAVE_GIO=1 (native app launching compiled)
+Detected locale "C" with character encoding "ANSI_X3.4-1968", which is not UTF-8.
+Qt depends on a UTF-8 locale, and has switched to "C.UTF-8" instead.
+If this causes problems, reconfigure your locale. See the locale(1) manual
+for more information.
+CMake Warning at /usr/lib/x86_64-linux-gnu/cmake/Qt6Qml/Qt6QmlMacros.cmake:4669 (message):
+  The qml plugin 'qtquick2plugin' is a dependency of 'canopy-classic-spike',
+  but the link target it defines (Qt6::qtquick2plugin) does not exist in the
+  current scope.  The plugin will not be linked.
+Call Stack (most recent call first):
+  /usr/lib/x86_64-linux-gnu/cmake/Qt6Core/Qt6CoreMacros.cmake:801 (qt6_import_qml_plugins)
+  /usr/lib/x86_64-linux-gnu/cmake/Qt6Core/Qt6CoreMacros.cmake:801 (cmake_language)
+  /usr/lib/x86_64-linux-gnu/cmake/Qt6Core/Qt6CoreMacros.cmake:879 (_qt_internal_finalize_executable)
+  /usr/lib/x86_64-linux-gnu/cmake/Qt6Core/Qt6CoreMacros.cmake:848:EVAL:1 (qt6_finalize_target)
+  CMakeLists.txt:DEFERRED
+
+
+CMake Warning at /usr/lib/x86_64-linux-gnu/cmake/Qt6Qml/Qt6QmlMacros.cmake:4669 (message):
+  The qml plugin 'qmlplugin' is a dependency of 'canopy-classic-spike', but
+  the link target it defines (Qt6::qmlplugin) does not exist in the current
+  scope.  The plugin will not be linked.
+Call Stack (most recent call first):
+  /usr/lib/x86_64-linux-gnu/cmake/Qt6Core/Qt6CoreMacros.cmake:801 (qt6_import_qml_plugins)
+  /usr/lib/x86_64-linux-gnu/cmake/Qt6Core/Qt6CoreMacros.cmake:801 (cmake_language)
+  /usr/lib/x86_64-linux-gnu/cmake/Qt6Core/Qt6CoreMacros.cmake:879 (_qt_internal_finalize_executable)
+  /usr/lib/x86_64-linux-gnu/cmake/Qt6Core/Qt6CoreMacros.cmake:848:EVAL:1 (qt6_finalize_target)
+  CMakeLists.txt:DEFERRED
+
+
+CMake Warning at /usr/lib/x86_64-linux-gnu/cmake/Qt6Qml/Qt6QmlMacros.cmake:4669 (message):
+  The qml plugin 'modelsplugin' is a dependency of 'canopy-classic-spike',
+  but the link target it defines (Qt6::modelsplugin) does not exist in the
+  current scope.  The plugin will not be linked.
+Call Stack (most recent call first):
+  /usr/lib/x86_64-linux-gnu/cmake/Qt6Core/Qt6CoreMacros.cmake:801 (qt6_import_qml_plugins)
+  /usr/lib/x86_64-linux-gnu/cmake/Qt6Core/Qt6CoreMacros.cmake:801 (cmake_language)
+  /usr/lib/x86_64-linux-gnu/cmake/Qt6Core/Qt6CoreMacros.cmake:879 (_qt_internal_finalize_executable)
+  /usr/lib/x86_64-linux-gnu/cmake/Qt6Core/Qt6CoreMacros.cmake:848:EVAL:1 (qt6_finalize_target)
+  CMakeLists.txt:DEFERRED
+
+
+CMake Warning at /usr/lib/x86_64-linux-gnu/cmake/Qt6Qml/Qt6QmlMacros.cmake:4669 (message):
+  The qml plugin 'workerscriptplugin' is a dependency of
+  'canopy-classic-spike', but the link target it defines
+  (Qt6::workerscriptplugin) does not exist in the current scope.  The plugin
+  will not be linked.
+Call Stack (most recent call first):
+  /usr/lib/x86_64-linux-gnu/cmake/Qt6Core/Qt6CoreMacros.cmake:801 (qt6_import_qml_plugins)
+  /usr/lib/x86_64-linux-gnu/cmake/Qt6Core/Qt6CoreMacros.cmake:801 (cmake_language)
+  /usr/lib/x86_64-linux-gnu/cmake/Qt6Core/Qt6CoreMacros.cmake:879 (_qt_internal_finalize_executable)
+  /usr/lib/x86_64-linux-gnu/cmake/Qt6Core/Qt6CoreMacros.cmake:848:EVAL:1 (qt6_finalize_target)
+  CMakeLists.txt:DEFERRED
+
+
+CMake Warning at /usr/lib/x86_64-linux-gnu/cmake/Qt6Qml/Qt6QmlMacros.cmake:4669 (message):
+  The qml plugin 'qtquickcontrols2plugin' is a dependency of
+  'canopy-classic-spike', but the link target it defines
+  (Qt6::qtquickcontrols2plugin) does not exist in the current scope.  The
+  plugin will not be linked.
+Call Stack (most recent call first):
+  /usr/lib/x86_64-linux-gnu/cmake/Qt6Core/Qt6CoreMacros.cmake:801 (qt6_import_qml_plugins)
+  /usr/lib/x86_64-linux-gnu/cmake/Qt6Core/Qt6CoreMacros.cmake:801 (cmake_language)
+  /usr/lib/x86_64-linux-gnu/cmake/Qt6Core/Qt6CoreMacros.cmake:879 (_qt_internal_finalize_executable)
+  /usr/lib/x86_64-linux-gnu/cmake/Qt6Core/Qt6CoreMacros.cmake:848:EVAL:1 (qt6_finalize_target)
+  CMakeLists.txt:DEFERRED
+
+
+CMake Warning at /usr/lib/x86_64-linux-gnu/cmake/Qt6Qml/Qt6QmlMacros.cmake:4669 (message):
+  The qml plugin 'qtquickcontrols2fusionstyleplugin' is a dependency of
+  'canopy-classic-spike', but the link target it defines
+  (Qt6::qtquickcontrols2fusionstyleplugin) does not exist in the current
+  scope.  The plugin will not be linked.
+Call Stack (most recent call first):
+  /usr/lib/x86_64-linux-gnu/cmake/Qt6Core/Qt6CoreMacros.cmake:801 (qt6_import_qml_plugins)
+  /usr/lib/x86_64-linux-gnu/cmake/Qt6Core/Qt6CoreMacros.cmake:801 (cmake_language)
+  /usr/lib/x86_64-linux-gnu/cmake/Qt6Core/Qt6CoreMacros.cmake:879 (_qt_internal_finalize_executable)
+  /usr/lib/x86_64-linux-gnu/cmake/Qt6Core/Qt6CoreMacros.cmake:848:EVAL:1 (qt6_finalize_target)
+  CMakeLists.txt:DEFERRED
+
+
+CMake Warning at /usr/lib/x86_64-linux-gnu/cmake/Qt6Qml/Qt6QmlMacros.cmake:4669 (message):
+  The qml plugin 'qtquickcontrols2materialstyleplugin' is a dependency of
+  'canopy-classic-spike', but the link target it defines
+  (Qt6::qtquickcontrols2materialstyleplugin) does not exist in the current
+  scope.  The plugin will not be linked.
+Call Stack (most recent call first):
+  /usr/lib/x86_64-linux-gnu/cmake/Qt6Core/Qt6CoreMacros.cmake:801 (qt6_import_qml_plugins)
+  /usr/lib/x86_64-linux-gnu/cmake/Qt6Core/Qt6CoreMacros.cmake:801 (cmake_language)
+  /usr/lib/x86_64-linux-gnu/cmake/Qt6Core/Qt6CoreMacros.cmake:879 (_qt_internal_finalize_executable)
+  /usr/lib/x86_64-linux-gnu/cmake/Qt6Core/Qt6CoreMacros.cmake:848:EVAL:1 (qt6_finalize_target)
+  CMakeLists.txt:DEFERRED
+
+
+CMake Warning at /usr/lib/x86_64-linux-gnu/cmake/Qt6Qml/Qt6QmlMacros.cmake:4669 (message):
+  The qml plugin 'qtquickcontrols2imaginestyleplugin' is a dependency of
+  'canopy-classic-spike', but the link target it defines
+  (Qt6::qtquickcontrols2imaginestyleplugin) does not exist in the current
+  scope.  The plugin will not be linked.
+Call Stack (most recent call first):
+  /usr/lib/x86_64-linux-gnu/cmake/Qt6Core/Qt6CoreMacros.cmake:801 (qt6_import_qml_plugins)
+  /usr/lib/x86_64-linux-gnu/cmake/Qt6Core/Qt6CoreMacros.cmake:801 (cmake_language)
+  /usr/lib/x86_64-linux-gnu/cmake/Qt6Core/Qt6CoreMacros.cmake:879 (_qt_internal_finalize_executable)
+  /usr/lib/x86_64-linux-gnu/cmake/Qt6Core/Qt6CoreMacros.cmake:848:EVAL:1 (qt6_finalize_target)
+  CMakeLists.txt:DEFERRED
+
+
+CMake Warning at /usr/lib/x86_64-linux-gnu/cmake/Qt6Qml/Qt6QmlMacros.cmake:4669 (message):
+  The qml plugin 'qtquickcontrols2universalstyleplugin' is a dependency of
+  'canopy-classic-spike', but the link target it defines
+  (Qt6::qtquickcontrols2universalstyleplugin) does not exist in the current
+  scope.  The plugin will not be linked.
+Call Stack (most recent call first):
+  /usr/lib/x86_64-linux-gnu/cmake/Qt6Core/Qt6CoreMacros.cmake:801 (qt6_import_qml_plugins)
+  /usr/lib/x86_64-linux-gnu/cmake/Qt6Core/Qt6CoreMacros.cmake:801 (cmake_language)
+  /usr/lib/x86_64-linux-gnu/cmake/Qt6Core/Qt6CoreMacros.cmake:879 (_qt_internal_finalize_executable)
+  /usr/lib/x86_64-linux-gnu/cmake/Qt6Core/Qt6CoreMacros.cmake:848:EVAL:1 (qt6_finalize_target)
+  CMakeLists.txt:DEFERRED
+
+
+CMake Warning at /usr/lib/x86_64-linux-gnu/cmake/Qt6Qml/Qt6QmlMacros.cmake:4669 (message):
+  The qml plugin 'qtquickcontrols2basicstyleplugin' is a dependency of
+  'canopy-classic-spike', but the link target it defines
+  (Qt6::qtquickcontrols2basicstyleplugin) does not exist in the current
+  scope.  The plugin will not be linked.
+Call Stack (most recent call first):
+  /usr/lib/x86_64-linux-gnu/cmake/Qt6Core/Qt6CoreMacros.cmake:801 (qt6_import_qml_plugins)
+  /usr/lib/x86_64-linux-gnu/cmake/Qt6Core/Qt6CoreMacros.cmake:801 (cmake_language)
+  /usr/lib/x86_64-linux-gnu/cmake/Qt6Core/Qt6CoreMacros.cmake:879 (_qt_internal_finalize_executable)
+  /usr/lib/x86_64-linux-gnu/cmake/Qt6Core/Qt6CoreMacros.cmake:848:EVAL:1 (qt6_finalize_target)
+  CMakeLists.txt:DEFERRED
+
+
+CMake Warning at /usr/lib/x86_64-linux-gnu/cmake/Qt6Qml/Qt6QmlMacros.cmake:4669 (message):
+  The qml plugin 'qtquicktemplates2plugin' is a dependency of
+  'canopy-classic-spike', but the link target it defines
+  (Qt6::qtquicktemplates2plugin) does not exist in the current scope.  The
+  plugin will not be linked.
+Call Stack (most recent call first):
+  /usr/lib/x86_64-linux-gnu/cmake/Qt6Core/Qt6CoreMacros.cmake:801 (qt6_import_qml_plugins)
+  /usr/lib/x86_64-linux-gnu/cmake/Qt6Core/Qt6CoreMacros.cmake:801 (cmake_language)
+  /usr/lib/x86_64-linux-gnu/cmake/Qt6Core/Qt6CoreMacros.cmake:879 (_qt_internal_finalize_executable)
+  /usr/lib/x86_64-linux-gnu/cmake/Qt6Core/Qt6CoreMacros.cmake:848:EVAL:1 (qt6_finalize_target)
+  CMakeLists.txt:DEFERRED
+
+
+CMake Warning at /usr/lib/x86_64-linux-gnu/cmake/Qt6Qml/Qt6QmlMacros.cmake:4669 (message):
+  The qml plugin 'qtquickcontrols2implplugin' is a dependency of
+  'canopy-classic-spike', but the link target it defines
+  (Qt6::qtquickcontrols2implplugin) does not exist in the current scope.  The
+  plugin will not be linked.
+Call Stack (most recent call first):
+  /usr/lib/x86_64-linux-gnu/cmake/Qt6Core/Qt6CoreMacros.cmake:801 (qt6_import_qml_plugins)
+  /usr/lib/x86_64-linux-gnu/cmake/Qt6Core/Qt6CoreMacros.cmake:801 (cmake_language)
+  /usr/lib/x86_64-linux-gnu/cmake/Qt6Core/Qt6CoreMacros.cmake:879 (_qt_internal_finalize_executable)
+  /usr/lib/x86_64-linux-gnu/cmake/Qt6Core/Qt6CoreMacros.cmake:848:EVAL:1 (qt6_finalize_target)
+  CMakeLists.txt:DEFERRED
+
+
+CMake Warning at /usr/lib/x86_64-linux-gnu/cmake/Qt6Qml/Qt6QmlMacros.cmake:4669 (message):
+  The qml plugin 'qtquickcontrols2fusionstyleimplplugin' is a dependency of
+  'canopy-classic-spike', but the link target it defines
+  (Qt6::qtquickcontrols2fusionstyleimplplugin) does not exist in the current
+  scope.  The plugin will not be linked.
+Call Stack (most recent call first):
+  /usr/lib/x86_64-linux-gnu/cmake/Qt6Core/Qt6CoreMacros.cmake:801 (qt6_import_qml_plugins)
+  /usr/lib/x86_64-linux-gnu/cmake/Qt6Core/Qt6CoreMacros.cmake:801 (cmake_language)
+  /usr/lib/x86_64-linux-gnu/cmake/Qt6Core/Qt6CoreMacros.cmake:879 (_qt_internal_finalize_executable)
+  /usr/lib/x86_64-linux-gnu/cmake/Qt6Core/Qt6CoreMacros.cmake:848:EVAL:1 (qt6_finalize_target)
+  CMakeLists.txt:DEFERRED
+
+
+CMake Warning at /usr/lib/x86_64-linux-gnu/cmake/Qt6Qml/Qt6QmlMacros.cmake:4669 (message):
+  The qml plugin 'quickwindowplugin' is a dependency of
+  'canopy-classic-spike', but the link target it defines (Qt6::quickwindow)
+  does not exist in the current scope.  The plugin will not be linked.
+Call Stack (most recent call first):
+  /usr/lib/x86_64-linux-gnu/cmake/Qt6Core/Qt6CoreMacros.cmake:801 (qt6_import_qml_plugins)
+  /usr/lib/x86_64-linux-gnu/cmake/Qt6Core/Qt6CoreMacros.cmake:801 (cmake_language)
+  /usr/lib/x86_64-linux-gnu/cmake/Qt6Core/Qt6CoreMacros.cmake:879 (_qt_internal_finalize_executable)
+  /usr/lib/x86_64-linux-gnu/cmake/Qt6Core/Qt6CoreMacros.cmake:848:EVAL:1 (qt6_finalize_target)
+  CMakeLists.txt:DEFERRED
+
+
+CMake Warning at /usr/lib/x86_64-linux-gnu/cmake/Qt6Qml/Qt6QmlMacros.cmake:4669 (message):
+  The qml plugin 'qtquickcontrols2materialstyleimplplugin' is a dependency of
+  'canopy-classic-spike', but the link target it defines
+  (Qt6::qtquickcontrols2materialstyleimplplugin) does not exist in the
+  current scope.  The plugin will not be linked.
+Call Stack (most recent call first):
+  /usr/lib/x86_64-linux-gnu/cmake/Qt6Core/Qt6CoreMacros.cmake:801 (qt6_import_qml_plugins)
+  /usr/lib/x86_64-linux-gnu/cmake/Qt6Core/Qt6CoreMacros.cmake:801 (cmake_language)
+  /usr/lib/x86_64-linux-gnu/cmake/Qt6Core/Qt6CoreMacros.cmake:879 (_qt_internal_finalize_executable)
+  /usr/lib/x86_64-linux-gnu/cmake/Qt6Core/Qt6CoreMacros.cmake:848:EVAL:1 (qt6_finalize_target)
+  CMakeLists.txt:DEFERRED
+
+
+CMake Warning at /usr/lib/x86_64-linux-gnu/cmake/Qt6Qml/Qt6QmlMacros.cmake:4669 (message):
+  The qml plugin 'qtquickcontrols2imaginestyleimplplugin' is a dependency of
+  'canopy-classic-spike', but the link target it defines
+  (Qt6::qtquickcontrols2imaginestyleimplplugin) does not exist in the current
+  scope.  The plugin will not be linked.
+Call Stack (most recent call first):
+  /usr/lib/x86_64-linux-gnu/cmake/Qt6Core/Qt6CoreMacros.cmake:801 (qt6_import_qml_plugins)
+  /usr/lib/x86_64-linux-gnu/cmake/Qt6Core/Qt6CoreMacros.cmake:801 (cmake_language)
+  /usr/lib/x86_64-linux-gnu/cmake/Qt6Core/Qt6CoreMacros.cmake:879 (_qt_internal_finalize_executable)
+  /usr/lib/x86_64-linux-gnu/cmake/Qt6Core/Qt6CoreMacros.cmake:848:EVAL:1 (qt6_finalize_target)
+  CMakeLists.txt:DEFERRED
+
+
+CMake Warning at /usr/lib/x86_64-linux-gnu/cmake/Qt6Qml/Qt6QmlMacros.cmake:4669 (message):
+  The qml plugin 'qtquickcontrols2universalstyleimplplugin' is a dependency
+  of 'canopy-classic-spike', but the link target it defines
+  (Qt6::qtquickcontrols2universalstyleimplplugin) does not exist in the
+  current scope.  The plugin will not be linked.
+Call Stack (most recent call first):
+  /usr/lib/x86_64-linux-gnu/cmake/Qt6Core/Qt6CoreMacros.cmake:801 (qt6_import_qml_plugins)
+  /usr/lib/x86_64-linux-gnu/cmake/Qt6Core/Qt6CoreMacros.cmake:801 (cmake_language)
+  /usr/lib/x86_64-linux-gnu/cmake/Qt6Core/Qt6CoreMacros.cmake:879 (_qt_internal_finalize_executable)
+  /usr/lib/x86_64-linux-gnu/cmake/Qt6Core/Qt6CoreMacros.cmake:848:EVAL:1 (qt6_finalize_target)
+  CMakeLists.txt:DEFERRED
+
+
+CMake Warning at /usr/lib/x86_64-linux-gnu/cmake/Qt6Qml/Qt6QmlMacros.cmake:4669 (message):
+  The qml plugin 'qtquickcontrols2basicstyleimplplugin' is a dependency of
+  'canopy-classic-spike', but the link target it defines
+  (Qt6::qtquickcontrols2basicstyleimplplugin) does not exist in the current
+  scope.  The plugin will not be linked.
+Call Stack (most recent call first):
+  /usr/lib/x86_64-linux-gnu/cmake/Qt6Core/Qt6CoreMacros.cmake:801 (qt6_import_qml_plugins)
+  /usr/lib/x86_64-linux-gnu/cmake/Qt6Core/Qt6CoreMacros.cmake:801 (cmake_language)
+  /usr/lib/x86_64-linux-gnu/cmake/Qt6Core/Qt6CoreMacros.cmake:879 (_qt_internal_finalize_executable)
+  /usr/lib/x86_64-linux-gnu/cmake/Qt6Core/Qt6CoreMacros.cmake:848:EVAL:1 (qt6_finalize_target)
+  CMakeLists.txt:DEFERRED
+
+
+CMake Warning at /usr/lib/x86_64-linux-gnu/cmake/Qt6Qml/Qt6QmlMacros.cmake:4669 (message):
+  The qml plugin 'qmlshapesplugin' is a dependency of 'canopy-classic-spike',
+  but the link target it defines (Qt6::qmlshapesplugin) does not exist in the
+  current scope.  The plugin will not be linked.
+Call Stack (most recent call first):
+  /usr/lib/x86_64-linux-gnu/cmake/Qt6Core/Qt6CoreMacros.cmake:801 (qt6_import_qml_plugins)
+  /usr/lib/x86_64-linux-gnu/cmake/Qt6Core/Qt6CoreMacros.cmake:801 (cmake_language)
+  /usr/lib/x86_64-linux-gnu/cmake/Qt6Core/Qt6CoreMacros.cmake:879 (_qt_internal_finalize_executable)
+  /usr/lib/x86_64-linux-gnu/cmake/Qt6Core/Qt6CoreMacros.cmake:848:EVAL:1 (qt6_finalize_target)
+  CMakeLists.txt:DEFERRED
+
+
+CMake Warning at /usr/lib/x86_64-linux-gnu/cmake/Qt6Qml/Qt6QmlMacros.cmake:4669 (message):
+  The qml plugin 'labsmodelsplugin' is a dependency of
+  'canopy-classic-spike', but the link target it defines
+  (Qt6::labsmodelsplugin) does not exist in the current scope.  The plugin
+  will not be linked.
+Call Stack (most recent call first):
+  /usr/lib/x86_64-linux-gnu/cmake/Qt6Core/Qt6CoreMacros.cmake:801 (qt6_import_qml_plugins)
+  /usr/lib/x86_64-linux-gnu/cmake/Qt6Core/Qt6CoreMacros.cmake:801 (cmake_language)
+  /usr/lib/x86_64-linux-gnu/cmake/Qt6Core/Qt6CoreMacros.cmake:879 (_qt_internal_finalize_executable)
+  /usr/lib/x86_64-linux-gnu/cmake/Qt6Core/Qt6CoreMacros.cmake:848:EVAL:1 (qt6_finalize_target)
+  CMakeLists.txt:DEFERRED
+
+
+CMake Warning at /usr/lib/x86_64-linux-gnu/cmake/Qt6Qml/Qt6QmlMacros.cmake:4669 (message):
+  The qml plugin 'qquicklayoutsplugin' is a dependency of
+  'canopy-classic-spike', but the link target it defines
+  (Qt6::qquicklayoutsplugin) does not exist in the current scope.  The plugin
+  will not be linked.
+Call Stack (most recent call first):
+  /usr/lib/x86_64-linux-gnu/cmake/Qt6Core/Qt6CoreMacros.cmake:801 (qt6_import_qml_plugins)
+  /usr/lib/x86_64-linux-gnu/cmake/Qt6Core/Qt6CoreMacros.cmake:801 (cmake_language)
+  /usr/lib/x86_64-linux-gnu/cmake/Qt6Core/Qt6CoreMacros.cmake:879 (_qt_internal_finalize_executable)
+  /usr/lib/x86_64-linux-gnu/cmake/Qt6Core/Qt6CoreMacros.cmake:848:EVAL:1 (qt6_finalize_target)
+  CMakeLists.txt:DEFERRED
+
+
+CMake Warning at /usr/lib/x86_64-linux-gnu/cmake/Qt6Qml/Qt6QmlMacros.cmake:4669 (message):
+  The qml plugin 'qtqmlcoreplugin' is a dependency of 'canopy-classic-spike',
+  but the link target it defines (Qt6::qtqmlcoreplugin) does not exist in the
+  current scope.  The plugin will not be linked.
+Call Stack (most recent call first):
+  /usr/lib/x86_64-linux-gnu/cmake/Qt6Core/Qt6CoreMacros.cmake:801 (qt6_import_qml_plugins)
+  /usr/lib/x86_64-linux-gnu/cmake/Qt6Core/Qt6CoreMacros.cmake:801 (cmake_language)
+  /usr/lib/x86_64-linux-gnu/cmake/Qt6Core/Qt6CoreMacros.cmake:879 (_qt_internal_finalize_executable)
+  /usr/lib/x86_64-linux-gnu/cmake/Qt6Core/Qt6CoreMacros.cmake:848:EVAL:1 (qt6_finalize_target)
+  CMakeLists.txt:DEFERRED
+
+
+CMake Warning at /usr/lib/x86_64-linux-gnu/cmake/Qt6Qml/Qt6QmlMacros.cmake:4669 (message):
+  The qml plugin 'qmlsettingsplugin' is a dependency of
+  'canopy-classic-spike', but the link target it defines
+  (Qt6::qmlsettingsplugin) does not exist in the current scope.  The plugin
+  will not be linked.
+Call Stack (most recent call first):
+  /usr/lib/x86_64-linux-gnu/cmake/Qt6Core/Qt6CoreMacros.cmake:801 (qt6_import_qml_plugins)
+  /usr/lib/x86_64-linux-gnu/cmake/Qt6Core/Qt6CoreMacros.cmake:801 (cmake_language)
+  /usr/lib/x86_64-linux-gnu/cmake/Qt6Core/Qt6CoreMacros.cmake:879 (_qt_internal_finalize_executable)
+  /usr/lib/x86_64-linux-gnu/cmake/Qt6Core/Qt6CoreMacros.cmake:848:EVAL:1 (qt6_finalize_target)
+  CMakeLists.txt:DEFERRED
+
+
+-- Configuring done (2.4s)
+-- Generating done (0.2s)
+-- Build files have been written to: /home/cdxbuild/cdx-evidence/gates-812e720f/qt-build
+RUST_LAUNCH: CANOPY_RUST_LAUNCH=ON; building the four probes and running both crates' cargo tests
+BUILD: canopy-safe-uri-open-test canopy-single-instance-test canopy-terminal-backend-test canopy-dock-refusal-text-test canopy-file-manager-backend-test canopy-classic-spike canopy-rust-launch-probe canopy-rust-launch-table-probe canopy-rust-launch-activation-probe canopy-rust-launch-refusal-probe
+[0/2] Re-checking globbed directories...
+[1/123] Copying canopy-classic-spike qml resources into build dir
+[2/123] Copying canopy-classic-spike qml sources into build dir
+[3/123] Populating .qmlls.ini file at /home/cdxbuild/cdx-evidence/gates-812e720f/qt-build/.qt/.qmlls.build.ini
+Detected locale "C" with character encoding "ANSI_X3.4-1968", which is not UTF-8.
+Qt depends on a UTF-8 locale, and has switched to "C.UTF-8" instead.
+If this causes problems, reconfigure your locale. See the locale(1) manual
+for more information.
+[4/123] Running qmlimportscanner for canopy-classic-spike
+Detected locale "C" with character encoding "ANSI_X3.4-1968", which is not UTF-8.
+Qt depends on a UTF-8 locale, and has switched to "C.UTF-8" instead.
+If this causes problems, reconfigure your locale. See the locale(1) manual
+for more information.
+[5/123] Automatic MOC and UIC for target canopy-single-instance-test
+[6/123] Building canopy-launch staticlib (CANOPY_RUST_LAUNCH=ON)
+   Compiling canopy-launch-capi v0.1.0 (/home/cdxbuild/CDX-src/rust/canopy-launch-capi)
+    Finished `release` profile [optimized] target(s) in 1.95s
+[7/123] Automatic MOC and UIC for target canopy-safe-uri-open-test
+[8/123] Automatic MOC and UIC for target canopy-file-manager-backend-test
+[9/123] Automatic MOC and UIC for target canopy-classic-spike
+[10/123] Running AUTOMOC file extraction for target canopy-classic-spike
+[11/123] Running moc --collect-json for target canopy-classic-spike
+[12/123] Automatic QML type registration for target canopy-classic-spike
+Detected locale "C" with character encoding "ANSI_X3.4-1968", which is not UTF-8.
+Qt depends on a UTF-8 locale, and has switched to "C.UTF-8" instead.
+If this causes problems, reconfigure your locale. See the locale(1) manual
+for more information.
+[13/123] Running rcc for resource qmake_Canopy_Classic
+Detected locale "C" with character encoding "ANSI_X3.4-1968", which is not UTF-8.
+Qt depends on a UTF-8 locale, and has switched to "C.UTF-8" instead.
+If this causes problems, reconfigure your locale. See the locale(1) manual
+for more information.
+[14/123] Generating .rcc/qmlcache/canopy-classic-spike_qmlcache_loader.cpp
+Detected locale "C" with character encoding "ANSI_X3.4-1968", which is not UTF-8.
+Qt depends on a UTF-8 locale, and has switched to "C.UTF-8" instead.
+If this causes problems, reconfigure your locale. See the locale(1) manual
+for more information.
+[15/123] Automatic MOC and UIC for target canopy-terminal-backend-test
+[16/123] Generating .rcc/qmlcache/canopy-classic-spike_Theme_qml.cpp, .rcc/qmlcache/canopy-classic-spike_Theme_qml.cpp.aotstats
+Detected locale "C" with character encoding "ANSI_X3.4-1968", which is not UTF-8.
+Qt depends on a UTF-8 locale, and has switched to "C.UTF-8" instead.
+If this causes problems, reconfigure your locale. See the locale(1) manual
+for more information.
+[17/123] Generating .rcc/qmlcache/canopy-classic-spike_Main_qml.cpp, .rcc/qmlcache/canopy-classic-spike_Main_qml.cpp.aotstats
+Detected locale "C" with character encoding "ANSI_X3.4-1968", which is not UTF-8.
+Qt depends on a UTF-8 locale, and has switched to "C.UTF-8" instead.
+If this causes problems, reconfigure your locale. See the locale(1) manual
+for more information.
+[18/123] Generating .rcc/qmlcache/canopy-classic-spike_ClockLabel_qml.cpp, .rcc/qmlcache/canopy-classic-spike_ClockLabel_qml.cpp.aotstats
+Detected locale "C" with character encoding "ANSI_X3.4-1968", which is not UTF-8.
+Qt depends on a UTF-8 locale, and has switched to "C.UTF-8" instead.
+If this causes problems, reconfigure your locale. See the locale(1) manual
+for more information.
+[19/123] Generating .rcc/qmlcache/canopy-classic-spike_DockTile_qml.cpp, .rcc/qmlcache/canopy-classic-spike_DockTile_qml.cpp.aotstats
+Detected locale "C" with character encoding "ANSI_X3.4-1968", which is not UTF-8.
+Qt depends on a UTF-8 locale, and has switched to "C.UTF-8" instead.
+If this causes problems, reconfigure your locale. See the locale(1) manual
+for more information.
+[20/123] Generating .rcc/qmlcache/canopy-classic-spike_LauncherOverlay_qml.cpp, .rcc/qmlcache/canopy-classic-spike_LauncherOverlay_qml.cpp.aotstats
+Detected locale "C" with character encoding "ANSI_X3.4-1968", which is not UTF-8.
+Qt depends on a UTF-8 locale, and has switched to "C.UTF-8" instead.
+If this causes problems, reconfigure your locale. See the locale(1) manual
+for more information.
+[21/123] Generating .rcc/qmlcache/canopy-classic-spike_Wallpaper_qml.cpp, .rcc/qmlcache/canopy-classic-spike_Wallpaper_qml.cpp.aotstats
+Detected locale "C" with character encoding "ANSI_X3.4-1968", which is not UTF-8.
+Qt depends on a UTF-8 locale, and has switched to "C.UTF-8" instead.
+If this causes problems, reconfigure your locale. See the locale(1) manual
+for more information.
+[22/123] Generating .rcc/qmlcache/canopy-classic-spike_PreviewWindow_qml.cpp, .rcc/qmlcache/canopy-classic-spike_PreviewWindow_qml.cpp.aotstats
+Detected locale "C" with character encoding "ANSI_X3.4-1968", which is not UTF-8.
+Qt depends on a UTF-8 locale, and has switched to "C.UTF-8" instead.
+If this causes problems, reconfigure your locale. See the locale(1) manual
+for more information.
+[23/123] Generating .rcc/qmlcache/canopy-classic-spike_FolderTile_qml.cpp, .rcc/qmlcache/canopy-classic-spike_FolderTile_qml.cpp.aotstats
+Detected locale "C" with character encoding "ANSI_X3.4-1968", which is not UTF-8.
+Qt depends on a UTF-8 locale, and has switched to "C.UTF-8" instead.
+If this causes problems, reconfigure your locale. See the locale(1) manual
+for more information.
+[24/123] Generating .rcc/qmlcache/canopy-classic-spike_ShellMenuBar_qml.cpp, .rcc/qmlcache/canopy-classic-spike_ShellMenuBar_qml.cpp.aotstats
+Detected locale "C" with character encoding "ANSI_X3.4-1968", which is not UTF-8.
+Qt depends on a UTF-8 locale, and has switched to "C.UTF-8" instead.
+If this causes problems, reconfigure your locale. See the locale(1) manual
+for more information.
+[25/123] Generating .rcc/qmlcache/canopy-classic-spike_WindowActivationIndicators_qml.cpp, .rcc/qmlcache/canopy-classic-spike_WindowActivationIndicators_qml.cpp.aotstats
+Detected locale "C" with character encoding "ANSI_X3.4-1968", which is not UTF-8.
+Qt depends on a UTF-8 locale, and has switched to "C.UTF-8" instead.
+If this causes problems, reconfigure your locale. See the locale(1) manual
+for more information.
+[26/123] Generating .rcc/qmlcache/canopy-classic-spike_ShellMenuPopupSet_qml.cpp, .rcc/qmlcache/canopy-classic-spike_ShellMenuPopupSet_qml.cpp.aotstats
+Detected locale "C" with character encoding "ANSI_X3.4-1968", which is not UTF-8.
+Qt depends on a UTF-8 locale, and has switched to "C.UTF-8" instead.
+If this causes problems, reconfigure your locale. See the locale(1) manual
+for more information.
+[27/123] Generating .rcc/qmlcache/canopy-classic-spike_QuickControlsOverlay_qml.cpp, .rcc/qmlcache/canopy-classic-spike_QuickControlsOverlay_qml.cpp.aotstats
+Detected locale "C" with character encoding "ANSI_X3.4-1968", which is not UTF-8.
+Qt depends on a UTF-8 locale, and has switched to "C.UTF-8" instead.
+If this causes problems, reconfigure your locale. See the locale(1) manual
+for more information.
+[28/123] Generating .rcc/qmlcache/canopy-classic-spike_NotificationCenter_qml.cpp, .rcc/qmlcache/canopy-classic-spike_NotificationCenter_qml.cpp.aotstats
+Detected locale "C" with character encoding "ANSI_X3.4-1968", which is not UTF-8.
+Qt depends on a UTF-8 locale, and has switched to "C.UTF-8" instead.
+If this causes problems, reconfigure your locale. See the locale(1) manual
+for more information.
+[29/123] Generating .rcc/qmlcache/canopy-classic-spike_SettingsPanel_qml.cpp, .rcc/qmlcache/canopy-classic-spike_SettingsPanel_qml.cpp.aotstats
+Detected locale "C" with character encoding "ANSI_X3.4-1968", which is not UTF-8.
+Qt depends on a UTF-8 locale, and has switched to "C.UTF-8" instead.
+If this causes problems, reconfigure your locale. See the locale(1) manual
+for more information.
+[30/123] Running rcc for resource canopy-original-art
+Detected locale "C" with character encoding "ANSI_X3.4-1968", which is not UTF-8.
+Qt depends on a UTF-8 locale, and has switched to "C.UTF-8" instead.
+If this causes problems, reconfigure your locale. See the locale(1) manual
+for more information.
+[31/123] Running rcc for resource canopy-classic-spike_raw_qml_0
+Detected locale "C" with character encoding "ANSI_X3.4-1968", which is not UTF-8.
+Qt depends on a UTF-8 locale, and has switched to "C.UTF-8" instead.
+If this causes problems, reconfigure your locale. See the locale(1) manual
+for more information.
+[32/123] Automatic MOC and UIC for target canopy-rust-launch-probe
+[33/123] Automatic MOC and UIC for target canopy-rust-launch-refusal-probe
+[34/123] Automatic MOC and UIC for target canopy-rust-launch-activation-probe
+[35/123] Automatic MOC and UIC for target canopy-rust-launch-table-probe
+[36/123] Automatic MOC and UIC for target canopy-dock-refusal-text-test
+[37/123] Building CXX object CMakeFiles/canopy-classic-spike.dir/canopy-classic-spike_autogen/mocs_compilation.cpp.o
+[38/123] Building CXX object CMakeFiles/canopy-classic-spike.dir/LauncherModel.cpp.o
+[39/123] Building CXX object CMakeFiles/canopy-classic-spike.dir/WindowActivationState.cpp.o
+[40/123] Building CXX object CMakeFiles/canopy-classic-spike.dir/RoundedDockIconProvider.cpp.o
+[41/123] Building CXX object CMakeFiles/canopy-classic-spike.dir/SystemAppLauncher.cpp.o
+[42/123] Building CXX object CMakeFiles/canopy-classic-spike.dir/SafeUriOpen.cpp.o
+[43/123] Building CXX object CMakeFiles/canopy-classic-spike.dir/DockActivation.cpp.o
+[44/123] Building CXX object CMakeFiles/canopy-classic-spike.dir/canopy-classic-spike_qmltyperegistrations.cpp.o
+[45/123] Building CXX object CMakeFiles/canopy-classic-spike.dir/.qt/rcc/qrc_qmake_Canopy_Classic.cpp.o
+[46/123] Building CXX object CMakeFiles/canopy-classic-spike.dir/main.cpp.o
+[47/123] Building CXX object CMakeFiles/canopy-classic-spike.dir/NotificationBackend.cpp.o
+[48/123] Building CXX object CMakeFiles/canopy-classic-spike.dir/FileModel.cpp.o
+[49/123] Building CXX object CMakeFiles/canopy-classic-spike.dir/.rcc/qmlcache/canopy-classic-spike_qmlcache_loader.cpp.o
+[50/123] Building CXX object CMakeFiles/canopy-classic-spike.dir/LauncherBackend.cpp.o
+[51/123] Building CXX object CMakeFiles/canopy-classic-spike.dir/.rcc/qmlcache/canopy-classic-spike_Main_qml.cpp.o
+[52/123] Building CXX object CMakeFiles/canopy-classic-spike.dir/.rcc/qmlcache/canopy-classic-spike_Theme_qml.cpp.o
+[53/123] Building CXX object CMakeFiles/canopy-classic-spike.dir/.rcc/qmlcache/canopy-classic-spike_ClockLabel_qml.cpp.o
+[54/123] Building CXX object CMakeFiles/canopy-classic-spike.dir/.rcc/qmlcache/canopy-classic-spike_DockTile_qml.cpp.o
+[55/123] Building CXX object CMakeFiles/canopy-classic-spike.dir/.rcc/qmlcache/canopy-classic-spike_LauncherOverlay_qml.cpp.o
+[56/123] Building CXX object CMakeFiles/canopy-classic-spike.dir/.rcc/qmlcache/canopy-classic-spike_Wallpaper_qml.cpp.o
+[57/123] Building CXX object CMakeFiles/canopy-classic-spike.dir/.rcc/qmlcache/canopy-classic-spike_PreviewWindow_qml.cpp.o
+[58/123] Building CXX object CMakeFiles/canopy-classic-spike.dir/.rcc/qmlcache/canopy-classic-spike_FolderTile_qml.cpp.o
+[59/123] Building CXX object CMakeFiles/canopy-classic-spike.dir/.rcc/qmlcache/canopy-classic-spike_ShellMenuBar_qml.cpp.o
+[60/123] Building CXX object CMakeFiles/canopy-classic-spike.dir/.rcc/qmlcache/canopy-classic-spike_ShellMenuPopupSet_qml.cpp.o
+[61/123] Building CXX object CMakeFiles/canopy-classic-spike.dir/.rcc/qmlcache/canopy-classic-spike_WindowActivationIndicators_qml.cpp.o
+[62/123] Building CXX object CMakeFiles/canopy-classic-spike.dir/.rcc/qmlcache/canopy-classic-spike_QuickControlsOverlay_qml.cpp.o
+[63/123] Building CXX object CMakeFiles/canopy-classic-spike.dir/.rcc/qmlcache/canopy-classic-spike_NotificationCenter_qml.cpp.o
+[64/123] Building CXX object CMakeFiles/canopy-classic-spike.dir/.qt/rcc/qrc_canopy-classic-spike_raw_qml_0.cpp.o
+[65/123] Building CXX object CMakeFiles/canopy-classic-spike.dir/.qt/rcc/qrc_canopy-original-art.cpp.o
+[66/123] Building CXX object CMakeFiles/canopy-classic-spike.dir/.rcc/qmlcache/canopy-classic-spike_SettingsPanel_qml.cpp.o
+[67/123] Building CXX object CMakeFiles/canopy-classic-spike.dir/FileManagerBackend.cpp.o
+[68/123] Building CXX object CMakeFiles/canopy-classic-spike.dir/TerminalBackend.cpp.o
+[69/123] Building CXX object CMakeFiles/canopy-classic-spike.dir/LaunchObservation.cpp.o
+[70/123] Building CXX object CMakeFiles/canopy-classic-spike.dir/DockLaunchRefusal.cpp.o
+[71/123] Building CXX object CMakeFiles/canopy-classic-spike.dir/SingleInstanceGuard.cpp.o
+[72/123] Building CXX object CMakeFiles/canopy-classic-spike.dir/NativeHostEventSource.cpp.o
+[73/123] Building CXX object CMakeFiles/canopy-single-instance-test.dir/canopy-single-instance-test_autogen/mocs_compilation.cpp.o
+[74/123] Building CXX object CMakeFiles/canopy-classic-spike.dir/DockRefusalText.cpp.o
+[75/123] Building CXX object CMakeFiles/canopy-single-instance-test.dir/SingleInstanceGuard.cpp.o
+[76/123] Building CXX object CMakeFiles/canopy-single-instance-test.dir/tests/SingleInstanceGuardTest.cpp.o
+[77/123] Building CXX object CMakeFiles/canopy-safe-uri-open-test.dir/canopy-safe-uri-open-test_autogen/mocs_compilation.cpp.o
+[78/123] Building CXX object CMakeFiles/canopy-safe-uri-open-test.dir/SafeUriOpen.cpp.o
+[79/123] Building CXX object CMakeFiles/canopy-safe-uri-open-test.dir/SafeUriOpenTest.cpp.o
+[80/123] Building CXX object CMakeFiles/canopy-safe-uri-open-test.dir/SystemAppLauncher.cpp.o
+[81/123] Building CXX object CMakeFiles/canopy-safe-uri-open-test.dir/LaunchObservation.cpp.o
+[82/123] Building CXX object CMakeFiles/canopy-safe-uri-open-test.dir/DockLaunchRefusal.cpp.o
+[83/123] Building CXX object CMakeFiles/canopy-safe-uri-open-test.dir/SystemAppLauncherRefusalMirror.cpp.o
+[84/123] Building CXX object CMakeFiles/canopy-safe-uri-open-test.dir/DockRefusalText.cpp.o
+[85/123] Building CXX object CMakeFiles/canopy-file-manager-backend-test.dir/canopy-file-manager-backend-test_autogen/mocs_compilation.cpp.o
+[86/123] Building CXX object CMakeFiles/canopy-file-manager-backend-test.dir/FileManagerBackend.cpp.o
+[87/123] Building CXX object CMakeFiles/canopy-terminal-backend-test.dir/canopy-terminal-backend-test_autogen/mocs_compilation.cpp.o
+[88/123] Building CXX object CMakeFiles/canopy-file-manager-backend-test.dir/tests/FileManagerBackendTest.cpp.o
+[89/123] Building CXX object CMakeFiles/canopy-terminal-backend-test.dir/TerminalBackend.cpp.o
+[90/123] Building CXX object CMakeFiles/canopy-terminal-backend-test.dir/LaunchObservation.cpp.o
+[91/123] Building CXX object CMakeFiles/canopy-rust-launch-probe.dir/canopy-rust-launch-probe_autogen/mocs_compilation.cpp.o
+[92/123] Building CXX object CMakeFiles/canopy-rust-launch-probe.dir/tests/RustLaunchProbe.cpp.o
+[93/123] Building CXX object CMakeFiles/canopy-rust-launch-refusal-probe.dir/canopy-rust-launch-refusal-probe_autogen/mocs_compilation.cpp.o
+[94/123] Building CXX object CMakeFiles/canopy-terminal-backend-test.dir/tests/TerminalBackendTest.cpp.o
+[95/123] Building CXX object CMakeFiles/canopy-rust-launch-refusal-probe.dir/DockLaunchRefusal.cpp.o
+[96/123] Building CXX object CMakeFiles/canopy-rust-launch-refusal-probe.dir/SystemAppLauncherRefusalMirror.cpp.o
+[97/123] Building CXX object CMakeFiles/canopy-rust-launch-refusal-probe.dir/DockRefusalText.cpp.o
+[98/123] Building CXX object CMakeFiles/canopy-rust-launch-activation-probe.dir/canopy-rust-launch-activation-probe_autogen/mocs_compilation.cpp.o
+[99/123] Building CXX object CMakeFiles/canopy-rust-launch-activation-probe.dir/tests/DockActivationProbe.cpp.o
+[100/123] Building CXX object CMakeFiles/canopy-rust-launch-refusal-probe.dir/tests/LaunchRefusalProbe.cpp.o
+[101/123] Building CXX object CMakeFiles/canopy-rust-launch-activation-probe.dir/DockActivation.cpp.o
+[102/123] Building CXX object CMakeFiles/canopy-rust-launch-activation-probe.dir/DockActivationMirror.cpp.o
+[103/123] Building CXX object CMakeFiles/canopy-rust-launch-table-probe.dir/canopy-rust-launch-table-probe_autogen/mocs_compilation.cpp.o
+[104/123] Building CXX object CMakeFiles/canopy-rust-launch-table-probe.dir/tests/RustLaunchTableProbe.cpp.o
+[105/123] Building CXX object CMakeFiles/canopy-rust-launch-table-probe.dir/LaunchObservation.cpp.o
+[106/123] Building CXX object CMakeFiles/canopy-rust-launch-table-probe.dir/DockLaunchRefusal.cpp.o
+[107/123] Building CXX object CMakeFiles/canopy-rust-launch-table-probe.dir/SystemAppLauncher.cpp.o
+[108/123] Building CXX object CMakeFiles/canopy-rust-launch-table-probe.dir/DockRefusalText.cpp.o
+[109/123] Building CXX object CMakeFiles/canopy-dock-refusal-text-test.dir/canopy-dock-refusal-text-test_autogen/mocs_compilation.cpp.o
+[110/123] Building CXX object CMakeFiles/canopy-rust-launch-table-probe.dir/SafeUriOpen.cpp.o
+[111/123] Building CXX object CMakeFiles/canopy-dock-refusal-text-test.dir/DockRefusalText.cpp.o
+[112/123] Building CXX object CMakeFiles/canopy-dock-refusal-text-test.dir/tests/DockRefusalTextTest.cpp.o
+[113/123] Linking CXX executable canopy-single-instance-test
+[114/123] Linking CXX executable canopy-safe-uri-open-test
+[115/123] Linking CXX executable canopy-file-manager-backend-test
+[116/123] Linking CXX executable canopy-classic-spike
+[117/123] Linking CXX executable canopy-terminal-backend-test
+[118/123] Linking CXX executable canopy-rust-launch-probe
+[119/123] Linking CXX executable canopy-rust-launch-activation-probe
+[120/123] Linking CXX executable canopy-rust-launch-refusal-probe
+[121/123] Linking CXX executable canopy-dock-refusal-text-test
+[122/123] Linking CXX executable canopy-rust-launch-table-probe
+CTEST: ^(canopy-safe-uri-open-test|canopy_single_instance_guard|canopy-terminal-backend-test|canopy-dock-refusal-text-test|canopy-file-manager-backend-test|canopy-rust-launch-probe|canopy-rust-launch-table-probe|canopy-rust-launch-activation-probe|canopy-rust-launch-refusal-probe|canopy-rust-launch-crate-tests|canopy-rust-launch-capi-crate-tests)$
+UpdateCTestConfiguration  from :/home/cdxbuild/cdx-evidence/gates-812e720f/qt-build/DartConfiguration.tcl
+Test project /home/cdxbuild/cdx-evidence/gates-812e720f/qt-build
+Constructing a list of tests
+Done constructing a list of tests
+Updating test list for fixtures
+Added 0 tests to meet fixture requirements
+Checking test dependency graph...
+Checking test dependency graph end
+test 1
+      Start  1: canopy_single_instance_guard
+
+1: Test command: /home/cdxbuild/cdx-evidence/gates-812e720f/qt-build/canopy-single-instance-test
+1: Working Directory: /home/cdxbuild/cdx-evidence/gates-812e720f/qt-build
+1: Environment variables: 
+1:  QT_QPA_PLATFORM=offscreen
+1: Test timeout computed to be: 10000000
+1: Detected locale "C" with character encoding "ANSI_X3.4-1968", which is not UTF-8.
+1: Qt depends on a UTF-8 locale, and has switched to "C.UTF-8" instead.
+1: If this causes problems, reconfigure your locale. See the locale(1) manual
+1: for more information.
+1: ********* Start testing of SingleInstanceGuardTest *********
+1: Config: Using QtTest library 6.10.2, Qt 6.10.2 (x86_64-little_endian-lp64 shared (dynamic) release build; by GCC 15.2.0), ubuntu 26.04
+1: PASS   : SingleInstanceGuardTest::initTestCase()
+1: Detected locale "C" with character encoding "ANSI_X3.4-1968", which is not UTF-8.
+1: Qt depends on a UTF-8 locale, and has switched to "C.UTF-8" instead.
+1: If this causes problems, reconfigure your locale. See the locale(1) manual
+1: for more information.
+1: PASS   : SingleInstanceGuardTest::secondInstanceRejectedWhileFirstLives_thenRecoveredAfterExit()
+1: Detected locale "C" with character encoding "ANSI_X3.4-1968", which is not UTF-8.
+1: Qt depends on a UTF-8 locale, and has switched to "C.UTF-8" instead.
+1: If this causes problems, reconfigure your locale. See the locale(1) manual
+1: for more information.
+1: PASS   : SingleInstanceGuardTest::staleLockFromKilledInstanceIsRecovered()
+1: PASS   : SingleInstanceGuardTest::acquireWritesVersionedRecordAndReleasesOnlyOwn()
+1: PASS   : SingleInstanceGuardTest::alreadyOwnedWhenSamePidRecorded()
+1: PASS   : SingleInstanceGuardTest::neverPolicyKeepsDeadOwnersLock()
+1: PASS   : SingleInstanceGuardTest::alwaysPolicyTakesOverLiveOwner()
+1: PASS   : SingleInstanceGuardTest::malformedLockRefusedWithoutOverwrite()
+1: PASS   : SingleInstanceGuardTest::wrongVersionAndBadPidAreInvalid()
+1: PASS   : SingleInstanceGuardTest::oversizedLockRefused()
+1: PASS   : SingleInstanceGuardTest::alwaysReplacesMalformedLock()
+1: PASS   : SingleInstanceGuardTest::invalidArgumentsThrow()
+1: PASS   : SingleInstanceGuardTest::defaultProbeSeesCurrentProcessOnly()
+1: PASS   : SingleInstanceGuardTest::defaultLockPathHonoursEnvironmentOverride()
+1: PASS   : SingleInstanceGuardTest::cleanupTestCase()
+1: Totals: 15 passed, 0 failed, 0 skipped, 0 blacklisted, 38ms
+1: ********* Finished testing of SingleInstanceGuardTest *********
+ 1/11 Test  #1: canopy_single_instance_guard ..........   Passed    0.05 sec
+test 2
+      Start  2: canopy-safe-uri-open-test
+
+2: Test command: /home/cdxbuild/cdx-evidence/gates-812e720f/qt-build/canopy-safe-uri-open-test
+2: Working Directory: /home/cdxbuild/cdx-evidence/gates-812e720f/qt-build
+2: Environment variables: 
+2:  QT_QPA_PLATFORM=offscreen
+2: Test timeout computed to be: 10000000
+2: ********* Start testing of SafeUriOpenTest *********
+2: Config: Using QtTest library 6.10.2, Qt 6.10.2 (x86_64-little_endian-lp64 shared (dynamic) release build; by GCC 15.2.0), ubuntu 26.04
+2: PASS   : SafeUriOpenTest::initTestCase()
+2: PASS   : SafeUriOpenTest::acceptsBoundedCommonRequests(https query+fragment)
+2: PASS   : SafeUriOpenTest::acceptsBoundedCommonRequests(uppercase scheme)
+2: PASS   : SafeUriOpenTest::acceptsBoundedCommonRequests(loopback port)
+2: PASS   : SafeUriOpenTest::acceptsBoundedCommonRequests(mailto with escaped subject)
+2: PASS   : SafeUriOpenTest::acceptsBoundedCommonRequests(escaped slash kept)
+2: PASS   : SafeUriOpenTest::acceptsBoundedCommonRequests(bracketed ipv6)
+2: PASS   : SafeUriOpenTest::refusesScriptSchemes(javascript)
+2: PASS   : SafeUriOpenTest::refusesScriptSchemes(mixed-case javascript)
+2: PASS   : SafeUriOpenTest::refusesScriptSchemes(data html)
+2: PASS   : SafeUriOpenTest::refusesScriptSchemes(vbscript)
+2: PASS   : SafeUriOpenTest::refusesFileSchemeByDefault()
+2: PASS   : SafeUriOpenTest::refusesFileTraversalEvenWhenAllowed(literal dot-dot)
+2: PASS   : SafeUriOpenTest::refusesFileTraversalEvenWhenAllowed(encoded dot-dot)
+2: PASS   : SafeUriOpenTest::refusesFileTraversalEvenWhenAllowed(double-encoded dot-dot)
+2: PASS   : SafeUriOpenTest::refusesFileTraversalEvenWhenAllowed(https dot-dot)
+2: PASS   : SafeUriOpenTest::refusesFileTraversalEvenWhenAllowed(windows backslash)
+2: PASS   : SafeUriOpenTest::refusesMalformedRequests(empty)
+2: PASS   : SafeUriOpenTest::refusesMalformedRequests(only spaces)
+2: PASS   : SafeUriOpenTest::refusesMalformedRequests(leading space)
+2: PASS   : SafeUriOpenTest::refusesMalformedRequests(space in path)
+2: PASS   : SafeUriOpenTest::refusesMalformedRequests(CRLF header injection)
+2: PASS   : SafeUriOpenTest::refusesMalformedRequests(NUL byte)
+2: PASS   : SafeUriOpenTest::refusesMalformedRequests(DEL byte)
+2: PASS   : SafeUriOpenTest::refusesMalformedRequests(scheme-relative)
+2: PASS   : SafeUriOpenTest::refusesMalformedRequests(relative)
+2: PASS   : SafeUriOpenTest::refusesMalformedRequests(caret in scheme)
+2: PASS   : SafeUriOpenTest::refusesMalformedRequests(digit-leading scheme)
+2: PASS   : SafeUriOpenTest::refusesMalformedRequests(bad percent hex)
+2: PASS   : SafeUriOpenTest::refusesMalformedRequests(truncated percent)
+2: PASS   : SafeUriOpenTest::refusesMalformedRequests(bare percent)
+2: PASS   : SafeUriOpenTest::refusesMalformedRequests(userinfo)
+2: PASS   : SafeUriOpenTest::refusesMalformedRequests(non-numeric port)
+2: PASS   : SafeUriOpenTest::refusesMalformedRequests(port out of range)
+2: PASS   : SafeUriOpenTest::refusesMalformedRequests(empty https host)
+2: PASS   : SafeUriOpenTest::refusesMalformedRequests(lone surrogate)
+2: PASS   : SafeUriOpenTest::refusesMalformedRequests(oversized)
+2: PASS   : SafeUriOpenTest::refusesMalformedRequests(oversized multibyte)
+2: PASS   : SafeUriOpenTest::rejectsInvalidPolicy(empty set)
+2: PASS   : SafeUriOpenTest::rejectsInvalidPolicy(invalid name)
+2: PASS   : SafeUriOpenTest::rejectsInvalidPolicy(too many entries)
+2: PASS   : SafeUriOpenTest::launcherRefusesBeforeGio(disabled, good uri)
+2: QWARN  : SafeUriOpenTest::launcherRefusesBeforeGio(enabled, javascript) CANOPY_URI_OPEN_REJECTED: "scheme_not_allowed"
+2: QWARN  : SafeUriOpenTest::launcherRefusesBeforeGio(enabled, javascript) CANOPY_APP_LAUNCH_REJECTED: unknown dock action
+2: PASS   : SafeUriOpenTest::launcherRefusesBeforeGio(enabled, javascript)
+2: QWARN  : SafeUriOpenTest::launcherRefusesBeforeGio(enabled, file) CANOPY_URI_OPEN_REJECTED: "scheme_not_allowed"
+2: QWARN  : SafeUriOpenTest::launcherRefusesBeforeGio(enabled, file) CANOPY_APP_LAUNCH_REJECTED: unknown dock action
+2: PASS   : SafeUriOpenTest::launcherRefusesBeforeGio(enabled, file)
+2: QWARN  : SafeUriOpenTest::launcherRefusesBeforeGio(enabled, traversal) CANOPY_URI_OPEN_REJECTED: "path_traversal"
+2: QWARN  : SafeUriOpenTest::launcherRefusesBeforeGio(enabled, traversal) CANOPY_APP_LAUNCH_REJECTED: unknown dock action
+2: PASS   : SafeUriOpenTest::launcherRefusesBeforeGio(enabled, traversal)
+2: QWARN  : SafeUriOpenTest::launcherRefusesBeforeGio(enabled, control) CANOPY_URI_OPEN_REJECTED: "control_character"
+2: QWARN  : SafeUriOpenTest::launcherRefusesBeforeGio(enabled, control) CANOPY_APP_LAUNCH_REJECTED: unknown dock action
+2: PASS   : SafeUriOpenTest::launcherRefusesBeforeGio(enabled, control)
+2: PASS   : SafeUriOpenTest::cleanupTestCase()
+2: Totals: 47 passed, 0 failed, 0 skipped, 0 blacklisted, 8ms
+2: ********* Finished testing of SafeUriOpenTest *********
+ 2/11 Test  #2: canopy-safe-uri-open-test .............   Passed    0.02 sec
+test 3
+      Start  3: canopy-file-manager-backend-test
+
+3: Test command: /home/cdxbuild/cdx-evidence/gates-812e720f/qt-build/canopy-file-manager-backend-test
+3: Working Directory: /home/cdxbuild/cdx-evidence/gates-812e720f/qt-build
+3: Environment variables: 
+3:  QT_QPA_PLATFORM=offscreen
+3: Test timeout computed to be: 10000000
+3: Detected locale "C" with character encoding "ANSI_X3.4-1968", which is not UTF-8.
+3: Qt depends on a UTF-8 locale, and has switched to "C.UTF-8" instead.
+3: If this causes problems, reconfigure your locale. See the locale(1) manual
+3: for more information.
+3: ********* Start testing of FileManagerBackendTest *********
+3: Config: Using QtTest library 6.10.2, Qt 6.10.2 (x86_64-little_endian-lp64 shared (dynamic) release build; by GCC 15.2.0), ubuntu 26.04
+3: PASS   : FileManagerBackendTest::initTestCase()
+3: PASS   : FileManagerBackendTest::orderedProbeIsExplicitAndStartsWithDolphin()
+3: PASS   : FileManagerBackendTest::availableWhenBackendIsPresent()
+3: PASS   : FileManagerBackendTest::unavailableWhenNoBackendExists()
+3: PASS   : FileManagerBackendTest::presentButNotExecutableIsRefusedAndReported()
+3: PASS   : FileManagerBackendTest::probePrefersTheFirstCandidateInOrder()
+3: QWARN  : FileManagerBackendTest::disabledBackendIsNeverAvailableAndRefusesToOpen() CANOPY_FILE_MANAGER_DISABLED
+3: PASS   : FileManagerBackendTest::disabledBackendIsNeverAvailableAndRefusesToOpen()
+3: PASS   : FileManagerBackendTest::reasonNamesEveryProbedProgram()
+3: PASS   : FileManagerBackendTest::nonExecutableCandidateNeverBecomesTheBackend()
+3: PASS   : FileManagerBackendTest::cleanupTestCase()
+3: Totals: 10 passed, 0 failed, 0 skipped, 0 blacklisted, 7ms
+3: ********* Finished testing of FileManagerBackendTest *********
+ 3/11 Test  #3: canopy-file-manager-backend-test ......   Passed    0.02 sec
+test 4
+      Start  4: canopy-terminal-backend-test
+
+4: Test command: /home/cdxbuild/cdx-evidence/gates-812e720f/qt-build/canopy-terminal-backend-test
+4: Working Directory: /home/cdxbuild/cdx-evidence/gates-812e720f/qt-build
+4: Environment variables: 
+4:  QT_QPA_PLATFORM=offscreen
+4: Test timeout computed to be: 10000000
+4: Detected locale "C" with character encoding "ANSI_X3.4-1968", which is not UTF-8.
+4: Qt depends on a UTF-8 locale, and has switched to "C.UTF-8" instead.
+4: If this causes problems, reconfigure your locale. See the locale(1) manual
+4: for more information.
+4: ********* Start testing of TerminalBackendTest *********
+4: Config: Using QtTest library 6.10.2, Qt 6.10.2 (x86_64-little_endian-lp64 shared (dynamic) release build; by GCC 15.2.0), ubuntu 26.04
+4: PASS   : TerminalBackendTest::initTestCase()
+4: PASS   : TerminalBackendTest::orderedProbeIsExplicitAndStartsWithKonsole()
+4: PASS   : TerminalBackendTest::unavailableWhenNoTerminalExists()
+4: PASS   : TerminalBackendTest::disabledBackendRefusesWithoutSpawning()
+4: PASS   : TerminalBackendTest::spawnedChildThatExitsImmediatelyIsAnObservedEndNotAStart()
+4: PASS   : TerminalBackendTest::anAcceptedLaunchThatMatchedNothingIsUnconfirmedNotAFailure()
+4: PASS   : TerminalBackendTest::survivingChildIsStartedWithItsPid()
+4: QINFO  : TerminalBackendTest::observationWindowIsBounded() CANOPY_TERMINAL_LAUNCH_REQUESTED "konsole"
+4: QINFO  : TerminalBackendTest::observationWindowIsBounded() CANOPY_TERMINAL_LAUNCH_OBSERVED "konsole" 65089
+4: PASS   : TerminalBackendTest::observationWindowIsBounded()
+4: PASS   : TerminalBackendTest::processAliveRejectsImpossiblePids()
+4: PASS   : TerminalBackendTest::processAliveTurnsFalseOnceTheChildHasExited()
+4: PASS   : TerminalBackendTest::programNameIsResolvedFromTheEntryNotGuessed()
+4: PASS   : TerminalBackendTest::anUnobservableEntryIsARequestNeitherAStartNorAFailure()
+4: coreutils: unknown program 'canopyfixture'
+4: FAIL!  : TerminalBackendTest::fixtureProcessNamedLikeTheLaunchIsAnObservedStart() 'observed == pid' returned FALSE. (a process named like the launch that outlived the window is a start)
+4:    Loc: [/home/cdxbuild/CDX-src/prototype/classic/tests/TerminalBackendTest.cpp(490)]
+4: coreutils: unknown program 'canopygone'
+4: PASS   : TerminalBackendTest::fixtureProcessThatExitsImmediatelyIsNotAnObservedStart()
+4: coreutils: unknown program 'canopyearly'
+4: PASS   : TerminalBackendTest::aProcessThatStartedBeforeTheRequestIsNotMatched()
+4: PASS   : TerminalBackendTest::startObservationWindowIsBounded()
+4: PASS   : TerminalBackendTest::cleanupTestCase()
+4: Totals: 16 passed, 1 failed, 0 skipped, 0 blacklisted, 3656ms
+4: ********* Finished testing of TerminalBackendTest *********
+ 4/11 Test  #4: canopy-terminal-backend-test ..........***Failed    3.68 sec
+test 5
+      Start  5: canopy-rust-launch-probe
+
+5: Test command: /home/cdxbuild/cdx-evidence/gates-812e720f/qt-build/canopy-rust-launch-probe
+5: Working Directory: /home/cdxbuild/cdx-evidence/gates-812e720f/qt-build
+5: Test timeout computed to be: 10000000
+5: PASS Browser   rc=0 refusal=0 token=available     id=firefox_firefox.desktop
+5: PASS Music     rc=0 refusal=0 token=available     id=org.kde.elisa.desktop
+5: PASS Photos    rc=0 refusal=1 token=not-installed id=-
+5: PASS Photos    rc=0 refusal=4 token=hidden        id=-
+5: PASS Browser   rc=0 refusal=2 token=disabled      id=-
+5: PASS Trash     rc=0 refusal=1 token=not-installed id=-
+5: PASS Browser   rc=0 refusal=3 token=unsupported   id=-
+5: PASS (null)    rc=-1 refusal=-1 token=invalid       id=-
+5: PASS PLAN Browser  rc=0 refusal=0 token=available     id=firefox_firefox.desktop  sentence=Browser could not be launched
+5: PASS PLAN Photos   rc=0 refusal=4 token=hidden        id=-                        sentence=Photos is present but hidden from this session
+5: PASS PLAN Browser  rc=-1 refusal=-1 token=invalid       id=-                        sentence=-
+5: PASS PLAN Browser  rc=-1 refusal=-1 token=invalid       id=-                        sentence=-
+5: PASS PLAN Browser  rc=-1 refusal=-1 token=invalid       id=-                        sentence=-
+5: PASS PLAN Browser  rc=-1 refusal=-1 token=invalid       id=-                        sentence=-
+5: PASS PLAN Music    rc=0 refusal=2 token=disabled      id=-                        sentence=Music cannot be launched: system app launching is off in this session
+5: PASS PLAN Music    rc=0 refusal=3 token=unsupported   id=-                        sentence=Music cannot be launched: this build has no desktop entry support
+5: PASS PLAN Calendar rc=0 refusal=0 token=available     id=org.kde.korganizer.desktop sentence=Calendar could not be launched
+5: PASS PLAN Calendar rc=0 refusal=1 token=not-installed id=-                        sentence=Calendar is not installed on this system
+5: PASS PLAN Calendar rc=0 refusal=1 token=not-installed id=-                        sentence=Calendar is not installed on this system
+5: PASS PLAN Calendar rc=-1 refusal=-1 token=invalid       id=-                        sentence=-
+5: PASS PLAN Browser  rc=-1 refusal=-1 token=invalid       id=-                        sentence=-
+5: PASS ACT Photos   rc=0 intent=2 refused=1 window=0 token=refused:unavailable      line=CANOPY_DOCK_ACTIVATED "Photos" refused:unavailable
+5: PASS ACT Photos   rc=0 intent=2 refused=1 window=0 token=refused:hidden           line=CANOPY_DOCK_ACTIVATED "Photos" refused:hidden
+5: PASS ACT Browser  rc=0 intent=1 refused=0 window=0 token=launched                 line=CANOPY_DOCK_ACTIVATED "Browser" launched
+5: PASS ACT Browser  rc=0 intent=1 refused=0 window=0 token=requested                line=CANOPY_DOCK_ACTIVATED "Browser" requested
+5: PASS ACT Mail     rc=0 intent=1 refused=1 window=0 token=refused:launch_unverified line=CANOPY_DOCK_ACTIVATED "Mail" refused:launch_unverified
+5: PASS ACT Browser  rc=0 intent=0 refused=0 window=7 token=focused                  line=CANOPY_DOCK_ACTIVATED "Browser" focused requested=7 observed=7 active=active
+5: PASS ACT Browser  rc=0 intent=0 refused=0 window=7 token=focused                  line=CANOPY_DOCK_ACTIVATED "Browser" focused requested=7 observed=0 active=not_observed
+5: PASS ACT Browser  rc=0 intent=0 refused=0 window=7 token=focused                  line=CANOPY_DOCK_ACTIVATED "Browser" focused requested=7 observed=0 active=other_active
+5: PASS ACT Terminal rc=0 intent=0 refused=1 window=0 token=refused:unsupported      line=CANOPY_DOCK_ACTIVATED "Terminal" refused:unsupported
+5: PASS ACT Files    rc=0 intent=4 refused=0 window=0 token=preview                  line=CANOPY_DOCK_ACTIVATED "Files" preview opened
+5: PASS ACT Settings rc=0 intent=5 refused=0 window=0 token=panel                    line=CANOPY_DOCK_ACTIVATED "Settings" panel
+5: PASS ACT Browser  rc=-1 intent=-1 refused=-1 window=0 token=invalid                  line=-
+5: PASS ACT Browser  rc=-1 intent=-1 refused=-1 window=0 token=invalid                  line=-
+5: PASS ACT Browser  rc=-1 intent=-1 refused=-1 window=0 token=invalid                  line=-
+5: SELF_TEST_PASS: 35 checks
+ 5/11 Test  #5: canopy-rust-launch-probe ..............   Passed    0.00 sec
+test 6
+      Start  6: canopy-rust-launch-refusal-probe
+
+6: Test command: /home/cdxbuild/cdx-evidence/gates-812e720f/qt-build/canopy-rust-launch-refusal-probe
+6: Working Directory: /home/cdxbuild/cdx-evidence/gates-812e720f/qt-build
+6: Test timeout computed to be: 10000000
+6: PASS capability, no row: offered code=0 token=available id=org.kde.korganizer.desktop sentence="Calendar could not be launched"
+6: PASS capability of the wrong kind: not installed code=1 token=not-installed id=- sentence="Calendar is not installed on this system"
+6: PASS capability hidden: not installed (existing answer) code=1 token=not-installed id=- sentence="Calendar is not installed on this system"
+6: PASS row hidden: present but hidden code=4 token=hidden id=- sentence="Calendar is present but hidden from this session"
+6: PASS row entry outranks the capability code=0 token=available id=org.gnome.Calendar.desktop sentence="Calendar could not be launched"
+6: PASS disabled: opt-in outranks the capability code=2 token=disabled id=- sentence="Calendar cannot be launched: system app launching is off in this session"
+6: PASS unsupported: the build cannot see entries code=3 token=unsupported id=- sentence="Calendar cannot be launched: this build has no desktop entry support"
+6: PASS unapproved label: not installed code=1 token=not-installed id=- sentence="NotATile is not installed on this system"
+6: PASS launch refusal: 14205 worlds compared, 0 disagreement(s), 4 sheet(s) refused for a foreign MIME clause
+ 6/11 Test  #6: canopy-rust-launch-refusal-probe ......   Passed    0.06 sec
+test 7
+      Start  7: canopy-rust-launch-activation-probe
+
+7: Test command: /home/cdxbuild/cdx-evidence/gates-812e720f/qt-build/canopy-rust-launch-activation-probe
+7: Working Directory: /home/cdxbuild/cdx-evidence/gates-812e720f/qt-build
+7: Test timeout computed to be: 10000000
+7: PASS dock activation: 19512 worlds, Rust and the C++ mirror agree, 19527 reads through canopy_launch_activation_plan
+ 7/11 Test  #7: canopy-rust-launch-activation-probe ...   Passed    0.07 sec
+test 8
+      Start  8: canopy-rust-launch-table-probe
+
+8: Test command: /home/cdxbuild/cdx-evidence/gates-812e720f/qt-build/canopy-rust-launch-table-probe
+8: Working Directory: /home/cdxbuild/cdx-evidence/gates-812e720f/qt-build
+8: Test timeout computed to be: 10000000
+8: table source: rust/canopy-launch via canopy_launch.h
+8: label=Browser count=7
+8:   firefox.desktop
+8:   org.mozilla.firefox.desktop
+8:   firefox_firefox.desktop
+8:   chromium.desktop
+8:   chromium_chromium.desktop
+8:   google-chrome.desktop
+8:   org.gnome.Epiphany.desktop
+8: label=Mail count=4
+8:   thunderbird.desktop
+8:   thunderbird_thunderbird.desktop
+8:   org.mozilla.Thunderbird.desktop
+8:   org.gnome.Evolution.desktop
+8: label=Files count=3
+8:   nemo.desktop
+8:   org.gnome.Nautilus.desktop
+8:   thunar.desktop
+8: label=Calendar count=2
+8:   org.gnome.Calendar.desktop
+8:   org.gnome.Evolution.desktop
+8: label=Photos count=5
+8:   pix.desktop
+8:   org.gnome.Loupe.desktop
+8:   gthumb.desktop
+8:   org.kde.gwenview.desktop
+8:   gwenview.desktop
+8: label=Music count=5
+8:   rhythmbox.desktop
+8:   org.gnome.Rhythmbox3.desktop
+8:   org.gnome.Lollypop.desktop
+8:   org.kde.elisa.desktop
+8:   elisa.desktop
+8: label=Terminal count=6
+8:   gnome-terminal.desktop
+8:   org.gnome.Terminal.desktop
+8:   mate-terminal.desktop
+8:   xfce4-terminal.desktop
+8:   org.kde.konsole.desktop
+8:   konsole.desktop
+8: label=Settings count=3
+8:   cinnamon-settings.desktop
+8:   org.gnome.Settings.desktop
+8:   xfce4-settings-manager.desktop
+8: label=Trash count=0
+8: rust table reads: 9 (wanted 9)
+8: TABLE_PROBE_PASS: 8 rows
+ 8/11 Test  #8: canopy-rust-launch-table-probe ........   Passed    0.01 sec
+test 9
+      Start  9: canopy-rust-launch-crate-tests
+
+9: Test command: /usr/bin/cmake "-E" "env" "CARGO_TARGET_DIR=/home/cdxbuild/cdx-evidence/gates-812e720f/qt-build/rust-launch/crate-tests" "/home/cdxbuild/.cargo/bin/cargo" "test" "--locked" "--manifest-path" "/home/cdxbuild/CDX-src/prototype/classic/../../rust/canopy-launch/Cargo.toml"
+9: Working Directory: /home/cdxbuild/cdx-evidence/gates-812e720f/qt-build
+9: Test timeout computed to be: 10000000
+9:    Compiling canopy-launch v0.1.0 (/home/cdxbuild/CDX-src/rust/canopy-launch)
+9:     Finished `test` profile [unoptimized + debuginfo] target(s) in 8.68s
+9:      Running unittests src/lib.rs (rust-launch/crate-tests/debug/build/canopy-launch/e7b6c245a9a670f2/out/canopy_launch-e7b6c245a9a670f2)
+9: 
+9: running 47 tests
+9: test activation::tests::a_click_that_did_not_try_cannot_claim_it_did ... ok
+9: test activation::tests::a_disagreeing_read_back_is_reported_beside_the_focused_claim ... ok
+9: test activation::tests::a_clean_read_back_upgrades_the_claim ... ok
+9: test activation::tests::a_preview_reports_the_direction_the_click_produced ... ok
+9: test activation::tests::a_repeated_fact_is_refused_rather_than_last_one_wins ... ok
+9: test activation::tests::a_sheet_is_bounded ... ok
+9: test activation::tests::a_window_id_is_never_a_guess ... ok
+9: test activation::tests::a_window_of_another_app_is_evidence_of_liveness_for_that_app_only ... ok
+9: test activation::tests::an_unknown_tile_has_no_outcome ... ok
+9: test activation::tests::every_documented_row_resolves_the_way_the_table_says ... ok
+9: test activation::tests::the_focused_row_names_the_window_it_raised ... ok
+9: test activation::tests::the_hidden_pair_the_python_table_rejects_has_no_spelling ... ok
+9: test activation::tests::the_lowest_tile_owned_window_is_the_one_addressed ... ok
+9: test activation::tests::the_panel_tile_opens_or_names_its_missing_target ... ok
+9: test activation::tests::the_refusal_sentence_never_starts_the_activation_line ... ok
+9: test activation::tests::the_trash_tile_previews_a_location_and_names_the_em_dash ... ok
+9: test plan::tests::a_capability_clause_may_not_restate_a_row_id ... ok
+9: test plan::tests::a_capability_destination_is_offered_without_a_row ... ok
+9: test plan::tests::a_clause_for_a_kind_the_tile_does_not_declare_is_refused ... ok
+9: test plan::tests::a_disabled_launcher_never_reads_a_capability ... ok
+9: test plan::tests::a_hidden_line_is_present_and_never_launchable ... ok
+9: test plan::tests::a_label_too_long_to_render_is_refused_before_deciding ... ok
+9: test plan::tests::a_line_without_a_marker_is_not_a_presence_fact ... ok
+9: test plan::tests::a_malformed_capability_clause_states_nothing ... ok
+9: test plan::tests::a_named_row_entry_outranks_a_capability_and_keeps_its_own_fact ... ok
+9: test plan::tests::a_visible_line_plans_the_first_visible_id_in_table_order ... ok
+9: test plan::tests::an_id_outside_the_rows_vocabulary_is_refused ... ok
+9: test plan::tests::an_unsatisfied_capability_is_the_refusal_the_old_entry_answered ... ok
+9: test plan::tests::one_id_cannot_be_both_visible_and_hidden ... ok
+9: test plan::tests::one_id_cannot_be_stated_twice_on_either_channel ... ok
+9: test plan::tests::the_first_satisfied_capability_in_sheet_order_wins ... ok
+9: test rank::tests::empty_query_browses_all_titles_verbatim_including_invalid_ones ... ok
+9: test rank::tests::empty_title_is_skipped_in_search_but_kept_in_browse ... ok
+9: test rank::tests::fold_is_contextual_final_sigma ... ok
+9: test rank::tests::match_tier_carries_the_overlay_guards ... ok
+9: test rank::tests::no_fuzzy_tier_and_no_nfkc ... ok
+9: test rank::tests::overlong_or_control_query_matches_nothing ... ok
+9: test rank::tests::query_is_trimmed_then_folded_and_titles_are_folded ... ok
+9: test rank::tests::results_are_not_capped ... ok
+9: test plan::tests::the_hidden_sentence_is_the_one_python_and_qml_show ... ok
+9: test rank::tests::tiers_are_exact_then_prefix_then_substring_in_catalogue_order ... ok
+9: test rank::tests::within_a_tier_catalogue_order_stands_not_length ... ok
+9: test rank::tests::whitespace_only_query_browses ... ok
+9: test refusal::tests::a_c_token_is_the_log_token_and_a_nul_and_nothing_else ... ok
+9: test rank::tests::title_over_256_chars_is_skipped_and_length_is_chars ... ok
+9: test refusal::tests::no_two_refusals_share_a_token ... ok
+9: test plan::tests::every_world_plans_the_way_decide_decides ... ok
+9: 
+9: test result: ok. 47 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+9: 
+9:      Running tests/activation_matrix.rs (rust-launch/crate-tests/debug/build/canopy-launch/0b01ab0a5e9f0ca7/out/activation_matrix-0b01ab0a5e9f0ca7)
+9: 
+9: running 11 tests
+9: test a_read_back_is_reported_beside_the_focused_claim ... ok
+9: test every_declared_tile_answers_an_unavailable_surface ... ok
+9: test a_running_app_never_resolves_to_launched ... ok
+9: test a_stopped_app_never_reports_focused ... ok
+9: test every_refusal_names_the_tile_it_refused ... ok
+9: test only_the_tiles_own_window_is_liveness_or_an_address ... ok
+9: test every_token_is_in_the_documented_grammar ... ok
+9: test the_backend_outranks_the_window_and_the_raise ... ok
+9: test the_surface_tiles_never_reach_the_intent_gate ... ok
+9: test a_click_never_writes_a_second_activation_line ... ok
+9: test only_focused_carries_a_verification_and_only_preview_a_direction ... ok
+9: 
+9: test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 8.39s
+9: 
+9:      Running tests/activation_parity.rs (rust-launch/crate-tests/debug/build/canopy-launch/bf500b82561c6045/out/activation_parity-bf500b82561c6045)
+9: 
+9: running 6 tests
+9: test no_two_causes_share_a_token_and_a_different_sentence ... ok
+9: test the_error_vocabulary_covers_every_way_a_click_cannot_decide ... ok
+9: test every_activation_sentence_is_the_text_python_and_the_composer_write ... ok
+9: test every_refusal_reason_is_the_python_reason_vocabulary ... ok
+9: test the_tile_list_and_surfaces_are_the_python_tables ... ok
+9: test the_python_table_and_this_crate_decide_every_world_the_same_way ... ok
+9: 
+9: test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.89s
+9: 
+9:      Running tests/decision_matrix.rs (rust-launch/crate-tests/debug/build/canopy-launch/fd63ade5c873a481/out/decision_matrix-fd63ade5c873a481)
+9: 
+9: running 11 tests
+9: test a_hidden_entry_is_not_reported_as_absence ... ok
+9: test a_missing_program_never_reached_the_launcher ... ok
+9: test an_installed_first_choice_launches_and_names_the_id ... ok
+9: test an_unapproved_label_is_never_resolved_even_when_the_machine_has_it ... ok
+9: test disabled_is_answered_before_the_database_is_consulted ... ok
+9: test every_sentence_names_its_tile_and_no_sentence_is_empty ... ok
+9: test nothing_installed_is_not_installed ... ok
+9: test table_order_decides_the_id_not_the_order_the_machine_reports ... ok
+9: test the_kde_entry_satisfies_music_and_photos ... ok
+9: test the_snap_id_satisfies_browser_and_mail ... ok
+9: test unsupported_is_answered_before_anything_else ... ok
+9: 
+9: test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+9: 
+9:      Running tests/export_callers.rs (rust-launch/crate-tests/debug/build/canopy-launch/1960fd2f49e61db4/out/export_callers-1960fd2f49e61db4)
+9: 
+9: running 2 tests
+9: test a_probe_only_reason_names_a_caller_and_an_unblock ... ok
+9: test every_export_is_classified_and_every_classification_is_real ... ok
+9: 
+9: test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+9: 
+9:      Running tests/parity.rs (rust-launch/crate-tests/debug/build/canopy-launch/331b127b0fe77257/out/parity-331b127b0fe77257)
+9: 
+9: running 7 tests
+9: test every_focus_sentence_is_the_text_in_dock_refusal_text ... ok
+9: test every_launch_sentence_is_the_text_in_dock_refusal_text ... ok
+9: test the_refusal_tokens_are_the_cpp_switch_arms ... ok
+9: test the_hidden_fact_reaches_the_c_face_as_code_four ... ok
+9: test the_rust_capabilities_are_the_cpp_capability_tables ... ok
+9: test the_rust_table_is_the_cpp_table_in_order ... ok
+9: test the_rust_tile_list_is_the_cpp_tile_list ... ok
+9: 
+9: test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+9: 
+9:      Running tests/presence_guarantees.rs (rust-launch/crate-tests/debug/build/canopy-launch/8844d697065c8388/out/presence_guarantees-8844d697065c8388)
+9: 
+9: running 5 tests
+9: test a_hidden_entry_does_not_mask_a_later_present_entry ... ok
+9: test an_absent_entry_is_never_reported_present ... ok
+9: test every_declared_entry_reports_exactly_the_kind_it_was_given ... ok
+9: test no_two_presence_kinds_share_an_answer ... ok
+9: test every_presence_assignment_decides_the_way_the_order_says ... ok
+9: 
+9: test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+9: 
+9:    Doc-tests canopy_launch
+9: 
+9: running 0 tests
+9: 
+9: test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+9: 
+ 9/11 Test  #9: canopy-rust-launch-crate-tests ........   Passed   21.61 sec
+test 10
+      Start 10: canopy-rust-launch-capi-crate-tests
+
+10: Test command: /usr/bin/cmake "-E" "env" "CARGO_TARGET_DIR=/home/cdxbuild/cdx-evidence/gates-812e720f/qt-build/rust-launch/capi-tests" "/home/cdxbuild/.cargo/bin/cargo" "test" "--locked" "--manifest-path" "/home/cdxbuild/CDX-src/prototype/classic/../../rust/canopy-launch-capi/Cargo.toml"
+10: Working Directory: /home/cdxbuild/cdx-evidence/gates-812e720f/qt-build
+10: Test timeout computed to be: 10000000
+10:    Compiling canopy-launch-capi v0.1.0 (/home/cdxbuild/CDX-src/rust/canopy-launch-capi)
+10:     Finished `test` profile [unoptimized + debuginfo] target(s) in 2.61s
+10:      Running unittests src/lib.rs (rust-launch/capi-tests/debug/build/canopy-launch-capi/7cac94e2803815c7/out/canopy_launch_capi-7cac94e2803815c7)
+10: 
+10: running 89 tests
+10: test activation::tests::a_click_that_did_not_try_cannot_claim_it_did ... ok
+10: test activation::tests::a_clean_read_back_upgrades_the_claim ... ok
+10: test activation::tests::a_repeated_fact_is_refused_rather_than_last_one_wins ... ok
+10: test activation::tests::a_sheet_is_bounded ... ok
+10: test activation::tests::a_preview_reports_the_direction_the_click_produced ... ok
+10: test activation::tests::a_window_of_another_app_is_evidence_of_liveness_for_that_app_only ... ok
+10: test activation::tests::a_window_id_is_never_a_guess ... ok
+10: test activation::tests::every_documented_row_resolves_the_way_the_table_says ... ok
+10: test activation::tests::a_disagreeing_read_back_is_reported_beside_the_focused_claim ... ok
+10: test activation::tests::an_unknown_tile_has_no_outcome ... ok
+10: test activation::tests::the_focused_row_names_the_window_it_raised ... ok
+10: test activation::tests::the_hidden_pair_the_python_table_rejects_has_no_spelling ... ok
+10: test activation::tests::the_lowest_tile_owned_window_is_the_one_addressed ... ok
+10: test activation::tests::the_panel_tile_opens_or_names_its_missing_target ... ok
+10: test activation::tests::the_refusal_sentence_never_starts_the_activation_line ... ok
+10: test activation::tests::the_trash_tile_previews_a_location_and_names_the_em_dash ... ok
+10: test capi::tests::a_duplicate_presence_sheet_is_a_failure_not_a_plan ... ok
+10: test capi::tests::a_disagreeing_read_back_is_reported_beside_the_focused_claim ... ok
+10: test capi::tests::a_failed_raise_keeps_the_window_it_attempted ... ok
+10: test capi::tests::a_hidden_entry_answers_code_four_and_never_absence ... ok
+10: test capi::tests::a_hidden_entry_is_still_refused_when_the_launcher_is_disabled ... ok
+10: test capi::tests::a_hidden_first_choice_does_not_mask_a_later_visible_one ... ok
+10: test capi::tests::a_non_utf8_hidden_list_is_a_failure_not_an_empty_one ... ok
+10: test capi::tests::a_non_utf8_label_is_a_failure_and_leaves_no_ids ... ok
+10: test capi::tests::a_null_activation_buffer_is_a_failure ... ok
+10: test capi::tests::a_null_buffer_or_label_is_a_failure ... ok
+10: test capi::tests::a_null_fact_sheet_has_no_outcome ... ok
+10: test capi::tests::a_null_hidden_list_is_an_empty_one ... ok
+10: test capi::tests::a_null_presence_sheet_has_no_plan ... ok
+10: test capi::tests::a_panic_after_a_plan_success_does_not_leave_one ... ok
+10: test capi::tests::a_panic_after_a_success_was_written_does_not_leave_one ... ok
+10: test capi::tests::a_panic_after_an_activation_success_does_not_leave_one ... ok
+10: test capi::tests::a_panic_before_any_decision_is_fail_closed ... ok
+10: test capi::tests::a_panic_inside_the_table_walk_is_fail_closed ... ok
+10: test capi::tests::a_plan_that_does_not_fit_is_fail_closed ... ok
+10: test capi::tests::a_refused_call_is_still_a_read ... ok
+10: test capi::tests::a_rejected_fact_sheet_leaves_no_outcome ... ok
+10: test capi::tests::a_successful_call_clears_the_previous_error ... ok
+10: test capi::tests::a_table_that_does_not_fit_is_a_failure_not_an_empty_answer ... ok
+10: test capi::tests::a_visible_id_outranks_the_same_id_in_the_hidden_list ... ok
+10: test capi::tests::an_absent_entry_never_answers_present ... ok
+10: test capi::tests::an_activation_that_does_not_fit_is_fail_closed ... ok
+10: test capi::tests::an_id_in_both_lists_is_present ... ok
+10: test capi::tests::an_unknown_label_has_no_ids_and_is_not_an_error ... ok
+10: test capi::tests::an_unlisted_label_is_still_a_read ... ok
+10: test capi::tests::availability_outranks_the_presence_sheet ... ok
+10: test capi::tests::every_declared_tile_answers_the_activation_entry ... ok
+10: test capi::tests::every_declared_entry_round_trips_as_a_single_kind ... ok
+10: test capi::tests::every_presence_kind_round_trips_through_the_c_face ... ok
+10: test capi::tests::every_declared_id_plans_in_both_directions ... ok
+10: test capi::tests::the_activation_entry_reports_the_window_and_its_basis ... ok
+10: test capi::tests::the_activation_read_counter_advances_once_per_decision ... ok
+10: test capi::tests::the_first_row_is_the_cpp_rows_first_ids ... ok
+10: test capi::tests::the_hidden_list_does_not_make_an_absent_entry_present ... ok
+10: test capi::tests::the_read_counter_advances_once_per_table_call ... ok
+10: test capi::tests::the_panic_message_crosses_the_boundary_verbatim ... ok
+10: test capi::tests::today_s_additions_are_in_the_rows_they_belong_to ... ok
+10: test plan::tests::a_capability_clause_may_not_restate_a_row_id ... ok
+10: test plan::tests::a_capability_destination_is_offered_without_a_row ... ok
+10: test plan::tests::a_clause_for_a_kind_the_tile_does_not_declare_is_refused ... ok
+10: test plan::tests::a_disabled_launcher_never_reads_a_capability ... ok
+10: test plan::tests::a_hidden_line_is_present_and_never_launchable ... ok
+10: test plan::tests::a_label_too_long_to_render_is_refused_before_deciding ... ok
+10: test plan::tests::a_line_without_a_marker_is_not_a_presence_fact ... ok
+10: test plan::tests::a_malformed_capability_clause_states_nothing ... ok
+10: test plan::tests::a_named_row_entry_outranks_a_capability_and_keeps_its_own_fact ... ok
+10: test plan::tests::a_visible_line_plans_the_first_visible_id_in_table_order ... ok
+10: test plan::tests::an_id_outside_the_rows_vocabulary_is_refused ... ok
+10: test plan::tests::an_unsatisfied_capability_is_the_refusal_the_old_entry_answered ... ok
+10: test plan::tests::one_id_cannot_be_both_visible_and_hidden ... ok
+10: test plan::tests::one_id_cannot_be_stated_twice_on_either_channel ... ok
+10: test plan::tests::the_first_satisfied_capability_in_sheet_order_wins ... ok
+10: test rank::tests::empty_query_browses_all_titles_verbatim_including_invalid_ones ... ok
+10: test plan::tests::the_hidden_sentence_is_the_one_python_and_qml_show ... ok
+10: test rank::tests::empty_title_is_skipped_in_search_but_kept_in_browse ... ok
+10: test rank::tests::fold_is_contextual_final_sigma ... ok
+10: test rank::tests::no_fuzzy_tier_and_no_nfkc ... ok
+10: test rank::tests::overlong_or_control_query_matches_nothing ... ok
+10: test rank::tests::query_is_trimmed_then_folded_and_titles_are_folded ... ok
+10: test rank::tests::match_tier_carries_the_overlay_guards ... ok
+10: test rank::tests::tiers_are_exact_then_prefix_then_substring_in_catalogue_order ... ok
+10: test rank::tests::results_are_not_capped ... ok
+10: test rank::tests::title_over_256_chars_is_skipped_and_length_is_chars ... ok
+10: test rank::tests::whitespace_only_query_browses ... ok
+10: test rank::tests::within_a_tier_catalogue_order_stands_not_length ... ok
+10: test refusal::tests::a_c_token_is_the_log_token_and_a_nul_and_nothing_else ... ok
+10: test refusal::tests::no_two_refusals_share_a_token ... ok
+10: test plan::tests::every_world_plans_the_way_decide_decides ... ok
+10: test capi::tests::control_a_panic_without_the_guard_aborts_the_child ... ok
+10: 
+10: test result: ok. 89 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.52s
+10: 
+10/11 Test #10: canopy-rust-launch-capi-crate-tests ...   Passed    3.19 sec
+test 11
+      Start 11: canopy-dock-refusal-text-test
+
+11: Test command: /home/cdxbuild/cdx-evidence/gates-812e720f/qt-build/canopy-dock-refusal-text-test
+11: Working Directory: /home/cdxbuild/cdx-evidence/gates-812e720f/qt-build
+11: Environment variables: 
+11:  QT_QPA_PLATFORM=offscreen
+11: Test timeout computed to be: 10000000
+11: Detected locale "C" with character encoding "ANSI_X3.4-1968", which is not UTF-8.
+11: Qt depends on a UTF-8 locale, and has switched to "C.UTF-8" instead.
+11: If this causes problems, reconfigure your locale. See the locale(1) manual
+11: for more information.
+11: ********* Start testing of DockRefusalTextTest *********
+11: Config: Using QtTest library 6.10.2, Qt 6.10.2 (x86_64-little_endian-lp64 shared (dynamic) release build; by GCC 15.2.0), ubuntu 26.04
+11: PASS   : DockRefusalTextTest::initTestCase()
+11: PASS   : DockRefusalTextTest::absenceIsSaidOnlyWhenNoEntryExists()
+11: PASS   : DockRefusalTextTest::theEndorsedCalendarSentenceIsUnchanged()
+11: PASS   : DockRefusalTextTest::aHiddenEntryIsPresentAndIsNeverCalledAbsent()
+11: PASS   : DockRefusalTextTest::disabledNeverClaimsAbsenceOrAFailedLaunch()
+11: PASS   : DockRefusalTextTest::unsupportedNeverClaimsAbsence()
+11: PASS   : DockRefusalTextTest::aFailedStartIsTheOnlyCouldNotBeLaunched()
+11: PASS   : DockRefusalTextTest::runningTileNeverSaysItCouldNotBeLaunched(reject/no-grant)
+11: PASS   : DockRefusalTextTest::runningTileNeverSaysItCouldNotBeLaunched(focus/no-window)
+11: PASS   : DockRefusalTextTest::runningTileNeverSaysItCouldNotBeLaunched(reject/installed)
+11: PASS   : DockRefusalTextTest::runningTileNeverSaysItCouldNotBeLaunched(reject/hidden)
+11: PASS   : DockRefusalTextTest::runningTileNeverSaysItCouldNotBeLaunched(ignore/disabled)
+11: PASS   : DockRefusalTextTest::runningTileNeverSaysItCouldNotBeLaunched(focus/unsupported)
+11: PASS   : DockRefusalTextTest::ignoredLaunchNamesDisabledOnlyWhenTheLauncherSaidSo()
+11: PASS   : DockRefusalTextTest::stoppedTileUsesTheLauncherAnswer(not installed)
+11: PASS   : DockRefusalTextTest::stoppedTileUsesTheLauncherAnswer(present but hidden)
+11: PASS   : DockRefusalTextTest::stoppedTileUsesTheLauncherAnswer(disabled)
+11: PASS   : DockRefusalTextTest::stoppedTileUsesTheLauncherAnswer(unsupported)
+11: PASS   : DockRefusalTextTest::stoppedTileUsesTheLauncherAnswer(candidate failed)
+11: PASS   : DockRefusalTextTest::untrustedStateClaimsNoCause(running/disabled)
+11: PASS   : DockRefusalTextTest::untrustedStateClaimsNoCause(stopped/not installed)
+11: PASS   : DockRefusalTextTest::untrustedStateClaimsNoCause(stopped/hidden)
+11: PASS   : DockRefusalTextTest::untrustedStateClaimsNoCause(stopped/candidate)
+11: PASS   : DockRefusalTextTest::noSentenceClaimsACauseItsFactsDoNotSupport()
+11: PASS   : DockRefusalTextTest::everySentenceNamesTheTile()
+11: PASS   : DockRefusalTextTest::cleanupTestCase()
+11: Totals: 26 passed, 0 failed, 0 skipped, 0 blacklisted, 3ms
+11: ********* Finished testing of DockRefusalTextTest *********
+11/11 Test #11: canopy-dock-refusal-text-test .........   Passed    0.02 sec
+
+The following tests passed:
+	canopy_single_instance_guard
+	canopy-safe-uri-open-test
+	canopy-file-manager-backend-test
+	canopy-rust-launch-probe
+	canopy-rust-launch-refusal-probe
+	canopy-rust-launch-activation-probe
+	canopy-rust-launch-table-probe
+	canopy-rust-launch-crate-tests
+	canopy-rust-launch-capi-crate-tests
+	canopy-dock-refusal-text-test
+
+91% tests passed, 1 tests failed out of 11
+
+Total Test time (real) =  28.75 sec
+
+The following tests FAILED:
+	  4 - canopy-terminal-backend-test (Failed)
+Errors while running CTest
+Output from these tests are in: /home/cdxbuild/cdx-evidence/gates-812e720f/qt-build/Testing/Temporary/LastTest.log
+Use "--rerun-failed --output-on-failure" to re-run the failed cases verbosely.
+CTEST_ROW: PASS canopy_single_instance_guard
+CTEST_ROW: PASS canopy-safe-uri-open-test
+CTEST_ROW: PASS canopy-file-manager-backend-test
+CTEST_ROW: FAIL canopy-terminal-backend-test
+CTEST_ROW: PASS canopy-rust-launch-probe
+CTEST_ROW: PASS canopy-rust-launch-refusal-probe
+CTEST_ROW: PASS canopy-rust-launch-activation-probe
+CTEST_ROW: PASS canopy-rust-launch-table-probe
+CTEST_ROW: PASS canopy-rust-launch-crate-tests
+CTEST_ROW: PASS canopy-rust-launch-capi-crate-tests
+CTEST_ROW: PASS canopy-dock-refusal-text-test
+CTEST_TESTS=11 BAD=1 MISSING=0
+FAIL: ctest results did not satisfy the gate (see /home/cdxbuild/cdx-evidence/gates-812e720f/qt-artifacts/ctest.log)
+QT_EXIT=1
+GATES_EXIT=0

@@ -1,0 +1,206 @@
+{
+  "aggregate_canopy": {
+    "reason": "no exact-role PIDs observed",
+    "status": "NOT_MEASURED"
+  },
+  "aggregate_shell": {
+    "processes": 2,
+    "pss_kib_sum_mean": 353860.5,
+    "pss_kib_sum_of_per_process_peaks": 353861.0,
+    "rss_kib_sum_of_per_process_peaks_wset_equivalent": 604604.0,
+    "status": "OK"
+  },
+  "app_launch_latency": {
+    "source": "NOT_MEASURED",
+    "status": "NOT_MEASURED",
+    "value_ms": null
+  },
+  "capture_status": "CAPTURED",
+  "clk_tck": 100.0,
+  "csv_path": "/home/cdxbuild/cdx-evidence/qa812e720f/perf.baseline.20261215T221754Z.csv",
+  "end_utc": "2026-12-15T22:18:42Z",
+  "executed_binary_identity": {
+    "sha256": null,
+    "status": "EVIDENCE_GAP"
+  },
+  "incremental_over_plasma_baseline": {
+    "canopy_process_set": {
+      "reason": "no exact-role PIDs observed",
+      "status": "NOT_MEASURED"
+    },
+    "shell_delta_vs_stock": {
+      "reason": "requires a paired STOCK run before CDX install; this is a single-label capture",
+      "status": "NOT_MEASURED"
+    },
+    "vm_overhead_host_layer": {
+      "reason": "host hypervisor RSS/config is not visible from the guest; use VBoxManage showvminfo and host VBox* process RSS",
+      "status": "NOT_MEASURED"
+    }
+  },
+  "label": "baseline",
+  "machine": {
+    "arch": "x86_64",
+    "cpu_model": "11th Gen Intel(R) Core(TM) i7-1165G7 @ 2.80GHz",
+    "host": "localhost.localdomain",
+    "kernel": "7.0.0-48-generic",
+    "ncpu": "4",
+    "os_pretty": "Ubuntu 26.04.1 LTS",
+    "uname": "Linux localhost.localdomain 7.0.0-48-generic #48-Ubuntu SMP PREEMPT_DYNAMIC Wed Dec  2 13:12:37 UTC 2026 x86_64 GNU/Linux"
+  },
+  "method": "read-only /proc/<pid>/smaps_rollup Pss/Rss, /proc/<pid>/stat, /proc/<pid>/status, /proc/stat, ps %cpu; exact argv0 roles; WSET-equivalent=peak RSS analogue; ps %cpu is lifetime average, interval CPU from tick deltas",
+  "not_measured": [
+    {
+      "counter": "wakeups",
+      "reason": "se.nr_wakeups not exported by kernel",
+      "status": "NOT_MEASURED"
+    }
+  ],
+  "not_measured_policy": "literal NOT_MEASURED token in CSV; null + status in JSON; never 0, never inferred",
+  "observed_duration_s": 45.0,
+  "per_process": [
+    {
+      "comm": "kwin_x11",
+      "cpu_status": "OK",
+      "interval_cpu_pct_of_one_core": 0.5333,
+      "nonvoluntary_ctx": {
+        "first": 15408.0,
+        "last": 15635.0,
+        "max": 15635.0,
+        "mean": 15524.75,
+        "min": 15408.0,
+        "samples": 8
+      },
+      "peak_pss_kib": 110210.0,
+      "peak_rss_kib_wset_equivalent": 234332.0,
+      "pid": "67317",
+      "ps_cpu_pct_lifetime": {
+        "first": 0.5,
+        "last": 0.5,
+        "max": 0.5,
+        "mean": 0.5,
+        "min": 0.5,
+        "samples": 8
+      },
+      "pss_kib": {
+        "first": 110210.0,
+        "last": 110210.0,
+        "max": 110210.0,
+        "mean": 110209.875,
+        "min": 110209.0,
+        "samples": 8
+      },
+      "role": "shell",
+      "rss_kib": {
+        "first": 234332.0,
+        "last": 234332.0,
+        "max": 234332.0,
+        "mean": 234332.0,
+        "min": 234332.0,
+        "samples": 8
+      },
+      "samples": 8,
+      "starttime_ticks": "371178",
+      "voluntary_ctx": {
+        "first": 127288.0,
+        "last": 128817.0,
+        "max": 128817.0,
+        "mean": 128088.125,
+        "min": 127288.0,
+        "samples": 8
+      },
+      "wakeups_exported": false
+    },
+    {
+      "comm": "plasmashell",
+      "cpu_status": "OK",
+      "interval_cpu_pct_of_one_core": 0.1111,
+      "nonvoluntary_ctx": {
+        "first": 1236.0,
+        "last": 1245.0,
+        "max": 1245.0,
+        "mean": 1241.5,
+        "min": 1236.0,
+        "samples": 8
+      },
+      "peak_pss_kib": 243651.0,
+      "peak_rss_kib_wset_equivalent": 370272.0,
+      "pid": "67336",
+      "ps_cpu_pct_lifetime": {
+        "first": 0.2,
+        "last": 0.2,
+        "max": 0.2,
+        "mean": 0.2,
+        "min": 0.2,
+        "samples": 8
+      },
+      "pss_kib": {
+        "first": 243651.0,
+        "last": 243651.0,
+        "max": 243651.0,
+        "mean": 243650.625,
+        "min": 243650.0,
+        "samples": 8
+      },
+      "role": "shell",
+      "rss_kib": {
+        "first": 370272.0,
+        "last": 370272.0,
+        "max": 370272.0,
+        "mean": 370272.0,
+        "min": 370272.0,
+        "samples": 8
+      },
+      "samples": 8,
+      "starttime_ticks": "372066",
+      "voluntary_ctx": {
+        "first": 5885.0,
+        "last": 5937.0,
+        "max": 5937.0,
+        "mean": 5911.75,
+        "min": 5885.0,
+        "samples": 8
+      },
+      "wakeups_exported": false
+    }
+  ],
+  "pin_sha": "812e720f0a1d3b655b3d090b4ba962a9e6589f6c",
+  "reclamation": {
+    "reason": "no allocation-to-release trigger defined; time series only",
+    "status": "NOT_MEASURED"
+  },
+  "requested_duration_s": 45.0,
+  "requested_interval_s": 3.0,
+  "sample_gaps_gt_120s": [],
+  "sample_instants": 8,
+  "sample_rows": 16,
+  "schema": "canopy.perf-capture-summary/1",
+  "start_utc": "2026-12-15T22:17:54Z",
+  "startup": {
+    "pre_main_ms": {
+      "source": "NOT_MEASURED",
+      "status": "NOT_MEASURED",
+      "value_ms": null
+    },
+    "stage_ms": {
+      "source": "NOT_MEASURED",
+      "status": "NOT_MEASURED",
+      "value_ms": null
+    },
+    "wall_ms": {
+      "source": "NOT_MEASURED",
+      "status": "NOT_MEASURED",
+      "value_ms": null
+    }
+  },
+  "targets_are_not_measurements": {
+    "canopy_idle_cpu_pct_of_one_core": "<=0.1",
+    "canopy_incremental_idle_pss": "<100 MiB",
+    "shell_cpu_pct_of_one_core": "<=1 for >=300 s continuous",
+    "shell_pss": "<=200 MiB",
+    "status": "TARGET_ONLY_NO_PASS_GATE"
+  },
+  "wakeups": {
+    "note": "se.nr_wakeups exported only if per_process.wakeups_exported; context-switch deltas are a proxy; no frame timestamps",
+    "status": "PROXY_OR_NOT_RUN"
+  }
+}

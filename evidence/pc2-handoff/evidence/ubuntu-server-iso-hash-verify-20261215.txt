@@ -1,0 +1,1 @@
+ISO_VERIFIED file=C:\Users\X2\CDX-ops\iso\ubuntu-26.04.1-live-server-amd64.iso size=2927861760 sha256=cc8a95cde20f6ced61a322420de00f10cc3c90ced545daa46cb9c1a117f1d927 expected=cc8a95cde20f6ced61a322420de00f10cc3c90ced545daa46cb9c1a117f1d927 verified_local=2026-12-15T05:19:48.985796-08:00

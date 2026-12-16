@@ -1,0 +1,29 @@
+VBoxManage.exe: info: Preparing unattended installation of Ubuntu_64 in machine 'cdx-plasma6' (7c669553-7f69-4c2e-a55d-04e4d1496a24).
+VBoxManage.exe: info: Using values:
+                           isoPath = C:\Users\X2\CDX-ops\iso\ubuntu-26.04.1-live-server-amd64.iso
+                              user = cdxbuild
+                      fullUserName = CDX Build
+                        productKey = 
+                  additionsIsoPath = C:\Program Files\Oracle\VirtualBox\VBoxGuestAdditions.iso
+             installGuestAdditions = true
+              validationKitIsoPath = 
+            installTestExecService = false
+                            locale = en_US
+                           country = US
+                          timeZone = America/Los_Angeles
+                             proxy = 
+                          hostname = cdx-plasma6.cdx.local
+       packageSelectionAdjustments = 
+                 auxiliaryBasePath = C:\Users\X2\CDX-ops\vms\cdx-plasma6\Unattended-7c669553-7f69-4c2e-a55d-04e4d1496a24-
+                        imageIndex = 1
+                scriptTemplatePath = C:\Users\X2\CDX-ops\preseed\cdx-ubuntu-autoinstall-user-data
+     postInstallScriptTemplatePath = C:\Program Files\Oracle\VirtualBox\UnattendedTemplates\ubuntu_postinstall.sh
+                postInstallCommand = 
+      extraInstallKernelParameters =  autoinstall ds=nocloud\;s=/cdrom/
+                          language = en-US
+                  detectedOSTypeId = Ubuntu25_64
+                 detectedOSVersion = 26.04.1 LTS "Resolute Raccoon"
+                  detectedOSFlavor = Ubuntu-Server 
+               detectedOSLanguages = en-US
+                   detectedOSHints = 
+VBoxManage.exe: info: VM 'cdx-plasma6' (7c669553-7f69-4c2e-a55d-04e4d1496a24) is ready to be started (e.g. VBoxManage startvm).

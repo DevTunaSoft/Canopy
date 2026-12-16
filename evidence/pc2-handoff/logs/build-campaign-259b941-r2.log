@@ -1,0 +1,17 @@
+20261215T191059Z CAMPAIGN start pin=259b94127b6f6a0c5aed48f0dfc5c59450ef02f7 source=/home/cdxbuild/CDX-src evidence=/home/cdxbuild/cdx-evidence/campaign-259b941-r2 jobs=2 repro=0
+20261215T191059Z STEP pin_check start
+20261215T191059Z STEP pin_check PASS rc=0 seconds=0 log=/home/cdxbuild/cdx-evidence/campaign-259b941-r2/20261215T191059Z-37136-pin_check.log
+20261215T191059Z STEP toolchain start
+20261215T191100Z STEP toolchain PASS rc=0 seconds=1 log=/home/cdxbuild/cdx-evidence/campaign-259b941-r2/20261215T191059Z-37136-toolchain.log
+20261215T191100Z STEP configure start
+20261215T191102Z STEP configure PASS rc=0 seconds=2 log=/home/cdxbuild/cdx-evidence/campaign-259b941-r2/20261215T191059Z-37136-configure.log
+20261215T191102Z STEP build start
+20261215T191405Z STEP build PASS rc=0 seconds=183 log=/home/cdxbuild/cdx-evidence/campaign-259b941-r2/20261215T191059Z-37136-build.log
+20261215T191405Z STEP binary_hash start
+20261215T191405Z STEP binary_hash PASS rc=0 seconds=0 log=/home/cdxbuild/cdx-evidence/campaign-259b941-r2/20261215T191059Z-37136-binary_hash.log
+20261215T191405Z STEP foundation_gate start
+20261215T192013Z STEP foundation_gate FAIL rc=1 seconds=368 log=/home/cdxbuild/cdx-evidence/campaign-259b941-r2/20261215T191059Z-37136-foundation_gate.log
+20261215T192013Z FAIL: foundation_gate did not pass; later steps will be recorded NOT_RUN
+MANIFEST /home/cdxbuild/cdx-evidence/campaign-259b941-r2/20261215T191059Z-37136-evidence-manifest.json
+CAMPAIGN FAIL
+CAMPAIGN_HOST_EXIT=1

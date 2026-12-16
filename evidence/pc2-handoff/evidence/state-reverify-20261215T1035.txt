@@ -1,0 +1,15 @@
+REVERIFIED_LOCAL=2026-12-15T10:35:58-08:00 (hourly status run; read-only checks only, no build/test/package executed)
+CHECKS PERFORMED THIS RUN:
+1) git ls-remote https://github.com/DevTunaSoft/Canopy.git refs/heads/integration/canopy-plasma6-20261127 = 259b94127b6f6a0c5aed48f0dfc5c59450ef02f7 (unchanged from 05:20/06:24/07:25/08:29/09:32). PIN IS NOT THE LIVE TIP.
+2) git -C C:/Users/X2/CDX-src rev-parse HEAD = 6cd4f264cd82fce4232f619fb40d2d73a3d504da ; git status --porcelain = empty (clean tree, unchanged). Repository not modified.
+3) VBoxManage showvminfo cdx-plasma6 --machinereadable: VMState="running", memory=4096, cpus=4, VMStateChangeTime="2026-12-15T18:21:34.255000000" (10:21:34 PST, new install_with_agent boot), GuestAdditionsRunLevel=1.
+4) RAM: total=15.74 GiB avail=4.71 GiB load=70% ; DISK C: free=87.91 GiB total=235.29 GiB (method: Windows GlobalMemoryStatusEx + shutil.disk_usage, sample 10:35:58 PST).
+5) ISO ubuntu-26.04.1-live-server-amd64.iso: size=2927861760 sha256=cc8a95cde20f6ced61a322420de00f10cc3c90ced545daa46cb9c1a117f1d927 RECOMPUTED THIS RUN (Python hashlib), matches official evidence/ubuntu-server-26.04-SHA256SUMS.
+6) VDI vms/cdx-plasma6/cdx-plasma6.vdi bytes=7642021888 at 10:35:39 (grew from 7609516032 at 09:32 - forward movement, installer still writing).
+7) Socket probes (Python socket, 10:35:58 PST): 127.0.0.1:2222 OPEN banner='SSH-2.0-OpenSSH_10.2p1 Ubuntu-2ubuntu3.8'; 192.168.56.10:22 CLOSED/TIMEOUT; 192.168.56.10:8000 (control agent) CLOSED/TIMEOUT. curl http://192.168.56.10:8000/ping timed out (exit 28).
+8) ssh-keygen -lf keys/known_hosts_cdx = SHA256:sX+bvUwXR/fq/T4meYnKUVMj5jK87jcED46nEp/vU/U (file mtime 10:03 - was RE-PINNED from prior SHA256:0xmd+vDxD8QRMsdj2P15502pdPUM2fwF7GZDk8sFtW8 to the guest-presented key captured in-band at 06:00; no independent out-of-band verification evidence for this change). known_hosts_temp has the same fingerprint. known_hosts_hostonly does not exist.
+9) Strict SSH probe (cdxbuild@127.0.0.1:2222, pinned key, known_hosts_cdx, StrictHostKeyChecking=yes, BatchMode=yes) = exit 255 "Permission denied (publickey,password)" - host-key mismatch no longer blocks, but key-based LOGIN still FAILS.
+10) Live process: install_with_agent.sh (pid 1670, started 10:21:19) still running, in its 80x15s agent-wait loop (agent ping not answering); logs/final-install.log ends at "[: 0 0: integer expected" (COUNT parsing bug), no AGENT_READY/AGENT_TIMEOUT line yet.
+11) logs/cdx-plasma6-com1.log tail still ends at login prompt "Ubuntu 26.04.1 LTS localhost.localdomain ttyS0 / localhost login:" (830 lines, 10:22); graphical.target reached, vmwgfx unsupported-hypervisor errors present; hostname still localhost.localdomain and desktop env unconfirmed.
+12) gh queries - see body of issue 1379 update; no build/test/package/screenshot acceptance executed this run.
+No synthetic/offscreen/dry-run/Windows-only result counted as native acceptance. No repository or TunerOS modification. Nothing here is release, visual approval, merge or main promotion.

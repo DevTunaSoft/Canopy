@@ -1,0 +1,17 @@
+CDX ISO hash re-verification — 2026-12-15 ~15:58 PST (status run, read-only)
+Method: sha256sum over the local files in C:/Users/X2/CDX-ops/iso; compared to
+the official SHA256SUMS copies under C:/Users/X2/CDX-ops/evidence/.
+
+kubuntu-26.04.1-desktop-amd64.iso
+  size=5072990208
+  sha256=831e4d4bb85098339ba43d3502cd6619b27e76daf37246a084cd68a6413090b8
+  matches evidence/kubuntu-26.04.1-SHA256SUMS and queue/iso-gate.txt (ISO_VERIFIED)
+  NOTE: this ISO was the failed Calamares/autoinstall path; not the installed media.
+
+ubuntu-26.04.1-live-server-amd64.iso
+  size=2927861760
+  sha256=cc8a95cde20f6ced61a322420de00f10cc3c90ced545daa46cb9c1a117f1d927
+  matches evidence/ubuntu-server-26.04-SHA256SUMS
+  NOTE: this is the media actually used for the guest install.
+
+Both hashes recomputed during this run; no media was mounted or modified.

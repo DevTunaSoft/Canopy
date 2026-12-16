@@ -1,0 +1,239 @@
+foundation: shape checks and the foundation job steps under /home/cdxbuild/CDX-src
+STEP shape: ok
+STEP state-matrix: ok — 1280 total, 524 reachable, 756 impossible, 2 covered, 522 missing
+SKIP: pr-claim-check: reason=no PR body: GITHUB_EVENT_PATH is unset and no PR_CLAIM_CHECK_BODY[_FILE] was supplied
+suite balance: 81 module(s) had no entry in tools/ci/module_timings.json; estimated from source size, balancing 2205s of measured cost
+NOTE: SBOM base 5ac9badf55a98b818077e09301b33097247a5e90 is an accepted base until 2027-03-06 (Hermes (acting project manager), under the owner's standing directive to close the three hollow gates; this is an agent decision, not an owner sign-off): The SBOM inventories first-party license/NOTICE texts (verified byte-exact by tools/check_foss_evidence.py) plus environment packages, and there is no generator to re-base it. Accepting the reviewed base keeps the gap visible and time-boxed instead of hiding it behind a constant. Re-review by the expiry date or the gate is red.
+PASS: FOSS evidence files present, license texts verified, UNKNOWN preserved
+STEP foss-evidence: ok (0.2s) — exit 0
+test_all_required_files_are_present_and_nonempty (test_foss_evidence.FossEvidenceTests.test_all_required_files_are_present_and_nonempty) ... ok
+test_cli_is_dependency_free (test_foss_evidence.FossEvidenceTests.test_cli_is_dependency_free) ... ok
+test_missing_files_fail_closed (test_foss_evidence.FossEvidenceTests.test_missing_files_fail_closed) ... ok
+test_repository_evidence_passes_the_foundation_check (test_foss_evidence.FossEvidenceTests.test_repository_evidence_passes_the_foundation_check) ... ok
+test_stale_base_against_the_tree_fails_and_an_accepted_base_passes (test_foss_evidence.FossEvidenceTests.test_stale_base_against_the_tree_fails_and_an_accepted_base_passes) ... ok
+test_stale_base_pin_fails (test_foss_evidence.FossEvidenceTests.test_stale_base_pin_fails) ... ok
+test_substituted_license_text_fails (test_foss_evidence.FossEvidenceTests.test_substituted_license_text_fails) ... ok
+test_the_foundation_step_binds_the_check_to_the_tree (test_foss_evidence.FossEvidenceTests.test_the_foundation_step_binds_the_check_to_the_tree) ... ok
+test_unverified_license_cannot_be_asserted_as_fact (test_foss_evidence.FossEvidenceTests.test_unverified_license_cannot_be_asserted_as_fact) ... ok
+
+----------------------------------------------------------------------
+Ran 9 tests in 0.054s
+
+OK
+STEP foss-evidence-tests: ok (0.3s) — OK
+PROTECTED ASSET GUARD PASS checked=12 problems=0
+STEP asset-pins: ok (0.2s) — exit 0
+SELFTEST PASS green=PASS negatives=wrong_bytes,missing_file,extra_file
+STEP asset-pin-selftest: ok (0.2s) — exit 0
+test_byte_mismatch_is_never_laundered_into_host_contention (test_ci_fault_injection_regressions.Agent35LogSignatureTests.test_byte_mismatch_is_never_laundered_into_host_contention) ... ok
+test_child_start_failures_are_classified_without_a_pass_claim (test_ci_fault_injection_regressions.Agent35LogSignatureTests.test_child_start_failures_are_classified_without_a_pass_claim) ... ok
+test_classifier_has_no_process_or_file_boundary (test_ci_fault_injection_regressions.Agent35LogSignatureTests.test_classifier_has_no_process_or_file_boundary) ... ok
+test_clean_terminal_log_is_unclassified_not_a_product_pass (test_ci_fault_injection_regressions.Agent35LogSignatureTests.test_clean_terminal_log_is_unclassified_not_a_product_pass) ... ok
+test_oversized_and_non_text_logs_fail_closed (test_ci_fault_injection_regressions.Agent35LogSignatureTests.test_oversized_and_non_text_logs_fail_closed) ... ok
+test_committed_manifest_pins_every_approved_asset (test_ci_fault_injection_regressions.ApprovedAssetPinTests.test_committed_manifest_pins_every_approved_asset) ... ok
+test_missing_manifest_and_escape_path_fail_closed (test_ci_fault_injection_regressions.ApprovedAssetPinTests.test_missing_manifest_and_escape_path_fail_closed) ... ok
+test_single_byte_mutation_is_detected_in_a_temp_copy (test_ci_fault_injection_regressions.ApprovedAssetPinTests.test_single_byte_mutation_is_detected_in_a_temp_copy) ... ok
+test_malformed_event_spends_no_token_and_advances_no_sequence (test_ci_fault_injection_regressions.HostEventBoundTests.test_malformed_event_spends_no_token_and_advances_no_sequence) ... ok
+test_replay_is_rejected_atomically_without_leaking_producer_text (test_ci_fault_injection_regressions.HostEventBoundTests.test_replay_is_rejected_atomically_without_leaking_producer_text) ... ok
+test_spaced_and_burst_events_keep_monotonic_sequence (test_ci_fault_injection_regressions.HostEventBoundTests.test_spaced_and_burst_events_keep_monotonic_sequence) ... ok
+test_producer_fault_and_duplicate_are_deterministic (test_ci_fault_injection_regressions.NativeDisplayFaultTests.test_producer_fault_and_duplicate_are_deterministic) ... ok
+test_sorted_connector_dedupe_and_bounds (test_ci_fault_injection_regressions.NativeDisplayFaultTests.test_sorted_connector_dedupe_and_bounds) ... ok
+test_wire_plan_roundtrip_and_bounded_hostile_variants (test_ci_fault_injection_regressions.NativeDisplayFaultTests.test_wire_plan_roundtrip_and_bounded_hostile_variants) ... ok
+test_duplicate_observations_rejected_and_observe_replaces (test_ci_fault_injection_regressions.QuickControlsFailClosedTests.test_duplicate_observations_rejected_and_observe_replaces) ... ok
+test_empty_snapshot_never_claims_status_or_permission (test_ci_fault_injection_regressions.QuickControlsFailClosedTests.test_empty_snapshot_never_claims_status_or_permission) ... ok
+test_privileged_and_unknown_actions_never_allowed (test_ci_fault_injection_regressions.QuickControlsFailClosedTests.test_privileged_and_unknown_actions_never_allowed) ... ok
+test_deterministic_gate_is_wired_into_the_foundation_job (test_ci_fault_injection_regressions.WorkflowTriggerRegressionTests.test_deterministic_gate_is_wired_into_the_foundation_job) ... ok
+test_fixture_push_is_integration_only_and_keeps_pr_trigger (test_ci_fault_injection_regressions.WorkflowTriggerRegressionTests.test_fixture_push_is_integration_only_and_keeps_pr_trigger) ... ok
+test_foundation_and_qt_push_cover_both_integration_branches (test_ci_fault_injection_regressions.WorkflowTriggerRegressionTests.test_foundation_and_qt_push_cover_both_integration_branches) ... ok
+test_required_contexts_are_unchanged (test_ci_fault_injection_regressions.WorkflowTriggerRegressionTests.test_required_contexts_are_unchanged) ... ok
+
+----------------------------------------------------------------------
+Ran 21 tests in 0.091s
+
+OK
+STEP fault-injection: ok (0.4s) — OK
+status-probe-build: built /home/cdxbuild/CDX-src/rust/canopy-status/target/debug/canopy-status (debug) in 0.1s with /home/cdxbuild/.cargo/bin/cargo
+STEP status-probe-build: ok (0.2s) — exit 0
+PASS: 7/7 synthetic fixtures matched; guest=BLOCKED/NOT_RUN
+  PASS F001-ready-handoff.json: expected=READY_FOR_HANDOFF actual=READY_FOR_HANDOFF
+  PASS F002-unsigned-candidate.json: expected=BLOCKED actual=BLOCKED
+  PASS F003-core-mutation-claim.json: expected=BLOCKED actual=BLOCKED
+  PASS F004-missing-rollback-checkpoint.json: expected=BLOCKED actual=BLOCKED
+  PASS F005-unbounded-candidate.json: expected=BLOCKED actual=BLOCKED
+  PASS F006-confirm-failed-rollback.json: expected=ROLLBACK_HANDOFF actual=ROLLBACK_HANDOFF
+  PASS F007-immediate-activation.json: expected=BLOCKED actual=BLOCKED
+STEP gate-atomic-updates: ok (0.2s) — exit 0
+label=SYNTHETIC real_guest=BLOCKED/NOT_RUN
+checks total=34 passed=34 failed=0
+failed_names=none
+evidence_sha256=f530748d1da550e9e4bfd83d33f2593d5955a2ae2eebfa24946fbedc7eecfa1b
+STEP gate-app-isolation: ok (0.2s) — exit 0
+label=SYNTHETIC real_guest=BLOCKED/NOT_RUN
+checks total=22 passed=22 failed=0
+failed_names=none
+evidence_sha256=8038872f85af191e42fd9465dd447b7e893d33ad906d94c96607ca128bb219a6
+STEP gate-backup-recovery: ok (0.4s) — exit 0
+CHECK	FIXTURE_HASHES	PASS
+CHECK	STATIC_FIVE_ECOSYSTEMS	PASS
+CHECK	STATIC_FORBIDDEN_CAPABILITIES	PASS
+CHECK	STATIC_NO_TOOL_EXEC	PASS
+CHECK	STATIC_NO_WRITE_IO	PASS
+CHECK	STATIC_READ_ONLY_IMPORTS	PASS
+CHECK	SNAPSHOT_VALID	PASS
+CHECK	SNAPSHOT_FIVE_CARDS	PASS
+CHECK	SNAPSHOT_NO_CORE_MUTATION	PASS
+CHECK	SNAPSHOT_NO_PAID_ACCOUNTS_TELEMETRY_DUP_SERVICES	PASS
+CHECK	SNAPSHOT_PROVENANCE_SIGNATURE_PRESENT	PASS
+CHECK	SNAPSHOT_ISOLATION_NOTES_PRESENT	PASS
+CHECK	SNAPSHOT_RUNTIME_BLOCKED	PASS
+CHECK	SNAPSHOT_CONSUMES_PR753_READ_ONLY	PASS
+CHECK	VIEW_IMMUTABLE	PASS
+CHECK	VIEW_DETERMINISTIC	PASS
+CHECK	NEGATIVE_COUNT_BOUND	PASS
+CHECK	NEGATIVE_SNAPSHOTACCOUNTS	PASS
+CHECK	NEGATIVE_SNAPSHOTCOREMUTATION	PASS
+CHECK	NEGATIVE_SNAPSHOTDUPLICATEKEY	PASS
+CHECK	NEGATIVE_SNAPSHOTDUPLICATESERVICES	PASS
+CHECK	NEGATIVE_SNAPSHOTFORBIDDENCAPABILITY	PASS
+CHECK	NEGATIVE_SNAPSHOTFORBIDDENLABELGUESTACCEPTED	PASS
+CHECK	NEGATIVE_SNAPSHOTFORBIDDENLABELNATIVERUNTIME	PASS
+CHECK	NEGATIVE_SNAPSHOTFORBIDDENLABELVERIFIED	PASS
+CHECK	NEGATIVE_SNAPSHOTFOREIGNREPO	PASS
+CHECK	NEGATIVE_SNAPSHOTMISSINGECOSYSTEM	PASS
+CHECK	NEGATIVE_SNAPSHOTPAIDTIERS	PASS
+CHECK	NEGATIVE_SNAPSHOTPROBEREADY	PASS
+CHECK	NEGATIVE_SNAPSHOTRUNTIMECLAIM	PASS
+CHECK	NEGATIVE_SNAPSHOTTELEMETRY	PASS
+CHECK	NEGATIVE_SNAPSHOTUNKNOWNECOSYSTEM	PASS
+CHECK	NEGATIVE_SNAPSHOTVERIFIEDCLAIM	PASS
+CHECK	NEGATIVE_SNAPSHOTWRONGTYPE	PASS
+CHECK	HARDEN_UNORDERED_REJECTED	PASS
+CHECK	HARDEN_STRING_NOT_SEQUENCE	PASS
+CHECK	HARDEN_TOP_NOT_MAPPING	PASS
+CHECK	HARDEN_TOP_FIELDS_INVALID	PASS
+CHECK	HARDEN_SOURCE_PIN_INVALID	PASS
+CHECK	HARDEN_RUNTIME_LABEL_REJECTED	PASS
+CHECK	HARDEN_GUEST_ACCEPTED_LABEL_REJECTED	PASS
+CHECK	HARDEN_VERIFIED_LABEL_REJECTED	PASS
+CHECK	HARDEN_GUEST_CLAIM_REJECTED	PASS
+SUMMARY	checks=43	pass=43	fail=0	verdict=PASS
+STEP gate-software-center: ok (0.3s) — exit 0
+CHECK	FIXTURE_HASHES	PASS
+CHECK	STATIC_NO_TOOL_EXEC	PASS
+CHECK	STATIC_NO_WRITE_IO	PASS
+CHECK	STATIC_FIVE_ECOSYSTEMS	PASS
+CHECK	STATIC_FORBIDDEN_CAPABILITIES	PASS
+CHECK	MANIFEST_VALID	PASS
+CHECK	MANIFEST_ALL_DECLARED	PASS
+CHECK	PROBE_HOST_NO_GRANTS	PASS
+CHECK	PROBE_GUEST_SYNTHETIC_GRANTS	PASS
+CHECK	NO_REAL_GUEST_ACCEPTANCE	PASS
+CHECK	NEGATIVE_COUNT_BOUND	PASS
+CHECK	NEGATIVE_MANIFEST_CORE_MUTATION	PASS
+CHECK	NEGATIVE_MANIFEST_DEFAULT_RUNTIME	PASS
+CHECK	NEGATIVE_MANIFEST_FOREIGN_MIX	PASS
+CHECK	NEGATIVE_MANIFEST_HOST_TARGET	PASS
+CHECK	NEGATIVE_MANIFEST_MISSING_ECOSYSTEM	PASS
+CHECK	NEGATIVE_MANIFEST_PAID_TIERS	PASS
+CHECK	NEGATIVE_MANIFEST_PARTIAL_UPGRADE	PASS
+CHECK	NEGATIVE_MANIFEST_PRIVILEGED_PODMAN	PASS
+CHECK	NEGATIVE_MANIFEST_TELEMETRY	PASS
+CHECK	NEGATIVE_MANIFEST_THIRD_PARTY	PASS
+CHECK	NEGATIVE_MANIFEST_UNSIGNED	PASS
+CHECK	NEGATIVE_PROBE_ALWAYS_ON	PASS
+CHECK	NEGATIVE_PROBE_CORE_MUTATION	PASS
+CHECK	NEGATIVE_PROBE_FOREIGN_REPO	PASS
+CHECK	NEGATIVE_PROBE_LIVE_CLAIM	PASS
+CHECK	NEGATIVE_PROBE_PRIVILEGED_PODMAN	PASS
+CHECK	NEGATIVE_PROBE_TOOL_MISSING	PASS
+CHECK	NEGATIVE_PROBE_UNSIGNED_GUEST	PASS
+SUMMARY	checks=29	pass=29	fail=0	verdict=PASS
+STEP gate-software-sources: ok (0.2s) — exit 0
+start-dir: /home/cdxbuild/CDX-src/tests
+jobs: 4  modules: 673  parallel modules: 656  units: 656  serial modules: 17
+  shard 0: 164 modules, 164 units, 2549 tests, 0 failed, 12 skipped, 251.4s
+  shard 1: 164 modules, 164 units, 2467 tests, 1 failed, 13 skipped, 176.3s
+  shard 2: 164 modules, 164 units, 2778 tests, 1 failed, 31 skipped, 103.9s
+  shard 3: 164 modules, 164 units, 2573 tests, 1 failed, 15 skipped, 236.6s
+  serial: 17 modules, 17 units, 389 tests, 1 failed, 0 skipped, 289.3s
+serial phase (never overlaps parallel shards):
+  test_c100_acceptance_run_script  [runs bash steps with fixed timeouts; measured flaky under shard load]
+  test_c100_installer_rollback_ownership  [uses a fixed shared temp path]
+  test_c100_land_step  [creates a git worktree]
+  test_c100_launcher_runtime_catalog  [compiles C++ with a fixed timeout; measured flaky under shard load]
+  test_c100_no_conflict_markers  [replaces entries in sys.modules]
+  test_c100_notification_live_update  [reloads an imported module in-process]
+  test_c100_pin_kind_contract  [replaces entries in sys.modules]
+  test_c100_qml_structure  [replaces entries in sys.modules]
+  test_c100_quick_controls_source_precedence  [replaces entries in sys.modules]
+  test_c100_shell_pack_registry_split  [replaces entries in sys.modules]
+  test_c100_test_module_identity_isolation  [replaces entries in sys.modules]
+  test_c100_test_runner_fidelity  [binds a fixed port; creates a git worktree; replaces entries in sys.modules]
+  test_c100_test_shards  [replaces entries in sys.modules]
+  test_c100_volume_parity  [replaces entries in sys.modules]
+  test_core_capabilities  [replaces entries in sys.modules]
+  test_core_capability_manifest  [replaces entries in sys.modules]
+  test_worktree_reclaim  [creates a git worktree]
+
+FAILED TESTS
+FAIL: test_c100_quick_controls_host_status.PowerStatusMatrixTests.test_overfull_directory_still_finds_a_battery_within_the_bound
+    Traceback (most recent call last):
+      File "/home/cdxbuild/CDX-src/tests/test_c100_quick_controls_host_status.py", line 953, in test_overfull_directory_still_finds_a_battery_within_the_bound
+        power = self.probe_power(); self.assert_status(power, "charging", "Charging", 73); self.assertEqual(power.value.device, "BAT0")
+                                    ~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+      File "/home/cdxbuild/CDX-src/tests/test_c100_quick_controls_host_status.py", line 775, in assert_status
+        self.assertTrue(reading.available); assert_rows(self, (
+        ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^
+    AssertionError: False is not true
+FAIL: test_c100_test_shards.ExecutionTests.test_empty_shard_passes
+        ...<3 lines>...
+            label="python run_tests_sharded.py " + " ".join(str(a) for a in args),
+            )
+      File "/home/cdxbuild/CDX-src/tests/test_c100_subprocess_bounds.py", line 204, in run_required
+        raise BoundedCommandTimeout(argv, timeout, output + stderr)
+    tests.test_c100_subprocess_bounds.BoundedCommandTimeout: bounded subprocess: /usr/bin/python3 /home/cdxbuild/CDX-src/tools/ci/run_tests_sharded.py --repo-root /tmp/canopy-shard-test-7ztga131/repo --tests-dir /tmp/canopy-shard-test-7ztga131/repo/tests --allow-nested-workers -w 6 --json-out /tmp/canopy-shard-test-7ztga131/repo/summary.json did not finish within 180s (its process tree was killed)
+    child output so far:
+    run_tests_sharded: 3 modules in 6 shards
+    run_tests_sharded: logs in /tmp/canopy-test-shards-ffgelnhj
+    [shard 0] pass: 1 tests, 0 problems, 236.9s
+    
+    <run_bounded: python run_tests_sharded.py -w 6 killed after 180s; the child did not terminate>
+ERROR: setUpClass (test_c100_classic_startup_timing.ClassicStartupTimingTest)
+    Traceback (most recent call last):
+      File "/home/cdxbuild/CDX-src/tests/test_c100_classic_startup_timing.py", line 73, in setUpClass
+        raise AssertionError(
+        ...<5 lines>...
+              "-DCMAKE_BUILD_TYPE=Release && cmake --build build-startup")
+    AssertionError: measured artifact missing: built canopy-classic-spike(.exe) not found; looked for build-startup/canopy-classic-spike.exe, build/classic/canopy-classic-spike.exe, build/canopy-classic-spike.exe. Build it with: PATH=/c/msys64/ucrt64/bin:$PATH cmake -S prototype/classic -B build-startup -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake --build build-startup
+ERROR: setUpClass (test_classic_lazy_host_panels.CompiledLazyPanelTests)
+    Traceback (most recent call last):
+      File "/home/cdxbuild/CDX-src/tests/test_classic_lazy_host_panels.py", line 643, in setUpClass
+        raise AssertionError(
+        ...<4 lines>...
+              "-DCMAKE_BUILD_TYPE=Release && cmake --build build-startup")
+    AssertionError: measured artifact missing: built canopy-classic-spike(.exe) not found; looked for build-startup/canopy-classic-spike.exe, build/classic/canopy-classic-spike.exe, build/canopy-classic-spike.exe. Build it with: PATH=/c/msys64/ucrt64/bin:$PATH cmake -S prototype/classic -B build-startup -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake --build build-startup
+
+Ran 10756 tests in 541.228s
+FAILED (failures=2, errors=2, skipped=71)
+suite coverage: 10822 discovered (3.1s), 10756 executed, 28 covered by a setUpClass skip, 38 never executed
+serial confirmation: 3 of 4 sharded failure(s) did not reproduce without shards, so they are not product failures
+SHARD_ONLY: test_c100_test_shards.ExecutionTests.test_empty_shard_passes — failed inside a shard but passed on a serial rerun; suite state, not a product verdict (report the module to tools/run_tests.py)
+SHARD_ONLY: setUpClass (test_c100_classic_startup_timing.ClassicStartupTimingTest) — failed inside a shard but passed on a serial rerun; suite state, not a product verdict (report the module to tools/run_tests.py)
+SHARD_ONLY: setUpClass (test_classic_lazy_host_panels.CompiledLazyPanelTests) — failed inside a shard but passed on a serial rerun; suite state, not a product verdict (report the module to tools/run_tests.py)
+STEP suite: FAILED (543.3s) — 4 shard(s), 10756 tests run, 4 failed, 71 skipped
+LOAD_SENSITIVE units: none — every suite unit waits for a child signal under a stated deadline, so host load cannot flip a verdict
+
+FAIL: suite: 47 discovered test(s) never executed and no setUpClass skip covers them: test_c100_classic_startup_timing.ClassicStartupTimingTest.test_a_run_that_cannot_measure_never_passes, test_c100_classic_startup_timing.ClassicStartupTimingTest.test_deferred_scan_still_runs_when_the_launcher_opens, test_c100_classic_startup_timing.ClassicStartupTimingTest.test_first_frame_is_measured_and_stage_order_is_real, test_c100_classic_startup_timing.ClassicStartupTimingTest.test_missing_artifact_is_named_not_skipped, test_c100_classic_startup_timing.ClassicStartupTimingTest.test_xdg_scan_is_not_on_the_startup_path, test_classic_interaction_semantics.AccessibleActionTests.test_a_hidden_controls_capsule_refuses_the_press_action, test_classic_interaction_semantics.AccessibleActionTests.test_each_capsule_publishes_exactly_one_press_action, test_classic_interaction_semantics.AccessibleActionTests.test_the_action_list_has_no_repeated_entry, test_classic_interaction_semantics.AccessibleActionTests.test_the_press_action_still_opens_the_popup, test_classic_interaction_semantics.EnterActivationTests.test_a_disabled_control_is_not_translated (+37 more)
+FAIL: suite: test_c100_quick_controls_host_status.PowerStatusMatrixTests.test_overfull_directory_still_finds_a_battery_within_the_bound
+    Traceback (most recent call last):
+      File "/home/cdxbuild/CDX-src/tests/test_c100_quick_controls_host_status.py", line 953, in test_overfull_directory_still_finds_a_battery_within_the_bound
+        power = self.probe_power(); self.assert_status(power, "charging", "Charging", 73); self.assertEqual(power.value.device, "BAT0")
+                                    ~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+      File "/home/cdxbuild/CDX-src/tests/test_c100_quick_controls_host_status.py", line 775, in assert_status
+        self.assertTrue(reading.available); assert_rows(self, (
+        ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^
+    AssertionError: False is not true
+log: /tmp/canopy-foundation-x0wmh0rr/suite.log
+
+FAIL: foundation gate is RED (1 of 12 step(s) failed); do not report this as a passing check
+GATE_EXIT=1

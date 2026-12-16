@@ -1,0 +1,921 @@
+diff --git a/prototype/classic/CMakeLists.txt b/prototype/classic/CMakeLists.txt
+index 6e406dd..58a6fa6 100644
+--- a/prototype/classic/CMakeLists.txt
++++ b/prototype/classic/CMakeLists.txt
+@@ -1,451 +1,451 @@
+-cmake_minimum_required(VERSION 3.21)
+-project(canopy_classic_spike VERSION 0.1 LANGUAGES CXX)
+-
+-set(CMAKE_CXX_STANDARD 17)
+-set(CMAKE_CXX_STANDARD_REQUIRED ON)
+-find_package(Qt6 6.4 REQUIRED COMPONENTS Quick QuickControls2)
+-find_package(Qt6 6.4 QUIET COMPONENTS Test)
+-find_package(PkgConfig QUIET)
+-if(PkgConfig_FOUND)
+-    pkg_check_modules(GIO_UNIX QUIET IMPORTED_TARGET gio-unix-2.0)
+-endif()
+-qt_standard_project_setup()
+-qt_add_executable(canopy-classic-spike main.cpp LauncherModel.cpp LauncherModel.h WindowActivationState.cpp WindowActivationState.h RoundedDockIconProvider.cpp RoundedDockIconProvider.h SystemAppLauncher.cpp SystemAppLauncher.h LaunchOutcome.h SafeUriOpen.cpp SafeUriOpen.h DockActivation.cpp DockActivation.h)
+-qt_add_qml_module(canopy-classic-spike
+-    URI Canopy.Classic
+-    VERSION 1.0
+-    QML_FILES Main.qml Theme.qml ClockLabel.qml LauncherOverlay.qml DockTile.qml PreviewWindow.qml Wallpaper.qml FolderTile.qml ShellMenuBar.qml ShellMenuPopupSet.qml WindowActivationIndicators.qml QuickControlsOverlay.qml NotificationCenter.qml SettingsPanel.qml
+-    SOURCES FileModel.cpp FileModel.h
+-            NotificationBackend.cpp NotificationBackend.h
+-            LauncherBackend.cpp LauncherBackend.h
+-)
+-# Classic notification stream: Qt DBus only (no Widgets, no shell, no process).
+-# Qt6DBus is optional at configure time; without it NotificationBackend still
+-# compiles and reports the honest unavailable state instead of failing the build.
+-# The module is optional and QUIET on purpose. The CI image installs
+-# qt6-base-dev, which ships the Qt6DBus CMake package, and the compiled binary
+-# already loads libQt6DBus.so.6 through Qt6::Gui. A build without the dev
+-# module (or a platform where QtDBus is not built) must compile the fail-closed
+-# stub instead of failing to link, so nothing here is REQUIRED and no CI step
+-# installs a package it did not install before.
+-find_package(Qt6 6.4 QUIET COMPONENTS DBus)
+-if(Qt6DBus_FOUND)
+-    target_compile_definitions(canopy-classic-spike PRIVATE CANOPY_HAVE_QTDBUS=1)
+-    target_link_libraries(canopy-classic-spike PRIVATE Qt6::DBus)
+-    message(STATUS "Qt6 DBus present: notification transport compiled (binding is contract-gated)")
+-else()
+-    message(STATUS "Qt6 DBus absent: notification stream reports unavailable")
+-endif()
+-qt_add_resources(canopy-classic-spike "canopy-original-art"
+-    PREFIX "/Canopy/Classic"
+-    FILES assets/approved/manifest.json
+-          assets/owner_icons_20261126/manifest.json
+-          assets/wallpapers/blue-current.svg
+-          assets/ui/folder-blue.svg
+-          assets/brand/penguin-launcher.svg
+-          assets/icons/files.svg assets/icons/browser.svg
+-          assets/icons/photos.svg assets/icons/settings.svg
+-          assets/icons/terminal.svg assets/icons/trash.svg
+-)
+-# Ordered file-manager backend probe. Qt Core only: no GIO, no shell and no
+-# process while probing. Compiled into the host target (not the QML module) so
+-# main.cpp can expose it as the canopyFileManagerBackend context property.
+-target_sources(canopy-classic-spike PRIVATE
+-    FileManagerBackend.cpp
+-    FileManagerBackend.h
+-)
+-# Ordered terminal backend probe. Same shape as the file-manager probe and the
+-# same Qt Core-only contract: no GIO, no shell, no process while probing. It is
+-# the fallback for the Terminal dock intent when no desktop entry resolves, and
+-# it is compiled into the host target so main.cpp can own it directly.
+-target_sources(canopy-classic-spike PRIVATE
+-    TerminalBackend.cpp
+-    TerminalBackend.h
+-    LaunchObservation.cpp
+-    LaunchObservation.h
+-)
+-# Opt-in native host-event source: compiled observer of real platform/GIO/GDBus
+-# signals. It is wired only by --native-host-events; no QML/asset input changes.
+-target_sources(canopy-classic-spike PRIVATE
+-    NativeHostEventSource.cpp
+-    NativeHostEventSource.h
+-    NativeHostEventContract.h
+-)
+-if(TARGET PkgConfig::GIO_UNIX)
+-    target_compile_definitions(canopy-classic-spike PRIVATE CANOPY_HAVE_GIO=1)
+-    target_link_libraries(canopy-classic-spike PRIVATE Qt6::Quick Qt6::QuickControls2 PkgConfig::GIO_UNIX)
+-    message(STATUS "gio-unix-2.0 dev package present: CANOPY_HAVE_GIO=1 (native app launching compiled)")
+-else()
+-    message(STATUS "gio-unix-2.0 dev package absent: native app launching compiles as a disabled fallback")
+-    target_link_libraries(canopy-classic-spike PRIVATE Qt6::Quick Qt6::QuickControls2)
+-endif()
+-# The launch-refusal boundary: the sheet the decision is computed from, and the
+-# call into rust/canopy-launch's plan entry. Its OFF-build fold
+-# (SystemAppLauncherRefusalMirror.cpp) is added below only when the option is
+-# OFF, so the shipped target compiles one owner of the rule.
+-target_sources(canopy-classic-spike PRIVATE
+-    DockLaunchRefusal.cpp
+-    DockLaunchRefusal.h
+-)
+-# Single-instance guard (pure Qt Core; no display needed). Compiled into the
+-# host and into a separate offline QTest binary that runs two real processes.
+-target_sources(canopy-classic-spike PRIVATE
+-    SingleInstanceGuard.cpp
+-    SingleInstanceGuard.h
+-)
+-# The dock refusal sentence table: pure, so the compiled shell and its offline
+-# truth-table test share the very same arms (tests/DockRefusalTextTest.cpp).
+-target_sources(canopy-classic-spike PRIVATE
+-    DockRefusalText.cpp
+-    DockRefusalText.h
+-)
+-if(Qt6Test_FOUND)
+-    enable_testing()
+-    add_executable(canopy-single-instance-test
+-        tests/SingleInstanceGuardTest.cpp
+-        SingleInstanceGuard.cpp
+-        SingleInstanceGuard.h
+-    )
+-    target_include_directories(canopy-single-instance-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+-    target_link_libraries(canopy-single-instance-test PRIVATE Qt6::Core Qt6::Test)
+-    add_test(NAME canopy_single_instance_guard COMMAND canopy-single-instance-test)
+-    set_tests_properties(canopy_single_instance_guard PROPERTIES
+-        ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+-else()
+-    message(STATUS "Qt6 Test absent: single-instance guard unit test not built")
+-endif()
+-install(TARGETS canopy-classic-spike RUNTIME DESTINATION bin)
+-
+-# Offscreen unit test for the SafeUriOpen gate. Separate target: it links only
+-# SafeUriOpen and SystemAppLauncher, so it does not need the QML module or the
+-# main.cpp entry point. Run with QT_QPA_PLATFORM=offscreen.
+-#
+-# It compiles the launcher itself, so it must also compile everything the
+-# launcher's own translation unit needs: LaunchOutcome.h is the outcome type it
+-# returns, and LaunchObservation.cpp is the process observation it calls under
+-# CANOPY_HAVE_GIO. Omitting them still links on a host with no gio-unix-2.0 dev
+-# package (that build compiles those calls out) and fails only on the
+-# GIO-enabled CI job with undefined LaunchObservation symbols, so the membership
+-# is pinned by tests/test_launch_outcome_target_membership.py.
+-find_package(Qt6 QUIET COMPONENTS Test)
+-if(Qt6Test_FOUND)
+-    qt_add_executable(canopy-safe-uri-open-test SafeUriOpenTest.cpp SafeUriOpen.cpp SafeUriOpen.h SystemAppLauncher.cpp SystemAppLauncher.h LaunchOutcome.h LaunchObservation.cpp LaunchObservation.h DockLaunchRefusal.cpp DockLaunchRefusal.h SystemAppLauncherRefusalMirror.cpp SystemAppLauncherRefusalMirror.h DockRefusalText.cpp DockRefusalText.h)
+-    target_link_libraries(canopy-safe-uri-open-test PRIVATE Qt6::Core Qt6::Test)
+-    set_target_properties(canopy-safe-uri-open-test PROPERTIES WIN32_EXECUTABLE OFF)
+-    if(TARGET PkgConfig::GIO_UNIX)
+-        target_compile_definitions(canopy-safe-uri-open-test PRIVATE CANOPY_HAVE_GIO=1)
+-        target_link_libraries(canopy-safe-uri-open-test PRIVATE PkgConfig::GIO_UNIX)
+-    endif()
+-    enable_testing()
+-    add_test(NAME canopy-safe-uri-open-test COMMAND canopy-safe-uri-open-test)
+-    set_tests_properties(canopy-safe-uri-open-test PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+-else()
+-    message(STATUS "Qt6 Test component absent: canopy-safe-uri-open-test not built")
+-endif()
+-
+-# Offline QTest for the ordered file-manager backend probe. It compiles the
+-# production FileManagerBackend.cpp unchanged and drives it against throwaway
+-# PATH directories that hold fake commands: present, absent and
+-# present-but-not-executable. No desktop, file manager or session is touched.
+-if(Qt6Test_FOUND)
+-    qt_add_executable(canopy-file-manager-backend-test
+-        tests/FileManagerBackendTest.cpp
+-        FileManagerBackend.cpp
+-        FileManagerBackend.h
+-    )
+-    target_include_directories(canopy-file-manager-backend-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+-    target_link_libraries(canopy-file-manager-backend-test PRIVATE Qt6::Core Qt6::Test)
+-    set_target_properties(canopy-file-manager-backend-test PROPERTIES WIN32_EXECUTABLE OFF)
+-    add_test(NAME canopy-file-manager-backend-test COMMAND canopy-file-manager-backend-test)
+-    set_tests_properties(canopy-file-manager-backend-test PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+-endif()
+-
+-# Offline QTest for both launch observations the dock uses. Same
+-# throwaway-PATH pattern as the file-manager probe, plus the cases the dock
+-# depends on: a child that exits inside the observation window is Accepted
+-# (never Started), one that survives it is Started with its pid, and the GIO
+-# route's name-based observation (a process named like the launched entry that
+-# is still there when the window closes) is Started, while one that already
+-# exited or predates the request is not. No terminal, display, desktop entry or
+-# application is involved.
+-if(Qt6Test_FOUND)
+-    qt_add_executable(canopy-terminal-backend-test
+-        tests/TerminalBackendTest.cpp
+-        TerminalBackend.cpp
+-        TerminalBackend.h
+-        LaunchObservation.cpp
+-        LaunchObservation.h
+-        LaunchOutcome.h
+-    )
+-    target_include_directories(canopy-terminal-backend-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+-    target_link_libraries(canopy-terminal-backend-test PRIVATE Qt6::Core Qt6::Test)
+-    set_target_properties(canopy-terminal-backend-test PROPERTIES WIN32_EXECUTABLE OFF)
+-    add_test(NAME canopy-terminal-backend-test COMMAND canopy-terminal-backend-test)
+-    set_tests_properties(canopy-terminal-backend-test PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+-endif()
+-
+-# Opt-in Rust launch-allowlist boundary. DEFAULT OFF, and that is the point:
+-# with the option off this block emits nothing at all - no cargo process, no
+-# imported target, no link flags, no artifact - so the default build is the
+-# build it was before this block existed. Nothing in the click path calls Rust;
+-# the staticlib is linked only into the probe binary below, and
+-# canopy-classic-spike does not link it.
+-# The real-registry witness for the capability fallback, and the click that
+-# proves it. The offline refusal probe compares two folds over synthetic
+-# sheets; this one asks the shipped SystemAppLauncher against the desktop
+-# registry of the machine it runs on, so "the Calendar tile is refused before a
+-# handler is installed and offered and launched after" is a measurement rather
+-# than an inference. It is not a CTest: its answer depends on what the image
+-# ships, and the two directions are pinned on the guest with --expect=.
+-# It is declared here, outside the Rust block, so one target name exists in both
+-# arms; the Rust definition and link are added inside the ON block and the
+-# mirror is added inside the OFF block below.
+-qt_add_executable(canopy-capability-registry-probe
+-    tests/CapabilityRegistryProbe.cpp
+-    SystemAppLauncher.cpp SystemAppLauncher.h
+-    LaunchOutcome.h LaunchObservation.cpp LaunchObservation.h
+-    DockLaunchRefusal.cpp DockLaunchRefusal.h
+-    DockRefusalText.cpp DockRefusalText.h
+-    SafeUriOpen.cpp SafeUriOpen.h
+-)
+-target_include_directories(canopy-capability-registry-probe PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+-target_link_libraries(canopy-capability-registry-probe PRIVATE Qt6::Core)
+-if(TARGET PkgConfig::GIO_UNIX)
+-    target_compile_definitions(canopy-capability-registry-probe PRIVATE CANOPY_HAVE_GIO=1)
+-    target_link_libraries(canopy-capability-registry-probe PRIVATE PkgConfig::GIO_UNIX)
+-endif()
+-set_target_properties(canopy-capability-registry-probe PROPERTIES WIN32_EXECUTABLE OFF)
+-
+-# Rust launch-allowlist boundary. DEFAULT ON, because an option no build path
+-# turns on is an option CI never exercises. With it ON the shipped launcher's
+-# table IS rust/canopy-launch: SystemAppLauncher.cpp's Rust branch reads it
+-# through the C face, the C++ literal below it is not compiled, and
+-# canopy-rust-launch-table-probe is the behavioural witness. With it OFF this
+-# block emits nothing at all - no cargo process, no imported target, no link
+-# flags, no compile definition, no artifact, no ctest entry - so
+-# `-DCANOPY_RUST_LAUNCH=OFF` configures exactly the tree that predates this
+-# block.
+-#
+-# option() never overwrites an existing cache entry, and .github/workflows/
+-# classic-qt.yml restores build/classic (with its CMakeCache.txt) by a key whose
+-# prefix does not include prototype/classic's sources. A tree configured before
+-# this default flipped therefore keeps CANOPY_RUST_LAUNCH:BOOL=OFF, and every
+-# job that reuses it would silently skip the Rust table - the exact failure this
+-# default exists to end. The marker below makes the change one-time and
+-# self-healing: while it is absent the stale cache entry is dropped so the new
+-# default applies; once it is present an explicit -DCANOPY_RUST_LAUNCH=OFF is
+-# honoured again (a tree that wants OFF configures once to establish the
+-# default, then once more with OFF).
+-if(NOT DEFINED CANOPY_RUST_LAUNCH_DEFAULT_ESTABLISHED)
+-    if(DEFINED CANOPY_RUST_LAUNCH AND NOT CANOPY_RUST_LAUNCH)
+-        message(NOTICE
+-            "CANOPY_RUST_LAUNCH was OFF in this build tree's cache; the new "
+-            "default is ON, so the stale entry is dropped. Configure once more "
+-            "with -DCANOPY_RUST_LAUNCH=OFF to keep it off in this tree.")
+-        unset(CANOPY_RUST_LAUNCH CACHE)
+-    endif()
+-    set(CANOPY_RUST_LAUNCH_DEFAULT_ESTABLISHED ON CACHE INTERNAL
+-        "the ON default for CANOPY_RUST_LAUNCH has been applied to this tree")
+-endif()
+-option(CANOPY_RUST_LAUNCH "Build rust/canopy-launch as a staticlib and its C++ probe" ON)
+-
+-if(CANOPY_RUST_LAUNCH)
+-    if(MSVC)
+-        message(FATAL_ERROR
+-            "CANOPY_RUST_LAUNCH=ON builds a windows-gnu staticlib; an MSVC "
+-            "classic build cannot link it. Use the UCRT64 toolchain.")
+-    endif()
+-    find_program(CANOPY_CARGO_EXECUTABLE cargo REQUIRED)
+-    set(CANOPY_RUST_TARGET "" CACHE STRING
+-        "Rust target triple for the staticlib; empty builds rustc's host")
+-
+-    set(_canopy_rust_capi "${CMAKE_CURRENT_SOURCE_DIR}/../../rust/canopy-launch-capi")
+-    set(_canopy_rust_target_dir "${CMAKE_CURRENT_BINARY_DIR}/rust-launch")
+-    if(CANOPY_RUST_TARGET)
+-        set(_canopy_rust_release "${_canopy_rust_target_dir}/${CANOPY_RUST_TARGET}/release")
+-        set(_canopy_rust_target_arg --target "${CANOPY_RUST_TARGET}")
+-    else()
+-        set(_canopy_rust_release "${_canopy_rust_target_dir}/release")
+-        set(_canopy_rust_target_arg "")
+-    endif()
+-    set(_canopy_rust_archive "${_canopy_rust_release}/libcanopy_launch_capi.a")
+-
+-    file(GLOB_RECURSE _canopy_rust_sources CONFIGURE_DEPENDS
+-        "${_canopy_rust_capi}/src/*.rs"
+-        "${CMAKE_CURRENT_SOURCE_DIR}/../../rust/canopy-launch/src/*.rs")
+-    add_custom_command(
+-        OUTPUT "${_canopy_rust_archive}"
+-        COMMAND ${CMAKE_COMMAND} -E env "CARGO_TARGET_DIR=${_canopy_rust_target_dir}"
+-                "${CANOPY_CARGO_EXECUTABLE}" build --release --locked
+-                --manifest-path "${_canopy_rust_capi}/Cargo.toml" ${_canopy_rust_target_arg}
+-        DEPENDS ${_canopy_rust_sources}
+-                "${_canopy_rust_capi}/Cargo.toml" "${_canopy_rust_capi}/Cargo.lock"
+-        COMMENT "Building canopy-launch staticlib (CANOPY_RUST_LAUNCH=ON)"
+-        VERBATIM)
+-
+-    add_library(canopy_rust_launch STATIC IMPORTED GLOBAL)
+-    set_target_properties(canopy_rust_launch PROPERTIES
+-        IMPORTED_LOCATION "${_canopy_rust_archive}"
+-        INTERFACE_INCLUDE_DIRECTORIES "${_canopy_rust_capi}/include")
+-    add_custom_target(canopy_rust_launch_build DEPENDS "${_canopy_rust_archive}")
+-    add_dependencies(canopy_rust_launch canopy_rust_launch_build)
+-    # Measured per platform with `cargo rustc -- --print native-static-libs`,
+-    # not copied from the spike: the archive's own report is the authority.
+-    if(WIN32)
+-        set_property(TARGET canopy_rust_launch APPEND PROPERTY INTERFACE_LINK_LIBRARIES
+-            kernel32 ntdll userenv ws2_32 dbghelp synchronization)
+-    else()
+-        find_package(Threads REQUIRED)
+-        set_property(TARGET canopy_rust_launch APPEND PROPERTY INTERFACE_LINK_LIBRARIES
+-            gcc_s util rt Threads::Threads m ${CMAKE_DL_LIBS} c)
+-    endif()
+-
+-    add_executable(canopy-rust-launch-probe tests/RustLaunchProbe.cpp)
+-    target_link_libraries(canopy-rust-launch-probe PRIVATE canopy_rust_launch)
+-    set_target_properties(canopy-rust-launch-probe PROPERTIES WIN32_EXECUTABLE OFF)
+-    enable_testing()
+-    add_test(NAME canopy-rust-launch-probe COMMAND canopy-rust-launch-probe)
+-
+-    # The launch-refusal one-owner proof. `canopy::launch::refuse()` is the entry
+-    # the shipped launcher calls for every refusal it answers; this target links
+-    # it with the OFF build's C++ fold and compares the two over one matrix of
+-    # sheets - every row world of every table row, times every capability world a
+-    # label can be handed. The mirror is in this target and NOT in
+-    # canopy-classic-spike, so the ship has one owner and the comparison still
+-    # exists. Qt Core only for DockRefusalText, which is the sentence's mirror.
+-    add_executable(canopy-rust-launch-refusal-probe
+-        tests/LaunchRefusalProbe.cpp
+-        DockLaunchRefusal.cpp DockLaunchRefusal.h
+-        SystemAppLauncherRefusalMirror.cpp SystemAppLauncherRefusalMirror.h
+-        DockRefusalText.cpp DockRefusalText.h
+-    )
+-    target_include_directories(canopy-rust-launch-refusal-probe PRIVATE
+-        ${CMAKE_CURRENT_SOURCE_DIR})
+-    target_compile_definitions(canopy-rust-launch-refusal-probe PRIVATE
+-        CANOPY_RUST_LAUNCH=1
+-        "CANOPY_CLASSIC_LAUNCHER_CPP=\"${CMAKE_CURRENT_SOURCE_DIR}/SystemAppLauncher.cpp\""
+-        "CANOPY_CLASSIC_CMAKE=\"${CMAKE_CURRENT_SOURCE_DIR}/CMakeLists.txt\"")
+-    target_link_libraries(canopy-rust-launch-refusal-probe PRIVATE
+-        Qt6::Core canopy_rust_launch)
+-    set_target_properties(canopy-rust-launch-refusal-probe PROPERTIES WIN32_EXECUTABLE OFF)
+-    add_test(NAME canopy-rust-launch-refusal-probe COMMAND canopy-rust-launch-refusal-probe)
+-
+-    # The dock path's one-owner proof. `canopy::dock::decide()` is the entry the
+-    # shipped dock calls for every click; this target links it with the OFF
+-    # build's C++ mirror and compares the two over the same 19,512-world matrix
+-    # rust/canopy-launch's differential test runs against the Python oracle.
+-    # The mirror is in this target and NOT in canopy-classic-spike, so the ship
+-    # has one owner and the comparison still exists. No Qt: it is the fold and
+-    # the archive, nothing else.
+-    #
+-    # It also reads the shipped sources, so "the product path asks the fold" and
+-    # "the mirror is not in the ship" are assertions, not prose. The paths are
+-    # passed in because a probe that guesses where its subject lives would pass
+-    # by looking at nothing.
+-    add_executable(canopy-rust-launch-activation-probe
+-        tests/DockActivationProbe.cpp
+-        DockActivation.cpp DockActivation.h
+-        DockActivationMirror.cpp DockActivationMirror.h
+-    )
+-    target_include_directories(canopy-rust-launch-activation-probe PRIVATE
+-        ${CMAKE_CURRENT_SOURCE_DIR})
+-    target_compile_definitions(canopy-rust-launch-activation-probe PRIVATE
+-        CANOPY_RUST_LAUNCH=1
+-        "CANOPY_CLASSIC_MAIN_CPP=\"${CMAKE_CURRENT_SOURCE_DIR}/main.cpp\""
+-        "CANOPY_CLASSIC_CMAKE=\"${CMAKE_CURRENT_SOURCE_DIR}/CMakeLists.txt\"")
+-    target_link_libraries(canopy-rust-launch-activation-probe PRIVATE canopy_rust_launch)
+-    set_target_properties(canopy-rust-launch-activation-probe PROPERTIES WIN32_EXECUTABLE OFF)
+-    add_test(NAME canopy-rust-launch-activation-probe COMMAND canopy-rust-launch-activation-probe)
+-
+-    # With the option ON the shipped launcher reads this table: the definition
+-    # selects SystemAppLauncher.cpp's Rust branch and the archive supplies the
+-    # one call it makes. Off, neither the definition nor the archive exists.
+-    target_compile_definitions(canopy-classic-spike PRIVATE CANOPY_RUST_LAUNCH=1)
+-    target_link_libraries(canopy-classic-spike PRIVATE canopy_rust_launch)
+-
+-    # The behavioural witness for the sentence above: it prints what the
+-    # shipped launcher answers for every label and, on this side of the option,
+-    # checks the table call and the launcher agree id for id. Compiled without
+-    # the definition (see rust/canopy-launch/README.md) the same file prints the
+-    # C++ literal; the two dumps must be byte-identical, which is what makes
+-    # "the option only changes where the table is declared" a measurement.
+-    add_executable(canopy-rust-launch-table-probe
+-        tests/RustLaunchTableProbe.cpp
+-        SystemAppLauncher.cpp SystemAppLauncher.h
+-        LaunchOutcome.h LaunchObservation.cpp LaunchObservation.h
+-        DockLaunchRefusal.cpp DockLaunchRefusal.h
+-        DockRefusalText.cpp DockRefusalText.h
+-        SafeUriOpen.cpp SafeUriOpen.h)
+-    target_include_directories(canopy-rust-launch-table-probe PRIVATE
+-        ${CMAKE_CURRENT_SOURCE_DIR})
+-    target_compile_definitions(canopy-rust-launch-table-probe PRIVATE CANOPY_RUST_LAUNCH=1)
+-    target_link_libraries(canopy-rust-launch-table-probe PRIVATE Qt6::Core canopy_rust_launch)
+-    if(TARGET PkgConfig::GIO_UNIX)
+-        target_compile_definitions(canopy-rust-launch-table-probe PRIVATE CANOPY_HAVE_GIO=1)
+-        target_link_libraries(canopy-rust-launch-table-probe PRIVATE PkgConfig::GIO_UNIX)
+-    endif()
+-    set_target_properties(canopy-rust-launch-table-probe PROPERTIES WIN32_EXECUTABLE OFF)
+-    add_test(NAME canopy-rust-launch-table-probe COMMAND canopy-rust-launch-table-probe)
+-
+-    # The real-registry probe's ON arm: it asks the same plan entry the shipped
+-    # launcher asks, so its answer on a guest is the answer the dock would give.
+-    target_compile_definitions(canopy-capability-registry-probe PRIVATE CANOPY_RUST_LAUNCH=1)
+-    target_link_libraries(canopy-capability-registry-probe PRIVATE canopy_rust_launch)
+-
+-    # The crates' own tests. Both are their own workspace root, so the Rust CI
+-    # job's `cargo test --workspace` in rust/ never sees them and their unit
+-    # and source-parity tests were executed by nothing. Registering the
+-    # same `cargo test` as a CTest test puts them on the gate that already runs
+-    # (tools/ci/run_qt_tests.sh -> ctest) without a .github/ change and without
+-    # a new workspace member, which the dependency allowlist would reject.
+-    #
+-    # No CANOPY_RUST_TARGET here on purpose: the tests execute on the build
+-    # host, so a cross --target would produce binaries this host cannot run.
+-    # --locked keeps both crates' committed Cargo.lock authoritative.
+-    set(_canopy_rust_launch_crate "${CMAKE_CURRENT_SOURCE_DIR}/../../rust/canopy-launch")
+-    add_test(NAME canopy-rust-launch-crate-tests
+-        COMMAND ${CMAKE_COMMAND} -E env "CARGO_TARGET_DIR=${_canopy_rust_target_dir}/crate-tests"
+-                "${CANOPY_CARGO_EXECUTABLE}" test --locked
+-                --manifest-path "${_canopy_rust_launch_crate}/Cargo.toml")
+-    set(_canopy_rust_capi_crate "${CMAKE_CURRENT_SOURCE_DIR}/../../rust/canopy-launch-capi")
+-    add_test(NAME canopy-rust-launch-capi-crate-tests
+-        COMMAND ${CMAKE_COMMAND} -E env "CARGO_TARGET_DIR=${_canopy_rust_target_dir}/capi-tests"
+-                "${CANOPY_CARGO_EXECUTABLE}" test --locked
+-                --manifest-path "${_canopy_rust_capi_crate}/Cargo.toml")
+-endif()
+-
+-# With the option OFF there is no Rust entry, so the shipped binary folds the
+-# facts through the C++ mirror - the only arrangement in which that file is
+-# compiled into a product. With it ON the ship has one owner and the mirror is
+-# built only into canopy-dock-activation-probe, where it is the comparison arm.
+-if(NOT CANOPY_RUST_LAUNCH)
+-    target_sources(canopy-classic-spike PRIVATE
+-        DockActivationMirror.cpp
+-        DockActivationMirror.h
+-        SystemAppLauncherRefusalMirror.cpp
+-        SystemAppLauncherRefusalMirror.h
+-    )
+-    # The real-registry probe's OFF arm folds through the same mirror the ship
+-    # uses, so its answer is the OFF product's answer, not a second fold.
+-    target_sources(canopy-capability-registry-probe PRIVATE
+-        SystemAppLauncherRefusalMirror.cpp
+-        SystemAppLauncherRefusalMirror.h
+-    )
+-endif()
+-
+-# Offline truth table for every user-visible dock refusal sentence. These are
+-# the honesty acceptance tests: each one builds the condition that would make a
+-# sentence's stated cause false and asserts the sentence is not produced. It
+-# links only the pure composer and Qt Core/Test: no GIO, no display, no session.
+-if(Qt6Test_FOUND)
+-    qt_add_executable(canopy-dock-refusal-text-test
+-        tests/DockRefusalTextTest.cpp
+-        DockRefusalText.cpp
+-        DockRefusalText.h
+-    )
+-    target_include_directories(canopy-dock-refusal-text-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+-    target_link_libraries(canopy-dock-refusal-text-test PRIVATE Qt6::Core Qt6::Test)
+-    set_target_properties(canopy-dock-refusal-text-test PROPERTIES WIN32_EXECUTABLE OFF)
+-    add_test(NAME canopy-dock-refusal-text-test COMMAND canopy-dock-refusal-text-test)
+-    set_tests_properties(canopy-dock-refusal-text-test PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+-endif()
++cmake_minimum_required(VERSION 3.21)
++project(canopy_classic_spike VERSION 0.1 LANGUAGES CXX)
++
++set(CMAKE_CXX_STANDARD 17)
++set(CMAKE_CXX_STANDARD_REQUIRED ON)
++find_package(Qt6 6.4 REQUIRED COMPONENTS Quick QuickControls2)
++find_package(Qt6 6.4 QUIET COMPONENTS Test)
++find_package(PkgConfig QUIET)
++if(PkgConfig_FOUND)
++    pkg_check_modules(GIO_UNIX QUIET IMPORTED_TARGET gio-unix-2.0)
++endif()
++qt_standard_project_setup()
++qt_add_executable(canopy-classic-spike main.cpp LauncherModel.cpp LauncherModel.h WindowActivationState.cpp WindowActivationState.h RoundedDockIconProvider.cpp RoundedDockIconProvider.h SystemAppLauncher.cpp SystemAppLauncher.h LaunchOutcome.h SafeUriOpen.cpp SafeUriOpen.h DockActivation.cpp DockActivation.h)
++qt_add_qml_module(canopy-classic-spike
++    URI Canopy.Classic
++    VERSION 1.0
++    QML_FILES Main.qml Theme.qml ClockLabel.qml LauncherOverlay.qml DockTile.qml PreviewWindow.qml Wallpaper.qml FolderTile.qml ShellMenuBar.qml ShellMenuPopupSet.qml WindowActivationIndicators.qml QuickControlsOverlay.qml NotificationCenter.qml SettingsPanel.qml
++    SOURCES FileModel.cpp FileModel.h
++            NotificationBackend.cpp NotificationBackend.h
++            LauncherBackend.cpp LauncherBackend.h
++)
++# Classic notification stream: Qt DBus only (no Widgets, no shell, no process).
++# Qt6DBus is optional at configure time; without it NotificationBackend still
++# compiles and reports the honest unavailable state instead of failing the build.
++# The module is optional and QUIET on purpose. The CI image installs
++# qt6-base-dev, which ships the Qt6DBus CMake package, and the compiled binary
++# already loads libQt6DBus.so.6 through Qt6::Gui. A build without the dev
++# module (or a platform where QtDBus is not built) must compile the fail-closed
++# stub instead of failing to link, so nothing here is REQUIRED and no CI step
++# installs a package it did not install before.
++find_package(Qt6 6.4 QUIET COMPONENTS DBus)
++if(Qt6DBus_FOUND)
++    target_compile_definitions(canopy-classic-spike PRIVATE CANOPY_HAVE_QTDBUS=1)
++    target_link_libraries(canopy-classic-spike PRIVATE Qt6::DBus)
++    message(STATUS "Qt6 DBus present: notification transport compiled (binding is contract-gated)")
++else()
++    message(STATUS "Qt6 DBus absent: notification stream reports unavailable")
++endif()
++qt_add_resources(canopy-classic-spike "canopy-original-art"
++    PREFIX "/Canopy/Classic"
++    FILES assets/approved/manifest.json
++          assets/owner_icons_20261126/manifest.json
++          assets/wallpapers/blue-current.svg
++          assets/ui/folder-blue.svg
++          assets/brand/penguin-launcher.svg
++          assets/icons/files.svg assets/icons/browser.svg
++          assets/icons/photos.svg assets/icons/settings.svg
++          assets/icons/terminal.svg assets/icons/trash.svg
++)
++# Ordered file-manager backend probe. Qt Core only: no GIO, no shell and no
++# process while probing. Compiled into the host target (not the QML module) so
++# main.cpp can expose it as the canopyFileManagerBackend context property.
++target_sources(canopy-classic-spike PRIVATE
++    FileManagerBackend.cpp
++    FileManagerBackend.h
++)
++# Ordered terminal backend probe. Same shape as the file-manager probe and the
++# same Qt Core-only contract: no GIO, no shell, no process while probing. It is
++# the fallback for the Terminal dock intent when no desktop entry resolves, and
++# it is compiled into the host target so main.cpp can own it directly.
++target_sources(canopy-classic-spike PRIVATE
++    TerminalBackend.cpp
++    TerminalBackend.h
++    LaunchObservation.cpp
++    LaunchObservation.h
++)
++# Opt-in native host-event source: compiled observer of real platform/GIO/GDBus
++# signals. It is wired only by --native-host-events; no QML/asset input changes.
++target_sources(canopy-classic-spike PRIVATE
++    NativeHostEventSource.cpp
++    NativeHostEventSource.h
++    NativeHostEventContract.h
++)
++if(TARGET PkgConfig::GIO_UNIX)
++    target_compile_definitions(canopy-classic-spike PRIVATE CANOPY_HAVE_GIO=1)
++    target_link_libraries(canopy-classic-spike PRIVATE Qt6::Quick Qt6::QuickControls2 PkgConfig::GIO_UNIX)
++    message(STATUS "gio-unix-2.0 dev package present: CANOPY_HAVE_GIO=1 (native app launching compiled)")
++else()
++    message(STATUS "gio-unix-2.0 dev package absent: native app launching compiles as a disabled fallback")
++    target_link_libraries(canopy-classic-spike PRIVATE Qt6::Quick Qt6::QuickControls2)
++endif()
++# The launch-refusal boundary: the sheet the decision is computed from, and the
++# call into rust/canopy-launch's plan entry. Its OFF-build fold
++# (SystemAppLauncherRefusalMirror.cpp) is added below only when the option is
++# OFF, so the shipped target compiles one owner of the rule.
++target_sources(canopy-classic-spike PRIVATE
++    DockLaunchRefusal.cpp
++    DockLaunchRefusal.h
++)
++# Single-instance guard (pure Qt Core; no display needed). Compiled into the
++# host and into a separate offline QTest binary that runs two real processes.
++target_sources(canopy-classic-spike PRIVATE
++    SingleInstanceGuard.cpp
++    SingleInstanceGuard.h
++)
++# The dock refusal sentence table: pure, so the compiled shell and its offline
++# truth-table test share the very same arms (tests/DockRefusalTextTest.cpp).
++target_sources(canopy-classic-spike PRIVATE
++    DockRefusalText.cpp
++    DockRefusalText.h
++)
++if(Qt6Test_FOUND)
++    enable_testing()
++    add_executable(canopy-single-instance-test
++        tests/SingleInstanceGuardTest.cpp
++        SingleInstanceGuard.cpp
++        SingleInstanceGuard.h
++    )
++    target_include_directories(canopy-single-instance-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
++    target_link_libraries(canopy-single-instance-test PRIVATE Qt6::Core Qt6::Test)
++    add_test(NAME canopy_single_instance_guard COMMAND canopy-single-instance-test)
++    set_tests_properties(canopy_single_instance_guard PROPERTIES
++        ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
++else()
++    message(STATUS "Qt6 Test absent: single-instance guard unit test not built")
++endif()
++install(TARGETS canopy-classic-spike RUNTIME DESTINATION bin)
++
++# Offscreen unit test for the SafeUriOpen gate. Separate target: it links only
++# SafeUriOpen and SystemAppLauncher, so it does not need the QML module or the
++# main.cpp entry point. Run with QT_QPA_PLATFORM=offscreen.
++#
++# It compiles the launcher itself, so it must also compile everything the
++# launcher's own translation unit needs: LaunchOutcome.h is the outcome type it
++# returns, and LaunchObservation.cpp is the process observation it calls under
++# CANOPY_HAVE_GIO. Omitting them still links on a host with no gio-unix-2.0 dev
++# package (that build compiles those calls out) and fails only on the
++# GIO-enabled CI job with undefined LaunchObservation symbols, so the membership
++# is pinned by tests/test_launch_outcome_target_membership.py.
++find_package(Qt6 QUIET COMPONENTS Test)
++if(Qt6Test_FOUND)
++    qt_add_executable(canopy-safe-uri-open-test SafeUriOpenTest.cpp SafeUriOpen.cpp SafeUriOpen.h SystemAppLauncher.cpp SystemAppLauncher.h LaunchOutcome.h LaunchObservation.cpp LaunchObservation.h DockLaunchRefusal.cpp DockLaunchRefusal.h SystemAppLauncherRefusalMirror.cpp SystemAppLauncherRefusalMirror.h DockRefusalText.cpp DockRefusalText.h)
++    target_link_libraries(canopy-safe-uri-open-test PRIVATE Qt6::Core Qt6::Test)
++    set_target_properties(canopy-safe-uri-open-test PROPERTIES WIN32_EXECUTABLE OFF)
++    if(TARGET PkgConfig::GIO_UNIX)
++        target_compile_definitions(canopy-safe-uri-open-test PRIVATE CANOPY_HAVE_GIO=1)
++        target_link_libraries(canopy-safe-uri-open-test PRIVATE PkgConfig::GIO_UNIX)
++    endif()
++    enable_testing()
++    add_test(NAME canopy-safe-uri-open-test COMMAND canopy-safe-uri-open-test)
++    set_tests_properties(canopy-safe-uri-open-test PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
++else()
++    message(STATUS "Qt6 Test component absent: canopy-safe-uri-open-test not built")
++endif()
++
++# Offline QTest for the ordered file-manager backend probe. It compiles the
++# production FileManagerBackend.cpp unchanged and drives it against throwaway
++# PATH directories that hold fake commands: present, absent and
++# present-but-not-executable. No desktop, file manager or session is touched.
++if(Qt6Test_FOUND)
++    qt_add_executable(canopy-file-manager-backend-test
++        tests/FileManagerBackendTest.cpp
++        FileManagerBackend.cpp
++        FileManagerBackend.h
++    )
++    target_include_directories(canopy-file-manager-backend-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
++    target_link_libraries(canopy-file-manager-backend-test PRIVATE Qt6::Core Qt6::Test)
++    set_target_properties(canopy-file-manager-backend-test PROPERTIES WIN32_EXECUTABLE OFF)
++    add_test(NAME canopy-file-manager-backend-test COMMAND canopy-file-manager-backend-test)
++    set_tests_properties(canopy-file-manager-backend-test PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
++endif()
++
++# Offline QTest for both launch observations the dock uses. Same
++# throwaway-PATH pattern as the file-manager probe, plus the cases the dock
++# depends on: a child that exits inside the observation window is Accepted
++# (never Started), one that survives it is Started with its pid, and the GIO
++# route's name-based observation (a process named like the launched entry that
++# is still there when the window closes) is Started, while one that already
++# exited or predates the request is not. No terminal, display, desktop entry or
++# application is involved.
++if(Qt6Test_FOUND)
++    qt_add_executable(canopy-terminal-backend-test
++        tests/TerminalBackendTest.cpp
++        TerminalBackend.cpp
++        TerminalBackend.h
++        LaunchObservation.cpp
++        LaunchObservation.h
++        LaunchOutcome.h
++    )
++    target_include_directories(canopy-terminal-backend-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
++    target_link_libraries(canopy-terminal-backend-test PRIVATE Qt6::Core Qt6::Test)
++    set_target_properties(canopy-terminal-backend-test PROPERTIES WIN32_EXECUTABLE OFF)
++    add_test(NAME canopy-terminal-backend-test COMMAND canopy-terminal-backend-test)
++    set_tests_properties(canopy-terminal-backend-test PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
++endif()
++
++# Opt-in Rust launch-allowlist boundary. DEFAULT OFF, and that is the point:
++# with the option off this block emits nothing at all - no cargo process, no
++# imported target, no link flags, no artifact - so the default build is the
++# build it was before this block existed. Nothing in the click path calls Rust;
++# the staticlib is linked only into the probe binary below, and
++# canopy-classic-spike does not link it.
++# The real-registry witness for the capability fallback, and the click that
++# proves it. The offline refusal probe compares two folds over synthetic
++# sheets; this one asks the shipped SystemAppLauncher against the desktop
++# registry of the machine it runs on, so "the Calendar tile is refused before a
++# handler is installed and offered and launched after" is a measurement rather
++# than an inference. It is not a CTest: its answer depends on what the image
++# ships, and the two directions are pinned on the guest with --expect=.
++# It is declared here, outside the Rust block, so one target name exists in both
++# arms; the Rust definition and link are added inside the ON block and the
++# mirror is added inside the OFF block below.
++qt_add_executable(canopy-capability-registry-probe
++    tests/CapabilityRegistryProbe.cpp
++    SystemAppLauncher.cpp SystemAppLauncher.h
++    LaunchOutcome.h LaunchObservation.cpp LaunchObservation.h
++    DockLaunchRefusal.cpp DockLaunchRefusal.h
++    DockRefusalText.cpp DockRefusalText.h
++    SafeUriOpen.cpp SafeUriOpen.h
++)
++target_include_directories(canopy-capability-registry-probe PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
++target_link_libraries(canopy-capability-registry-probe PRIVATE Qt6::Core)
++if(TARGET PkgConfig::GIO_UNIX)
++    target_compile_definitions(canopy-capability-registry-probe PRIVATE CANOPY_HAVE_GIO=1)
++    target_link_libraries(canopy-capability-registry-probe PRIVATE PkgConfig::GIO_UNIX)
++endif()
++set_target_properties(canopy-capability-registry-probe PROPERTIES WIN32_EXECUTABLE OFF)
++
++# Rust launch-allowlist boundary. DEFAULT ON, because an option no build path
++# turns on is an option CI never exercises. With it ON the shipped launcher's
++# table IS rust/canopy-launch: SystemAppLauncher.cpp's Rust branch reads it
++# through the C face, the C++ literal below it is not compiled, and
++# canopy-rust-launch-table-probe is the behavioural witness. With it OFF this
++# block emits nothing at all - no cargo process, no imported target, no link
++# flags, no compile definition, no artifact, no ctest entry - so
++# `-DCANOPY_RUST_LAUNCH=OFF` configures exactly the tree that predates this
++# block.
++#
++# option() never overwrites an existing cache entry, and .github/workflows/
++# classic-qt.yml restores build/classic (with its CMakeCache.txt) by a key whose
++# prefix does not include prototype/classic's sources. A tree configured before
++# this default flipped therefore keeps CANOPY_RUST_LAUNCH:BOOL=OFF, and every
++# job that reuses it would silently skip the Rust table - the exact failure this
++# default exists to end. The marker below makes the change one-time and
++# self-healing: while it is absent the stale cache entry is dropped so the new
++# default applies; once it is present an explicit -DCANOPY_RUST_LAUNCH=OFF is
++# honoured again (a tree that wants OFF configures once to establish the
++# default, then once more with OFF).
++if(NOT DEFINED CANOPY_RUST_LAUNCH_DEFAULT_ESTABLISHED)
++    if(DEFINED CANOPY_RUST_LAUNCH AND NOT CANOPY_RUST_LAUNCH)
++        message(NOTICE
++            "CANOPY_RUST_LAUNCH was OFF in this build tree's cache; the new "
++            "default is ON, so the stale entry is dropped. Configure once more "
++            "with -DCANOPY_RUST_LAUNCH=OFF to keep it off in this tree.")
++        unset(CANOPY_RUST_LAUNCH CACHE)
++    endif()
++    set(CANOPY_RUST_LAUNCH_DEFAULT_ESTABLISHED ON CACHE INTERNAL
++        "the ON default for CANOPY_RUST_LAUNCH has been applied to this tree")
++endif()
++option(CANOPY_RUST_LAUNCH "Build rust/canopy-launch as a staticlib and its C++ probe" ON)
++
++if(CANOPY_RUST_LAUNCH)
++    if(MSVC)
++        message(FATAL_ERROR
++            "CANOPY_RUST_LAUNCH=ON builds a windows-gnu staticlib; an MSVC "
++            "classic build cannot link it. Use the UCRT64 toolchain.")
++    endif()
++    find_program(CANOPY_CARGO_EXECUTABLE cargo REQUIRED)
++    set(CANOPY_RUST_TARGET "" CACHE STRING
++        "Rust target triple for the staticlib; empty builds rustc's host")
++
++    set(_canopy_rust_capi "${CMAKE_CURRENT_SOURCE_DIR}/../../rust/canopy-launch-capi")
++    set(_canopy_rust_target_dir "${CMAKE_CURRENT_BINARY_DIR}/rust-launch")
++    if(CANOPY_RUST_TARGET)
++        set(_canopy_rust_release "${_canopy_rust_target_dir}/${CANOPY_RUST_TARGET}/release")
++        set(_canopy_rust_target_arg --target "${CANOPY_RUST_TARGET}")
++    else()
++        set(_canopy_rust_release "${_canopy_rust_target_dir}/release")
++        set(_canopy_rust_target_arg "")
++    endif()
++    set(_canopy_rust_archive "${_canopy_rust_release}/libcanopy_launch_capi.a")
++
++    file(GLOB_RECURSE _canopy_rust_sources CONFIGURE_DEPENDS
++        "${_canopy_rust_capi}/src/*.rs"
++        "${CMAKE_CURRENT_SOURCE_DIR}/../../rust/canopy-launch/src/*.rs")
++    add_custom_command(
++        OUTPUT "${_canopy_rust_archive}"
++        COMMAND ${CMAKE_COMMAND} -E env "CARGO_TARGET_DIR=${_canopy_rust_target_dir}"
++                "${CANOPY_CARGO_EXECUTABLE}" build --release --locked
++                --manifest-path "${_canopy_rust_capi}/Cargo.toml" ${_canopy_rust_target_arg}
++        DEPENDS ${_canopy_rust_sources}
++                "${_canopy_rust_capi}/Cargo.toml" "${_canopy_rust_capi}/Cargo.lock"
++        COMMENT "Building canopy-launch staticlib (CANOPY_RUST_LAUNCH=ON)"
++        VERBATIM)
++
++    add_library(canopy_rust_launch STATIC IMPORTED GLOBAL)
++    set_target_properties(canopy_rust_launch PROPERTIES
++        IMPORTED_LOCATION "${_canopy_rust_archive}"
++        INTERFACE_INCLUDE_DIRECTORIES "${_canopy_rust_capi}/include")
++    add_custom_target(canopy_rust_launch_build DEPENDS "${_canopy_rust_archive}")
++    add_dependencies(canopy_rust_launch canopy_rust_launch_build)
++    # Measured per platform with `cargo rustc -- --print native-static-libs`,
++    # not copied from the spike: the archive's own report is the authority.
++    if(WIN32)
++        set_property(TARGET canopy_rust_launch APPEND PROPERTY INTERFACE_LINK_LIBRARIES
++            kernel32 ntdll userenv ws2_32 dbghelp synchronization)
++    else()
++        find_package(Threads REQUIRED)
++        set_property(TARGET canopy_rust_launch APPEND PROPERTY INTERFACE_LINK_LIBRARIES
++            gcc_s util rt Threads::Threads m ${CMAKE_DL_LIBS} c)
++    endif()
++
++    add_executable(canopy-rust-launch-probe tests/RustLaunchProbe.cpp)
++    target_link_libraries(canopy-rust-launch-probe PRIVATE canopy_rust_launch)
++    set_target_properties(canopy-rust-launch-probe PROPERTIES WIN32_EXECUTABLE OFF)
++    enable_testing()
++    add_test(NAME canopy-rust-launch-probe COMMAND canopy-rust-launch-probe)
++
++    # The launch-refusal one-owner proof. `canopy::launch::refuse()` is the entry
++    # the shipped launcher calls for every refusal it answers; this target links
++    # it with the OFF build's C++ fold and compares the two over one matrix of
++    # sheets - every row world of every table row, times every capability world a
++    # label can be handed. The mirror is in this target and NOT in
++    # canopy-classic-spike, so the ship has one owner and the comparison still
++    # exists. Qt Core only for DockRefusalText, which is the sentence's mirror.
++    add_executable(canopy-rust-launch-refusal-probe
++        tests/LaunchRefusalProbe.cpp
++        DockLaunchRefusal.cpp DockLaunchRefusal.h
++        SystemAppLauncherRefusalMirror.cpp SystemAppLauncherRefusalMirror.h
++        DockRefusalText.cpp DockRefusalText.h
++    )
++    target_include_directories(canopy-rust-launch-refusal-probe PRIVATE
++        ${CMAKE_CURRENT_SOURCE_DIR})
++    target_compile_definitions(canopy-rust-launch-refusal-probe PRIVATE
++        CANOPY_RUST_LAUNCH=1
++        "CANOPY_CLASSIC_LAUNCHER_CPP=\"${CMAKE_CURRENT_SOURCE_DIR}/SystemAppLauncher.cpp\""
++        "CANOPY_CLASSIC_CMAKE=\"${CMAKE_CURRENT_SOURCE_DIR}/CMakeLists.txt\"")
++    target_link_libraries(canopy-rust-launch-refusal-probe PRIVATE
++        Qt6::Core canopy_rust_launch)
++    set_target_properties(canopy-rust-launch-refusal-probe PROPERTIES WIN32_EXECUTABLE OFF)
++    add_test(NAME canopy-rust-launch-refusal-probe COMMAND canopy-rust-launch-refusal-probe)
++
++    # The dock path's one-owner proof. `canopy::dock::decide()` is the entry the
++    # shipped dock calls for every click; this target links it with the OFF
++    # build's C++ mirror and compares the two over the same 19,512-world matrix
++    # rust/canopy-launch's differential test runs against the Python oracle.
++    # The mirror is in this target and NOT in canopy-classic-spike, so the ship
++    # has one owner and the comparison still exists. No Qt: it is the fold and
++    # the archive, nothing else.
++    #
++    # It also reads the shipped sources, so "the product path asks the fold" and
++    # "the mirror is not in the ship" are assertions, not prose. The paths are
++    # passed in because a probe that guesses where its subject lives would pass
++    # by looking at nothing.
++    add_executable(canopy-rust-launch-activation-probe
++        tests/DockActivationProbe.cpp
++        DockActivation.cpp DockActivation.h
++        DockActivationMirror.cpp DockActivationMirror.h
++    )
++    target_include_directories(canopy-rust-launch-activation-probe PRIVATE
++        ${CMAKE_CURRENT_SOURCE_DIR})
++    target_compile_definitions(canopy-rust-launch-activation-probe PRIVATE
++        CANOPY_RUST_LAUNCH=1
++        "CANOPY_CLASSIC_MAIN_CPP=\"${CMAKE_CURRENT_SOURCE_DIR}/main.cpp\""
++        "CANOPY_CLASSIC_CMAKE=\"${CMAKE_CURRENT_SOURCE_DIR}/CMakeLists.txt\"")
++    target_link_libraries(canopy-rust-launch-activation-probe PRIVATE canopy_rust_launch)
++    set_target_properties(canopy-rust-launch-activation-probe PROPERTIES WIN32_EXECUTABLE OFF)
++    add_test(NAME canopy-rust-launch-activation-probe COMMAND canopy-rust-launch-activation-probe)
++
++    # With the option ON the shipped launcher reads this table: the definition
++    # selects SystemAppLauncher.cpp's Rust branch and the archive supplies the
++    # one call it makes. Off, neither the definition nor the archive exists.
++    target_compile_definitions(canopy-classic-spike PRIVATE CANOPY_RUST_LAUNCH=1)
++    target_link_libraries(canopy-classic-spike PRIVATE canopy_rust_launch)
++
++    # The behavioural witness for the sentence above: it prints what the
++    # shipped launcher answers for every label and, on this side of the option,
++    # checks the table call and the launcher agree id for id. Compiled without
++    # the definition (see rust/canopy-launch/README.md) the same file prints the
++    # C++ literal; the two dumps must be byte-identical, which is what makes
++    # "the option only changes where the table is declared" a measurement.
++    add_executable(canopy-rust-launch-table-probe
++        tests/RustLaunchTableProbe.cpp
++        SystemAppLauncher.cpp SystemAppLauncher.h
++        LaunchOutcome.h LaunchObservation.cpp LaunchObservation.h
++        DockLaunchRefusal.cpp DockLaunchRefusal.h
++        DockRefusalText.cpp DockRefusalText.h
++        SafeUriOpen.cpp SafeUriOpen.h)
++    target_include_directories(canopy-rust-launch-table-probe PRIVATE
++        ${CMAKE_CURRENT_SOURCE_DIR})
++    target_compile_definitions(canopy-rust-launch-table-probe PRIVATE CANOPY_RUST_LAUNCH=1)
++    target_link_libraries(canopy-rust-launch-table-probe PRIVATE Qt6::Core canopy_rust_launch)
++    if(TARGET PkgConfig::GIO_UNIX)
++        target_compile_definitions(canopy-rust-launch-table-probe PRIVATE CANOPY_HAVE_GIO=1)
++        target_link_libraries(canopy-rust-launch-table-probe PRIVATE PkgConfig::GIO_UNIX)
++    endif()
++    set_target_properties(canopy-rust-launch-table-probe PROPERTIES WIN32_EXECUTABLE OFF)
++    add_test(NAME canopy-rust-launch-table-probe COMMAND canopy-rust-launch-table-probe)
++
++    # The real-registry probe's ON arm: it asks the same plan entry the shipped
++    # launcher asks, so its answer on a guest is the answer the dock would give.
++    target_compile_definitions(canopy-capability-registry-probe PRIVATE CANOPY_RUST_LAUNCH=1)
++    target_link_libraries(canopy-capability-registry-probe PRIVATE canopy_rust_launch)
++
++    # The crates' own tests. Both are their own workspace root, so the Rust CI
++    # job's `cargo test --workspace` in rust/ never sees them and their unit
++    # and source-parity tests were executed by nothing. Registering the
++    # same `cargo test` as a CTest test puts them on the gate that already runs
++    # (tools/ci/run_qt_tests.sh -> ctest) without a .github/ change and without
++    # a new workspace member, which the dependency allowlist would reject.
++    #
++    # No CANOPY_RUST_TARGET here on purpose: the tests execute on the build
++    # host, so a cross --target would produce binaries this host cannot run.
++    # --locked keeps both crates' committed Cargo.lock authoritative.
++    set(_canopy_rust_launch_crate "${CMAKE_CURRENT_SOURCE_DIR}/../../rust/canopy-launch")
++    add_test(NAME canopy-rust-launch-crate-tests
++        COMMAND ${CMAKE_COMMAND} -E env "CARGO_TARGET_DIR=${_canopy_rust_target_dir}/crate-tests"
++                "${CANOPY_CARGO_EXECUTABLE}" test --locked
++                --manifest-path "${_canopy_rust_launch_crate}/Cargo.toml")
++    set(_canopy_rust_capi_crate "${CMAKE_CURRENT_SOURCE_DIR}/../../rust/canopy-launch-capi")
++    add_test(NAME canopy-rust-launch-capi-crate-tests
++        COMMAND ${CMAKE_COMMAND} -E env "CARGO_TARGET_DIR=${_canopy_rust_target_dir}/capi-tests"
++                "${CANOPY_CARGO_EXECUTABLE}" test --locked
++                --manifest-path "${_canopy_rust_capi_crate}/Cargo.toml")
++endif()
++
++# With the option OFF there is no Rust entry, so the shipped binary folds the
++# facts through the C++ mirror - the only arrangement in which that file is
++# compiled into a product. With it ON the ship has one owner and the mirror is
++# built only into canopy-dock-activation-probe, where it is the comparison arm.
++if(NOT CANOPY_RUST_LAUNCH)
++    target_sources(canopy-classic-spike PRIVATE
++        DockActivationMirror.cpp
++        DockActivationMirror.h
++        SystemAppLauncherRefusalMirror.cpp
++        SystemAppLauncherRefusalMirror.h
++    )
++    # The real-registry probe's OFF arm folds through the same mirror the ship
++    # uses, so its answer is the OFF product's answer, not a second fold.
++    target_sources(canopy-capability-registry-probe PRIVATE
++        SystemAppLauncherRefusalMirror.cpp
++        SystemAppLauncherRefusalMirror.h
++    )
++endif()
++
++# Offline truth table for every user-visible dock refusal sentence. These are
++# the honesty acceptance tests: each one builds the condition that would make a
++# sentence's stated cause false and asserts the sentence is not produced. It
++# links only the pure composer and Qt Core/Test: no GIO, no display, no session.
++if(Qt6Test_FOUND)
++    qt_add_executable(canopy-dock-refusal-text-test
++        tests/DockRefusalTextTest.cpp
++        DockRefusalText.cpp
++        DockRefusalText.h
++    )
++    target_include_directories(canopy-dock-refusal-text-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
++    target_link_libraries(canopy-dock-refusal-text-test PRIVATE Qt6::Core Qt6::Test)
++    set_target_properties(canopy-dock-refusal-text-test PROPERTIES WIN32_EXECUTABLE OFF)
++    add_test(NAME canopy-dock-refusal-text-test COMMAND canopy-dock-refusal-text-test)
++    set_tests_properties(canopy-dock-refusal-text-test PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
++endif()
+diff --git a/scratch/lacos_app_isolation/evidence/evidence_synthetic.json b/scratch/lacos_app_isolation/evidence/evidence_synthetic.json
+index 18a15c6..1448396 100644
+--- a/scratch/lacos_app_isolation/evidence/evidence_synthetic.json
++++ b/scratch/lacos_app_isolation/evidence/evidence_synthetic.json
+@@ -1 +1 @@
+-{"artifacts":{"canopy_features/app_isolation/__init__.py":"b886b6f153797a24999fdd9f46d2fb73a7dd493a6d7f50cf94bcf0162af3e88c","canopy_features/app_isolation/contract.py":"39745526597504b24b9175143c59e15082c1fc4cd53bce0ec5d2570ff6dc803b","canopy_features/app_isolation/policy.py":"2c797e671fa8c305bae02c88ed005985914ea864da472aeec82d26cda9bc18d8","canopy_features/app_isolation/upstream.py":"e46f32f12110dce62b7030d4aca3c619cd2c2bf5af166ac0f21e0e2c5059f76e","docs/LACOS_APP_ISOLATION.md":"0f2cc9c2b1fedc0a70be9ca6cea4b13e9a00dba7641fcd1965f8b25a13509974","scratch/lacos_app_isolation/README.md":"09c9b78ca5fd1e2e6a100cc77f38b6c33922fc985fec1da2f672ad072b13d694","scratch/lacos_app_isolation/fixtures/F001_valid_flatpak.json":"c2e48613911d140326cd4c566c28d6288031fcf2b3611da54616b19ad2b1738b","scratch/lacos_app_isolation/fixtures/F002_valid_podman.json":"938c485dc34ec3faa5296bbc096abc108596a817d1331f75db09e76d38029fcf","scratch/lacos_app_isolation/fixtures/F003_valid_write_ack.json":"26e87dfe0d5f3c13795156d9139a071ba13e8e4387d1c0eda5843e2e6d15ea64","scratch/lacos_app_isolation/fixtures/F010_unsigned.json":"85a25477e88fbd3e29479bb2eb52c65d45393e4d09ca2c6ba2a3494532670fd4","scratch/lacos_app_isolation/fixtures/F011_foreign_provenance.json":"95ef0212943133fb4cef7fee8e901dfb623c7f5370b063ee99e407fe9ad79bec","scratch/lacos_app_isolation/fixtures/F012_core_mutation.json":"574b41a5035ddf041b18cc63253d25b17d28d18debd6866bed0e0002cf336d48","scratch/lacos_app_isolation/fixtures/F013_duplicate_sandbox.json":"b3e444a7ece11af57d7b203093c348a104b8cf0c3f6872c81b5d8000189cfa03","scratch/lacos_app_isolation/fixtures/F014_duplicate_service.json":"3ffae108273e349b95779957c0c184fb5e29b18d1e7cd80c7849e6c21e9adeef","scratch/lacos_app_isolation/fixtures/F015_paid_tier.json":"6470d6ffa41dba77b3345eecbf30e2380dafbab24b8190519f2d8258a45e98f0","scratch/lacos_app_isolation/fixtures/F016_telemetry.json":"430977f9f06cf86911f7b69ddfad3b06d5e5185ae6390390d1ff567cc29bbfed","scratch/lacos_app_isolation/fixtures/F017_account.json":"37ccffd08f520ce7637a15b5aacce1d9fcb1c7944e054eed11eca34185c249d8","scratch/lacos_app_isolation/fixtures/F018_host_context.json":"bb2acdea5a9f089739db02dcba0b8be88f6f1be6ad3bcd30116b3b1039a783ca","scratch/lacos_app_isolation/fixtures/F019_real_guest.json":"3e94503408b0dd6473c57aa31a2e5dac135dea5b4ddedf602155421de4bc261e","scratch/lacos_app_isolation/fixtures/F020_write_without_review.json":"b48658af3c0dfbd31adce3fe9174c0724530d822a1d91f608297c7dbb62aff39","scratch/lacos_app_isolation/fixtures/F021_unknown_permission.json":"062af4858137e00a3effec5a0875ddf745fb43fa90c797f0c1f14d39a0541135","scratch/lacos_app_isolation/fixtures/F022_wrong_ecosystem_source.json":"c351a84126a3e9b650b1ee65a6ee41fb4023679860028c7f3aa8e762fb1535f6","scratch/lacos_app_isolation/fixtures/F023_mech_non_upstream.json":"ff28294e137810ff9347098cc4313ded7219bd26e07daf2171e478edd87c45d4","scratch/lacos_app_isolation/fixtures/F024_hostile_duplicate_key.json":"d8e3ca834eb476cf1c6b23a2da362bc58d053e0c4e96edf8db122b5ae5814009","scratch/lacos_app_isolation/fixtures/F025_huge_integer.json":"aa76f76b65484136db122ab6176e128d55079fbaa68234b8d26789cf03d5fb63","tools/lacos_app_isolation/__init__.py":"8c773481aba64703038c5a2c63205b740eb8ee72b7cea5fd7ffdf0a94d1ddb3d","tools/lacos_app_isolation/generate_fixtures.py":"8d8814acbbefebcf119968177c1859b7d018813b0208cfc025f5ba5d99ce3e35","tools/lacos_app_isolation/run_contract_checks.py":"99052b08f2e93ecf02c0842f2362bd4f5fe90b9e178757dd853ae6d16e6235e7","tools/lacos_app_isolation/synthetic_fixtures.py":"79290e014dc67727f40f2ccb347454dddceede181a02778da97be5b1abb2c852","tools/lacos_app_isolation/test_app_isolation_contract.py":"293dbf30f90dab6a1367ff776b262f0969840c9d6e57260602bef9ecfebf21b8"},"base_sha":"ec910d7a7275296ecbc8b5e5c459d356205165d1","checks":{"account_gate":true,"canonical_request_digest":true,"core_mutation_gate":true,"duplicate_sandbox_gate":true,"duplicate_service_gate":true,"five_signed_ecosystems_covered":true,"fixed_upstream_catalog":true,"fixture_count_19":true,"fixture_hashes_pinned":true,"fixtures_are_synthetic_only":true,"forbidden_policy_symbols_present":true,"forbidden_set_covers_product_constraints":true,"host_context_no_grant":true,"hostile_documents_fail_closed":true,"mechanism_must_be_upstream":true,"no_absolute_path_literals":true,"no_account_paid_or_telemetry_flags_optional":true,"no_duplicate_stack_identifiers":true,"no_execution_or_write_calls":true,"no_launch_is_permitted":true,"no_process_network_or_write_imports":true,"paid_tier_gate":true,"production_modules_present":true,"provenance_gate":true,"real_guest_blocked_not_run":true,"signature_gate":true,"source_ecosystem_gate":true,"steps_are_inert_and_review_gated":true,"telemetry_gate":true,"tests_inside_owned_tools":true,"unknown_permission_gate":true,"valid_synthetic_describe_only":true,"write_review_gate":true,"wrong_type_refused":true},"label":"SYNTHETIC","real_guest":{"gate":"NOT_RUN","reason":"no real guest, portal, bubblewrap namespace, systemd unit, compositor or application was contacted","status":"BLOCKED"},"summary":{"failed":0,"failed_names":[],"passed":34,"total":34}}
++{"artifacts":{"canopy_features/app_isolation/__init__.py":"98a8a2708b826f78990efbe638a6d39accad8deefa82cad365025e7e346af7b7","canopy_features/app_isolation/contract.py":"766243e3d603f0d7fda062666f8f380e18af5fa37b99d4e6902fb0e97a9b05ce","canopy_features/app_isolation/policy.py":"0d34212c6d946090526fb7aafb707af9d961caa66ce08c3db272f1a523931923","canopy_features/app_isolation/upstream.py":"ff26c09815d00beeccb44166ba26d3801d47dec5ff9241407c6e3b64f54b4969","docs/LACOS_APP_ISOLATION.md":"3883753f228810872d5ec040a7629971ab1777b794a284c0855901ae0e2a5cc8","scratch/lacos_app_isolation/README.md":"b5254403739301c71cf25adda66e1273f648b4d06b90c4de68d7911299c48552","scratch/lacos_app_isolation/fixtures/F001_valid_flatpak.json":"d95004126195bab1366f18a374dcae7a3acd7f2fbe3c62e519c2c64dd4c39828","scratch/lacos_app_isolation/fixtures/F002_valid_podman.json":"8cf07777781d27b900a426541ca1a623fe3cc606e692920bd0d04cc30c5fb252","scratch/lacos_app_isolation/fixtures/F003_valid_write_ack.json":"b88fefd1b211ccb80fcf8b478bded7a2a91630c00ee64f039718f66b424c3b8d","scratch/lacos_app_isolation/fixtures/F010_unsigned.json":"15fe74dc29dd893a846d8acc968aa9ea724d268c80ef5d94cdd1eb82d0a63a02","scratch/lacos_app_isolation/fixtures/F011_foreign_provenance.json":"efc8fe8e878a506bf9a92f82a281d2d02dd4573070004ef59862791ade8d6761","scratch/lacos_app_isolation/fixtures/F012_core_mutation.json":"b2c5353c277c3686ecd78715f3f66ca811f0f46b00994237632e680d5d69edbe","scratch/lacos_app_isolation/fixtures/F013_duplicate_sandbox.json":"42e86f9c9792b51201adb22ff5c3619c4c57b3ed533b9dea9fa701c6397cc194","scratch/lacos_app_isolation/fixtures/F014_duplicate_service.json":"5e9bd6b38ca9b266c55c921e35e9e079f0533a6a27524bce230d94264fce7490","scratch/lacos_app_isolation/fixtures/F015_paid_tier.json":"9429b9a91bfca8cc242e9162aa8e06610317f6203023bdcae8b27458acd4b2b2","scratch/lacos_app_isolation/fixtures/F016_telemetry.json":"6917f9471686c1dfd2c249ec102678d9094a94e69cd172a8c1d8513742622120","scratch/lacos_app_isolation/fixtures/F017_account.json":"949924250f689ee1d33cdb4993607ade42faa2978ac977d31666ea90d9a2d7a4","scratch/lacos_app_isolation/fixtures/F018_host_context.json":"0e027ce75a78f0f9c7f53743e6bdd0c93e324def0b6839fc6e7694ec082846b4","scratch/lacos_app_isolation/fixtures/F019_real_guest.json":"1f3684b2df8c64d150bde3caf9eb5af09a7210c18268eaa2bd7b2cebadd27910","scratch/lacos_app_isolation/fixtures/F020_write_without_review.json":"b8a91224839761f65bc2074f5d9573db6bc0c1680d4ae0943e24bf346579f084","scratch/lacos_app_isolation/fixtures/F021_unknown_permission.json":"277a9b9c62844c7768a99afb68e93920107b580c88b1c69cb3ccba76eeef6b2d","scratch/lacos_app_isolation/fixtures/F022_wrong_ecosystem_source.json":"72cac7f568e04789a50dc2270a28b0dcb763740f606d850a46b27e92e0676aee","scratch/lacos_app_isolation/fixtures/F023_mech_non_upstream.json":"ecbaee59d7b4236ad5097f912f5924208689fbe93dfcd07ff641fdbc31f48b09","scratch/lacos_app_isolation/fixtures/F024_hostile_duplicate_key.json":"df4242e76256c3242e1cc7df3e22f528a2a50b6855901452c95803edb044a8d8","scratch/lacos_app_isolation/fixtures/F025_huge_integer.json":"29a99024e5edf0536e3b06f07c9738b4532b47b792b0a7be51d466806aa755bc","tools/lacos_app_isolation/__init__.py":"f8f473fdc3b7128fe939a3d8d6ca28f0339ae1aee02dc3679d2dcf949184a164","tools/lacos_app_isolation/generate_fixtures.py":"9566eee7a3a0f93aac3e3e31ff9cb0e8fe28218dbbbeba404b748fb3b8cdfc72","tools/lacos_app_isolation/run_contract_checks.py":"5ff6514a0126de75a7ea86210aac80993680cf8e5ee9ab6ebea227bfe022ab86","tools/lacos_app_isolation/synthetic_fixtures.py":"846f2fe44398a1e339236268dc3a7127ab8010c305b157b07d304cc7aad91bcf","tools/lacos_app_isolation/test_app_isolation_contract.py":"76e3d784baf41bfdee638681e437466411e0fd5c1b5b64156d59093b11236969"},"base_sha":"ec910d7a7275296ecbc8b5e5c459d356205165d1","checks":{"account_gate":true,"canonical_request_digest":true,"core_mutation_gate":true,"duplicate_sandbox_gate":true,"duplicate_service_gate":true,"five_signed_ecosystems_covered":true,"fixed_upstream_catalog":true,"fixture_count_19":true,"fixture_hashes_pinned":false,"fixtures_are_synthetic_only":true,"forbidden_policy_symbols_present":true,"forbidden_set_covers_product_constraints":true,"host_context_no_grant":true,"hostile_documents_fail_closed":true,"mechanism_must_be_upstream":true,"no_absolute_path_literals":true,"no_account_paid_or_telemetry_flags_optional":true,"no_duplicate_stack_identifiers":true,"no_execution_or_write_calls":true,"no_launch_is_permitted":true,"no_process_network_or_write_imports":true,"paid_tier_gate":true,"production_modules_present":true,"provenance_gate":true,"real_guest_blocked_not_run":true,"signature_gate":true,"source_ecosystem_gate":true,"steps_are_inert_and_review_gated":true,"telemetry_gate":true,"tests_inside_owned_tools":true,"unknown_permission_gate":true,"valid_synthetic_describe_only":true,"write_review_gate":true,"wrong_type_refused":true},"label":"SYNTHETIC","real_guest":{"gate":"NOT_RUN","reason":"no real guest, portal, bubblewrap namespace, systemd unit, compositor or application was contacted","status":"BLOCKED"},"summary":{"failed":1,"failed_names":["fixture_hashes_pinned"],"passed":33,"total":34}}
+diff --git a/scratch/lacos_app_isolation/evidence/evidence_synthetic.json.sha256 b/scratch/lacos_app_isolation/evidence/evidence_synthetic.json.sha256
+index 436946d..a1ad8b1 100644
+--- a/scratch/lacos_app_isolation/evidence/evidence_synthetic.json.sha256
++++ b/scratch/lacos_app_isolation/evidence/evidence_synthetic.json.sha256
+@@ -1 +1 @@
+-f530748d1da550e9e4bfd83d33f2593d5955a2ae2eebfa24946fbedc7eecfa1b  evidence_synthetic.json
++63638aa7412d3e16a3bb7a5c990043dad8d1b1c36ff4ae024e01056b0e41bd45  evidence_synthetic.json

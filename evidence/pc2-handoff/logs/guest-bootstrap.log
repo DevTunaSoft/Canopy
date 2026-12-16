@@ -1,0 +1,23 @@
+Ign:1 file:/cdrom resolute InRelease
+Err:2 file:/cdrom resolute Release
+  File not found - /cdrom/dists/resolute/Release (2: No such file or directory)
+Hit:3 http://security.ubuntu.com/ubuntu resolute-security InRelease
+Hit:4 http://us.archive.ubuntu.com/ubuntu resolute InRelease
+Hit:5 http://us.archive.ubuntu.com/ubuntu resolute-updates InRelease
+Get:6 http://security.ubuntu.com/ubuntu resolute-security/main Translation-en [187 kB]
+Hit:7 http://us.archive.ubuntu.com/ubuntu resolute-backports InRelease
+Get:8 http://us.archive.ubuntu.com/ubuntu resolute/main Translation-en [524 kB]
+Get:9 http://security.ubuntu.com/ubuntu resolute-security/restricted Translation-en [142 kB]
+Get:10 http://security.ubuntu.com/ubuntu resolute-security/universe Translation-en [123 kB]
+Get:11 http://security.ubuntu.com/ubuntu resolute-security/multiverse Translation-en [4024 B]
+Get:12 http://us.archive.ubuntu.com/ubuntu resolute/restricted Translation-en [25.8 kB]
+Get:13 http://us.archive.ubuntu.com/ubuntu resolute/universe Translation-en [6329 kB]
+Get:14 http://us.archive.ubuntu.com/ubuntu resolute/multiverse Translation-en [127 kB]
+Get:15 http://us.archive.ubuntu.com/ubuntu resolute-updates/main Translation-en [220 kB]
+Get:16 http://us.archive.ubuntu.com/ubuntu resolute-updates/restricted Translation-en [145 kB]
+Get:17 http://us.archive.ubuntu.com/ubuntu resolute-updates/universe Translation-en [164 kB]
+Get:18 http://us.archive.ubuntu.com/ubuntu resolute-updates/multiverse Translation-en [6780 B]
+Get:19 http://us.archive.ubuntu.com/ubuntu resolute-backports/universe Translation-en [7988 B]
+Reading package lists...
+E: The repository 'file:/cdrom resolute Release' no longer has a Release file.
+BOOTSTRAP_EXIT=100

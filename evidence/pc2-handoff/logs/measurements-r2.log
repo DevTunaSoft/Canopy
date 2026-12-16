@@ -1,0 +1,38 @@
+=== baseline 45s ===
+sample_rows=16
+=== launch app ===
+39421 /home/cdxbuild/CDX-src/build-startup/canopy-classic-spike
+=== cdx 45s ===
+sample_rows=27
+=== summaries ===
+FILE=/home/cdxbuild/cdx-evidence/qa259b941-r2/perf.baseline.20261215T202344Z.json
+    "status": "OK"
+  "capture_status": "CAPTURED",
+      "peak_pss_kib": 115716.0,
+      "peak_rss_kib_wset_equivalent": 241244.0,
+      "pss_kib": {
+      "rss_kib": {
+      "peak_pss_kib": 234607.0,
+      "peak_rss_kib_wset_equivalent": 361408.0,
+      "pss_kib": {
+      "rss_kib": {
+FILE=/home/cdxbuild/cdx-evidence/qa259b941-r2/perf.cdx.20261215T202448Z.json
+    "status": "OK"
+    "status": "OK"
+  "capture_status": "CAPTURED",
+    "status": "OK"
+      "status": "OK"
+      "peak_pss_kib": 114623.0,
+      "peak_rss_kib_wset_equivalent": 245596.0,
+      "pss_kib": {
+      "rss_kib": {
+      "peak_pss_kib": 230274.0,
+      "peak_rss_kib_wset_equivalent": 361408.0,
+      "pss_kib": {
+      "rss_kib": {
+      "peak_pss_kib": 118889.0,
+      "peak_rss_kib_wset_equivalent": 225620.0,
+      "pss_kib": {
+      "rss_kib": {
+MEASURE_DONE
+MEASURE_EXIT=0

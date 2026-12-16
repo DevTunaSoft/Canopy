@@ -1,0 +1,134 @@
+{
+  "binary": {
+    "relpath": "canopy-classic-spike",
+    "sha256": "35a7662e4fdad4167356b88d6e4ab4252cc111c212fbe974271cda8ec6f1954e",
+    "size_bytes": "10277728"
+  },
+  "campaign": "pinned-linux-classic-build",
+  "commands": [
+    "# pin_check: step_pin_check",
+    "# toolchain: step_toolchain",
+    "# configure: step_configure",
+    "# build: step_build",
+    "# binary_hash: step_binary_hash",
+    "# foundation_gate: step_foundation_gate"
+  ],
+  "finished_utc": "20261215T205212Z",
+  "guest": {
+    "expected": "Kubuntu 26.04.1 Plasma 6",
+    "jobs": 2,
+    "observed_kernel": "7.0.0-48-generic",
+    "observed_os_pretty": "Ubuntu 26.04.1 LTS"
+  },
+  "reproducibility": {
+    "byte_identical_rebuild": "NOT_RUN",
+    "clean_builds": 1,
+    "qmldir_mtime_epoch": 0,
+    "requested": false,
+    "source_date_epoch": "0"
+  },
+  "run_id": "20261215T204330Z-49415",
+  "schema_version": 1,
+  "source": {
+    "branch": "integration/canopy-plasma6-20261127",
+    "head_sha": "812e720f0a1d3b655b3d090b4ba962a9e6589f6c",
+    "path": "/home/cdxbuild/CDX-src",
+    "pin_sha": "812e720f0a1d3b655b3d090b4ba962a9e6589f6c",
+    "tree_sha": "f2dc169f6f23e2f7a34a3d7fa51aee2d2bba82b6"
+  },
+  "started_utc": "20261215T204330Z",
+  "steps": [
+    {
+      "log": "20261215T204330Z-49415-pin_check.log",
+      "name": "pin_check",
+      "rc": 0,
+      "seconds": 0,
+      "status": "PASS"
+    },
+    {
+      "log": "20261215T204330Z-49415-toolchain.log",
+      "name": "toolchain",
+      "rc": 0,
+      "seconds": 3,
+      "status": "PASS"
+    },
+    {
+      "log": "20261215T204330Z-49415-configure.log",
+      "name": "configure",
+      "rc": 0,
+      "seconds": 1,
+      "status": "PASS"
+    },
+    {
+      "log": "20261215T204330Z-49415-build.log",
+      "name": "build",
+      "rc": 0,
+      "seconds": 157,
+      "status": "PASS"
+    },
+    {
+      "log": "20261215T204330Z-49415-binary_hash.log",
+      "name": "binary_hash",
+      "rc": 0,
+      "seconds": 0,
+      "status": "PASS"
+    },
+    {
+      "log": null,
+      "name": "repro",
+      "rc": null,
+      "seconds": null,
+      "status": "NOT_RUN"
+    },
+    {
+      "log": "20261215T204330Z-49415-foundation_gate.log",
+      "name": "foundation_gate",
+      "rc": 1,
+      "seconds": 361,
+      "status": "FAIL"
+    },
+    {
+      "log": null,
+      "name": "rust_tests",
+      "rc": null,
+      "seconds": null,
+      "status": "NOT_RUN"
+    },
+    {
+      "log": null,
+      "name": "qt_tests",
+      "rc": null,
+      "seconds": null,
+      "status": "NOT_RUN"
+    }
+  ],
+  "toolchain": {
+    "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+    "cmake": "cmake version 4.2.3",
+    "gplusplus": "g++ (Ubuntu 15.2.0-16ubuntu1) 15.2.0",
+    "ninja": "1.13.2",
+    "observed_kernel": "7.0.0-48-generic",
+    "observed_os_pretty": "Ubuntu 26.04.1 LTS",
+    "python": "Python 3.14.4",
+    "qt6_dir_cmake_query": "/usr/lib/x86_64-linux-gnu/cmake/Qt6",
+    "qt6_prefix_cmake_query": "/usr",
+    "qt6_qmake_cmake_query": "/usr/bin/x86_64-linux-gnu-qmake6",
+    "qt6_version_cmake_query": "6.10.2",
+    "qt_qpa_platform": "offscreen",
+    "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+    "source_date_epoch": "0"
+  },
+  "unresolved_or_not_run": {
+    "cargo_clippy": "NOT_RUN",
+    "cargo_fmt_check": "NOT_RUN",
+    "five_minute_idle_cpu_pss": "NOT_RUN",
+    "guest_acceptance": "NOT_RUN",
+    "installer_behaviour": "NOT_RUN",
+    "kf6_plasma6_package_version_license_inventory": "UNRESOLVED: no authoritative inventory exists in this repo; no version or license invented",
+    "main_merge": "NOT_RUN",
+    "release_publication": "NOT_RUN",
+    "visual_acceptance": "NOT_RUN (owner-gated)"
+  },
+  "verdict": "FAIL",
+  "verdict_basis": "PASS requires every required step to have actually run and exited 0; NOT_RUN and SKIPPED steps are never counted as PASS"
+}

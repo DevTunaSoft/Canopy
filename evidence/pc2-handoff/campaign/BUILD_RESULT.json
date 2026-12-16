@@ -1,0 +1,76 @@
+{
+  "archive_sha256": "4704f5aa9b03f61702c26ab71bd1a87131b16424755dc452fd68ed574e10db6b",
+  "binary_sha256": "35a7662e4fdad4167356b88d6e4ab4252cc111c212fbe974271cda8ec6f1954e",
+  "gates": [
+    [
+      "source_commit_verified",
+      "PASS",
+      "812e720f0a1d3b655b3d090b4ba962a9e6589f6c"
+    ],
+    [
+      "source_tree_verified",
+      "PASS",
+      "f2dc169f6f23e2f7a34a3d7fa51aee2d2bba82b6"
+    ],
+    [
+      "checkout_shallow",
+      "PASS",
+      "false"
+    ],
+    [
+      "checkout_clean",
+      "PASS",
+      "clean"
+    ],
+    [
+      "source_files_byte_identical",
+      "PASS",
+      "2784 files"
+    ],
+    [
+      "approved_icons_eight_exact",
+      "PASS",
+      "8 icons"
+    ],
+    [
+      "approved_wallpaper_sha256",
+      "PASS",
+      "8c6cab50a0977fc129c0d2a20523d9361646f36da66f2f3f2b2436a0d9001381"
+    ],
+    [
+      "legacy_wave_asset_unmodified",
+      "PASS",
+      "1efa6e83deee160ce9cf225db010025f4f162975f4dfc23e6da3f3ca0973528a"
+    ],
+    [
+      "legal_docs_four_exact",
+      "PASS",
+      "4 files"
+    ],
+    [
+      "canopy_mark_staged_byte_identical",
+      "PASS",
+      "f18a2123a8ed5b3895deee1595ba471c67780f3b724dd3de722796506fa9c9af"
+    ],
+    [
+      "applet_launcher_wired",
+      "PASS",
+      "8 qml tokens"
+    ],
+    [
+      "binary_provenance",
+      "PASS",
+      "prebuilt"
+    ],
+    [
+      "package_rebuild_byte_identical",
+      "PASS",
+      "4704f5aa9b03f61702c26ab71bd1a87131b16424755dc452fd68ed574e10db6b"
+    ]
+  ],
+  "iconset_sha256": "018f927c6484991d7e38fff2d6900e5a59ec765cc27ad057585457473dba1797",
+  "legal_files": 4,
+  "manifest": "/home/cdxbuild/cdx-evidence/package-812e720f/MANIFEST.json",
+  "verdict": "PASS",
+  "wallpaper_sha256": "8c6cab50a0977fc129c0d2a20523d9361646f36da66f2f3f2b2436a0d9001381"
+}

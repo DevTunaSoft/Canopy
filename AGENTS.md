@@ -4,6 +4,8 @@
 
 PC 1 Hermes owns all CDX execution; PC 2 is retired. Keep up to eight real active CDX subagents plus Hermes when independent work and resources permit. Use isolated ownership, serialized exclusive PC/VM/build access, genuine task replenishment, durable checkpoints and auto-recovery. Do not stop after an individual wave or empty queue; reassess remaining product requirements and dispatch new eligible work. Report hourly in #1378 and #1380. Routine project operations, delegation, tool installation and exact-head reviewed integration merges are authorized; never bypass branch protection, named holds, high-risk security, pin or final visual acceptance gates, and never promote main/public release without owner authorization.
 
+**Historical provenance (SUPERSEDED_POINT_IN_TIME as operational authority).** Rev3 SHA-256 `1fba4b1e7128b6bc33aba577c05fdccfa45fcac56ee714f02e9d8b43e32a0f2a` and correction `32ed075e4fa70fabef110ca1487c653ed0384c88f0f3966e3c219cc5d1ec97ce` remain preserved in `docs/authority/MANIFEST.sha256` and Git history; they are not operational authority under the active December 16 directive.
+
 ## Mission
 
 Build the complete CDX Linux desktop: Cupertino (former Classic) and Redmond (former Modern) on native KDE Plasma 6/KWin and one shared, low-resource host, with original artwork and familiar interactions. Prioritize #1380 icon and Dock/taskbar functionality and real runtime integration over standalone validators. Preserve final owner visual approval. CDX is independently usable; prospective LacOS distribution work is separate. Tagline: “The Familiar Feel. The Freedom of Linux.”

@@ -1,0 +1,142 @@
+"""Source-contract tests for the CUP-01 Plasma/Containment vertical slice.
+
+SYNTHETIC: these tests read the two new templates and stage them into a
+temporary directory. No Qt, X11, plasmashell, install, VM, build, native
+session or visual claim is made here. The working panel-launcher applet and
+its measured CI shard are untouched: this is an additive second package.
+"""
+from __future__ import annotations
+
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+TOOLS = ROOT / "tools" / "native"
+if str(TOOLS) not in sys.path:
+    sys.path.insert(0, str(TOOLS))
+
+import build_baseline as bb  # noqa: E402
+import containment_slice as cs  # noqa: E402
+
+from tests.source_scan_support import _unbalanced_quote_lines
+from tests.subtest_tables_support import forbid_each, require_each
+
+TEMPLATE_DIR = TOOLS / "templates"
+BASE = "e6ff12b795836a126257467c4dba42cb03f647dd"
+ADR = ROOT / "docs" / "decisions" / "ADR-0010-native-containment-vertical-slice.md"
+
+
+def _stage(temporary: Path) -> Path:
+    return cs.stage_containment_package(
+        TOOLS, temporary,
+        version="0.1.0-dev-containment-slice",
+        source_sha=BASE,
+        tree_sha="1" * 40,
+    )
+
+
+class ContainmentTemplateTests(unittest.TestCase):
+    def test_metadata_declares_plasma_containment_not_an_applet(self):
+        text = (TEMPLATE_DIR / "containment-metadata.json.template").read_text(encoding="utf-8")
+        require_each(self, text, (
+            '"KPackageStructure": "Plasma/Containment"',
+            '"X-Plasma-ContainmentType": "Desktop"',
+            '"X-Canopy-Role": "DESKTOP_CONTAINMENT_VERTICAL_SLICE"',
+        ))
+        forbid_each(self, text, (
+            '"Plasma/Applet"', '"PANEL_LAUNCHER_APPLET"',
+            '"DESKTOP_CONTAINMENT;NOT_A_SHELL"',
+        ))
+
+    def test_metadata_declares_stock_fallback_and_no_native_claim(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = _stage(Path(temporary))
+            metadata = json.loads((root / "metadata.json").read_text(encoding="utf-8"))
+            self.assertIn(cs.STOCK_FALLBACK_PLUGIN, metadata["X-Canopy-Fallback"])
+            require_each(self, metadata["X-Canopy-Not"],
+                         ("NOT_A_SHELL", "NO_VISUAL_APPROVAL", "NO_NATIVE_CLAIM"))
+            self.assertEqual(metadata["X-Canopy-Source-Commit"], BASE)
+
+    def test_qml_root_is_containmentitem_with_plasmoid_import(self):
+        text = (TEMPLATE_DIR / "containment-main.qml").read_text(encoding="utf-8")
+        require_each(self, text, (
+            "ContainmentItem {", "import org.kde.plasma.plasmoid",
+        ))
+        forbid_each(self, text, ("PlasmoidItem {", "import QtQuick.Controls"))
+
+    def test_qml_header_discloses_not_run_and_stock_fallback(self):
+        text = (TEMPLATE_DIR / "containment-main.qml").read_text(encoding="utf-8")
+        header = text[:text.index("*/")].lower()
+        require_each(self, header, (
+            "must be of type containmentitem", "not_run",
+            "stock plasma", "does not replace plasmashell",
+        ))
+
+    def test_qml_code_has_no_process_engine_or_unbalanced_quote(self):
+        text = (TEMPLATE_DIR / "containment-main.qml").read_text(encoding="utf-8")
+        self.assertEqual(_unbalanced_quote_lines(text), [])
+        _head, marker, code = text.partition("*/")
+        self.assertTrue(marker)
+        code = "\n".join(line for line in code.splitlines()
+                         if not line.strip().startswith("//"))
+        forbid_each(self, code, cs.CONTAINMENT_QML_FORBIDDEN)
+
+
+class StagedSliceTests(unittest.TestCase):
+    def test_staged_slice_passes_the_fail_closed_verifier(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            verdict = cs.verify_containment_package(_stage(Path(temporary)))
+            self.assertEqual(verdict["scope"], "SYNTHETIC")
+            self.assertEqual(verdict["status"], "PASS")
+            self.assertEqual(verdict["native"], "NOT_RUN")
+            self.assertEqual(verdict["package_id"], cs.CONTAINMENT_PACKAGE_ID)
+            self.assertGreaterEqual(verdict["files_checked"], 2)
+
+    def test_root_type_drift_is_rejected(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = _stage(Path(temporary))
+            qml = root / "contents/ui/main.qml"
+            qml.write_text(qml.read_text(encoding="utf-8").replace(
+                "ContainmentItem {", "PlasmoidItem {"), encoding="utf-8")
+            with self.assertRaises(cs.ContainmentSliceError):
+                cs.verify_containment_package(root)
+
+    def test_package_structure_drift_is_rejected(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = _stage(Path(temporary))
+            metadata_path = root / "metadata.json"
+            metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
+            metadata["KPackageStructure"] = "Plasma/Applet"
+            metadata_path.write_text(json.dumps(metadata, indent=4, sort_keys=True) + "\n",
+                                     encoding="utf-8")
+            with self.assertRaises(cs.ContainmentSliceError):
+                cs.verify_containment_package(root)
+
+    def test_fallback_claim_is_read_back_from_the_adr(self):
+        doc = ADR.read_text(encoding="utf-8")
+        self.assertIn(cs.fallback_config_line(1), doc)
+        for token in ("PASS", "NOT_RUN", "SYNTHETIC"):
+            self.assertIn(token, doc)
+
+
+class ScopeGuardTests(unittest.TestCase):
+    def test_launcher_applet_and_its_gate_are_untouched(self):
+        # The applet template set is unchanged, so its measured CI shard still
+        # stages and checks the same package it always did.
+        self.assertEqual(bb.TEMPLATES, (
+            "metadata.json.template", "main.qml", "install.sh",
+            "uninstall.sh", "verify.sh",
+        ))
+        applet_metadata = (TEMPLATE_DIR / "metadata.json.template").read_text(encoding="utf-8")
+        self.assertIn('"KPackageStructure": "Plasma/Applet"', applet_metadata)
+        self.assertNotEqual(
+            (TEMPLATE_DIR / "containment-main.qml").read_bytes(),
+            (TEMPLATE_DIR / "main.qml").read_bytes(),
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()

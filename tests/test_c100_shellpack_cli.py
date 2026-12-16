@@ -149,6 +149,30 @@ class ShellPackCliTests(unittest.TestCase):
         journal.write_text(json.dumps(journal_document), encoding="utf-8")
         return journal
 
+    def write_recovery_journal(self, document: dict, root: Path, state: str) -> Path:
+        """A version-2 journal for a state the installer can only find on disk."""
+        journal = Path(str(root) + ".journal")
+        journal.parent.mkdir(parents=True, exist_ok=True)
+        journal_document = {
+            "journal_version": 2,
+            "pack_id": document["id"],
+            "version": document["version"],
+            "install_root": root.as_posix(),
+            "staging_root": str(root) + ".staging",
+            "pack_root": self.pack.as_posix(),
+            "journal_path": journal.as_posix(),
+            "state": state,
+            "seq": 3,
+            "mode_enforced": os.name == "posix",
+            "applied": [item["path"] for item in document["files"]],
+            "pending": None,
+            "pending_kind": None,
+            "tree_digest": None,
+            "manifest": document,
+        }
+        journal.write_text(json.dumps(journal_document), encoding="utf-8")
+        return journal
+
     def install(self, *, trust="third-party", document=None) -> tuple:
         self.make_pack(document)
         return self.run_cli(
@@ -686,6 +710,32 @@ class ShellPackCliTests(unittest.TestCase):
         self.assertIn("recovery is not available", payload["message"])
         self.assertEqual(len(out.splitlines()), 1)
 
+    def _check_recover_renders_documented_state_found_and_kept(self):
+        journal = self.write_recovery_journal(
+            self.manifest_document(), self.target, "removed"
+        )
+        code, out, err = self.run_cli("recover", str(journal))
+        self.assertEqual(code, 1, err)
+        rows = out.splitlines()
+        self.assertIn("outcome: NOTHING_TO_DO", rows)
+        self.assertIn("state_found: removed", rows)
+        self.assertIn("kept: 0", rows)
+        self.assertIn("message: journal already records a completed removal", rows)
+        self.assert_clean(out, err)
+
+    def _check_recover_json_renders_documented_state_found_and_kept(self):
+        journal = self.write_recovery_journal(
+            self.manifest_document(), self.target, "removed"
+        )
+        code, out, err = self.run_cli("recover", str(journal), "--json")
+        self.assertEqual(code, 1, err)
+        payload = json.loads(out)
+        self.assertEqual(payload["verb"], "recover")
+        self.assertEqual(payload["outcome"], "NOTHING_TO_DO")
+        self.assertEqual(payload["state_found"], "removed")
+        self.assertEqual(payload["kept"], [])
+        self.assertEqual(len(out.splitlines()), 1)
+
     # -- argument surface ------------------------------------------------
 
     def _check_source_imports_no_shell_and_no_colour_library(self):
@@ -767,7 +817,9 @@ class ShellPackCliTests(unittest.TestCase):
             ("test_invalid_trust_exits_two", self._check_invalid_trust_exits_two),
             ("test_missing_argument_exits_two", self._check_missing_argument_exits_two),
             ("test_recover_json_shape", self._check_recover_json_shape),
+            ("test_recover_json_renders_documented_state_found_and_kept", self._check_recover_json_renders_documented_state_found_and_kept),
             ("test_recover_refuses_because_no_recovery_entry_point_is_merged", self._check_recover_refuses_because_no_recovery_entry_point_is_merged),
+            ("test_recover_renders_documented_state_found_and_kept", self._check_recover_renders_documented_state_found_and_kept),
             ("test_source_imports_no_shell_and_no_colour_library", self._check_source_imports_no_shell_and_no_colour_library),
             ("test_status_absent_root_reports_absent_and_does_not_create_it", self._check_status_absent_root_reports_absent_and_does_not_create_it),
             ("test_status_api_too_new_is_unverified_without_a_path", self._check_status_api_too_new_is_unverified_without_a_path),

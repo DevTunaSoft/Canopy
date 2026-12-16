@@ -586,6 +586,41 @@ class ShellPackHostTests(unittest.TestCase):
             refusal_code=ProbeReason.JOURNAL_MALFORMED.value,
         )
 
+    def test_journal_version_rows(self):
+        """Carry coverage: the host probe attests v2 journals the installer writes."""
+        rows = (
+            ("v1_is_still_attested", {}, PackStatus.PRESENT_VERIFIED, None),
+            (
+                "v2_with_a_digest_is_attested",
+                {"journal_version": 2, "tree_digest": "a" * 64},
+                PackStatus.PRESENT_VERIFIED,
+                None,
+            ),
+            (
+                "v2_without_a_digest_is_malformed",
+                {"journal_version": 2},
+                PackStatus.PRESENT_BUT_UNREADABLE,
+                ProbeReason.JOURNAL_MALFORMED.value,
+            ),
+            (
+                "v2_with_a_non_hex_digest_is_malformed",
+                {"journal_version": 2, "tree_digest": "z" * 64},
+                PackStatus.PRESENT_BUT_UNREADABLE,
+                ProbeReason.JOURNAL_MALFORMED.value,
+            ),
+        )
+        for label, overrides, status, refusal in rows:
+            with self.subTest(label=label):
+                self.setUp()
+                manifest_document = document()
+                for item in manifest_document["files"]:
+                    data = QML if item["path"].endswith("Main.qml") else CARD
+                    self.put(item["path"], data)
+                self.write_journal(manifest_document, **overrides)
+                self.assert_state(
+                    self.probe_here(), status=status, refusal_code=refusal
+                )
+
     def test_oversized_journal(self):
         self.root.mkdir()
         Path(native(self.root) + ".journal").write_bytes(

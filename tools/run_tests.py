@@ -60,6 +60,12 @@ SERIAL_MODULES: Dict[str, str] = {
     # shards compete for the toolchain, and fail only under that load.
     "test_c100_launcher_runtime_catalog": "compiles C++ with a fixed timeout; measured flaky under shard load",
     "test_c100_acceptance_run_script": "runs bash steps with fixed timeouts; measured flaky under shard load",
+    # Both classes raise in setUpClass when the built canopy-classic-spike is
+    # not visible yet. Measured at 8 shards: RED inside a shard, green on the
+    # serial rerun, leaving 10 discovered tests executed zero times. The serial
+    # phase starts only after every shard, when the build has produced it.
+    "test_c100_classic_startup_timing": "needs the built canopy-classic-spike; measured setUpClass RED in a shard, green on serial rerun",
+    "test_classic_lazy_host_panels": "needs the built canopy-classic-spike; measured setUpClass RED in a shard, green on serial rerun",
 }
 
 # Heuristics for "this module uses a resource another process could also use".

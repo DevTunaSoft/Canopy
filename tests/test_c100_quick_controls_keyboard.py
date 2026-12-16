@@ -52,14 +52,15 @@ def each(case, rows):
 
 
 def check_tab_handlers(case):
-    # Trunk repeats the same two handlers on each row button as well as on
-    # the panel scope (three copies each); every copy must cycle the panel
-    # and swallow the event, or Tab would leak to the shell.
+    # Five tab stops own the cycle: the panel scope, each row, its disclosure
+    # and its two buttons. Every copy must cycle the panel and swallow the
+    # event, or Tab would leak to the shell (measured on Shift+Tab: 16 shell
+    # stops before the row and disclosure carried handlers).
     for name, call in ((r"Keys\.onTabPressed", "focusCycleNext()"),
                        (r"Keys\.onBacktabPressed", "focusCyclePrevious()")):
         handlers = re.findall(
             name + r":\s*function\s*\(event\)\s*\{([^}]*)\}", case.code)
-        case.assertEqual(len(handlers), 3, name)
+        case.assertEqual(len(handlers), 5, name)
         for body in handlers:
             case.assertIn(call, body)
             case.assertIn("event.accepted = true", body)

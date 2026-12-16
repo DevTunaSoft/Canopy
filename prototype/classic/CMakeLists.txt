@@ -186,7 +186,7 @@ if(Qt6Test_FOUND)
     target_link_libraries(canopy-terminal-backend-test PRIVATE Qt6::Core Qt6::Test)
     add_dependencies(canopy-terminal-backend-test canopy-test-sleeper)
     target_compile_definitions(canopy-terminal-backend-test PRIVATE
-        CANOPY_TEST_SLEEPER_PATH="$<TARGET_FILE:canopy-test-sleeper>")
+        CANOPY_TEST_SLEEPER_PATH=\"$<TARGET_FILE:canopy-test-sleeper>\")
     set_target_properties(canopy-terminal-backend-test PROPERTIES WIN32_EXECUTABLE OFF)
     add_test(NAME canopy-terminal-backend-test COMMAND canopy-terminal-backend-test)
     set_tests_properties(canopy-terminal-backend-test PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")

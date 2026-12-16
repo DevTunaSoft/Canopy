@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class FrozenConstantTests(unittest.TestCase):
-    def test_approved_theme_geometry_and_legacy_python_mirror_pinned(self):
+    def test_approved_theme_geometry_and_python_mirror_aligned(self):
         theme = (ROOT / "prototype" / "classic" / "Theme.qml").read_text(
             encoding="utf-8")
         tile = (ROOT / "prototype" / "classic" / "DockTile.qml").read_text(
@@ -37,11 +37,10 @@ class FrozenConstantTests(unittest.TestCase):
         self.assertEqual((theme_int("barHeight"), theme_int("dockSize"),
                           theme_int("dockPadding"), theme_int("dockSpacing")),
                          (32, 96, 14, 7))
-        # The Python contract module still carries the pre-restoration
-        # legacy mirror. It is outside this PR's owned paths; that sync is
-        # explicitly deferred and is NOT claimed by this test.
+        # The Python contract now carries the same owner-approved 32/96/14/7
+        # tuple; T-RC28 reconciled the former 88/12 legacy mirror.
         self.assertEqual((BAR_HEIGHT, DOCK_HEIGHT, DOCK_PADDING, DOCK_SPACING),
-                         (32, 88, 12, 7))
+                         (32, 96, 14, 7))
         self.assertIn("width: 58", tile)
         self.assertIn("anchors.bottomMargin: 22", main)
         self.assertIn("root.width - 32", main)
@@ -60,9 +59,9 @@ class ReferenceLayoutTests(unittest.TestCase):
     def test_reference_1200x750_layout_is_valid(self):
         report = validate_dock_bounds(1200, 750, 1.0)
         self.assertTrue(report.ok, report.violations)
-        expected = Rect(331.5, 640.0, 537.0, 88.0)
+        expected = Rect(329.5, 632.0, 541.0, 96.0)
         self.assertEqual(report.logical, expected)
-        self.assertEqual(report.physical, Rect(332, 640, 537, 88))
+        self.assertEqual(report.physical, Rect(330, 632, 541, 96))
         self.assertEqual(dock_logical_rect(1200, 750), expected)
 
     def test_tile_count_changes_row_width(self):
@@ -86,7 +85,7 @@ class ScalingTests(unittest.TestCase):
         report = validate_dock_bounds(1200, 750, 2.0)
         self.assertTrue(report.ok, report.violations)
         self.assertEqual(report.screen_physical, Rect(0, 0, 2400, 1500))
-        self.assertEqual(report.physical, Rect(663, 1280, 1074, 176))
+        self.assertEqual(report.physical, Rect(659, 1264, 1082, 192))
 
     def test_fractional_150_percent_trap_has_no_false_violation(self):
         report = validate_dock_bounds(1200, 750, 1.5)
@@ -95,7 +94,7 @@ class ScalingTests(unittest.TestCase):
         # compared against logical window geometry.
         self.assertEqual(report.screen_logical, Rect(0, 0, 1200, 750))
         self.assertEqual(report.screen_physical, Rect(0, 0, 1800, 1125))
-        self.assertEqual(report.physical.width, 806)  # 537 * 1.5 = 805.5
+        self.assertEqual(report.physical.width, 812)  # 541 * 1.5 = 811.5
 
     def test_fractional_125_percent_rounding(self):
         report = validate_dock_bounds(1200, 750, 1.25)
@@ -119,7 +118,7 @@ class TinyScreenTests(unittest.TestCase):
     def test_tiny_screen_clamps_dock_width_and_still_fits(self):
         report = validate_dock_bounds(320, 240, 3.0)
         self.assertTrue(report.ok, report.violations)
-        self.assertEqual(report.logical, Rect(16.0, 130.0, 288.0, 88.0))
+        self.assertEqual(report.logical, Rect(16.0, 122.0, 288.0, 96.0))
 
     def test_short_screen_dock_overlaps_top_bar(self):
         report = validate_dock_bounds(320, 120, 1.0)
@@ -141,7 +140,7 @@ class TinyScreenTests(unittest.TestCase):
 class OffscreenAndCenteringTests(unittest.TestCase):
     def test_offscreen_custom_rect_is_rejected(self):
         report = validate_dock_bounds(
-            1200, 750, 1.0, dock_rect=Rect(-5, 640, 537, 88))
+            1200, 750, 1.0, dock_rect=Rect(-5, 632, 541, 96))
         self.assertFalse(report.ok)
         self.assertIn("dock_left_out_of_bounds", report.violations)
 

@@ -399,6 +399,9 @@ Rectangle {
             // animation, blur or shader work.
             ScrollBar.vertical: ScrollBar {
                 policy: ScrollBar.AsNeeded
+                // Small-window guard: the style hides a transient bar at rest,
+                // leaving no affordance when the sidebar overflows.
+                active: sidebarScroll.contentHeight > sidebarScroll.height + 0.5
                 background: Rectangle {
                     color: "#e8f0f8"
                     radius: 3
@@ -610,9 +613,10 @@ Rectangle {
                 boundsBehavior: Flickable.StopAtBounds
                 flickableDirection: Flickable.VerticalFlick
                 ScrollBar.vertical: ScrollBar {
-                    // Avoid a permanent scrollbar when both compact rows fit.
+                    // Visible only while the compact grid overflows; hidden
+                    // again when both rows fit.
                     policy: ScrollBar.AsNeeded
-                    active: folderScroller.movingVertically
+                    active: folderScroller.contentHeight > folderScroller.height + 0.5
                 }
                 Flow {
                     id: folders

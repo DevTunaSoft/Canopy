@@ -4,14 +4,33 @@ No QML view, key event, window or global hook is exercised; the catalog is
 pure frozen data.
 """
 from dataclasses import FrozenInstanceError
+from pathlib import Path
+import re
 import unittest
 
 from canopy_features.accessibility import keyboard_action_map as keys
+
+_ROOT = Path(__file__).resolve().parents[1]
 
 
 def intent(action_id="files.open", label="Open Files", shortcut=None,
            available=True):
     return keys.KeyboardActionIntent(action_id, label, shortcut, available)
+
+
+def classic_shortcuts(root):
+    """Static ``sequence:`` literals in the two QML files the catalog mirrors.
+
+    Source text only. No QML engine, key injection, window or AT-SPI query is
+    involved; this is a coverage-parity check over committed data, not a
+    runtime keyboard-accessibility claim.
+    """
+    pattern = re.compile(r'sequence:\s*"([^"]+)"')
+    found = []
+    for name in ("Main.qml", "ShellMenuBar.qml"):
+        text = (root / "prototype" / "classic" / name).read_text(encoding="utf-8")
+        found.extend(pattern.findall(text))
+    return tuple(found)
 
 
 class ShortcutNormalizationTests(unittest.TestCase):
@@ -131,6 +150,42 @@ class AvailabilityTests(unittest.TestCase):
         catalog = keys.KeyboardActionMap((frozen,))
         with self.assertRaises(FrozenInstanceError):
             catalog.intents = ()
+
+
+class QmlCoverageParityTests(unittest.TestCase):
+    """Static catalog-vs-QML parity; explicitly not a keyboard/AT-SPI runtime test."""
+
+    def test_every_classic_qml_shortcut_is_cataloged_and_resolves(self):
+        catalog = keys.KeyboardActionMap()
+        sequences = classic_shortcuts(_ROOT)
+        self.assertEqual(len(sequences), 6, "six Shortcut items at the exact head")
+        for sequence in sequences:
+            with self.subTest(sequence=sequence):
+                resolved = keys.resolve_shortcut(catalog, sequence)
+                self.assertIsNotNone(resolved)
+                self.assertTrue(keys.is_accessible(
+                    catalog, getattr(resolved, "action_id", None)))
+
+    def test_previously_uncataloged_chords_have_stable_intent_ids(self):
+        catalog = keys.KeyboardActionMap()
+        expected = (
+            ("Ctrl+Alt+N", "notifications.toggle"),
+            ("Alt+W", "window.menu"),
+            ("Alt+H", "help.menu"),
+        )
+        for sequence, action_id in expected:
+            with self.subTest(sequence=sequence):
+                resolved = keys.resolve_shortcut(catalog, sequence)
+                self.assertIsNotNone(resolved)
+                self.assertEqual(getattr(resolved, "action_id", None), action_id)
+
+    def test_disclosed_only_items_are_cataloged_but_not_exposed(self):
+        catalog = keys.KeyboardActionMap()
+        disclosed = ("files.find", "files.focus_search", "files.location")
+        for action_id in disclosed:
+            with self.subTest(action_id=action_id):
+                self.assertIsNotNone(keys.intent_for(catalog, action_id))
+                self.assertFalse(keys.is_accessible(catalog, action_id))
 
 
 if __name__ == "__main__":

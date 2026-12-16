@@ -5,6 +5,7 @@ tests build throwaway discovery trees, run the real runner against them, and
 compare the executed test ids and outcomes with a plain
 ``unittest discover`` of the same tree.
 """
+import importlib.util
 import json
 import os
 import sys
@@ -385,6 +386,23 @@ class SerialPhaseTests(RunnerTestCase):
                     time.sleep(0.05)
                     record(__name__, started, time.time())
             """
+
+    def test_measured_artifact_modules_are_serial(self):
+        spec = importlib.util.spec_from_file_location("canopy_run_tests_probe", RUNNER)
+        runner = importlib.util.module_from_spec(spec)
+        sys.modules[spec.name] = runner
+        self.addCleanup(sys.modules.pop, spec.name, None)
+        spec.loader.exec_module(runner)
+        for name in ("test_c100_classic_startup_timing", "test_classic_lazy_host_panels"):
+            with self.subTest(module=name):
+                self.assertIn(name, runner.SERIAL_MODULES)
+                self.assertIn("canopy-classic-spike", runner.SERIAL_MODULES[name])
+                self.assertIn("serial rerun", runner.SERIAL_MODULES[name])
+                parallel, serial, reasons = runner.classify(
+                    [(name, ROOT / "tests" / (name + ".py"))])
+                self.assertEqual(parallel, [])
+                self.assertEqual(serial, [name])
+                self.assertEqual(reasons, {name: runner.SERIAL_MODULES[name]})
 
     def test_serial_module_never_overlaps_the_parallel_phase(self):
         for index in range(4):

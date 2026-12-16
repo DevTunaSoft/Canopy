@@ -89,7 +89,12 @@ RENDERED_VISUAL_SHA256 = (
     # tools/qa/pin_merge_resolve.py and equals the nd041 entry.
     # Old (trunk): 13db6f0f08021e0de7c90f869fe48a667598490d7b9d77316afd805e3c57239f
     # Old (branch): b4990c524f8de56917c64acbdbe8e9c9513bb641152af5e21d533f4144e26ba1
-    "ea4d17accb710e2e0abc95a50f4838d42999662ee9c4454367f942dd3c09467a"
+    # RC32 repair: the carried small-window guards changed rendered
+    # scroll-affordance source; digest recomputed with rendered_visual_half
+    # over the repaired blob and equals the nd041 entry. No row art, copy,
+    # geometry or font moved; the ScrollBar track binds controlSurface.
+    # Old: ea4d17accb710e2e0abc95a50f4838d42999662ee9c4454367f942dd3c09467a
+    "9e913d42913da362f6b06629e651f2098d3f430d913b3d61a1cb4faaa46cdb8d"
 )
 
 

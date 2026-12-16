@@ -71,7 +71,7 @@ def session_row() -> str:
     # Trunk replaced the delegate's numeric id with a stable objectName when
     # the row shape was split; the marker follows the objectName because it is
     # the identifier that survives a rename of the id.
-    return balanced_block('objectName: "canopyQuickControlRow"')
+    return enclosing_block('objectName: "canopyQuickControlRow"', "Rectangle {")
 
 
 def status_label() -> str:

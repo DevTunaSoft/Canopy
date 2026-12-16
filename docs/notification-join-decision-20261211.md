@@ -35,7 +35,7 @@ citation was verified by grep in the lane worktree.
 | Python closed buffer | `canopy_features/notifications/notification_buffer.py` — `_by_identity` keyed by panel identity (:203, :220) | Dedupe of re-reported rows while the centre is closed |
 | Python DBus source | `canopy_features/notifications/dbus_source.py` — `panel_identity(id_text)` (:415) into `NotifyRow` (:419-421) | The 64-hex identity every row carries from arrival |
 | Python badge consumer | `canopy_features/notifications/badge_model.py` — `_check_identity()` (:276) | Treats identity as an opaque token fed by the panel pipeline |
-| C++ shipped bridge (inert) | `prototype/classic/main.cpp` — `NotificationPanelModelBridge` (:3894): `render()` emits a null identity (:3905), `dismiss_available=false` (:3918), reason `store-degraded` (:3920); `dismiss()` always false (:3934) | Deliberately inert; the comment (:3885-3893) states the Python model is authoritative and no store is connected in the compiled preview |
+| C++ shipped bridge (inert) | `prototype/classic/main.cpp` — `NotificationPanelModelBridge` (:5524): `render()` emits a null identity (:5535), `dismiss_available=false` (:5548), reason `store-degraded` (:5550); `dismiss()` always false (:5564) | Deliberately inert; the comment (:5518-5523) states the Python model is authoritative and no store is connected in the compiled preview |
 | QML surface | `prototype/classic/NotificationCenter.qml` — `dismissNotification()` (:620); row validator requires identity length 64 when present (:425-428); `dismissedCount` derived arithmetically (:140) | Asks the model, reloads, announces; computes no hash |
 
 Two facts from this inventory drive everything below:
@@ -257,9 +257,11 @@ cap, prune) is I/O the sheet never owns (audit §2).
   :217-232 (adapter over `panel_identity`).
 - Other Python consumers: `dbus_source.py`:290-307, :413-421;
   `notification_buffer.py`:203, :220-224; `badge_model.py`:276-295.
-- Compiled ship: `main.cpp`:351, :3885-3935 (inert bridge),
-  :5534-5535, :5696-5697, :5816-5817 (Qt SHA-256 in use),
-  :9369-9372 (registration); `RoundedDockIconProvider.cpp`:109-111.
+- Compiled ship: `main.cpp`:351 (QCryptographicHash include), :5518-5565
+  (inert bridge), :7618-7619, :7780-7781, :7900-7901 (Qt SHA-256 in use),
+  :11485-11488 (registration); `RoundedDockIconProvider.cpp`:109-111.
+  The `main.cpp` anchors were re-derived from the exact integration-head blob
+  (`7a777aa3`); every Python and QML anchor in this document is unchanged.
 - QML: `NotificationCenter.qml`:140 (`dismissedCount`), :425-428
   (length-64 validation), :620-632 (dismissal asked of the model);
   no hash API in any `prototype/classic/*.qml`.

@@ -8,8 +8,8 @@ runtime PASS in this change.
 
 - Controlling directive: Rev3 SHA-256 `1fba4b1e…` (owner file
   `C:/Users/X1/Downloads/Canopy_LacOS_Master_Execution_Directive_2026-11-28_Rev3.md`).
-- Base: `integration/canopy-plasma6-20261127` @ `ec910d7a`.
-- Branch: `product/native-suspend-resume-20261128`.
+- Historical base (provenance only): `integration/canopy-plasma6-20261127` @ `ec910d7a`.
+- Historical branch (provenance only): `product/native-suspend-resume-20261128`; merged via PR #757 on 2026-12-04, no longer an open work branch.
 - Owned paths only: `canopy_features/session_recovery/**`,
   `tools/session_recovery/**`, `scratch/native_suspend_resume/**`, this file.
   No reliability, event, QML, C++, asset, test-discovery or workflow path is
@@ -19,8 +19,9 @@ runtime PASS in this change.
   PR #748 owns `docs/NATIVE_SUSPEND_RESUME.md` (different blob, same base), so
   this branch does not claim that shared path and the two PRs have no
   overlapping file paths.
-- Draft PR only: no merge, no approval, no self-approval, no base or main
-  change.
+- Merged via PR #757 on 2026-12-04 (merge `f8063f4f`, PR head `57180d9a`) into
+  `integration/canopy-plasma6-20261127`; substance byte-verified at the audited
+  integration head. No native runtime PASS and no `main` or release approval.
 
 ## Boundary
 
@@ -118,7 +119,8 @@ later decision to use stock Plasma.
   depends on an unbounded iterator or on host uptime.
 - `NOT_RUN`: real-desktop incremental PSS, average CPU/GPU cost, scheduler
   wakeups, 24-hour stability, real suspend/resume and multi-monitor/HiDPI
-  behavior. No Mint guest or compiled Qt run was performed here.
+  behavior. No Plasma 6/KWin guest acceptance was performed here (the Mint-era
+  guest label is historical, pinned at `ec910d7a`); no compiled Qt run either.
 - `screen-reader`: `NOT_RUN`. The module emits no UI, announcement or visual
   change; it only returns immutable records.
 - No stability, security, accessibility or approved-visual trade-off is made
@@ -127,7 +129,8 @@ later decision to use stock Plasma.
 ## Non-claims
 
 `BLOCKED_NOT_RUN`: real suspend, resume, lock/unlock, D-Bus/logind/UPower
-runtime delivery, Plasma/KWin behavior, Mint acceptance, compiled Qt behavior,
+runtime delivery, Plasma/KWin behavior, Plasma 6/KWin guest acceptance (the
+Mint-era label is historical, pinned at `ec910d7a`), compiled Qt behavior,
 screen-reader announcements, visual approval, release readiness and merge
 approval. A `PASS` produced by the pure contract in a synthetic fixture is a
 logic result only; it is not evidence of a working desktop session.

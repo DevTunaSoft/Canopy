@@ -1,6 +1,6 @@
 # Canopy roadmap
 
-> **Authority notice:** [`../CANOPY_HERMES_AUTHORITY.md`](../CANOPY_HERMES_AUTHORITY.md) is the consolidated Canopy/LacOS product and execution directive proposed for owner acceptance. Once accepted, it controls priorities and operating policy where this roadmap conflicts. Preserve historical milestones and evidence as point-in-time records.
+> **HISTORICAL MILESTONE SNAPSHOT — not the active task queue.** The owner-authorized [CDX authority](../CANOPY_HERMES_AUTHORITY.md) and [living execution queue](EXECUTION_HANDOFF_AND_TASK_QUEUE.md) govern current work on both Cupertino and Redmond; the milestone evidence below is preserved at its stated original SHA. Revalidate against live code. Older priority/ownership/merge language is superseded.
 
 Canopy is a desktop shell on KDE Plasma 6 and KWin. This roadmap orders five milestones by what
 closes [issue #107](https://github.com/DevTunaSoft/Canopy/issues/107): a standalone window is not a

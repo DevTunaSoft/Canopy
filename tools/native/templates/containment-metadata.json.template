@@ -1,0 +1,27 @@
+{
+    "KPlugin": {
+        "Id": "org.kde.plasma.canopycontainment",
+        "Name": "Canopy Classic Containment (vertical slice)",
+        "Description": "Type-correct Plasma/Containment development vertical slice. Not a shell, not a session, not release or visually accepted.",
+        "Icon": "canopy-classic",
+        "Category": "Desktop",
+        "Version": "@PACKAGE_VERSION@",
+        "License": "GPL-2.0-or-later",
+        "Authors": [
+            {
+                "Name": "Canopy Classic",
+                "Email": ""
+            }
+        ]
+    },
+    "KPackageStructure": "Plasma/Containment",
+    "X-Plasma-API-Minimum-Version": "6.0",
+    "X-Plasma-ContainmentType": "Desktop",
+    "X-Canopy-Role": "DESKTOP_CONTAINMENT_VERTICAL_SLICE",
+    "X-Canopy-Fallback": "STOCK_PLASMA;org.kde.plasma.folder",
+    "X-Canopy-Not": "NOT_A_SHELL;NOT_A_SESSION;NO_RELEASE;NO_VISUAL_APPROVAL;NO_NATIVE_CLAIM",
+    "X-Canopy-Containment-Note": "The root item of contents/ui/main.qml is ContainmentItem. Root-type correctness is a source-contract fact only; loading in a real Plasma 6 session is NOT_RUN and the stock Plasma containment remains the shell.",
+    "X-Canopy-Source-Commit": "@SOURCE_SHA@",
+    "X-Canopy-Source-Tree": "@TREE_SHA@",
+    "X-Canopy-Scope": "DEVELOPMENT_VERTICAL_SLICE_ONLY;NO_RELEASE;NO_VISUAL_APPROVAL;NO_NATIVE_CLAIM"
+}

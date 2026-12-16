@@ -1130,7 +1130,13 @@ def _battery_reading(base, name):
 
 
 def _probe_power(paths):
-    candidates, over_candidates = _list_power_candidates(paths.sys_power_supply)
+    try:
+        candidates, over_candidates = _list_power_candidates(
+            paths.sys_power_supply)
+    except _Reason as exc:
+        if exc.reason == "file-absent":
+            raise _Reason("no-battery") from None
+        raise
     type_failure = None
     for name in candidates[:MAX_POWER_DEVICES]:
         base = os.path.join(paths.sys_power_supply, name)

@@ -1,18 +1,16 @@
 """Screen-independent keyboard action intents for Canopy accessibility.
 
-An intent names what the user wants to do, not which screen, window or widget
-performs it. The host binds an intent to a concrete control; this module never
-loads QML, opens a window, installs a global hook, reads a key event, polls or
-observes real input. Availability is supplied by the host and explicit, and
-every change rebuilds an immutable :class:`KeyboardActionMap`, so no background
-state or polling is involved.
+An intent names an action, not a screen, window or widget; the host owns the
+binding. This module never loads QML, opens a window, installs a global hook,
+reads a key event, polls or observes real input, and proves nothing about the
+compiled application. Availability is host-supplied and explicit; every change
+rebuilds an immutable :class:`KeyboardActionMap`, so no background state or
+polling is involved.
 
-Shortcuts are normalized to one canonical ``Ctrl+Alt+Shift+Meta+Key`` spelling
-so two intents cannot silently claim the same chord. Rebuilding refuses
-duplicate ids and duplicate accessible shortcuts instead of letting the last
-definition win. The default catalog mirrors the intents already exposed by the
-Classic Qt preview menus and shortcuts; it does not replace or modify that
-source, and it proves nothing about the compiled application.
+Shortcuts normalize to one canonical ``Ctrl+Alt+Shift+Meta+Key`` spelling;
+rebuilding refuses duplicate ids and shortcuts so one chord is never claimed
+twice. The default catalog mirrors Classic Qt preview menus and shortcuts but
+does not replace or modify that source.
 """
 from __future__ import annotations
 
@@ -57,9 +55,8 @@ class InaccessibleActionError(KeyboardActionError):
 def normalize_shortcut(sequence: object) -> str:
     """Return canonical ``Ctrl+Shift+F`` form for one keyboard sequence.
 
-    Modifier order is fixed, keys are case-normalized, and repeated or
-    unsupported tokens are refused so the same physical chord cannot be spelt
-    two ways.
+    Modifier order is fixed, keys case-normalized, and repeated or unsupported
+    tokens refused so one physical chord cannot be spelt two ways.
     """
     if type(sequence) is not str:
         raise KeyboardActionError("shortcut must be a string")
@@ -120,8 +117,8 @@ class KeyboardActionIntent:
             object.__setattr__(self, "shortcut", normalize_shortcut(self.shortcut))
 
 
-# Intent ids mirror the actions already present in Main.qml and ShellMenuBar.qml.
-# No screen, window or widget is named; the host owns that binding.
+# Intent ids mirror actions in the Classic QML shell; the host owns the
+# binding. Availability mirrors QML: "discloses" items expose no callable action.
 DEFAULT_ACTIONS: Tuple[KeyboardActionIntent, ...] = (
     KeyboardActionIntent("launcher.toggle", "Toggle application launcher",
                          "Ctrl+Space"),
@@ -129,12 +126,17 @@ DEFAULT_ACTIONS: Tuple[KeyboardActionIntent, ...] = (
                          "Escape"),
     KeyboardActionIntent("files.open", "Open Files", "Ctrl+Shift+F"),
     KeyboardActionIntent("files.close", "Close Files", "Ctrl+W"),
-    KeyboardActionIntent("files.find", "Find in Files"),
-    KeyboardActionIntent("files.focus_search", "Focus Files search field"),
+    KeyboardActionIntent("files.find", "Find in Files", available=False),
+    KeyboardActionIntent("files.focus_search", "Focus Files search field",
+                         available=False),
     KeyboardActionIntent("files.go_home", "Go to Files home"),
     KeyboardActionIntent("files.go_back", "Go back in Files"),
     KeyboardActionIntent("files.go_up", "Go up in Files"),
     KeyboardActionIntent("help.about", "About Canopy Classic"),
+    KeyboardActionIntent("notifications.toggle", "Toggle notification center",
+                         "Ctrl+Alt+N"),
+    KeyboardActionIntent("window.menu", "Open Window menu", "Alt+W"),
+    KeyboardActionIntent("help.menu", "Open Help menu", "Alt+H"),
     # Disabled in the existing View menu: catalogued but not accessible.
     KeyboardActionIntent("files.location", "Current Files location",
                          available=False),
@@ -197,10 +199,9 @@ def intent_for(action_map: object, action_id: object) -> Optional[KeyboardAction
 def resolve_shortcut(
     action_map: object, shortcut: object,
 ) -> Optional[KeyboardActionIntent]:
-    """Return the available intent bound to ``shortcut``, or None.
-
-    Disabled intents keep their catalog entry but never resolve, so a shortcut
-    shown in a menu cannot trigger an action the host marked unavailable.
+    """Return the available intent bound to ``shortcut``, or None. Disabled
+    intents keep their entry but never resolve, so a menu shortcut cannot
+    trigger an action the host marked unavailable.
     """
     if not isinstance(action_map, KeyboardActionMap):
         raise KeyboardActionError("action map required")
@@ -240,10 +241,9 @@ def accessible_shortcuts(
 def with_availability(
     action_map: object, action_id: object, available: object,
 ) -> KeyboardActionMap:
-    """Return a new map with one intent's availability replaced.
-
-    The catalog is rebuilt rather than mutated, so a caller holding the old map
-    cannot observe the change and an invalid combination is refused here.
+    """Return a new map with one intent's availability replaced. The catalog
+    is rebuilt, not mutated, so an old map cannot observe the change and an
+    invalid combination is refused here.
     """
     if not isinstance(action_map, KeyboardActionMap):
         raise KeyboardActionError("action map required")

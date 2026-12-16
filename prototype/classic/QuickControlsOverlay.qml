@@ -1434,210 +1434,238 @@ FocusScope {
             Accessible.description: "Host-reported status; unavailable controls stay disabled"
         }
 
-        Column {
+        Flickable {
             id: rows
             anchors.top: subheading.bottom
             anchors.topMargin: 14
             anchors.left: parent.left
             anchors.right: parent.right
+            anchors.bottom: message.top
+            anchors.bottomMargin: 12
             anchors.leftMargin: 18
             anchors.rightMargin: 18
-            spacing: 8
+            contentWidth: width
+            contentHeight: rowsColumn.implicitHeight
+            clip: true
+            boundsBehavior: Flickable.StopAtBounds
+            // Small-window guard: this was a plain Column clipped by the card,
+            // so the lower domains disappeared with no way to reach them.
+            // Bound the viewport above the message and drive the scroll
+            // affordance from the panel theme tokens. Row art and geometry
+            // are intact; no component-local colour literal is introduced.
+            ScrollBar.vertical: ScrollBar {
+                policy: ScrollBar.AsNeeded
+                active: rows.contentHeight > rows.height + 0.5
+                background: Rectangle {
+                    color: focusTheme.controlSurface
+                    radius: 3
+                }
+                contentItem: Rectangle {
+                    radius: 3
+                    color: parent.active ? focusTheme.accent : focusTheme.muted
+                }
+            }
 
-            Repeater {
-                model: quickControls.domains
-                delegate: Rectangle {
-                    required property string modelData
-                    objectName: "canopyQuickControlRow"
-                    width: rows.width
-                    height: 82
-                    radius: 14
-                    color: "#ffffff"
-                    border.width: 1
-                    border.color: "#d5e1ec"
-                    id: qcRow
-                    // Keyboard: the row itself is a tab stop, first in the
-                    // reading order of its own contents, so Tab lands on the
-                    // row before its disclosure and its controls.
-                    activeFocusOnTab: true
-                    // One announced node per row: domain, badge and status
-                    // sentence composed once by the panel (see
-                    // rowAccessibleName). The plain text children below are
-                    // ignored so the row is announced once, not three times.
-                    Accessible.name:
-                        quickControls.rowAccessibleName(modelData)
+            Column {
+                id: rowsColumn
+                width: rows.width
+                spacing: 8
 
-                    ColumnLayout {
-                        anchors.fill: parent
-                        anchors.margins: 10
-                        spacing: 3
-                        RowLayout {
-                            Layout.fillWidth: true
-                            spacing: 7
-                            Label {
-                                text: quickControls.titleFor(modelData)
-                                color: "#273345"
-                                font.pixelSize: 14
-                                font.weight: Font.DemiBold
-                                Accessible.ignored: true
-                            }
-                            Label {
-                                objectName: "canopyQuickState"
-                                text: quickControls.stateLabel(
-                                          quickControls.stateFor(modelData))
-                                color: quickControls.stateColor(
-                                           quickControls.stateFor(modelData))
-                                font.pixelSize: 9
-                                font.weight: Font.DemiBold
-                                font.letterSpacing: 0.8
-                                Accessible.name: text + " — "
-                                        + quickControls.titleFor(modelData)
-                                Accessible.description:
-                                    quickControls.stateDetailFor(modelData)
-                            }
-                            // The sentence shares the row's free width and stays
-                            // right-aligned as it was. Eliding is only a guard
-                            // for a wide system font: the same bounded reason
-                            // is repeated in full on the disclosure line below.
-                            Label {
-                                objectName: "canopyQuickStatus"
+                Repeater {
+                    model: quickControls.domains
+                    delegate: Rectangle {
+                        required property string modelData
+                        objectName: "canopyQuickControlRow"
+                        width: rows.width
+                        height: 82
+                        radius: 14
+                        color: "#ffffff"
+                        border.width: 1
+                        border.color: "#d5e1ec"
+                        id: qcRow
+                        // Keyboard: the row itself is a tab stop, first in the
+                        // reading order of its own contents, so Tab lands on the
+                        // row before its disclosure and its controls.
+                        activeFocusOnTab: true
+                        // One announced node per row: domain, badge and status
+                        // sentence composed once by the panel (see
+                        // rowAccessibleName). The plain text children below are
+                        // ignored so the row is announced once, not three times.
+                        Accessible.name:
+                            quickControls.rowAccessibleName(modelData)
+
+                        ColumnLayout {
+                            anchors.fill: parent
+                            anchors.margins: 10
+                            spacing: 3
+                            RowLayout {
                                 Layout.fillWidth: true
-                                horizontalAlignment: Text.AlignRight
-                                elide: Text.ElideRight
-                                text: quickControls.statusFor(modelData)
-                                color: "#537da4"
-                                font.pixelSize: 12
-                                // The row already announces this sentence
-                                // inside its composed name.
-                                Accessible.ignored: true
+                                spacing: 7
+                                Label {
+                                    text: quickControls.titleFor(modelData)
+                                    color: "#273345"
+                                    font.pixelSize: 14
+                                    font.weight: Font.DemiBold
+                                    Accessible.ignored: true
+                                }
+                                Label {
+                                    objectName: "canopyQuickState"
+                                    text: quickControls.stateLabel(
+                                              quickControls.stateFor(modelData))
+                                    color: quickControls.stateColor(
+                                               quickControls.stateFor(modelData))
+                                    font.pixelSize: 9
+                                    font.weight: Font.DemiBold
+                                    font.letterSpacing: 0.8
+                                    Accessible.name: text + " — "
+                                            + quickControls.titleFor(modelData)
+                                    Accessible.description:
+                                        quickControls.stateDetailFor(modelData)
+                                }
+                                // The sentence shares the row's free width and stays
+                                // right-aligned as it was. Eliding is only a guard
+                                // for a wide system font: the same bounded reason
+                                // is repeated in full on the disclosure line below.
+                                Label {
+                                    objectName: "canopyQuickStatus"
+                                    Layout.fillWidth: true
+                                    horizontalAlignment: Text.AlignRight
+                                    elide: Text.ElideRight
+                                    text: quickControls.statusFor(modelData)
+                                    color: "#537da4"
+                                    font.pixelSize: 12
+                                    // The row already announces this sentence
+                                    // inside its composed name.
+                                    Accessible.ignored: true
+                                }
                             }
-                        }
-                        Label {
-                            id: disclosure
-                            objectName: "canopyQuickDisclosure"
-                            Layout.fillWidth: true
-                            text: quickControls.disclosureFor(modelData)
-                            color: "#69798b"
-                            font.pixelSize: 11
-                            wrapMode: Text.WordWrap
-                            // The disclosure is the row's second tab stop: the
-                            // keyboard reaches the bounded reason before the
-                            // controls, and its ring is bound to activeFocus.
-                            activeFocusOnTab: true
-                            Rectangle {
-                                objectName: "canopyQuickDisclosureFocusRing"
-                                anchors.fill: parent
-                                anchors.margins: -3
-                                radius: 4
-                                color: "transparent"
-                                border.width: 1
-                                border.color: focusTheme.accent
-                                visible: disclosure.activeFocus
-                            }
-                            Accessible.name: text
-                        }
-                        RowLayout {
-                            Layout.fillWidth: true
-                            spacing: 8
-                            Button {
-                                id: settingsButton
-                                objectName: "canopyQuickSettingsButton"
-                                Layout.preferredHeight: 24
-                                text: "Open Settings"
-                                enabled: quickControls.canOpenSettings(modelData)
-                                hoverEnabled: true
-                                // The panel's controls are its tab stops. Without
-                                // this the panel has none, so focus enters the
-                                // scope, Tab walks the shell behind the scrim and
-                                // Escape (handled by this scope) stops working.
+                            Label {
+                                id: disclosure
+                                objectName: "canopyQuickDisclosure"
+                                Layout.fillWidth: true
+                                text: quickControls.disclosureFor(modelData)
+                                color: "#69798b"
+                                font.pixelSize: 11
+                                wrapMode: Text.WordWrap
+                                // The disclosure is the row's second tab stop: the
+                                // keyboard reaches the bounded reason before the
+                                // controls, and its ring is bound to activeFocus.
                                 activeFocusOnTab: true
-                                Keys.onTabPressed: function(event) {
-                                    quickControls.focusCycleNext()
-                                    event.accepted = true
-                                }
-                                Keys.onBacktabPressed: function(event) {
-                                    quickControls.focusCyclePrevious()
-                                    event.accepted = true
-                                }
-                                Accessible.name: "Open "
-                                        + quickControls.titleFor(modelData)
-                                        + " settings"
-                                onClicked: quickControls.openSettings(modelData)
-                                background: Rectangle {
-                                    radius: 8
-                                    color: settingsButton.enabled
-                                           && (settingsButton.hovered
-                                               || settingsButton.activeFocus)
-                                           ? "#d7e7f7" : "#eef2f8"
+                                Rectangle {
+                                    objectName: "canopyQuickDisclosureFocusRing"
+                                    anchors.fill: parent
+                                    anchors.margins: -3
+                                    radius: 4
+                                    color: "transparent"
                                     border.width: 1
-                                    border.color: "#b7d0dce8"
-                                }
-                                contentItem: Label {
-                                    text: settingsButton.text
-                                    color: settingsButton.enabled
-                                           ? "#273345" : "#69798b"
-                                    font.pixelSize: 11
-                                    verticalAlignment: Text.AlignVCenter
-                                    horizontalAlignment: Text.AlignHCenter
-                                }
-                            }
-                            Button {
-                                id: controlButton
-                                objectName: "canopyQuickControlButton"
-                                Layout.preferredHeight: 24
-                                text: quickControls.titleFor(modelData)
-                                      + " control"
-                                enabled: quickControls.canControl(modelData)
-                                hoverEnabled: true
-                                activeFocusOnTab: true
-                                Keys.onTabPressed: function(event) {
-                                    quickControls.focusCycleNext()
-                                    event.accepted = true
-                                }
-                                Keys.onBacktabPressed: function(event) {
-                                    quickControls.focusCyclePrevious()
-                                    event.accepted = true
+                                    border.color: focusTheme.accent
+                                    visible: disclosure.activeFocus
                                 }
                                 Accessible.name: text
-                                Accessible.description: quickControls.disclosureFor(modelData)
-                                onClicked: quickControls.requestControl(modelData)
-                                background: Rectangle {
-                                    radius: 8
-                                    color: controlButton.enabled
-                                           && (controlButton.hovered
-                                               || controlButton.activeFocus)
-                                           ? "#d7e7f7" : "#eef2f8"
-                                    border.width: 1
-                                    border.color: "#b7d0dce8"
+                            }
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 8
+                                Button {
+                                    id: settingsButton
+                                    objectName: "canopyQuickSettingsButton"
+                                    Layout.preferredHeight: 24
+                                    text: "Open Settings"
+                                    enabled: quickControls.canOpenSettings(modelData)
+                                    hoverEnabled: true
+                                    // The panel's controls are its tab stops. Without
+                                    // this the panel has none, so focus enters the
+                                    // scope, Tab walks the shell behind the scrim and
+                                    // Escape (handled by this scope) stops working.
+                                    activeFocusOnTab: true
+                                    Keys.onTabPressed: function(event) {
+                                        quickControls.focusCycleNext()
+                                        event.accepted = true
+                                    }
+                                    Keys.onBacktabPressed: function(event) {
+                                        quickControls.focusCyclePrevious()
+                                        event.accepted = true
+                                    }
+                                    Accessible.name: "Open "
+                                            + quickControls.titleFor(modelData)
+                                            + " settings"
+                                    onClicked: quickControls.openSettings(modelData)
+                                    background: Rectangle {
+                                        radius: 8
+                                        color: settingsButton.enabled
+                                               && (settingsButton.hovered
+                                                   || settingsButton.activeFocus)
+                                               ? "#d7e7f7" : "#eef2f8"
+                                        border.width: 1
+                                        border.color: "#b7d0dce8"
+                                    }
+                                    contentItem: Label {
+                                        text: settingsButton.text
+                                        color: settingsButton.enabled
+                                               ? "#273345" : "#69798b"
+                                        font.pixelSize: 11
+                                        verticalAlignment: Text.AlignVCenter
+                                        horizontalAlignment: Text.AlignHCenter
+                                    }
                                 }
-                                contentItem: Label {
-                                    text: controlButton.text
-                                    color: controlButton.enabled
-                                           ? "#273345" : "#69798b"
-                                    font.pixelSize: 11
-                                    verticalAlignment: Text.AlignVCenter
-                                    horizontalAlignment: Text.AlignHCenter
+                                Button {
+                                    id: controlButton
+                                    objectName: "canopyQuickControlButton"
+                                    Layout.preferredHeight: 24
+                                    text: quickControls.titleFor(modelData)
+                                          + " control"
+                                    enabled: quickControls.canControl(modelData)
+                                    hoverEnabled: true
+                                    activeFocusOnTab: true
+                                    Keys.onTabPressed: function(event) {
+                                        quickControls.focusCycleNext()
+                                        event.accepted = true
+                                    }
+                                    Keys.onBacktabPressed: function(event) {
+                                        quickControls.focusCyclePrevious()
+                                        event.accepted = true
+                                    }
+                                    Accessible.name: text
+                                    Accessible.description: quickControls.disclosureFor(modelData)
+                                    onClicked: quickControls.requestControl(modelData)
+                                    background: Rectangle {
+                                        radius: 8
+                                        color: controlButton.enabled
+                                               && (controlButton.hovered
+                                                   || controlButton.activeFocus)
+                                               ? "#d7e7f7" : "#eef2f8"
+                                        border.width: 1
+                                        border.color: "#b7d0dce8"
+                                    }
+                                    contentItem: Label {
+                                        text: controlButton.text
+                                        color: controlButton.enabled
+                                               ? "#273345" : "#69798b"
+                                        font.pixelSize: 11
+                                        verticalAlignment: Text.AlignVCenter
+                                        horizontalAlignment: Text.AlignHCenter
+                                    }
                                 }
                             }
                         }
-                    }
 
-                    // Visible focus ring, bound to activeFocus. It is the last
-                    // child so it paints over the row's content, and it is an
-                    // outline (margins -2, transparent fill) so the row's
-                    // geometry, spacing and fill stay exactly as they are. It
-                    // declares no accessible name or role, like the launcher's
-                    // grid ring: the row itself is the one announced node, and
-                    // the a11y projection counts that annotation set exactly.
-                    Rectangle {
-                        objectName: "canopyQuickControlRowFocusRing"
-                        anchors.fill: parent
-                        anchors.margins: -2
-                        radius: qcRow.radius + 2
-                        color: "transparent"
-                        border.width: 2
-                        border.color: focusTheme.accent
-                        visible: qcRow.activeFocus
+                        // Visible focus ring, bound to activeFocus. It is the last
+                        // child so it paints over the row's content, and it is an
+                        // outline (margins -2, transparent fill) so the row's
+                        // geometry, spacing and fill stay exactly as they are. It
+                        // declares no accessible name or role, like the launcher's
+                        // grid ring: the row itself is the one announced node, and
+                        // the a11y projection counts that annotation set exactly.
+                        Rectangle {
+                            objectName: "canopyQuickControlRowFocusRing"
+                            anchors.fill: parent
+                            anchors.margins: -2
+                            radius: qcRow.radius + 2
+                            color: "transparent"
+                            border.width: 2
+                            border.color: focusTheme.accent
+                            visible: qcRow.activeFocus
+                        }
                     }
                 }
             }

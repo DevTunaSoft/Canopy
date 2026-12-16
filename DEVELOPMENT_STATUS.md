@@ -22,12 +22,12 @@ All of #811-#818 and #820 are CLOSED and superseded by #821. #819 is the only op
 - #817 feat(c100): reliability batch (app-launch-backoff, focus-reconciliation, configuration-recovery, runtime-error-ledger, single-instance-guard)
 - #818 feat(mint): c100 mint batch 2 (release-detect, ssh-noninteractive, compiler-capabilities, display-backends, qt-log-diagnostics)
 - #819 docs: consolidate Canopy and LacOS owner authority for Hermes
-- #820 feat(installer): c100 batch - desktop-entry-staging, rollback-ownership, upgrade-ownership, autostart-consent
+- #820 feat(installer): c100 batch - desktop-entry-staging, rollback-ownership, upgrade-ownership, autostart-consent - CLOSED/unmerged historical PR (superseded by #821); its autostart-consent substance reached integration through the merged carries #838 -> #1040 -> #1062 (rescued by #1274) -> #1205/#1231, not through #820.
 
 ## Verified results
 
 - c100 task coverage: 100/100 implemented.
-- Full suite on `feat/c100-consolidated-integration-20261129` @ `120dbd5`: 5531 tests run, 0 failures, 52 skipped.
+- Full suite on `feat/c100-consolidated-integration-20261129` @ `120dbd5` - an ancestor of the exact head `4dc11a944fa48bc79bc4664c65bfad8388a0866d`, not a current-head result: 5531 tests run, 0 failures, 52 skipped. Historical, ancestor-anchored evidence only; not a pass for the exact head.
 - This change is docs-only: no source, QML, artwork, asset, or test paths are touched.
 
 ## Blocked / not run

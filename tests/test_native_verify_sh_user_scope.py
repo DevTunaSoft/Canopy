@@ -9,10 +9,11 @@ from __future__ import annotations
 import os
 import re
 import shutil
-import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+
+from tests.test_c100_subprocess_bounds import run_bounded
 
 ROOT = Path(__file__).resolve().parents[1]
 TEMPLATE = ROOT / "tools/native/templates/verify.sh"
@@ -106,9 +107,9 @@ class VerifyShHarness(unittest.TestCase):
         env = os.environ.copy()
         env["PKG"] = package.as_posix()
         try:
-            return subprocess.run([BASH, wrapper.as_posix(), home.as_posix(), *args], env=env,
-                                  cwd=package.as_posix(), capture_output=True,
-                                  text=True, timeout=60)
+            return run_bounded([BASH, wrapper.as_posix(), home.as_posix(), *args], 60,
+                               env=env, cwd=package.as_posix(),
+                               capture_output=True, text=True)
         finally:
             for name, existed in root_files.items():
                 path = Path("/" + name)

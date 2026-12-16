@@ -180,7 +180,10 @@ FixtureProgram installFixtureProgram(const QString &directory,
                       << QString::number(survive ? kFixtureLifetimeSeconds : 1)
                       << QStringLiteral("127.0.0.1");
 #else
-    const QString source = QStringLiteral("/bin/sleep");
+#ifndef CANOPY_TEST_SLEEPER_PATH
+#error "canopy-test-sleeper path must be supplied by CMake"
+#endif
+    const QString source = QStringLiteral(CANOPY_TEST_SLEEPER_PATH);
     program.path = directory + QLatin1Char('/') + name;
     program.arguments << QString::number(survive ? kFixtureLifetimeSeconds : 0);
 #endif
@@ -485,6 +488,8 @@ void TerminalBackendTest::fixtureProcessNamedLikeTheLaunchIsAnObservedStart()
     QVERIFY(requestClock > 0);
     qint64 pid = 0;
     QVERIFY(startFixture(program, &pid));
+    QVERIFY2(LaunchObservation::processAlive(pid),
+             "fixture did not survive under its copied name");
     const qint64 observed = LaunchObservation::observeStart(name, requestClock);
     terminateFixture(pid);
     QVERIFY2(observed == pid,
@@ -525,6 +530,8 @@ void TerminalBackendTest::aProcessThatStartedBeforeTheRequestIsNotMatched()
     QVERIFY(!program.path.isEmpty());
     qint64 pid = 0;
     QVERIFY(startFixture(program, &pid));
+    QVERIFY2(LaunchObservation::processAlive(pid),
+             "fixture did not survive under its copied name");
     // Let it settle well past one clock tick, then take the request clock as a
     // launcher would. A single-instance app that hands the request to an
     // instance that was already running looks exactly like this: a live

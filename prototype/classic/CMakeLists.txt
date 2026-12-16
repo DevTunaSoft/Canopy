@@ -169,6 +169,11 @@ endif()
 # exited or predates the request is not. No terminal, display, desktop entry or
 # application is involved.
 if(Qt6Test_FOUND)
+    # A renamable standalone sleeper: copying it to canopyfixture/canopygone/
+    # canopyearly keeps the process name the observation tests assert on.
+    # /bin/sleep on Ubuntu 26.04 is a uutils multicall applet and rejects a
+    # renamed copy, so it cannot serve as this fixture.
+    add_executable(canopy-test-sleeper tests/fixtures/StandaloneSleep.cpp)
     qt_add_executable(canopy-terminal-backend-test
         tests/TerminalBackendTest.cpp
         TerminalBackend.cpp
@@ -179,6 +184,9 @@ if(Qt6Test_FOUND)
     )
     target_include_directories(canopy-terminal-backend-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_link_libraries(canopy-terminal-backend-test PRIVATE Qt6::Core Qt6::Test)
+    add_dependencies(canopy-terminal-backend-test canopy-test-sleeper)
+    target_compile_definitions(canopy-terminal-backend-test PRIVATE
+        CANOPY_TEST_SLEEPER_PATH="$<TARGET_FILE:canopy-test-sleeper>")
     set_target_properties(canopy-terminal-backend-test PROPERTIES WIN32_EXECUTABLE OFF)
     add_test(NAME canopy-terminal-backend-test COMMAND canopy-terminal-backend-test)
     set_tests_properties(canopy-terminal-backend-test PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")

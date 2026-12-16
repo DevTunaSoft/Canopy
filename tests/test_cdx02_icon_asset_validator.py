@@ -18,6 +18,11 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
 
+try:  # direct execution: tests/ is sys.path[0], tests is not importable
+    from tests.test_c100_subprocess_bounds import run_bounded
+except ImportError:  # pragma: no cover - only the direct-script path
+    from test_c100_subprocess_bounds import run_bounded
+
 ROOT = Path(__file__).resolve().parents[1]
 TOOL_PATH = ROOT / "tools" / "cdx02_icon_asset_validator.py"
 SPEC = importlib.util.spec_from_file_location("cdx02_icon_asset_validator", TOOL_PATH)
@@ -137,9 +142,12 @@ def mutated(blobs: dict[str, bytes], path: str, raw: bytes) -> dict[str, bytes]:
 
 
 def git(repo: Path, *args: str, check: bool = True) -> subprocess.CompletedProcess:
-    """Run git against a fixture repo; failures stay visible when check=False."""
-    return subprocess.run(["git", "-C", str(repo), *args], capture_output=True,
-                          text=True, check=check)
+    """Run git under the shared tree-wide bound; never an unbounded child."""
+    result = run_bounded(["git", "-C", str(repo), *args], timeout=60,
+                         label="git " + " ".join(args))
+    if check and result.returncode != 0:
+        raise AssertionError("git %s failed: %s" % (" ".join(args), result.stderr))
+    return result
 
 
 def commit(repo: Path, message: str) -> None:

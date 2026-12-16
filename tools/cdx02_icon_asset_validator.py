@@ -16,7 +16,14 @@ The tool intentionally separates three facts:
   acceptance for either shell.
 
 No file is written, generated, recompressed, renamed or promoted. A different
-head is a hard FAIL: pins are exact-head facts, not a moving baseline.
+requested head is a hard FAIL: pins are exact-head facts, not a moving baseline.
+
+Shallow-checkout behavior: CI checks out only the carrier tip, so the audited
+commit object may be absent. In that case the tool reads the *committed* blobs
+of HEAD instead of the worktree. Every in-scope blob is still compared with the
+same literal SHA-256 pins byte-for-byte, so a changed asset fails its named
+check; nothing is skipped and no pin is relaxed. The report names the object
+actually read (`blob_source`, `blob_commit`) so the fallback is never hidden.
 
 Usage:
     python tools/cdx02_icon_asset_validator.py verify --repo . --head <sha> [--json]
@@ -34,8 +41,11 @@ import sys
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 AUDITED_HEAD = "812e720f0a1d3b655b3d090b4ba962a9e6589f6c"
+BLOB_SOURCE_EXACT = "audited-commit-object"
+BLOB_SOURCE_HEAD = "checked-out-commit-object"
 
 ASSETS = "prototype/classic/assets/"
 APPROVED = ASSETS + "approved/"
@@ -51,6 +61,7 @@ SUCCESSOR_MANIFEST = SUCCESSOR + "manifest.json"
 PREVIEW_MANIFEST = PREVIEW + "manifest.json"
 
 SHA256_RE = re.compile(r"[0-9a-f]{64}\Z")
+SHA1_RE = re.compile(r"[0-9a-f]{40}\Z")
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 MAX_BLOB_BYTES = 12_000_000
 VISUAL_PENDING = "AWAITING_OWNER_FINAL_VISUAL_ACCEPTANCE"
@@ -179,26 +190,43 @@ def svg_dimensions(data: bytes) -> tuple[int, int]:
     return pair
 
 
-def load_head(repo: Path, head: str) -> dict[str, bytes]:
-    """Read only the in-scope blobs from committed objects; never the worktree."""
+def load_head(repo: Path, head: str) -> dict[str, Any]:
+    """Read committed blobs; fall back to HEAD when *head* is not local.
+
+    Never reads the worktree. When the audited commit object is absent (the
+    normal CI shallow checkout), HEAD's committed tree is used instead and the
+    literal pins in check() still prove every in-scope blob byte-for-byte.
+    `__source__` / `__blob_commit__` record which git object was actually read.
+    """
     repo = str(repo)
     resolved = subprocess.run(
         ["git", "-C", repo, "rev-parse", head + "^{commit}"],
         capture_output=True, text=True, timeout=60,
     )
-    if resolved.returncode != 0 or resolved.stdout.strip() != head:
-        raise ValidatorError("HeadNotCommit")
+    if resolved.returncode == 0 and resolved.stdout.strip() == head:
+        source, blob_commit = BLOB_SOURCE_EXACT, head
+    else:
+        checked_out = subprocess.run(
+            ["git", "-C", repo, "rev-parse", "HEAD^{commit}"],
+            capture_output=True, text=True, timeout=60,
+        )
+        candidate = checked_out.stdout.strip()
+        if checked_out.returncode != 0 or not SHA1_RE.fullmatch(candidate):
+            raise ValidatorError("HeadNotCommit")
+        source, blob_commit = BLOB_SOURCE_HEAD, candidate
 
     tree = subprocess.run(
-        ["git", "-C", repo, "ls-tree", "-r", "--name-only", head, MASTER_DIR],
+        ["git", "-C", repo, "ls-tree", "-r", "--name-only", blob_commit, MASTER_DIR],
         capture_output=True, text=True, timeout=60,
     )
     if tree.returncode != 0:
         raise ValidatorError("TreeRead")
-    blobs: dict[str, bytes] = {
+    blobs: dict[str, Any] = {
         "__tree__": tuple(sorted(
             line for line in tree.stdout.splitlines() if line.startswith(MASTER_DIR)
         )),
+        "__source__": source,
+        "__blob_commit__": blob_commit,
     }
     paths = [
         APPROVED_MANIFEST, SUCCESSOR_MANIFEST, PREVIEW_MANIFEST,
@@ -210,7 +238,7 @@ def load_head(repo: Path, head: str) -> dict[str, bytes]:
     paths.extend(SVG_ROOTS)
     for path in paths:
         result = subprocess.run(
-            ["git", "-C", repo, "show", head + ":" + path],
+            ["git", "-C", repo, "show", blob_commit + ":" + path],
             capture_output=True, timeout=60,
         )
         if result.returncode != 0 or len(result.stdout) > MAX_BLOB_BYTES:
@@ -439,6 +467,8 @@ def check(blobs: Mapping[str, bytes], pins: Pins = AUDIT_PINS,
         "tool": "cdx02_icon_asset_validator",
         "head": head,
         "audited_head": AUDITED_HEAD,
+        "blob_source": blobs.get("__source__", BLOB_SOURCE_EXACT),
+        "blob_commit": blobs.get("__blob_commit__"),
         "status": "FAIL" if failures else "PASS",
         "checks": checks,
         "advisories": advisories,
@@ -483,6 +513,7 @@ def main(argv: list[str] | None = None) -> int:
         print("SUMMARY checks=%d pass=%d fail=%d approved_roles=%d required_roles=%d missing_roles=%d"
               % (counts["checks"], counts["pass"], counts["fail"],
                  counts["approved_roles"], counts["required_roles"], counts["missing_roles"]))
+        print("BLOB_SOURCE %s commit=%s" % (report["blob_source"], report["blob_commit"]))
         print("VERDICT %s visual_status=%s" % (report["status"], report["visual_status"]))
         if report["first_failure"]:
             print("FIRST %s" % report["first_failure"], file=sys.stderr)

@@ -10,10 +10,13 @@ from __future__ import annotations
 import importlib.util
 import json
 import struct
+import subprocess
 import sys
 import unittest
 from dataclasses import replace
 from pathlib import Path
+from tempfile import TemporaryDirectory
+from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 TOOL_PATH = ROOT / "tools" / "cdx02_icon_asset_validator.py"
@@ -131,6 +134,41 @@ def mutated(blobs: dict[str, bytes], path: str, raw: bytes) -> dict[str, bytes]:
     result = dict(blobs)
     result[path] = raw
     return result
+
+
+def git(repo: Path, *args: str, check: bool = True) -> subprocess.CompletedProcess:
+    """Run git against a fixture repo; failures stay visible when check=False."""
+    return subprocess.run(["git", "-C", str(repo), *args], capture_output=True,
+                          text=True, check=check)
+
+
+def commit(repo: Path, message: str) -> None:
+    git(repo, "-c", "user.name=fixture", "-c", "user.email=fixture@example.invalid",
+        "commit", "-q", "-m", message)
+
+
+def shallow_history(tmp: Path) -> tuple[Path, str, Any]:
+    """Two-commit synthetic history, cloned at depth 1 with the base commit absent."""
+    blobs, pins = fixture()
+    source = tmp / "source"
+    source.mkdir()
+    for path, raw in blobs.items():
+        if path == "__tree__":
+            continue
+        target = source / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(raw)
+    git(source, "init", "-q")
+    git(source, "add", "-A")
+    commit(source, "audited assets")
+    audited = git(source, "rev-parse", "HEAD").stdout.strip()
+    (source / "carrier.txt").write_text("carrier only\n", encoding="utf-8")
+    git(source, "add", "-A")
+    commit(source, "carrier commit")
+    clone = tmp / "clone"
+    source_uri = "file://" + str(source).replace("\\", "/")
+    git(tmp, "clone", "-q", "--depth", "1", "--no-local", source_uri, str(clone))
+    return clone, audited, replace(pins, head=audited)
 
 
 def first_failure(report: dict) -> str | None:
@@ -251,10 +289,39 @@ class Cdx02IconValidatorTests(unittest.TestCase):
         self.assert_red(validator.check(mutated(blobs, validator.SUCCESSOR_MANIFEST, raw),
                                         bad_pins), "SUCCESSOR_VISUAL_LABEL")
 
+    def test_depth1_clone_without_audited_commit_loads_committed_blobs(self):
+        with TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            clone, audited, pins = shallow_history(Path(tmp))
+            self.assertEqual(git(clone, "rev-parse", "--is-shallow-repository").stdout.strip(),
+                             "true")
+            self.assertNotEqual(
+                git(clone, "cat-file", "-e", audited + "^{commit}", check=False).returncode, 0)
+            blobs = validator.load_head(clone, audited)
+            self.assertEqual(blobs["__source__"], validator.BLOB_SOURCE_HEAD)
+            report = validator.check(blobs, pins, head=audited)
+            self.assertEqual(report["status"], "PASS", report["first_failure"])
+            self.assertEqual(report["counts"]["fail"], 0)
+            self.assertEqual(report["blob_source"], validator.BLOB_SOURCE_HEAD)
+
+    def test_depth1_clone_stays_fail_closed_on_dirty_and_committed_tamper(self):
+        with TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            clone, audited, pins = shallow_history(Path(tmp))
+            path = clone / (validator.MASTER_DIR + validator.MASTERS["Browser"][0])
+            path.write_bytes(path.read_bytes() + b"worktree-only-tamper")
+            clean = validator.check(validator.load_head(clone, audited), pins, head=audited)
+            self.assertEqual(clean["status"], "PASS", clean["first_failure"])
+            git(clone, "add", "-A")
+            commit(clone, "committed tamper")
+            bad = validator.check(validator.load_head(clone, audited), pins, head=audited)
+            self.assert_red(bad, "MASTER_BROWSER_SHA")
+
     def test_real_audited_head_is_green_with_explicit_shortfall(self):
         blobs = validator.load_head(ROOT, validator.AUDITED_HEAD)
         report = validator.check(blobs)
         self.assertEqual(report["status"], "PASS", report["first_failure"])
+        self.assertIn(report["blob_source"],
+                      (validator.BLOB_SOURCE_EXACT, validator.BLOB_SOURCE_HEAD))
+        self.assertEqual(blobs["__source__"], report["blob_source"])
         self.assertEqual(report["counts"]["checks"], 56)
         self.assertEqual(report["counts"]["fail"], 0)
         self.assertEqual(report["counts"]["approved_roles"], 8)

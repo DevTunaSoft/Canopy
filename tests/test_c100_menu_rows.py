@@ -25,13 +25,13 @@ Known model gaps, asserted rather than filled (this file owns no model code):
 
 * items carry no ``visible`` flag: visibility is a caller predicate, exactly as
   ``Menu.geometry(visible=...)`` already takes it;
-* ``Submenu`` has no ``enabled`` field, so a submenu row can never be disabled;
-* ``measure_items`` counts a separator when *either* immediate neighbour is
-  visible, while a painted popup draws one only when *both* neighbours are
-  visible. Where a hidden item sits next to a separator the two rules differ by
-  whole separator heights. ``test_model_geometry_differs_only_by_separator_rule``
-  pins that difference to exactly the separator rule so it cannot silently grow
-  into a taller drift.
+* ``Submenu`` has no ``enabled`` field, so a submenu row can never be disabled.
+
+The separator-rule gap recorded by #959 was closed by #965: at this head both
+``measure_items`` and the painted popup draw a separator only when *both*
+immediate neighbours are visible. ``test_model_geometry_differs_only_by_separator_rule``
+pins the remaining difference to zero so a future divergence cannot silently
+grow into a taller drift.
 """
 from __future__ import annotations
 
@@ -411,7 +411,10 @@ class ModelAgreementTests(unittest.TestCase):
                 self.assertEqual(geometry.height, rows.height)
 
     def test_model_geometry_differs_only_by_separator_rule(self):
-        """A separator beside a hidden item is counted by the model, not painted."""
+        """Model and paint agree at HEAD: both need two visible neighbours.
+
+        This test pins the difference to zero so a future divergence is caught.
+        """
         blocker = Action("Blocker")
         menu = Menu("edges", [
             Action("Alpha"),

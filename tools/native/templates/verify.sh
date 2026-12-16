@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Read-only verification of an installed Canopy Classic baseline package.
-# Usage: verify.sh <state-dir>
+# Usage: verify.sh [state-dir]
+# A bare invocation is user-scope: keep diagnostics under $HOME, never at /.
 set -euo pipefail
-STATE="${1:-}"
+STATE="${1:-$HOME}"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$HERE"
 CONFIG="$HOME/.config/plasma-org.kde.plasma.desktop-appletsrc"

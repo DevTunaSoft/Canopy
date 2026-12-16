@@ -108,8 +108,7 @@ class VerifyShHarness(unittest.TestCase):
         env["PKG"] = package.as_posix()
         try:
             return run_bounded([BASH, wrapper.as_posix(), home.as_posix(), *args], 60,
-                               env=env, cwd=package.as_posix(),
-                               capture_output=True, text=True)
+                               env=env, cwd=package.as_posix(), text=True)
         finally:
             for name, existed in root_files.items():
                 path = Path("/" + name)

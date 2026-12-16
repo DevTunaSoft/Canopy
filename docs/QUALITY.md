@@ -48,7 +48,7 @@ One row per gate reported by `python tools/doctor.py --json`. Caller columns are
 | `tools/lacos_software_center/check_pointers.py` | 0 | 0 | 0 | 1 | WARN |
 | `tools/lacos_sources/check_sources.py` | 1 | 0 | 1 | 1 | PASS |
 | `tools/mint_acceptance_report_gate.py` | 0 | 0 | 1 | 1 | WARN |
-| `tools/native/templates/verify.sh` | 0 | 0 | 4 | 3 | WARN |
+| `tools/native/templates/verify.sh` | 0 | 0 | 4 | 4 | WARN |
 | `tools/protected_asset_guard.py` | 1 | 0 | 4 | 10 | PASS |
 | `tools/qa/acceptance_bundle.py` | 0 | 0 | 1 | 4 | WARN |
 | `tools/qa/canopy_release_gate.py` | 0 | 0 | 0 | 1 | WARN |

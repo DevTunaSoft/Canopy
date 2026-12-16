@@ -6,7 +6,7 @@ a screen size and a device pixel ratio. Useful for tooling and CI checks that
 cannot start a compiled Qt window.
 
 Frozen UI source of truth (read-only mirrors; these UI files are never edited):
-  prototype/classic/Theme.qml     barHeight 32, dockSize 88, dockPadding 12,
+  prototype/classic/Theme.qml     barHeight 32, dockSize 96, dockPadding 14,
                                   dockSpacing 7
   prototype/classic/DockTile.qml  tile width 58
   prototype/classic/Main.qml      root 1200x750, min 720x480, bottomMargin 22,
@@ -27,8 +27,8 @@ from dataclasses import dataclass, field
 
 # Read-only mirrors of frozen Classic geometry. See module docstring.
 BAR_HEIGHT = 32
-DOCK_HEIGHT = 88
-DOCK_PADDING = 12
+DOCK_HEIGHT = 96
+DOCK_PADDING = 14
 DOCK_SPACING = 7
 TILE_WIDTH = 58
 BOTTOM_MARGIN = 22

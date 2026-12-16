@@ -61,6 +61,12 @@ methods, and `notification_compose` reports `0 run` against 24. Both are
 recorded as the body states them and counted as true. Where the two differ and
 the body does not explain it, the row is marked undecided.
 
+Snapshot note (re-anchored at the exact integration head `7a777aa3`): the
+`notification_compose` "0 run against 24" row is the 2026-12-06 observation;
+the module has **25** AST test methods at that head, re-derived from the HEAD
+blob. The other row in this paragraph is left as written. No test was run and
+no pass, CI or guest verdict is claimed here.
+
 ## Headline
 
 58 claims over 30 PRs: **21 MATCH, 12 CONTRADICTED, 25 UNVERIFIABLE**.

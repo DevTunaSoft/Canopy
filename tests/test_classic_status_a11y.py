@@ -60,6 +60,10 @@ BASE_VISUAL_PROJECTION_SHA256 = {
     # Pin resolved from a merge conflict by tools/qa/pin_merge_resolve.py:
     # merge of trunk 4bb3cfe7 into the hidden-entry arm: digests recomputed
     # from the merged bytes
+    # Pin refreshed by tools/qa/pin_refresh.py: T-CDX12 small-window scroll
+    # guards changed only rendered scroll-affordance source in three QML
+    # files; no approved artwork, colour, font, elision, pinned copy or
+    # geometry token moved
     "PreviewWindow.qml":
     # Pin refreshed by tools/qa/pin_refresh.py: dead-QML sweep removed four
     # unused ids and one write-only property; no colour, geometry, font,
@@ -71,7 +75,7 @@ BASE_VISUAL_PROJECTION_SHA256 = {
         # Old pin (origin/integration/canopy-plasma6-20261127): 1fc3c95ec53bc0b1a7a4978c771ec998f0000b425a8f4f219e9ea0d5364826bb
         # Old pin (HEAD): c4b112833ca0a84e4b83d1f16721fa714f3e5ccfaf510642127bac1d9573974b
         # Old pin (origin/integration/canopy-plasma6-20261127): 779fbf4d1464f76f1f01d18522d9ef61d952bec7e87419341557fc1f32d5506b
-        "7abbf61d9c9a5cb88a631ecce8cbc4190ad1c2c4a404cc62f6133a8dc73263c7",
+        "8c0fe3facb4f9f5a89a79bf37e289c7e6da5805ef6de0c388ca03cabe918e131",
     # Pin refreshed by tools/qa/pin_refresh.py: the launcher now carries both
     # changes -- #1080's overlayStackEvent declaration and open/close emits,
     # and #1067's topmostOverlay() reading stack.owner with the carrier's
@@ -210,6 +214,10 @@ BASE_VISUAL_PROJECTION_SHA256 = {
     # merged bytes
     # Pin refreshed by tools/qa/pin_refresh.py: overlay row id renamed from
     # the swept dead name to qcRow; pins recomputed from merged bytes
+    # Pin refreshed by tools/qa/pin_refresh.py: T-CDX12 small-window scroll
+    # guards changed only rendered scroll-affordance source in three QML
+    # files; no approved artwork, colour, font, elision, pinned copy or
+    # geometry token moved
     "QuickControlsOverlay.qml":
         # Pin refreshed for the power vocabulary: labelForStatus() names the
         # fifth kernel state ("Fully charged", "Plugged in, not charging") and
@@ -263,7 +271,10 @@ BASE_VISUAL_PROJECTION_SHA256 = {
         # Old pin (branch): b7bcf960a01dd6e62e25af7d2834248e5fb158a9b5f3826dfa03db2c0ee0ef24
         # Old pin (HEAD): 6780dd39cd67a0b9ce38a4d580e7d2cf5c41ac337a991947457fcb67c6cde978
         # Old pin (origin/integration/canopy-plasma6-20261127): d3b539fa12dcff1159625ddc9a2e629c029d0c69fe444e98414c2d40481bd3b9
-        "a60c0402532a6ae5a95263f2de614c122ce026f1dce756cd56ecdae3338664eb",
+        # RC32 repair: scroll affordance colours moved to theme tokens; the
+        # projection digest is recomputed from the repaired QML bytes.
+        # Old: 1b84051312bf5e77e0e6f2c62b7fc732d751095efc999219d1b94ebd86977bd4
+        "8508305bbd13d559d9fafe00ab161396e4a8221c9a22ae657673eadbec8751b8",
     # Pin resolved from a merge conflict by tools/qa/pin_merge_resolve.py:
     # merge of trunk dbae33e4 into the refusal-truth branch: digest recomputed
     # from the merged bytes
@@ -308,6 +319,10 @@ BASE_VISUAL_PROJECTION_SHA256 = {
     # Pin resolved from a merge conflict by tools/qa/pin_merge_resolve.py:
     # union merge of trunk host-status rows and the branch theme helpers;
     # digests recomputed from merged bytes
+    # Pin refreshed by tools/qa/pin_refresh.py: T-CDX12 small-window scroll
+    # guards changed only rendered scroll-affordance source in three QML
+    # files; no approved artwork, colour, font, elision, pinned copy or
+    # geometry token moved
     "SettingsPanel.qml":
         # Same non-visual overlay-order change on the trunk; rendered half
         # identical (trunk pin 24a0a7478e452794fcf59e294005e2685a7dbf205de26b6aa1c0972c29509127).
@@ -349,7 +364,11 @@ BASE_VISUAL_PROJECTION_SHA256 = {
         # row delegate are unchanged.
         # Old pin (HEAD): 9acef264deee2a95267c8718b5e77a6e3436c671aa74cb6920a8f5ac4f819957
         # Old pin (origin/integration/canopy-plasma6-20261127): d5addf55b4078ac90079a1bac4d21b43e31630f6e141d92733cce06ef1cdabea
-        "b44c772847c8b1025c11da20186c5cafb6f81e0fffefdde7b935dc518f0c0abb",
+        # RC32 repair: the duplicate panelSurface binding became the
+        # controlSurface token; projection digest recomputed from repaired
+        # bytes. No row art, copy, geometry or font moved.
+        # Old: ca68bd13e37be3c8feadac7780e5026c0d266b7add911ff36e926dcf0df0ab8a
+        "c8093ecdc2612136c823db20ee36a15f119a5b4d9b083d1c14867a02c7fde806",
     # Refreshed by the integrator for the model-driven centre: the panel now
     # draws the rows its model renders, so the caption, the two empty states
     # and the badge count come from the model rather than from an embedded JS

@@ -210,6 +210,10 @@ BASE_VISUAL_PROJECTION_SHA256 = {
     # merged bytes
     # Pin refreshed by tools/qa/pin_refresh.py: overlay row id renamed from
     # the swept dead name to qcRow; pins recomputed from merged bytes
+    # Pin refreshed by tools/qa/pin_refresh.py: T-RC26 added Tab/Shift+Tab
+    # cycle handlers and their comments to the QuickControlsOverlay row and
+    # disclosure; projected and rendered halves differ only by those
+    # non-visual lines, verified by unified diff against HEAD
     "QuickControlsOverlay.qml":
         # Pin refreshed for the power vocabulary: labelForStatus() names the
         # fifth kernel state ("Fully charged", "Plugged in, not charging") and
@@ -263,7 +267,7 @@ BASE_VISUAL_PROJECTION_SHA256 = {
         # Old pin (branch): b7bcf960a01dd6e62e25af7d2834248e5fb158a9b5f3826dfa03db2c0ee0ef24
         # Old pin (HEAD): 6780dd39cd67a0b9ce38a4d580e7d2cf5c41ac337a991947457fcb67c6cde978
         # Old pin (origin/integration/canopy-plasma6-20261127): d3b539fa12dcff1159625ddc9a2e629c029d0c69fe444e98414c2d40481bd3b9
-        "a60c0402532a6ae5a95263f2de614c122ce026f1dce756cd56ecdae3338664eb",
+        "46af6c01f07d1e0371f88dfdcc215de5de15c6270a78e567cb0af728b2327083",
     # Pin resolved from a merge conflict by tools/qa/pin_merge_resolve.py:
     # merge of trunk dbae33e4 into the refusal-truth branch: digest recomputed
     # from the merged bytes

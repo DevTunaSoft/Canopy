@@ -107,12 +107,16 @@ RENDERED_VISUAL_SHA256 = {
     # merged bytes
     # Pin refreshed by tools/qa/pin_refresh.py: overlay row id renamed from
     # the swept dead name to qcRow; pins recomputed from merged bytes
+    # Pin refreshed by tools/qa/pin_refresh.py: T-RC26 added Tab/Shift+Tab
+    # cycle handlers and their comments to the QuickControlsOverlay row and
+    # disclosure; projected and rendered halves differ only by those
+    # non-visual lines, verified by unified diff against HEAD
     "QuickControlsOverlay.qml":
         # Same reconciliation, quick-controls half, merged with #752's
         # removal of the duplicate per-domain names: the row's status line
         # names the missing observation and the composed accessible name is
         # joined with the em dash. Rendered text only.
-        "b4500496bb4152b40a0a837800497cc0fe1a1d2fd9b31d849e38601d4e587d53",
+        "1faf5e2be8176a1f847f57cc266d834a4c76fc9005e77258c12f2b02251f4a99",
 }
 
 FORBIDDEN = (

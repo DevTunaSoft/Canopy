@@ -1,3 +1,5 @@
+> **SUPERSEDED_POINT_IN_TIME — December 16, 2026.** The active repository authority is [CANOPY_HERMES_AUTHORITY.md](../CANOPY_HERMES_AUTHORITY.md) and its [living queue](EXECUTION_HANDOFF_AND_TASK_QUEUE.md). Everything below is a historical record only; do not use it to dispatch tasks, set current goals or block authorized integration. Security, protected artwork and release safeguards remain preserved in the active authority.
+
 SUPERSEDED_POINT_IN_TIME for active caps, draft rules and integration authority: Rev3 SHA-256 1fba4b1e7128b6bc33aba577c05fdccfa45fcac56ee714f02e9d8b43e32a0f2a and the 2026-11-28 correction SHA-256 32ed075e4fa70fabef110ca1487c653ed0384c88f0f3966e3c219cc5d1ec97ce govern. Historical text, evidence and frozen pins are retained, not erased.
 
 # Master owner directive — Canopy & LacOS

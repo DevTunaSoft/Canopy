@@ -128,6 +128,13 @@ times.
 | 25 | `tests/test_c100_quick_controls_power_row.py` |
 | 24 | `tests/test_classic_files_file_manager_launch.py` |
 
+Every count in this inventory, including the 27 entries for
+`tests/test_c100_menu_model.py`, is a 2026-12-04 detector snapshot taken at the
+base `4ebc6eb6` recorded above. It is not a current property of the integration
+head: that module now has 72 test methods, 108 assert calls and 389 code lines.
+Re-run `tools/qa/bug_pinning_tests.py` at the exact head before citing any of
+these figures as present-day facts.
+
 The full list is reproducible; nothing is summarised away:
 
 ```

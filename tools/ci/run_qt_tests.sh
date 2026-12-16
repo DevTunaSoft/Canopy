@@ -293,6 +293,7 @@ for test_name in "${QTESTS[@]}" $RUST_BIN_TESTS; do
         "$SOURCE_ROOT/prototype/classic/TerminalBackend.cpp" \
         "$SOURCE_ROOT/prototype/classic/TerminalBackend.h" \
         "$SOURCE_ROOT/prototype/classic/tests/TerminalBackendTest.cpp" \
+        "$SOURCE_ROOT/prototype/classic/tests/fixtures/StandaloneSleep.cpp" \
         "$SOURCE_ROOT/prototype/classic/DockRefusalText.cpp" \
         "$SOURCE_ROOT/prototype/classic/DockRefusalText.h" \
         "$SOURCE_ROOT/prototype/classic/tests/DockRefusalTextTest.cpp" \

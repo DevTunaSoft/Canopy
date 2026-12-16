@@ -68,6 +68,10 @@ class ClassicQtSourceTests(unittest.TestCase):
                     "LauncherOverlay.qml", "PreviewWindow.qml", "Wallpaper.qml",
                     "FolderTile.qml"):
             self.assertIn(qml, text)
+        self.assertIn("canopy-test-sleeper", text)
+        test_text = (SOURCE / "tests/TerminalBackendTest.cpp").read_text(encoding="utf-8")
+        self.assertNotIn(
+            'const QString source = QStringLiteral("/bin/sleep");', test_text)
 
     def test_main_has_runtime_and_screenshot_contract(self):
         text = (SOURCE / "main.cpp").read_text(encoding="utf-8")

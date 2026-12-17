@@ -29,3 +29,7 @@
 - Do not merge to `main` without owner authorization and all release gates.
 - Do not treat green CI as release approval.
 - Do not create duplicate documentation-only PRs beyond this status update.
+
+## Superseded point-in-time statements
+
+- SUPERSEDED_POINT_IN_TIME: the Mint acceptance notes above were a point-in-time queue item. Mint is no longer a target; those notes are retained as historical text, not as current tasks, and no Mint guest run is claimed.

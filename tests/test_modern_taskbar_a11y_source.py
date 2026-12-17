@@ -1,0 +1,311 @@
+"""Declarative accessibility contract for the Modern (Redmond) taskbar source.
+
+The exact-head audit (CDX-A11Y-1217) found zero ``Accessible.*`` declarations
+in ``tools/shell_packs/modern/**`` against 125 in the Cupertino/Classic QML.
+This module closes the *source* half of that gap: every control a user can
+operate in the Modern taskbar must declare its own role, name, description,
+focus policy, press action, tab stop and Return/Space activation, and each
+container must declare a role and a name.
+
+FAIL-CLOSED: the census is derived from the source, not from a fixed list of
+line numbers. An interactive element that is added without a declared contract
+fails, and deleting a declared surface fails. Each rule is proved load-bearing
+by a negative control that mutates the source in memory.
+
+STATIC / SYNTHETIC: this reads checked-in QML. It never compiles Qt, opens a
+window, drives a keyboard, contacts AT-SPI, starts Orca or claims a native,
+screen-reader or visual acceptance result. Accessibility acceptance remains a
+separate, owner-gated runtime requirement.
+"""
+from __future__ import annotations
+
+import re
+import unittest
+from pathlib import Path
+
+from tests.qml_source_support import block_body, normalized
+
+ROOT = Path(__file__).resolve().parents[1]
+MAIN = ROOT / "tools" / "shell_packs" / "modern" / "ui" / "Main.qml"
+
+# Every interactive control. A delegate template is keyed by the literal
+# prefix of its dynamic objectName, which is exactly what the source declares.
+CONTROL_ROLES = {
+    "canopyModernTaskTile_": "Accessible.Button",
+    "canopyModernTaskbarOverflow": "Accessible.Button",
+    "canopyModernOverflowEntry_": "Accessible.MenuItem",
+}
+# Non-interactive containers still need to be addressable accessibility nodes.
+SURFACE_ROLES = {
+    "canopyModernTaskbarDescriptor": "Accessible.Grouping",
+    "canopyModernTaskbarOverflowPanel": "Accessible.Menu",
+}
+# A declared name must be computed from the same value the label draws.
+NAME_TOKENS = {
+    "canopyModernTaskTile_": "modelData.label",
+    "canopyModernOverflowEntry_": "modelData.label",
+    "canopyModernTaskbarOverflow": "overflowOpen",
+}
+
+ELEMENT_START = re.compile(r"^\s*(?:delegate:\s*)?(?:[A-Z][A-Za-z0-9_]*)\s*\{")
+OBJECT_NAME = re.compile(r'objectName:\s*"([^"]+)"')
+INTERACTIVE = re.compile(r"(?m)^\s*MouseArea\s*\{|onClicked\s*:")
+PRESS_ACTION = re.compile(r"(?m)^\s*Accessible\.onPressAction\s*:")
+
+
+def binding(block: str, name: str) -> str:
+    """The first line of one QML property binding, or an empty string."""
+    match = re.search(r"(?m)^[ \t]*%s:[ \t]*(.+)$" % re.escape(name), block)
+    return match.group(1).strip() if match else ""
+
+
+def element_blocks(source: str) -> dict[str, str]:
+    """Map each declared ``objectName`` to its balanced QML element text.
+
+    The element start is the nearest less-indented type declaration before the
+    ``objectName`` line, so a dynamic delegate name is keyed by its literal
+    prefix. A duplicate literal fails rather than overwriting an earlier one.
+    """
+    text = normalized(source)
+    lines = text.split("\n")
+    offsets: list[int] = []
+    at = 0
+    for line in lines:
+        offsets.append(at)
+        at += len(line) + 1
+    found: dict[str, str] = {}
+    for index, line in enumerate(lines):
+        match = OBJECT_NAME.search(line)
+        if not match:
+            continue
+        name = match.group(1)
+        indent = len(line) - len(line.lstrip())
+        start = None
+        for back in range(index, -1, -1):
+            candidate = lines[back]
+            if not ELEMENT_START.match(candidate):
+                continue
+            if len(candidate) - len(candidate.lstrip()) < indent:
+                start = back
+                break
+        if start is None:
+            raise AssertionError("no element start for objectName %r" % name)
+        _body, end = block_body(text, text.index("{", offsets[start]))
+        block = text[offsets[start]:end + 1]
+        if name in found:
+            raise AssertionError("objectName %r declared twice" % name)
+        found[name] = block
+    return found
+
+
+def census(source: str) -> dict[str, str]:
+    """The declared surfaces, failing on missing or undeclared controls."""
+    elements = element_blocks(source)
+    for name in (*CONTROL_ROLES, *SURFACE_ROLES):
+        if name not in elements:
+            raise AssertionError("Modern Main.qml lost %r" % name)
+    for name, block in elements.items():
+        if name in CONTROL_ROLES or name in SURFACE_ROLES:
+            continue
+        if INTERACTIVE.search(block):
+            raise AssertionError(
+                "undeclared interactive Modern surface %r has no role+name "
+                "contract" % name)
+    return elements
+
+
+def check_control(name: str, block: str) -> dict[str, str]:
+    """All five declarative properties plus real keyboard activation."""
+    role = binding(block, "Accessible.role")
+    if role != CONTROL_ROLES[name]:
+        raise AssertionError("%s role %r, expected %r"
+                             % (name, role, CONTROL_ROLES[name]))
+    label = binding(block, "Accessible.name")
+    if not label:
+        raise AssertionError("%s declares no accessible name" % name)
+    if name in NAME_TOKENS and NAME_TOKENS[name] not in label:
+        raise AssertionError("%s name %r is not bound to %r"
+                             % (name, label, NAME_TOKENS[name]))
+    if not binding(block, "Accessible.description"):
+        raise AssertionError("%s declares no accessible description" % name)
+    if binding(block, "Accessible.focusPolicy") != "Accessible.StrongFocus":
+        raise AssertionError("%s is not a strong accessibility focus target" % name)
+    if not PRESS_ACTION.search(block):
+        raise AssertionError("%s declares no accessible press action" % name)
+    if "activeFocusOnTab: true" not in block:
+        raise AssertionError("%s is not a tab stop" % name)
+    if "Keys.onReturnPressed:" not in block or "Keys.onSpacePressed:" not in block:
+        raise AssertionError("%s has no Return/Space activation" % name)
+    return {"role": role, "name": label}
+
+
+def check_surface(name: str, block: str) -> dict[str, str]:
+    role = binding(block, "Accessible.role")
+    if role != SURFACE_ROLES[name]:
+        raise AssertionError("%s role %r, expected %r"
+                             % (name, role, SURFACE_ROLES[name]))
+    label = binding(block, "Accessible.name")
+    if not label:
+        raise AssertionError("%s declares no accessible name" % name)
+    if not binding(block, "Accessible.description"):
+        raise AssertionError("%s declares no accessible description" % name)
+    return {"role": role, "name": label}
+
+
+def drop_line(block: str, token: str) -> str:
+    """One line containing ``token`` removed; refuses an ambiguous needle."""
+    lines = block.split("\n")
+    hits = [index for index, line in enumerate(lines) if token in line]
+    if len(hits) != 1:
+        raise AssertionError("negative control %r hits %d lines"
+                             % (token, len(hits)))
+    return "\n".join(lines[:hits[0]] + lines[hits[0] + 1:])
+
+
+def with_element(source: str, name: str, block: str) -> str:
+    """Replace one declared element in the source with a mutated copy."""
+    original = element_blocks(source)[name]
+    if original == block:
+        raise AssertionError("negative control mutated nothing")
+    mutated = source.replace(original, block, 1)
+    if mutated == source:
+        raise AssertionError("element %r was not found in source" % name)
+    return mutated
+
+
+class ModernTaskbarAccessibilityTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.source = MAIN.read_bytes().decode("utf-8")
+        cls.elements = census(cls.source)
+        cls.controls = {
+            name: check_control(name, cls.elements[name])
+            for name in CONTROL_ROLES
+        }
+        cls.surfaces = {
+            name: check_surface(name, cls.elements[name])
+            for name in SURFACE_ROLES
+        }
+
+    def test_all_interactive_controls_are_declared(self):
+        self.assertEqual(set(self.controls), set(CONTROL_ROLES))
+        for name, expected in CONTROL_ROLES.items():
+            with self.subTest(control=name):
+                self.assertEqual(self.controls[name]["role"], expected)
+
+    def test_task_tile_carries_the_full_contract(self):
+        block = self.elements["canopyModernTaskTile_"]
+        self.assertEqual(binding(block, "Accessible.name"), "modelData.label")
+        self.assertEqual(binding(block, "Accessible.focusPolicy"),
+                         "Accessible.StrongFocus")
+        self.assertTrue(PRESS_ACTION.search(block))
+        self.assertIn("activeFocusOnTab: true", block)
+
+    def test_overflow_control_carries_the_full_contract(self):
+        block = self.elements["canopyModernTaskbarOverflow"]
+        self.assertIn("overflowOpen", binding(block, "Accessible.name"))
+        self.assertIn("overflowCount()", binding(block, "Accessible.name"))
+        self.assertEqual(binding(block, "Accessible.focusPolicy"),
+                         "Accessible.StrongFocus")
+        self.assertTrue(PRESS_ACTION.search(block))
+
+    def test_overflow_menu_entry_carries_the_full_contract(self):
+        block = self.elements["canopyModernOverflowEntry_"]
+        self.assertEqual(binding(block, "Accessible.role"), "Accessible.MenuItem")
+        self.assertEqual(binding(block, "Accessible.name"), "modelData.label")
+        self.assertTrue(PRESS_ACTION.search(block))
+        self.assertIn("activeFocusOnTab: true", block)
+
+    def test_menu_and_root_surfaces_are_addressable(self):
+        self.assertEqual(set(self.surfaces), set(SURFACE_ROLES))
+        self.assertEqual(self.surfaces["canopyModernTaskbarOverflowPanel"]["role"],
+                         "Accessible.Menu")
+        self.assertEqual(self.surfaces["canopyModernTaskbarDescriptor"]["role"],
+                         "Accessible.Grouping")
+
+    def test_names_track_the_visible_model_label(self):
+        for name in ("canopyModernTaskTile_", "canopyModernOverflowEntry_"):
+            with self.subTest(control=name):
+                block = self.elements[name]
+                self.assertIn("modelData.label", binding(block, "text"))
+                self.assertIn("modelData.label", self.controls[name]["name"])
+
+    def test_every_control_is_keyboard_operable(self):
+        for name in CONTROL_ROLES:
+            with self.subTest(control=name):
+                block = self.elements[name]
+                self.assertIn("Keys.onReturnPressed:", block)
+                self.assertIn("Keys.onSpacePressed:", block)
+
+    def test_decorative_children_are_hidden_from_the_a11y_tree(self):
+        for name in ("canopyModernTaskTile_", "canopyModernTaskbarOverflow"):
+            with self.subTest(control=name):
+                self.assertIn("Accessible.ignored: true", self.elements[name])
+
+    def test_accessibility_declarations_are_present_not_token(self):
+        declarations = re.findall(r"(?m)^\s*Accessible\.[A-Za-z]+:", self.source)
+        # Three controls x five properties plus two containers x three
+        # properties; decorative ignored nodes may add more, never fewer.
+        self.assertGreaterEqual(len(declarations), 21)
+
+    def test_negative_control_deleted_tile_role_fails_closed(self):
+        name = "canopyModernTaskTile_"
+        hostile = with_element(
+            self.source, name, drop_line(self.elements[name],
+                                         "Accessible.role: Accessible.Button"))
+        with self.assertRaises(AssertionError):
+            check_control(name, element_blocks(hostile)[name])
+
+    def test_negative_control_deleted_entry_name_fails_closed(self):
+        name = "canopyModernOverflowEntry_"
+        hostile = with_element(
+            self.source, name, drop_line(self.elements[name],
+                                         "Accessible.name: modelData.label"))
+        with self.assertRaises(AssertionError):
+            check_control(name, element_blocks(hostile)[name])
+
+    def test_negative_control_deleted_press_action_fails_closed(self):
+        name = "canopyModernTaskbarOverflow"
+        hostile = with_element(
+            self.source, name,
+            drop_line(self.elements[name], "Accessible.onPressAction:"))
+        with self.assertRaises(AssertionError):
+            check_control(name, element_blocks(hostile)[name])
+
+    def test_negative_control_deleted_focus_policy_fails_closed(self):
+        name = "canopyModernOverflowEntry_"
+        hostile = with_element(
+            self.source, name,
+            drop_line(self.elements[name], "Accessible.focusPolicy:"))
+        with self.assertRaises(AssertionError):
+            check_control(name, element_blocks(hostile)[name])
+
+    def test_negative_control_new_interactive_surface_fails_closed(self):
+        hostile = self.source + '''
+Item {
+    objectName: "canopyModernUndeclaredButton"
+    MouseArea { anchors.fill: parent }
+}
+'''
+        with self.assertRaises(AssertionError):
+            census(hostile)
+
+    def test_negative_control_removed_menu_surface_fails_closed(self):
+        hostile = self.source.replace(
+            self.elements["canopyModernTaskbarOverflowPanel"], "", 1)
+        self.assertNotEqual(hostile, self.source)
+        with self.assertRaises(AssertionError):
+            census(hostile)
+
+    def test_negative_control_role_downgrade_fails_closed(self):
+        name = "canopyModernOverflowEntry_"
+        block = self.elements[name].replace(
+            "Accessible.role: Accessible.MenuItem",
+            "Accessible.role: Accessible.Button", 1)
+        hostile = with_element(self.source, name, block)
+        with self.assertRaises(AssertionError):
+            check_control(name, element_blocks(hostile)[name])
+
+
+if __name__ == "__main__":
+    unittest.main()

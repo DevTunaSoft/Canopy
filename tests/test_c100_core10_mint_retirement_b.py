@@ -67,6 +67,8 @@ ARCHIVED = (
     "MINT_SESSION_ARCHITECTURE.md",
 )
 
+# These remain because the excluded installer preview planner still imports
+# the two tools at this base; their retirement is a later, sequenced slice.
 CHECKPOINT_FILES = (
     "tools/mint_classic_qt_smoke.py",
     "tools/mint_guest_preflight.py",

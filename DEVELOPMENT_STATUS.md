@@ -37,3 +37,7 @@ All of #811-#818 and #820 are CLOSED and superseded by #821. #819 is the only op
 - Linux Mint guest acceptance: NOT RUN.
 - Real installed-application launch and window focus on Mint: not tested.
 - Five-minute idle measurement on Mint hardware: NOT RUN.
+
+## Superseded point-in-time statements
+
+- SUPERSEDED_POINT_IN_TIME: the Mint/Cinnamon notes above were written while Linux Mint was a development target. Mint acceptance is retired and remains NOT_RUN; the former procedures survive only in docs/archive/DO_NOT_USE_HISTORICAL_ONLY/. This marker supersedes those statements without deleting them.

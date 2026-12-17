@@ -1,7 +1,7 @@
 """Offline negative-control tests for the user-level install/recovery planner.
 
 A PASS here proves deterministic planning and exact-state verification only.
-Native Mint session acceptance is NOT_RUN and must come from guest execution.
+Native desktop-session acceptance is NOT_RUN and must come from a guest run.
 """
 import base64
 from contextlib import redirect_stdout
@@ -13,7 +13,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from canopy_features.mint import install_recovery_plan as planner
+from canopy_features.installer import recovery_plan as planner
 from tools import register_classic_preview as menu
 
 ROOT = Path(__file__).resolve().parents[1]

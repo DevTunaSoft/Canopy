@@ -255,7 +255,6 @@ CEILINGS: Mapping[str, int] = {
     "tests/test_classic_a11y_names.py": 2,
     "tests/test_core_capability_cli.py": 2,
     "tests/test_host_event_bounded_lifetime.py": 2,
-    "tests/test_mint_classic_qt_smoke.py": 2,
     "tests/test_pe075_display_scaling_contracts.py": 2,
     "tests/test_c100_canopy_release_gate.py": 1,
     "tests/test_c100_classic_keyboard_accessibility.py": 1,
@@ -272,6 +271,12 @@ CEILINGS: Mapping[str, int] = {
     "tests/test_notifications_host_event_source.py": 1,
     "tests/test_pe107_virtual_desktop_switch_contract.py": 1,
     "tests/test_safe_uri_open_gate_matrix.py": 1,
+}
+
+#: One file measured in the 1050 audit was retired after that baseline.
+#: Its ceiling is not a live ratchet entry, but the audit totals include it.
+RETIRED_BASELINE_CEILINGS: Mapping[str, int] = {
+    "tests/test_mint_classic_qt_smoke.py": 2,
 }
 
 #: Kind counts across the whole test tree on ``BASELINE_COMMIT``.

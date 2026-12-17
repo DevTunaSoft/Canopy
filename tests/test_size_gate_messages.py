@@ -18,7 +18,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from canopy_features.mint import install_recovery_plan as planner
+from canopy_features.installer import recovery_plan as planner
 from canopy_features.settings.shell_pack_selection import BUILTIN_IDS
 from canopy_features.shell_packs import switch_transaction as sps
 
@@ -37,7 +37,7 @@ def _refinement_site() -> str:
 
 
 class InstallRecoveryPlanMessageTests(unittest.TestCase):
-    """canopy_features/mint/install_recovery_plan.py:589."""
+    """canopy_features/installer/recovery_plan.py:589."""
 
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()

@@ -26,7 +26,17 @@ ARCHITECTURE, PIN_WORKFLOW, KINOITE_README = (
     ROOT / "docs" / "PIN_WORKFLOW.md",
     ROOT / "tools" / "kinoite" / "README.md",
 )
-RETIRED = {"tools/kinoite/validate_evidence.py": "1086"}
+RETIRED = {
+    "tools/kinoite/validate_evidence.py": "1086",
+    "tools/mint_acceptance_report_gate.py": "CDX-IMPL-CORE10B",
+    "tools/qa/mint_acceptance_gate_type_tests.py": "CDX-IMPL-CORE10B",
+    "tools/qa/mint_guest_preflight_type_tests.py": "CDX-IMPL-CORE10B",
+    "tools/qa/mint_smoke_direct_invocation_tests.py": "CDX-IMPL-CORE10B",
+    "tools/qa/mint_smoke_type_guard_tests.py": "CDX-IMPL-CORE10B",
+    # CDX-IMPL-CORE10-D retired the last two Mint CLI tools; their rows stay.
+    "tools/mint_classic_qt_smoke.py": "CDX-IMPL-CORE10-D",
+    "tools/mint_guest_preflight.py": "CDX-IMPL-CORE10-D",
+}
 HEADER = re.compile(r"^\|\s*Tool\s*\|\s*What it proves\s*\|")
 
 

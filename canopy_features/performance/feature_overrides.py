@@ -7,9 +7,12 @@ explicit :func:`validate_overrides` pass; resolution is a read-only scan of
 that bounded tuple. Identical overrides at the same scope are idempotent and
 contradictory ones are refused, never resolved by declaration order.
 
-It does not configure a running shell, mutate settings, read config files,
-measure resources or decide whether a profile is appropriate for a machine.
-Auto Mode is only a name here; choosing it from telemetry is out of scope.
+The profile vocabulary is the authoritative set from
+``CANOPY_HERMES_AUTHORITY.md`` §9: five user-selectable profiles plus Auto
+Mode. Auto Mode is resolved by :func:`select_auto_profile` from bounded
+signals *supplied by the caller*; this module never observes or polls a
+machine. It does not configure a running shell, mutate settings, read config
+files or measure resources.
 """
 from __future__ import annotations
 
@@ -18,7 +21,14 @@ from dataclasses import dataclass
 MAX_OVERRIDES = 128
 MAX_PROFILE_CHARS = 32
 
-PROFILES = ("powersaver", "battery", "balanced", "performance", "maximum", "auto")
+# Authoritative profile set (CANOPY_HERMES_AUTHORITY.md §9). The five
+# user-selectable profiles are the concrete tiers; ``auto`` is a selection
+# mode that resolves to one of them via :func:`select_auto_profile`.
+USER_PROFILES = ("powersaver", "battery", "balanced", "performance", "maximum")
+AUTO_PROFILE = "auto"
+PROFILES = USER_PROFILES + (AUTO_PROFILE,)
+AUTO_DEFAULT_PROFILE = "balanced"
+AUTO_SIGNAL_KEYS = ("on_battery", "battery_percent", "performance_requested")
 FEATURES = (
     "blur_effects", "wallpaper_animation", "dock_animation",
     "search_indexing", "live_wallpaper",
@@ -136,3 +146,55 @@ def effective_features(overrides: object, profile: str) -> tuple:
         (feature, resolve_feature(checked, profile, feature))
         for feature in FEATURES
     )
+
+
+def select_auto_profile(signals: object = None) -> str:
+    """Resolve Auto Mode to one of the five concrete user-selectable profiles.
+
+    ``signals`` is a bounded mapping *supplied by the caller*; this policy
+    module never observes or polls a machine. Accepted keys: ``on_battery``
+    (bool), ``battery_percent`` (int 0..100) and ``performance_requested``
+    (bool). Absent keys default to AC power, a full battery and no request.
+    Unknown keys, wrong types and out-of-range values are refused with
+    :class:`OverrideError`. The result is always in :data:`USER_PROFILES`,
+    never ``auto`` itself.
+    """
+    if signals is None:
+        signals = {}
+    if type(signals) is not dict:
+        raise OverrideError("auto signals must be a dict")
+    if len(signals) > len(AUTO_SIGNAL_KEYS):
+        raise OverrideError("too many auto signals")
+    for key in signals:
+        if key not in AUTO_SIGNAL_KEYS:
+            raise OverrideError("unknown auto signal")
+    on_battery = signals.get("on_battery", False)
+    battery_percent = signals.get("battery_percent", 100)
+    performance_requested = signals.get("performance_requested", False)
+    if type(on_battery) is not bool:
+        raise OverrideError("on_battery must be a bool")
+    if type(battery_percent) is not int or not 0 <= battery_percent <= 100:
+        raise OverrideError("battery_percent must be an int in 0..100")
+    if type(performance_requested) is not bool:
+        raise OverrideError("performance_requested must be a bool")
+    if on_battery and battery_percent <= 15:
+        return "powersaver"
+    if on_battery:
+        return "battery"
+    if performance_requested:
+        return "performance"
+    return AUTO_DEFAULT_PROFILE
+
+
+def effective_features_for(
+    overrides: object, profile: str, signals: object = None
+) -> tuple:
+    """Resolve a profile (including Auto) and return its effective features.
+
+    The single consumer-facing entry point that wires Auto Mode to the
+    per-feature override model: Auto is selected from ``signals`` first, then
+    the selected concrete profile's override layer is applied.
+    """
+    concrete = (select_auto_profile(signals) if profile == AUTO_PROFILE
+                else _require_profile(profile))
+    return effective_features(overrides, concrete)

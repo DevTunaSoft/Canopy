@@ -1,6 +1,6 @@
 # Quality gates: which one catches what you are about to write
 
-48 gates can fail a Canopy change at this tip. This page says, for each
+45 gates can fail a Canopy change at this tip. This page says, for each
 one, what edit it stops, where it lives, what evidence it reads, and the
 defect that put it there. Start from the row that matches your change; a
 gate you cannot find here will not protect you.
@@ -11,18 +11,21 @@ This table is generated from the `gates` array of `python tools/doctor.py --json
 
 | Measure | Value | Command |
 |---|---:|---|
-| gates under tools/ | 48 | `python tools/doctor.py --json` |
+| gates under tools/ | 45 | `python tools/doctor.py --json` |
 | gates reached from check_foundation.py | 9 | `python tools/doctor.py --json` |
 | gates reached from a workflow | 6 | `python tools/doctor.py --json` |
 | gates reached through a CI-run tool | 4 | `python tools/doctor.py --json` |
-| gates reached only from tests | 22 | `python tools/doctor.py --json` |
-| gates reached only from a tool nothing runs | 6 | `python tools/doctor.py --json` |
+| gates reached only from tests | 20 | `python tools/doctor.py --json` |
+| gates reached only from a tool nothing runs | 5 | `python tools/doctor.py --json` |
 | gates with no caller | 1 | `python tools/doctor.py --json` |
 | required PR contexts | unmeasured | no command in this tree reads branch protection |
 
 ## Gate inventory
 
 One row per gate reported by `python tools/doctor.py --json`. Caller columns are the lengths of that gate's lists; the verdict is its status. A `FAIL` gate has no caller anywhere in the tree and must appear here.
+SUPERSEDED_POINT_IN_TIME: the Mint acceptance report gate and its QA tools were retired in CDX-IMPL-CORE10B;
+their rows are removed from this live inventory and their archived evidence is preserved unchanged.
+The disposition is recorded in the architecture table; no archived blob was edited.
 
 | Gate | check_foundation.py | Workflow | Tool callers | Test callers | Verdict |
 |---|---:|---:|---:|---:|---|
@@ -47,7 +50,6 @@ One row per gate reported by `python tools/doctor.py --json`. Caller columns are
 | `tools/lacos_software_center/check_center.py` | 1 | 0 | 1 | 1 | PASS |
 | `tools/lacos_software_center/check_pointers.py` | 0 | 0 | 0 | 1 | WARN |
 | `tools/lacos_sources/check_sources.py` | 1 | 0 | 1 | 1 | PASS |
-| `tools/mint_acceptance_report_gate.py` | 0 | 0 | 1 | 1 | WARN |
 | `tools/native/templates/verify.sh` | 0 | 0 | 4 | 5 | WARN |
 | `tools/protected_asset_guard.py` | 1 | 0 | 4 | 10 | PASS |
 | `tools/qa/acceptance_bundle.py` | 0 | 0 | 1 | 4 | WARN |
@@ -59,8 +61,6 @@ One row per gate reported by `python tools/doctor.py --json`. Caller columns are
 | `tools/qa/fake_gio_evidence_gate.py` | 0 | 1 | 0 | 2 | PASS |
 | `tools/qa/frame_measure.py` | 0 | 0 | 0 | 1 | WARN |
 | `tools/qa/launcher_state_probe.py` | 0 | 0 | 0 | 2 | WARN |
-| `tools/qa/mint_acceptance_gate_type_tests.py` | 0 | 0 | 0 | 1 | WARN |
-| `tools/qa/mint_smoke_type_guard_tests.py` | 0 | 0 | 0 | 1 | WARN |
 | `tools/qa/perf_artifact_bundle_gate.py` | 0 | 0 | 0 | 1 | WARN |
 | `tools/qa/perf_evidence_gate.py` | 0 | 0 | 1 | 3 | WARN |
 | `tools/qa/perf_snapshot_compare_gate.py` | 0 | 0 | 0 | 1 | WARN |

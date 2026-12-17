@@ -1,3 +1,11 @@
+> **SUPERSESSION — effective 2026-12-16.** The "sole controlling Rev3 directive"
+> wording below is historical, not controlling. Merged **PR #1405** authority
+> commit `47fb48d4181970fd94034e4681bfdc19d0697c38` (merge `e6ff12b`) is canonical:
+> `CANOPY_HERMES_AUTHORITY.md` + `docs/EXECUTION_HANDOFF_AND_TASK_QUEUE.md`, which
+> `AGENTS.md` points to. **PC1 is sole owner; PC2 is retired.** All text below is
+> preserved verbatim as point-in-time history only.
+>
+
 # Authority: the controlling Rev3 directive
 
 One page of precedence rules. If anything in this directory disagrees with this

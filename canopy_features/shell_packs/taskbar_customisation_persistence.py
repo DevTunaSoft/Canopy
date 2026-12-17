@@ -3,8 +3,10 @@
 T-CDX05 established at 812e720f that the Redmond-equivalent Modern taskbar
 has no runtime, no customisation preference key and no durable surface; the
 autohide option exists only as a pure state machine with a safe default. This
-module wires that one existing, owner-neutral preference to a versioned
-per-user, per-shell document. It reuses the pin store's trusted-root jail,
+module wires owner-neutral density, position and appearance settings alongside
+that preference into one versioned per-user, per-shell document. Every setting
+is bounded to a fixed vocabulary with a safe default, and restore-defaults
+resets the document in one atomic publish. It reuses the pin store's trusted-root jail,
 byte bound, atomic publish, future-version preservation and
 refusal-without-overwrite rules; it adds no second backend, no service, no
 polling and no host-state read.
@@ -31,6 +33,8 @@ from canopy_features.security import path_jail_checks as _jail
 __all__ = [
     "FORMAT_VERSION", "SHELL", "STATE_BASENAME", "USER_SEGMENT",
     "MAX_STATE_BYTES", "MAX_REVISION", "SOURCE", "KEYS", "defaults",
+    "DENSITY_VALUES", "POSITION_VALUES", "APPEARANCE_VALUES", "ENUMS",
+    "DEFAULT_DENSITY", "DEFAULT_POSITION", "DEFAULT_APPEARANCE",
     "STATUS_ABSENT", "STATUS_OK", "STATUS_CORRUPT", "STATUS_FUTURE",
     "CORRUPT_DOCUMENT", "STATE_TOO_LARGE", "FUTURE_VERSION", "STALE_VERSION",
     "INVALID_EXPECTED_REVISION", "REVISION_EXHAUSTED", "UNKNOWN_KEY",
@@ -47,6 +51,22 @@ USER_SEGMENT = "users"
 MAX_STATE_BYTES = 4096
 MAX_REVISION = 2**31 - 1
 SOURCE = "taskbar_customisation_store"
+
+# Owner-neutral, bounded vocabularies. These are persistence descriptors, not
+# an approved control vocabulary or a visual mapping; a value outside its
+# tuple is refused. No opacity field exists: the contract refuses it as an
+# unknown key.
+DENSITY_VALUES = ("compact", "comfortable", "roomy")
+POSITION_VALUES = ("bottom", "top", "left", "right")
+APPEARANCE_VALUES = ("system", "light", "dark")
+DEFAULT_DENSITY = "comfortable"
+DEFAULT_POSITION = "bottom"
+DEFAULT_APPEARANCE = "system"
+ENUMS = {
+    "density": (DENSITY_VALUES, DEFAULT_DENSITY),
+    "position": (POSITION_VALUES, DEFAULT_POSITION),
+    "appearance": (APPEARANCE_VALUES, DEFAULT_APPEARANCE),
+}
 
 STATUS_ABSENT = "ABSENT"
 STATUS_OK = "OK"
@@ -70,16 +90,37 @@ WRITE_FAILED = "write_failed"
 # dot, no case alias and no surrogate can become a second profile's path.
 _USER_PATTERN = re.compile(r"[a-z0-9](?:[a-z0-9._-]{0,62}[a-z0-9])?\Z")
 _TEMP_PREFIX = ".canopy-taskbar-customisation-"
-_DOCUMENT_KEYS = frozenset(("version", "revision", "autohide_enabled"))
+_DOCUMENT_KEYS = frozenset(
+    ("version", "revision", "autohide_enabled", "density", "position",
+     "appearance"))
 
 
 def defaults():
-    """Return the owner-neutral defaults, derived from the existing model."""
-    return {"autohide_enabled": _autohide.AutohideState().autohide_enabled}
+    """Return the safe owner-neutral defaults for every persisted key.
+
+    The autohide default is derived from the existing model; the three new
+    settings default to their documented conservative descriptors.
+    """
+    return {
+        "autohide_enabled": _autohide.AutohideState().autohide_enabled,
+        "density": DEFAULT_DENSITY,
+        "position": DEFAULT_POSITION,
+        "appearance": DEFAULT_APPEARANCE,
+    }
 
 
 KEYS = tuple(defaults())
 _DEFAULT_AUTOHIDE = defaults()["autohide_enabled"]
+
+
+def _valid_value(key, value):
+    """True when one value is accepted for a persisted preference key."""
+    if key not in KEYS:
+        return False
+    if key == "autohide_enabled":
+        return type(value) is bool
+    allowed, _ = ENUMS[key]
+    return type(value) is str and value in allowed
 
 
 class TaskbarCustomisationError(ValueError):
@@ -105,17 +146,22 @@ class CustomisationState:
     autohide_enabled: bool = _DEFAULT_AUTOHIDE
     version: int = FORMAT_VERSION
     revision: int = 0
+    density: str = DEFAULT_DENSITY
+    position: str = DEFAULT_POSITION
+    appearance: str = DEFAULT_APPEARANCE
 
     def __post_init__(self):
-        if type(self.autohide_enabled) is not bool:
-            raise _refusal(INVALID_VALUE, "autohide_enabled must be a bool")
+        for key in KEYS:
+            if not _valid_value(key, getattr(self, key)):
+                raise _refusal(
+                    INVALID_VALUE, "%s has an unsupported value" % key)
         if type(self.version) is not int or self.version < 1:
             raise _refusal(CORRUPT_DOCUMENT, "invalid document version")
         if type(self.revision) is not int or self.revision < 0:
             raise _refusal(CORRUPT_DOCUMENT, "invalid document revision")
 
     def values(self):
-        return {"autohide_enabled": self.autohide_enabled}
+        return {key: getattr(self, key) for key in KEYS}
 
 
 @dataclass(frozen=True)
@@ -240,21 +286,25 @@ def _decode(raw):
     supplied = {}
     for key in KEYS:
         if key in document:
-            if type(document[key]) is not bool:
-                raise _refusal(INVALID_VALUE, "%s must be a bool" % key)
+            if not _valid_value(key, document[key]):
+                raise _refusal(
+                    INVALID_VALUE, "%s has an unsupported value" % key)
             supplied[key] = document[key]
     values = defaults()
     values.update(supplied)
-    return CustomisationState(autohide_enabled=values["autohide_enabled"],
-                              version=version, revision=revision)
+    return CustomisationState(
+        autohide_enabled=values["autohide_enabled"],
+        version=version, revision=revision,
+        density=values["density"], position=values["position"],
+        appearance=values["appearance"])
 
 
 def _encode(state):
     document = {
         "version": state.version,
         "revision": state.revision,
-        "autohide_enabled": state.autohide_enabled,
     }
+    document.update(state.values())
     payload = json.dumps(document, sort_keys=True, separators=(",", ":")
                          ).encode("utf-8")
     if len(payload) > MAX_STATE_BYTES:
@@ -347,9 +397,10 @@ def _atomic_write(path, root, payload, expected_revision):
 def write_state(path, values, *, root, expected_revision):
     """Atomically publish one set of preferences if the caller is current.
 
-    Only ``autohide_enabled`` is accepted; every other key is refused. A
-    future-version document is never rewritten. Every refusal leaves the
-    stored bytes identical.
+    ``autohide_enabled`` plus the bounded ``density``, ``position`` and
+    ``appearance`` enums are accepted; every other key (including ``opacity``)
+    is refused. A future-version document is never rewritten. Every refusal
+    leaves the stored bytes identical.
     """
     if (type(expected_revision) is not int
             or not 0 <= expected_revision <= MAX_REVISION):
@@ -361,8 +412,8 @@ def write_state(path, values, *, root, expected_revision):
     if unknown:
         raise _refusal(UNKNOWN_KEY, "unknown preference key")
     for key, value in values.items():
-        if type(value) is not bool:
-            raise _refusal(INVALID_VALUE, "%s must be a bool" % key)
+        if not _valid_value(key, value):
+            raise _refusal(INVALID_VALUE, "%s has an unsupported value" % key)
     current, _ = _load(path, root)
     if expected_revision != current.revision:
         raise _refusal(STALE_VERSION, "state was written by another caller")
@@ -370,9 +421,11 @@ def write_state(path, values, *, root, expected_revision):
         raise _refusal(REVISION_EXHAUSTED, "state revision is exhausted")
     merged = current.values()
     merged.update(values)
-    state = CustomisationState(autohide_enabled=merged["autohide_enabled"],
-                               version=FORMAT_VERSION,
-                               revision=current.revision + 1)
+    state = CustomisationState(
+        autohide_enabled=merged["autohide_enabled"],
+        density=merged["density"], position=merged["position"],
+        appearance=merged["appearance"],
+        version=FORMAT_VERSION, revision=current.revision + 1)
     _atomic_write(path, root, _encode(state), expected_revision)
     return state
 
@@ -438,14 +491,26 @@ class TaskbarCustomisationStore:
     def autohide_enabled(self):
         return self._state.autohide_enabled
 
+    @property
+    def density(self):
+        return self._state.density
+
+    @property
+    def position(self):
+        return self._state.position
+
+    @property
+    def appearance(self):
+        return self._state.appearance
+
     def snapshot(self):
         return self._state.values()
 
     def view(self):
         """Return the bounded, fail-closed view a host adapter can consume."""
-        value = self._state.autohide_enabled
-        return {key: {"value": value, "available": True, "source": SOURCE}
-                for key in KEYS}
+        values = self._state.values()
+        return {key: {"value": values[key], "available": True,
+                      "source": SOURCE} for key in KEYS}
 
     def reload(self):
         self._reload()
@@ -455,9 +520,18 @@ class TaskbarCustomisationStore:
         """Persist one allowed preference; refuse everything else."""
         if key not in KEYS:
             raise _refusal(UNKNOWN_KEY, "unknown preference key")
-        if type(value) is not bool:
-            raise _refusal(INVALID_VALUE, "%s must be a bool" % key)
+        if not _valid_value(key, value):
+            raise _refusal(INVALID_VALUE, "%s has an unsupported value" % key)
         state = write_state(self._path, {key: value}, root=self._root,
+                            expected_revision=self._state.revision)
+        self._state = state
+        self._status = STATUS_OK
+        self._version = None
+        return True
+
+    def restore_defaults(self):
+        """Atomically reset every persisted preference to its safe default."""
+        state = write_state(self._path, defaults(), root=self._root,
                             expected_revision=self._state.revision)
         self._state = state
         self._status = STATUS_OK

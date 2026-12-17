@@ -33,6 +33,20 @@ Item {
     property bool overflowOpen: false
     property string activationRequest: ""
 
+    // User-configurable, bounded settings. These are host-side persistence
+    // descriptors: no approved control mapping or visual result is claimed.
+    property string density: "comfortable"
+    property string position: "bottom"
+    property string appearance: "system"
+    readonly property var densityValues: ["compact", "comfortable", "roomy"]
+    readonly property var positionValues: ["bottom", "top", "left", "right"]
+    readonly property var appearanceValues: ["system", "light", "dark"]
+
+    // Tile geometry derives from density; no size or spacing is fixed here.
+    readonly property int tileSpacing: density === "compact" ? 2 : density === "roomy" ? 6 : 4
+    readonly property int tileWidth: density === "compact" ? 40 : density === "roomy" ? 56 : 48
+    readonly property int tileHeight: density === "compact" ? 32 : density === "roomy" ? 48 : 40
+
     // One grouped entry per app id: running windows of the same app collapse
     // into a single entry, and a pinned app with no window still gets an entry.
     function taskbarEntries() {
@@ -109,15 +123,56 @@ Item {
     // Activation stays host-owned: the descriptor records a request only.
     function activate(appId) { if (appId) activationRequest = appId }
 
+    // Bounded setters: an unsupported value is a no-op, never a new state.
+    function setDensity(value) {
+        if (densityValues.indexOf(value) < 0) return false
+        density = value
+        return true
+    }
+    function setPosition(value) {
+        if (positionValues.indexOf(value) < 0) return false
+        position = value
+        return true
+    }
+    function setAppearance(value) {
+        if (appearanceValues.indexOf(value) < 0) return false
+        appearance = value
+        return true
+    }
+    function restoreDefaults() {
+        density = "comfortable"
+        position = "bottom"
+        appearance = "system"
+        return true
+    }
+
+    // Keyboard controls are descriptor requests only; the host persists them
+    // through its taskbar_customisation_persistence document.
+    Keys.onPressed: function(event) {
+        if (event.modifiers & Qt.ControlModifier) {
+            if (event.key === Qt.Key_1) event.accepted = setDensity("compact")
+            else if (event.key === Qt.Key_2) event.accepted = setDensity("comfortable")
+            else if (event.key === Qt.Key_3) event.accepted = setDensity("roomy")
+            else if (event.key === Qt.Key_ArrowDown) event.accepted = setPosition("bottom")
+            else if (event.key === Qt.Key_ArrowUp) event.accepted = setPosition("top")
+            else if (event.key === Qt.Key_ArrowLeft) event.accepted = setPosition("left")
+            else if (event.key === Qt.Key_ArrowRight) event.accepted = setPosition("right")
+            else if (event.key === Qt.Key_L) event.accepted = setAppearance("light")
+            else if (event.key === Qt.Key_D) event.accepted = setAppearance("dark")
+            else if (event.key === Qt.Key_S) event.accepted = setAppearance("system")
+            else if (event.key === Qt.Key_0) { restoreDefaults(); event.accepted = true }
+        }
+    }
+
     Row {
         id: taskbarRow
-        spacing: 4
+        spacing: modernPresentationRoot.tileSpacing
         Repeater {
             model: modernPresentationRoot.visibleEntries()
             delegate: Item {
                 objectName: "canopyModernTaskTile_" + modelData.appId
-                width: 48
-                height: 40
+                width: modernPresentationRoot.tileWidth
+                height: modernPresentationRoot.tileHeight
                 Rectangle { anchors.fill: parent; color: "transparent"; border.width: 1 }
                 Text {
                     anchors.centerIn: parent
@@ -132,8 +187,8 @@ Item {
         Item {
             objectName: "canopyModernTaskbarOverflow"
             visible: modernPresentationRoot.overflowNeeded()
-            width: 48
-            height: 40
+            width: modernPresentationRoot.tileWidth
+            height: modernPresentationRoot.tileHeight
             Rectangle { anchors.fill: parent; color: "transparent"; border.width: 1 }
             Text { anchors.centerIn: parent; text: "+" + modernPresentationRoot.overflowCount() }
             MouseArea {

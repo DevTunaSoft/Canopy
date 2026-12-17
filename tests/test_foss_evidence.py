@@ -110,6 +110,26 @@ class FossEvidenceTests(unittest.TestCase):
         self.assertIn("--head-commit", step.argv)
         self.assertRegex(step.argv[-1], r"^[0-9a-f]{40}$")
 
+    def test_scope_audit_matches_the_shipped_archive_foss_contents(self):
+        # The scope audit once claimed the shipped KPackage had no FOSS docs.
+        # The tracked archive is the source of truth; the doc must agree with it.
+        import hashlib
+        import tarfile
+
+        audit = (ROOT / "docs" / "certified-scope-audit-20261211.md").read_bytes().decode("utf-8")
+        archive = (ROOT / "scratch" / "native_build_baseline" / "build" / "dist" /
+                   "org.kde.plasma.canopyclassic-0.1.0-dev-baseline.tar.gz")
+        with tarfile.open(archive, "r:gz") as bundle:
+            names = {Path(m.name).name for m in bundle.getmembers()}
+            sums = bundle.extractfile("SHA256SUMS").read().decode("utf-8")
+        required = {"LICENSE", "LICENSE.GPL-3.0", "NOTICE", "SBOM.json", "SHA256SUMS"}
+        self.assertTrue(required <= names, sorted(required - names))
+        self.assertIn(hashlib.sha256(archive.read_bytes()).hexdigest(), audit)
+        self.assertIn("%d-member inner `SHA256SUMS`" % len(sums.splitlines()), audit)
+        for stale in ("carries no licence text/NOTICE/SBOM",
+                      "carries no licence text, NOTICE or SBOM"):
+            self.assertNotIn(stale, audit)
+
     def test_cli_is_dependency_free(self):
         source = (ROOT / "tools" / "check_foss_evidence.py").read_text(encoding="utf-8")
         self.assertIn("import hashlib", source)

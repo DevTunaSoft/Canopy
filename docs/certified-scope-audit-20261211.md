@@ -2,12 +2,20 @@
 
 Analysis only. No code, gate, manifest or claiming file was changed by this
 audit. Base: `integration/canopy-plasma6-20261127` at the tip named in the
-task brief; all line citations are to that tree. The audit searched the whole
-tracked tree (`git grep`, excluding `scratch/` working artefacts and
-`docs/runtime_evidence_20261129/` snapshots) for `certif*`, `attest*`,
-`accepted base(s)`, and the certification-adjacent vocabulary that readers
-misread as certification (`approved`, `verified`, `acceptance`, `CI-SCOPED`,
-Shell-Pack `trust`).
+task brief; all line citations are to that tree.
+
+> Correction (CDX-FIX-QA06, measured at exact head
+> `05273f286b4cca959efe4eebd2de0fbb94f1b064`): the shipped-archive absence
+> claims in the §SBOM section and in Non-claim 6 were stale. They are marked
+> `SUPERSEDED_POINT_IN_TIME` below. The tracked KPackage at this head embeds
+> the four FOSS documents and `SHA256SUMS`; no signature, trusted
+> distribution, release or owner acceptance is claimed here.
+>
+The audit searched the whole tracked tree (`git grep`, excluding `scratch/`
+working artefacts and `docs/runtime_evidence_20261129/` snapshots) for
+`certif*`, `attest*`, `accepted base(s)`, and the certification-adjacent
+vocabulary that readers misread as certification (`approved`, `verified`,
+`acceptance`, `CI-SCOPED`, Shell-Pack `trust`).
 
 ## Verdict
 
@@ -105,11 +113,19 @@ the SBOM is `DRAFT_EVIDENCE_NOT_RELEASE`, or that the waiver expires
 the gate never issued. See Proposed wording B.
 
 Evidence is thin here by the file’s own admission: 12 of 14 components are
-`UNKNOWN`, component hashes are not compared to any package set
-(`docs/evidence/gate-inventory-20261206.md`), and the shipped KPackage
-carries no licence text/NOTICE/SBOM (`SHIPPED_ARCHIVE_HAS_NO_LICENSE_NOTICE_SBOM`,
-`OPEN_NOT_REBUILT`). The gate is honest about this thinness; summaries must
-not be less honest than the gate.
+`UNKNOWN` and component hashes are not compared to any package set
+(`docs/evidence/gate-inventory-20261206.md`). The pre-rebuild 2026-11-28
+KPackage `ec9e44cf…ece35` carried no licence text/NOTICE/SBOM; that is a
+`SUPERSEDED_POINT_IN_TIME` statement, not the current shipped archive. At exact
+head `05273f286b4cca959efe4eebd2de0fbb94f1b064` the shipped KPackage
+`4ff33d0172a3dba30da2af12224e3d4692033b9e45d082fed0123d61deb27e17` carries a
+21-member inner `SHA256SUMS` and embeds `LICENSE`, `LICENSE.GPL-3.0`, `NOTICE`,
+`SBOM.json` and `SHA256SUMS`: `tools/native/build_baseline.py` stages those four
+byte-exact documents at source and writes the integrity list. The gate is
+honest about the thinness that remains (unresolved third-party licences,
+`DRAFT_EVIDENCE_NOT_RELEASE` SBOM, dated agent-authored base waiver);
+summaries must not be less honest than the gate or restate the superseded
+absence claim as current.
 
 ## Non-claims — what must NEVER be described as certified
 
@@ -135,9 +151,13 @@ reader might mistake for the certifier, and why it does not certify.
 5. **The accepted SBOM base as a certified base.** It is a dated, expiring,
    agent-authored waiver (`2027-03-06`), not an owner sign-off and not a
    certification of the current tree.
-6. **Any shipped archive / KPackage.** The recorded shipped archive carries
-   no licence text, NOTICE or SBOM (`OPEN_NOT_REBUILT` gap). Repository
-   evidence is not archive evidence until a packaging follow-up embeds it.
+6. **Any shipped archive / KPackage as a trusted, signed or certified
+   distribution.** The current shipped KPackage embeds the four FOSS documents
+   and `SHA256SUMS` at source, so the earlier `OPEN_NOT_REBUILT` statement that
+   the archive lacked licence text, NOTICE and SBOM is
+   `SUPERSEDED_POINT_IN_TIME` and must not be quoted as current. File presence
+   and a local SHA-256 list are not a signature, a verified provenance chain,
+   a public release or owner acceptance; none of those exist at this head.
 7. **Shell Packs, their `trust` value, signatures or code safety.**
    `trust` is an unauthenticated declaration; no signature is verified and
    no pack code is executed by the checker.

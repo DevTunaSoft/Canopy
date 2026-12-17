@@ -594,5 +594,44 @@ class RealRepositoryTests(unittest.TestCase):
         self.assertIn("No pin covers this file.", text)
 
 
+class GapPinTests(unittest.TestCase):
+    """A committed gap pin moves only by the census's own arithmetic."""
+
+    def _tree(self, how: str, target: bytes | None) -> tuple[Tree, pin_audit.AuditReport, str]:
+        base = Path(tempfile.mkdtemp(prefix="pin-gap-"))
+        tree = Tree(base)
+        module = "tests/test_native_archive_rebuild.py"
+        tree.write(module, "KPKG_SHA256 = '%s'\n" % ("0" * 64))
+        relative = "scratch/native_build_baseline/archive.tar.gz"
+        if target is not None:
+            tree.write(relative, target)
+        gap = pin_audit.Gap(module, "KPKG_SHA256", "", how)
+        report = pin_audit.AuditReport(
+            root=tree.root, pins=[], errors=[], head="deadbeef",
+            branch="fixture", gaps=[gap])
+        return tree, report, module
+
+    def test_committed_gap_pin_refreshes_from_the_census_projection(self):
+        payload = b"rebuilt archive" * 64
+        tree, report, module = self._tree(
+            "sha256:scratch/native_build_baseline/archive.tar.gz", payload)
+        code, out, err = run(
+            ["refresh", "--root", str(tree.root),
+             "--reason", "rebuilt the archive"], report)
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("KPKG_SHA256", out)
+        self.assertIn(hashlib.sha256(payload).hexdigest(), out)
+        written = tree.read(module)
+        self.assertEqual(pin_refresh._scalar_value(written, "KPKG_SHA256", module),
+                         hashlib.sha256(payload).hexdigest())
+
+    def test_unverified_gap_is_never_guessed(self):
+        tree, report, module = self._tree("unverified", None)
+        before = tree.read(module)
+        code, _, err = run(["refresh", "--reason", "rebuilt the archive"], report)
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(tree.read(module), before)
+
+
 if __name__ == "__main__":
     unittest.main()

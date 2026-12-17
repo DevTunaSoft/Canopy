@@ -15,15 +15,15 @@ byte-for-byte and checked by SHA-256 before and after use.
 | Package | `org.kde.plasma.canopyclassic`, `Plasma/Applet`, `0.1.0-dev-baseline`, Plasma API minimum `6.0` |
 | Approved wallpaper (SHA-256) | `8c6cab50a0977fc129c0d2a20523d9361646f36da66f2f3f2b2436a0d9001381` |
 | Built binary (SHA-256) | `4950fd793d067aa722a64ea8b09f0c1c65a55263b7f96c8fd418bf579e9f4a32` |
-| Current shipped KPackage after PR #806 (SHA-256) | `4ff33d0172a3dba30da2af12224e3d4692033b9e45d082fed0123d61deb27e17` |
-| Current shipped KPackage size | 5,523,602 bytes |
+| Current shipped KPackage after PR #806 (SHA-256) | `4d90a29aaa7fe57b4f54b90dc11f012e39763e15968c063b521c57a76be39d7b` |
+| Current shipped KPackage size | 5,523,654 bytes |
 | Executed-run archive (SHA-256), historical 2026-11-28 | `ec9e44cfaa3ba3059aef492b429a6e6c6b94da32a230d4acb6cb28a1ef3ece35` |
 | Executed-run archive size, historical | 5,503,210 bytes |
 | Source archive (SHA-256) | `70539d8e89d1cdcc8c6ca825ce2199bc43872c0dc5f1e439625d85545ef36a8c` |
 | Executed run | `2026-11-28T05:00:30Z` – `2026-11-28T05:03:52Z`, verdict `PASS` |
 
 The `4ff33d01…ece17` pin is the current shipped KPackage after PR #806:
-5,523,602 bytes, 28 tar members (22 regular files plus 6 directories) with 21
+5,523,654 bytes, 28 tar members (22 regular files plus 6 directories) with 21
 entries in the inner `SHA256SUMS`. The `ec9e44cf…ece35` pin is the historical
 archive produced by the executed 2026-11-28 run below (5,503,210 bytes, 24 tar
 members, 17 inner `SHA256SUMS` entries); the guest smoke evidence in this

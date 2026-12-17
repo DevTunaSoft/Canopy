@@ -56,6 +56,12 @@ EXECUTABLE_MEMBERS = frozenset({
     "uninstall.sh",
     "verify.sh",
 })
+# The three user-facing scripts are source-controlled templates. A repack must
+# take their bytes from HEAD, never from the shipped archive it is restaging:
+# the shipped verify.sh predates the user-scope fix (#1387) and a bare run
+# wrote diagnostics at /.  Rebuilt packages are verified against these bytes by
+# tests/test_native_archive_template_parity.py.
+SCRIPT_TEMPLATES = ("install.sh", "uninstall.sh", "verify.sh")
 
 
 class RepackError(RuntimeError):
@@ -225,6 +231,17 @@ def stage_from_archive(archive: Path, stage: Path, worktree: Path) -> Path:
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(source, target)
             os.chmod(target, 0o755 if executables.get(relative, False) else 0o644)
+    # Source templates are authoritative for the user-facing scripts.  A
+    # repack from an older shipped archive must pick up fixes made in source
+    # (notably the user-scope verify.sh), so overwrite their restaged bytes
+    # here and keep their pinned executable tar modes.
+    for name in SCRIPT_TEMPLATES:
+        template = worktree / "tools" / "native" / "templates" / name
+        if not template.is_file():
+            raise RepackError("missing script template: %s"
+                              % bc.path_string(template))
+        (stage / name).write_bytes(template.read_bytes())
+        os.chmod(stage / name, 0o755)
     legal = bb.stage_legal_docs(worktree, stage)
     for name in legal:
         os.chmod(stage / name, 0o644)

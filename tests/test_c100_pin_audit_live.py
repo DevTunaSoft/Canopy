@@ -150,11 +150,12 @@ _GAP = (
             "sha256:" + name)
         for name in ("LICENSE", "LICENSE.GPL-3.0", "NOTICE", "SBOM.json")
     ),
-    # ...and the built package itself, which the gate builds from scratch/.
+    # ...and the committed shipped package. It is a real tree file now, so
+    # the census recomputes this pin from its bytes instead of declaring it
+    # unverified; tools/qa/pin_refresh.py moves the digest in its own commit.
     Gap("tests/test_native_archive_rebuild.py", "KPKG_SHA256", "",
-        "unverified",
-        "sha256 of the built .kpackage under "
-        "scratch/native_build_baseline/dist; that artifact is not committed"),
+        "sha256:scratch/native_build_baseline/build/dist/"
+        "org.kde.plasma.canopyclassic-0.1.0-dev-baseline.tar.gz"),
     # tests/test_wallpaper_selection.py: the approved preview wallpaper.
     Gap("tests/test_wallpaper_selection.py", "MANIFEST_WALLPAPER_SHA256", "",
         "sha256:prototype/classic/assets/approved/wallpaper/"
@@ -637,14 +638,13 @@ class RecomputeTests(unittest.TestCase):
                                      "recorded pin is stale: " + gap.how)
         self.assertEqual(unverified, set(UNVERIFIED))
 
-    def test_unverified_set_is_exactly_the_three_out_of_tree_sources(self):
+    def test_unverified_set_is_exactly_the_two_out_of_tree_sources(self):
         self.assertEqual(
             sorted(UNVERIFIED),
             [("tests/test_classic_default_owner_icons_optin_128c973.py",
               "SOURCE_ZIP_SHA256", ""),
              ("tests/test_five_dock_centering.py",
-              "V3_PACK_MANIFEST_SHA256", ""),
-             ("tests/test_native_archive_rebuild.py", "KPKG_SHA256", "")])
+              "V3_PACK_MANIFEST_SHA256", "")])
 
     def test_dock_blob_pins_recompute_from_committed_bytes(self):
         """The two pins the audit omits are real and current."""

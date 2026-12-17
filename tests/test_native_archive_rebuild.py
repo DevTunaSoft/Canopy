@@ -31,7 +31,7 @@ SHIPPED, SOURCE_SNAPSHOT, DEV_OUT = (
     ROOT / "scratch" / "native_build_baseline" / "source_baseline.tar.gz",
     ROOT / "scratch" / "native_dev_artifact",
 )
-KPKG_SHA256 = "4ff33d0172a3dba30da2af12224e3d4692033b9e45d082fed0123d61deb27e17"
+KPKG_SHA256 = "4d90a29aaa7fe57b4f54b90dc11f012e39763e15968c063b521c57a76be39d7b"
 EXECUTABLE_MEMBERS = frozenset({
     "contents/bin/canopy-classic-spike",
     "install.sh",

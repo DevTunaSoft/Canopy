@@ -7,6 +7,36 @@ from dataclasses import FrozenInstanceError
 import unittest
 
 from canopy_features.performance import effects_budget as budget
+from canopy_features.performance import feature_overrides as fo
+
+
+class ProfileSetAgreementTests(unittest.TestCase):
+    """Authority §9: the two profile modules must expose one canonical set."""
+
+    def test_effect_budgets_use_the_authoritative_profile_vocabulary(self):
+        self.assertEqual(budget.PROFILE_NAMES, fo.USER_PROFILES)
+        self.assertEqual(tuple(name for name, _ in budget.PROFILES), fo.USER_PROFILES)
+        self.assertNotIn("minimal", budget.PROFILE_NAMES)
+        self.assertNotIn("high", budget.PROFILE_NAMES)
+        self.assertNotIn("auto", budget.PROFILE_NAMES)
+
+    def test_auto_mode_selects_the_budget_tier_from_signals(self):
+        low = budget.resolve(profile="auto",
+                             signals={"on_battery": True, "battery_percent": 8})
+        self.assertEqual(low.profile, "powersaver")
+        self.assertEqual(low.budget, 0)
+        self.assertEqual(low.enabled, ())
+        high = budget.resolve(profile="auto",
+                              signals={"performance_requested": True})
+        self.assertEqual(high.profile, "performance")
+        self.assertEqual(high.budget, dict(budget.PROFILES)["performance"])
+        boosted = budget.resolve({"ui_transitions": True}, profile="auto",
+                                 signals={"performance_requested": True})
+        self.assertIn("ui_transitions", boosted.enabled)
+
+    def test_auto_mode_refuses_invalid_signals(self):
+        with self.assertRaises(budget.PolicyError):
+            budget.resolve(profile="auto", signals={"thermal": "hot"})
 
 
 class EffectsBudgetTests(unittest.TestCase):
@@ -19,9 +49,9 @@ class EffectsBudgetTests(unittest.TestCase):
         self.assertFalse(plan.release_approved)
         self.assertFalse(plan.desktop_proven)
 
-    def test_minimal_profile_ignores_a_requested_budget(self):
+    def test_powersaver_profile_ignores_a_requested_budget(self):
         toggles = {name: True for name in budget.known_effects()}
-        plan = budget.resolve(toggles, profile="minimal", budget=budget.MAX_BUDGET)
+        plan = budget.resolve(toggles, profile="powersaver", budget=budget.MAX_BUDGET)
         self.assertEqual(plan.budget, 0)
         self.assertEqual(plan.enabled, ())
         self.assertTrue(all(value is False for _, value in plan.decisions))
@@ -32,7 +62,7 @@ class EffectsBudgetTests(unittest.TestCase):
             "live_wallpaper": True,
             "always_on_blur": True,
         }
-        plan = budget.resolve(toggles, profile="high", budget=budget.MAX_BUDGET)
+        plan = budget.resolve(toggles, profile="maximum", budget=budget.MAX_BUDGET)
         for name in toggles:
             with self.subTest(effect=name):
                 self.assertFalse(plan.is_enabled(name))
@@ -47,8 +77,8 @@ class EffectsBudgetTests(unittest.TestCase):
             "ui_transitions": True, "dock_hover_scale": True,
             "menu_fade": True, "window_shadow": True, "translucency": True,
         }
-        plan = budget.resolve(toggles, profile="high")
-        self.assertEqual(plan.budget, dict(budget.PROFILES)["high"])
+        plan = budget.resolve(toggles, profile="maximum")
+        self.assertEqual(plan.budget, dict(budget.PROFILES)["maximum"])
         self.assertEqual(
             plan.enabled,
             ("ui_transitions", "dock_hover_scale", "menu_fade", "window_shadow"))
@@ -58,13 +88,13 @@ class EffectsBudgetTests(unittest.TestCase):
         self.assertLessEqual(plan.used_budget, plan.budget)
 
     def test_not_requested_effects_are_denied_with_a_reason(self):
-        plan = budget.resolve(profile="high", budget=budget.MAX_BUDGET)
+        plan = budget.resolve(profile="maximum", budget=budget.MAX_BUDGET)
         self.assertEqual(plan.enabled, ())
         self.assertEqual(plan.denial("ui_transitions"), budget.NOT_REQUESTED)
         self.assertEqual(len(plan.decisions), len(budget.EFFECTS))
 
     def test_lower_budget_override_and_profile_ceiling(self):
-        plan = budget.resolve({"translucency": True}, profile="high", budget=1)
+        plan = budget.resolve({"translucency": True}, profile="maximum", budget=1)
         self.assertEqual(plan.budget, 1)
         self.assertEqual(plan.enabled, ())
         self.assertEqual(plan.denial("translucency"), budget.OVER_BUDGET)
@@ -73,8 +103,8 @@ class EffectsBudgetTests(unittest.TestCase):
 
     def test_plan_is_frozen_deterministic_and_input_is_not_mutated(self):
         toggles = {name: True for name in budget.known_effects()}
-        first = budget.resolve(toggles, profile="high")
-        self.assertEqual(first, budget.resolve(toggles, profile="high"))
+        first = budget.resolve(toggles, profile="maximum")
+        self.assertEqual(first, budget.resolve(toggles, profile="maximum"))
         self.assertTrue(toggles["infinite_animation"])
         with self.assertRaises(FrozenInstanceError):
             first.budget = 9
@@ -100,17 +130,17 @@ class EffectsRefusalTests(unittest.TestCase):
                     budget.resolve(toggles)
 
     def test_invalid_profile_and_budget_are_refused(self):
-        for profile in ("ultra", "", None, 5):
+        for profile in ("ultra", "", None, 5, "minimal", "high"):
             with self.subTest(profile=profile):
                 with self.assertRaises(budget.PolicyError):
                     budget.resolve({}, profile=profile)
         for value in (-1, budget.MAX_BUDGET + 1, True, 1.5, "3"):
             with self.subTest(budget=value):
                 with self.assertRaises(budget.PolicyError):
-                    budget.resolve({}, profile="high", budget=value)
+                    budget.resolve({}, profile="maximum", budget=value)
 
     def test_unknown_effect_lookup_is_refused(self):
-        plan = budget.resolve(profile="high")
+        plan = budget.resolve(profile="maximum")
         with self.assertRaisesRegex(budget.PolicyError, "unknown effect"):
             plan.is_enabled("not_an_effect")
         with self.assertRaisesRegex(budget.PolicyError, "unknown effect"):

@@ -393,7 +393,6 @@ MEASUREMENTS = (
     Measurement("test_classic_preview_menu.py", "CHILD_TIMEOUT_SECONDS", 1, 0.72, 0.82, 30),
     Measurement("test_classic_qt_source.py", "CHILD_TIMEOUT_SECONDS", 1, 0.32, 0.91, 30),
     Measurement("test_lacos_filesystem_snapshot.py", "CHILD_TIMEOUT_SECONDS", 2, 0.90, 1.65, 30),
-    Measurement("test_mint_guest_preflight.py", "CHILD_TIMEOUT_SECONDS", 1, 1.32, 1.77, 30),
     Measurement("test_register_classic_preview.py", "CHILD_TIMEOUT_SECONDS", 1, 0.77, 1.28, 30),
     Measurement("test_shell_scaffold.py", "CHILD_TIMEOUT_SECONDS", 2, 0.75, 0.89, 30),
 )
@@ -402,8 +401,10 @@ MEASUREMENTS = (
 #: sites in 31 modules, 14 fixed in #1124's five modules, 42 left here.  The
 #: 42nd was ``test_c100_acceptance_run_script.py``'s harness call; #1133
 #: replaced its clock bound with a silence guard (the harness prints as it
-#: goes), so that module declares no bound and has no row here.
-CONVERTED_SITES = 41
+#: goes), so that module declares no bound and has no row here.  CDX-IMPL-CORE10-D
+#: retired ``test_mint_guest_preflight.py`` together with its bounded site, so
+#: the live tree now records 40 sites; the historical 41 is preserved above.
+CONVERTED_SITES = 40
 
 #: Multiple of the median child every bound must leave.
 BOUND_MULTIPLE_OF_MEDIAN = 6

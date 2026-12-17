@@ -124,11 +124,8 @@ class PreviewInstallPlanTests(unittest.TestCase):
         with self.assertRaisesRegex(plan.PlanError, "40-character"):
             self.build(source_sha="deadbeef")
         with self.assertRaises(plan.PlanError):
-            self.build(mint_release="Linux Mint\nmalicious")
-        with self.assertRaises(plan.PlanError):
             self.build(session_type="x11;rm -rf /")
-        result = self.build(mint_release="21.3", session_type="x11")
-        self.assertEqual(result["mint_release"], "21.3")
+        result = self.build(session_type="x11")
         self.assertEqual(result["session_type"], "x11")
 
     def test_build_has_no_filesystem_side_effects(self):

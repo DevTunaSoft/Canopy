@@ -103,8 +103,8 @@ def _source_sha(value):
 
 
 def build_plan(qt_binary, *, data_home=None, art=None, wallpaper=None,
-               terminal=None, native_apps=False, mint_release=None,
-               session_type=None, source_sha=None):
+               terminal=None, native_apps=False, session_type=None,
+               source_sha=None):
     """Build a bounded, offline plan. No filesystem changes or execution."""
     binary = validate_qt_binary(qt_binary)
     art = _optional_resource(art, "approved artwork", directory=True)
@@ -112,7 +112,6 @@ def build_plan(qt_binary, *, data_home=None, art=None, wallpaper=None,
     terminal = _optional_resource(terminal, "Terminal candidate")
     if terminal and not art:
         raise PlanError("Terminal candidate requires approved artwork")
-    release = _token(mint_release, "mint_release")
     session = _token(session_type, "session_type")
     digest = _source_sha(source_sha)
 
@@ -201,7 +200,6 @@ def build_plan(qt_binary, *, data_home=None, art=None, wallpaper=None,
         "privileged": False,
         "target": "KDE Plasma 6 / KWin (preview application only; "
                   "Mint/Cinnamon retired)",
-        "mint_release": release,
         "session_type": session,
         "source_sha256": digest,
         "qt_binary": binary,
@@ -271,7 +269,6 @@ def main(argv=None):
     parser.add_argument("--landscape-wallpaper", type=Path)
     parser.add_argument("--terminal-refinement", type=Path)
     parser.add_argument("--enable-system-apps", action="store_true")
-    parser.add_argument("--mint-release")
     parser.add_argument("--session-type")
     parser.add_argument("--source-sha")
     parser.add_argument("--output", required=True, type=Path)
@@ -283,7 +280,7 @@ def main(argv=None):
             art=args.approved_art_dir, wallpaper=args.landscape_wallpaper,
             terminal=args.terminal_refinement,
             native_apps=args.enable_system_apps,
-            mint_release=args.mint_release, session_type=args.session_type,
+            session_type=args.session_type,
             source_sha=args.source_sha,
         )
         written = write_plan(result, args.output,

@@ -167,10 +167,14 @@ class CeilingTests(unittest.TestCase):
         self.assertEqual(pk.Ledger().stale(), [])
 
     def test_baseline_totals_match_the_1050_audit(self):
-        self.assertEqual(sum(pk.CEILINGS.values()), 1201)
-        self.assertEqual(len(pk.CEILINGS), 93)
+        retired = sum(pk.RETIRED_BASELINE_CEILINGS.values())
+        retired_files = len(pk.RETIRED_BASELINE_CEILINGS)
+        self.assertEqual(sum(pk.CEILINGS.values()) + retired, 1201)
+        self.assertEqual(len(pk.CEILINGS) + retired_files, 93)
         self.assertEqual(pk.BASELINE_BAD, 1201)
         self.assertEqual(pk.BASELINE_BAD_FILES, 93)
+        self.assertEqual(pk.BASELINE_BAD,
+                         sum(pk.BASELINE_BY_KIND[k] for k in pk.BAD_KINDS))
         self.assertEqual(sum(pk.BASELINE_BY_KIND.values()), 1600)
 
 

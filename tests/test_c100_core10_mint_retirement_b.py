@@ -1,9 +1,9 @@
 """CORE-10 slice B regression: retired Mint acceptance paths stay absent.
 
-Scope note: this pins only the sources retired in slice B. The two Mint CLI
-tools still imported by the excluded installer preview planner, and the
+Scope note: this pins the sources retired in slices B and D. The last two
+Mint CLI tools and their three test modules were retired in slice D; the
 general planner / plugin-discovery / dependency-contract modules needed by
-non-Mint consumers, remain as explicit checkpoint items.
+non-Mint consumers remain as explicit checkpoint items.
 """
 from __future__ import annotations
 
@@ -28,6 +28,9 @@ RETIRED_SOURCE = (
     "tools/qa/mint_guest_preflight_type_tests.py",
     "tools/qa/mint_smoke_direct_invocation_tests.py",
     "tools/qa/mint_smoke_type_guard_tests.py",
+    # Slice D: the last two Mint CLI tools.
+    "tools/mint_classic_qt_smoke.py",
+    "tools/mint_guest_preflight.py",
 )
 
 RETIRED_TESTS = (
@@ -54,6 +57,10 @@ RETIRED_TESTS = (
     "tests/test_mint_guest_preflight_type.py",
     "tests/test_mint_smoke_direct_invocation.py",
     "tests/test_mint_smoke_type_guard.py",
+    # Slice D: tests for the last two Mint CLI tools.
+    "tests/test_mint_classic_qt_smoke.py",
+    "tests/test_mint_guest_preflight.py",
+    "tests/test_mint_guest_preflight_contradictory_release.py",
 )
 
 RETIRED_MODULES = tuple(
@@ -67,14 +74,11 @@ ARCHIVED = (
     "MINT_SESSION_ARCHITECTURE.md",
 )
 
-# These remain because the excluded installer preview planner still imports
-# the two tools; their retirement is a later, sequenced slice. Each checkpoint
-# lists every accepted preserved location: slice C relocates three deferred
-# modules off their Mint/legacy installer names, so a checkpoint holds only
-# while exactly one of its locations is a file (never zero, never duplicated).
+# Slice D retired both Mint CLI tools, so they moved out of this checkpoint
+# boundary into RETIRED_SOURCE. These three deferred/relocated modules must
+# still survive: each checkpoint lists every accepted preserved location and
+# holds only while exactly one of them is a file (never zero, never duplicated).
 CHECKPOINT_FILES = (
-    ("tools/mint_classic_qt_smoke.py",),
-    ("tools/mint_guest_preflight.py",),
     ("canopy_features/installer/recovery_plan.py",
      "canopy_features/mint/install_recovery_plan.py"),
     ("canopy_features/installer/qt_plugin_discovery.py",

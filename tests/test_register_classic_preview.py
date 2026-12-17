@@ -10,7 +10,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from canopy_features.mint import install_recovery_plan as planner
+from canopy_features.installer import recovery_plan as planner
 from tools import register_classic_preview as menu
 
 try:  # direct execution: tests/ is sys.path[0], tests is not importable

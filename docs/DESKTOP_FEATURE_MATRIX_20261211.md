@@ -64,3 +64,7 @@ after the run, and measure `tools/qa/suite_growth.py` against the trunk
 base before pushing; the slice adds one test module and must stay within
 the suite-growth limit in force, with any excess reclaimed by folding, not
 by widening ceilings.
+
+## Superseded point-in-time statements
+
+- SUPERSEDED_POINT_IN_TIME: rows 3 and 5 record a 2026-12-11 point-in-time reading in which Mint install/acceptance artifacts were on trunk. Those Mint-named active modules and tools have since been retired; the old evidence is preserved in docs/archive/DO_NOT_USE_HISTORICAL_ONLY/ and must not be read as current Plasma 6 acceptance.

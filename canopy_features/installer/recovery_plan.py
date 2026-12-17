@@ -5,7 +5,7 @@ root or contacts a guest VM. It snapshots the exact managed desktop-entry
 bytes/mode, describes bounded install/uninstall/recovery steps, and verifies
 that an observed state matches a previously produced plan.
 
-Native Linux Mint session acceptance is always ``NOT_RUN`` here: a dry-run or
+Native desktop-session acceptance is always ``NOT_RUN`` here: a dry-run or
 a Python verifier cannot establish compositor, window-manager or guest-session
 behavior. That evidence must come from an actual guest run.
 """
@@ -272,8 +272,8 @@ def _common(operation, home, snapshot):
         "steps": [],
         "rollback": [],
         "not_proven": [
-            "No Linux Mint guest was contacted.",
-            "Native Mint session launch and compositor behavior: " +
+            "No guest was contacted.",
+            "Native session launch and compositor behavior: " +
             NATIVE_MINT_ACCEPTANCE,
             "Window manager, focus handoff and logout/re-entry: " +
             NATIVE_MINT_ACCEPTANCE,
@@ -408,7 +408,7 @@ def plan_uninstall(home):
 
 
 def plan_recovery(home):
-    """Describe recovery to an untouched Cinnamon session.
+    """Describe recovery to the user's existing desktop session.
 
     The installer never changes the session, so recovery is limited to
     removing an exact-owned preview entry. A modified/unmanaged state requires

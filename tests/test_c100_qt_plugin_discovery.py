@@ -1,7 +1,7 @@
 """Offline unit tests for read-only Qt plugin evidence inspection.
 
-Synthetic plugin trees exercise Windows and Linux/Mint naming without a
-real Mint guest or compiled Qt. A green test here is NOT Mint acceptance.
+Synthetic plugin trees exercise Windows and Linux plugin naming without a
+real guest or compiled Qt. A green test here is NOT guest acceptance.
 """
 from contextlib import redirect_stdout
 import io
@@ -12,7 +12,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from canopy_features.mint import qt_plugin_discovery as discovery
+from canopy_features.installer import qt_plugin_discovery as discovery
 
 
 class QtPluginDiscoveryTests(unittest.TestCase):

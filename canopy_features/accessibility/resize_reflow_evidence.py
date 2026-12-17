@@ -12,18 +12,44 @@ from __future__ import annotations
 
 import ast
 from collections.abc import Mapping
+import hashlib
 import json
 import os
 import re
+import stat
 import sys
 from pathlib import Path
 
 from tools import check_screenshot
-from tools.mint_classic_qt_smoke import SIZES, file_sha256
 
-# Reuse the smallest resolution from the existing smoke harness rather than
-# inventing a second reduced-width target.
+# The reduced-width targets were inherited from a retired screenshot harness;
+# they are pinned here as plain data so no Mint tool is imported at runtime.
+SIZES = ((1920, 1080), (1200, 750), (760, 500))
 REDUCED_SIZE = SIZES[-1]  # (760, 500)
+
+
+def _open_regular_file(path):
+    """Open an existing absolute non-symlink regular file, failing closed."""
+    if Path(path).is_symlink():
+        raise ValueError("file is missing or unsafe")
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        descriptor = os.open(path, flags)
+    except OSError as exc:
+        raise ValueError("file is missing or unsafe") from exc
+    if not stat.S_ISREG(os.fstat(descriptor).st_mode):
+        os.close(descriptor)
+        raise ValueError("file is missing or unsafe")
+    return os.fdopen(descriptor, "rb")
+
+
+def file_sha256(path):
+    """Hash a regular file in bounded chunks without following symlinks."""
+    digest = hashlib.sha256()
+    with _open_regular_file(path) as src:
+        for block in iter(lambda: src.read(1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = ROOT / "prototype" / "classic"

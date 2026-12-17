@@ -68,13 +68,19 @@ ARCHIVED = (
 )
 
 # These remain because the excluded installer preview planner still imports
-# the two tools at this base; their retirement is a later, sequenced slice.
+# the two tools; their retirement is a later, sequenced slice. Each checkpoint
+# lists every accepted preserved location: slice C relocates three deferred
+# modules off their Mint/legacy installer names, so a checkpoint holds only
+# while exactly one of its locations is a file (never zero, never duplicated).
 CHECKPOINT_FILES = (
-    "tools/mint_classic_qt_smoke.py",
-    "tools/mint_guest_preflight.py",
-    "canopy_features/mint/install_recovery_plan.py",
-    "canopy_features/mint/qt_plugin_discovery.py",
-    "canopy_features/installer/mint_dependency_contract.py",
+    ("tools/mint_classic_qt_smoke.py",),
+    ("tools/mint_guest_preflight.py",),
+    ("canopy_features/installer/recovery_plan.py",
+     "canopy_features/mint/install_recovery_plan.py"),
+    ("canopy_features/installer/qt_plugin_discovery.py",
+     "canopy_features/mint/qt_plugin_discovery.py"),
+    ("canopy_features/installer/version_contract.py",
+     "canopy_features/installer/mint_dependency_contract.py"),
 )
 
 
@@ -128,6 +134,8 @@ class Core10MintRetirementBTests(unittest.TestCase):
         self.assertIn(b"ARCHIVED", (folder / "README.md").read_bytes())
 
     def test_checkpoint_boundary_files_remain(self):
-        for rel in CHECKPOINT_FILES:
-            with self.subTest(path=rel):
-                self.assertTrue((ROOT / rel).is_file(), rel)
+        for paths in CHECKPOINT_FILES:
+            with self.subTest(paths=paths):
+                self.assertEqual(
+                    1, sum((ROOT / rel).is_file() for rel in paths), paths
+                )

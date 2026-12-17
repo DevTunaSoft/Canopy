@@ -1,9 +1,9 @@
 """Offline installer check of installed packages against Canopy's constraints.
 
-The caller supplies the installed package versions and the target Linux Mint
-release. This module performs a pure, bounded evaluation: it never queries the
+The caller supplies the installed package versions and a target release
+token. This module performs a pure, bounded evaluation: it never queries the
 host, runs a process, uses the network, polls, or needs privileges. Recognizing
-a release here is a policy lookup, not evidence that a real Mint guest or the
+a release here is a policy lookup, not evidence that a real guest or the
 compiled Qt prototype was tested.
 """
 
@@ -13,7 +13,7 @@ from typing import Iterable, Mapping, Optional, Tuple
 
 # Stable releases this contract knows how to evaluate. Adding a release is an
 # explicit installer-policy change, not an automatic discovery.
-STABLE_MINT_RELEASES = frozenset(("21.3", "22", "22.3"))
+STABLE_TARGET_RELEASES = frozenset(("21.3", "22", "22.3"))
 
 # Minimums come from the Classic Qt build contract: cmake_minimum_required
 # (VERSION 3.21) and find_package(Qt6 6.4 REQUIRED) in prototype/classic.
@@ -44,7 +44,7 @@ class Finding:
 class ContractReport:
     """Result of one evaluation. Immutable so callers cannot rewrite evidence."""
 
-    mint_version: str
+    target_release: str
     stable_release: bool
     status: str  # SATISFIED | UNSATISFIED | UNSUPPORTED_RELEASE
     findings: Tuple[Finding, ...]
@@ -89,22 +89,24 @@ def _compare(left: Tuple[int, ...], right: Tuple[int, ...]) -> int:
     return (a > b) - (a < b)
 
 
-def evaluate(installed: Mapping[str, str], mint_version: str,
+def evaluate(installed: Mapping[str, str], target_release: str,
              constraints: Iterable[Tuple[str, str]] = CANOPY_CONSTRAINTS
              ) -> ContractReport:
-    """Check installed versions against constraints for a stable Mint release.
+    """Check installed versions against constraints for a stable target release.
 
     `installed` maps a constraint name to its installed version string. Extra
     installed packages are ignored. Unknown releases return a fail-closed
     UNSUPPORTED_RELEASE report without inspecting any package data.
     """
-    if not isinstance(mint_version, str) or mint_version not in STABLE_MINT_RELEASES:
+    if (not isinstance(target_release, str)
+            or target_release not in STABLE_TARGET_RELEASES):
         return ContractReport(
-            mint_version=mint_version if isinstance(mint_version, str) else "",
+            target_release=(target_release
+                            if isinstance(target_release, str) else ""),
             stable_release=False,
             status="UNSUPPORTED_RELEASE",
             findings=(),
-            detail="target Mint release is not a recognized stable release",
+            detail="target release is not a recognized stable release",
         )
 
     findings = []
@@ -133,7 +135,7 @@ def evaluate(installed: Mapping[str, str], mint_version: str,
 
     ok = bool(findings) and all(item.status == "ok" for item in findings)
     return ContractReport(
-        mint_version=mint_version,
+        target_release=target_release,
         stable_release=True,
         status="SATISFIED" if ok else "UNSATISFIED",
         findings=tuple(findings),

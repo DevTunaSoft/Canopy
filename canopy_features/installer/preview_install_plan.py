@@ -1,4 +1,4 @@
-"""Dry-run installation planner for the Canopy Classic preview on Linux Mint.
+"""Dry-run installation planner for the Canopy Classic preview on KDE Plasma 6.
 
 Produces a deterministic, JSON-serializable plan describing the exact steps a
 reversible, unprivileged install would perform. This module never installs,
@@ -14,8 +14,6 @@ from pathlib import Path
 import re
 import sys
 
-from tools import mint_classic_qt_smoke as smoke
-from tools import mint_guest_preflight as preflight
 from tools import register_classic_preview as menu
 
 PLAN_SCHEMA_VERSION = 1
@@ -46,16 +44,30 @@ def _path_arg(value, name):
     return text
 
 
+def _has_symlink_component(path):
+    """Bounded parent-and-leaf symlink guard, local to this offline planner.
+
+    A leaf-only check is defeated by an aliased parent, so walk every path
+    component from the anchor down. No Mint/Cinnamon tool is involved.
+    """
+    current = Path(path.anchor)
+    for part in path.parts[1:]:
+        current /= part
+        if current.is_symlink():
+            return True
+    return False
+
+
 def validate_qt_binary(binary):
     """Return the absolute path of a safe, executable Qt binary.
 
     Uses os.access for the execute bit because Windows has no POSIX mode bits;
-    the existing smoke helper uses st_mode and rejects ordinary Windows files.
+    st_mode guards reject ordinary Windows files, so they are not used here.
     """
     path = Path(_path_arg(binary, "Qt executable"))
     if not path.is_absolute():
         raise PlanError("Qt executable must be an absolute path")
-    if smoke._has_symlink_component(path):
+    if _has_symlink_component(path):
         raise PlanError("Qt executable must not contain symlink components")
     if not path.is_file():
         raise PlanError("Qt executable is missing or not a regular file")
@@ -91,8 +103,8 @@ def _source_sha(value):
 
 
 def build_plan(qt_binary, *, data_home=None, art=None, wallpaper=None,
-               terminal=None, native_apps=False, mint_release=None,
-               session_type=None, source_sha=None):
+               terminal=None, native_apps=False, session_type=None,
+               source_sha=None):
     """Build a bounded, offline plan. No filesystem changes or execution."""
     binary = validate_qt_binary(qt_binary)
     art = _optional_resource(art, "approved artwork", directory=True)
@@ -100,7 +112,6 @@ def build_plan(qt_binary, *, data_home=None, art=None, wallpaper=None,
     terminal = _optional_resource(terminal, "Terminal candidate")
     if terminal and not art:
         raise PlanError("Terminal candidate requires approved artwork")
-    release = _token(mint_release, "mint_release")
     session = _token(session_type, "session_type")
     digest = _source_sha(source_sha)
 
@@ -120,28 +131,17 @@ def build_plan(qt_binary, *, data_home=None, art=None, wallpaper=None,
     if native_apps:
         menu_command.append("--enable-system-apps")
 
-    smoke_missing = [name for name, present in (
+    acceptance_missing = [name for name, present in (
         ("approved artwork", art), ("approved wallpaper", wallpaper),
         ("source_sha", digest)) if not present]
-    smoke_command = [
-        "python3", "tools/mint_classic_qt_smoke.py",
-        "--binary", binary,
-        "--approved-art-dir", art or "<approved-art>",
-        "--landscape-wallpaper", wallpaper or "<wallpaper>",
-        "--output-dir", "<new absolute evidence directory>",
-        "--source-sha", digest or "<40-character source SHA>",
-    ]
-    if terminal:
-        smoke_command.extend(("--terminal-refinement", terminal))
 
     steps = [
         {
             "phase": "preflight",
-            "description": "Read-only Linux Mint/Cinnamon readiness probe.",
-            "tool": "tools/mint_guest_preflight.py",
-            "command": ["python3", "tools/mint_guest_preflight.py", "--json"],
-            "required_tools": list(preflight.NEEDED),
-            "status": "DESCRIBED_NOT_RUN",
+            "description": "Retired Mint/Cinnamon readiness probe; no guest "
+                           "tool is invoked. Native Plasma 6 readiness is "
+                           "NOT_RUN in this offline planner.",
+            "status": "RETIRED",
         },
         {
             "phase": "verify-binary",
@@ -166,14 +166,11 @@ def build_plan(qt_binary, *, data_home=None, art=None, wallpaper=None,
         },
         {
             "phase": "smoke",
-            "description": "Capture real Qt screenshots inside a Mint guest; "
-                           "changes no system setting.",
-            "tool": "tools/mint_classic_qt_smoke.py",
-            "command": smoke_command,
-            "resolutions": [f"{w}x{h}" for w, h in smoke.SIZES],
-            "required_markers": list(smoke.REQUIRED_MARKERS),
-            "status": "BLOCKED" if smoke_missing else "READY",
-            "missing": smoke_missing,
+            "description": "Retired Mint guest screenshot command; no guest "
+                           "tool is invoked. Native Plasma 6 visual "
+                           "acceptance is NOT_RUN in this offline planner.",
+            "status": "BLOCKED" if acceptance_missing else "RETIRED",
+            "missing": acceptance_missing,
         },
         {
             "phase": "rollback",
@@ -201,8 +198,8 @@ def build_plan(qt_binary, *, data_home=None, art=None, wallpaper=None,
         "dry_run": True,
         "performs_install": False,
         "privileged": False,
-        "target": "Linux Mint with Cinnamon (preview application only)",
-        "mint_release": release,
+        "target": "KDE Plasma 6 / KWin (preview application only; "
+                  "Mint/Cinnamon retired)",
         "session_type": session,
         "source_sha256": digest,
         "qt_binary": binary,
@@ -216,12 +213,11 @@ def build_plan(qt_binary, *, data_home=None, art=None, wallpaper=None,
         },
         "reused_capabilities": [
             "tools.register_classic_preview.paths/_resource/DESKTOP/data_home",
-            "tools.mint_guest_preflight.NEEDED",
-            "tools.mint_classic_qt_smoke.SIZES/REQUIRED_MARKERS",
         ],
         "steps": steps,
         "not_proven": [
-            "No Linux Mint guest was contacted; the target is a description.",
+            "No Linux Mint guest is contacted; Mint/Cinnamon are retired "
+            "targets. No native Plasma 6 acceptance is claimed.",
             "No compiled Qt application was built, launched or screenshotted.",
             "This plan does not prove visual, session or accessibility "
             "acceptance.",
@@ -234,7 +230,7 @@ def authorize_output(output_path, *, allowed_root=None):
     path = Path(_path_arg(output_path, "plan output"))
     if not path.is_absolute() or path.suffix != ".json":
         raise PlanError("plan output must be an absolute .json path")
-    if smoke._has_symlink_component(path):
+    if _has_symlink_component(path):
         raise PlanError("plan output must not contain symlink components")
     root = (Path(_path_arg(allowed_root, "allowed root"))
             if allowed_root is not None else Path.cwd())
@@ -273,7 +269,6 @@ def main(argv=None):
     parser.add_argument("--landscape-wallpaper", type=Path)
     parser.add_argument("--terminal-refinement", type=Path)
     parser.add_argument("--enable-system-apps", action="store_true")
-    parser.add_argument("--mint-release")
     parser.add_argument("--session-type")
     parser.add_argument("--source-sha")
     parser.add_argument("--output", required=True, type=Path)
@@ -285,7 +280,7 @@ def main(argv=None):
             art=args.approved_art_dir, wallpaper=args.landscape_wallpaper,
             terminal=args.terminal_refinement,
             native_apps=args.enable_system_apps,
-            mint_release=args.mint_release, session_type=args.session_type,
+            session_type=args.session_type,
             source_sha=args.source_sha,
         )
         written = write_plan(result, args.output,

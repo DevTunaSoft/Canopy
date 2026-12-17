@@ -16,7 +16,8 @@ import unittest
 import zlib
 
 from canopy_features.accessibility import resize_reflow_evidence as evidence
-from tools.mint_classic_qt_smoke import SIZES
+
+SIZES = evidence.SIZES
 
 
 def make_png(path: Path, width: int, height: int) -> None:

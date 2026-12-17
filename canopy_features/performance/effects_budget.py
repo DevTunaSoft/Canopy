@@ -10,9 +10,12 @@ Hard policy, unoverridable by any toggle, profile or budget:
 * perpetual (infinite) animation is always disabled;
 * always-on blur and live wallpaper are always disabled;
 * an enabled effect set never costs more than the effective profile budget;
-* a profile is a budget ceiling, and ``minimal`` forces a zero budget.
+* a profile is a budget ceiling, and ``powersaver`` forces a zero budget.
 
-Defaults are hard low-resource: no argument, or profile ``minimal``, yields
+The profile vocabulary is shared with ``feature_overrides`` (the authoritative
+five user-selectable profiles); ``auto`` resolves to one of them through
+:func:`feature_overrides.select_auto_profile` from bounded caller signals.
+Defaults stay hard low-resource: no argument, or profile ``powersaver``, yields
 budget 0 so every optional effect is off. ``release_approved`` and
 ``desktop_proven`` are always False - resolving a plan proves nothing about a
 running desktop, and wiring it into the compiled Classic Qt app is future
@@ -23,8 +26,12 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Dict, Mapping, Optional, Tuple
 
+from canopy_features.performance.feature_overrides import (
+    AUTO_PROFILE, USER_PROFILES, OverrideError, select_auto_profile,
+)
+
 MAX_BUDGET = 5
-DEFAULT_PROFILE = "minimal"
+DEFAULT_PROFILE = "powersaver"
 
 PERPETUAL_FORBIDDEN = "perpetual_effect_forbidden"
 NOT_REQUESTED = "not_requested"
@@ -39,7 +46,7 @@ HARD_RULES: Tuple[str, ...] = (
     "always_on_blur_disabled",
     "live_wallpaper_disabled",
     "profile_budget_is_ceiling",
-    "minimal_profile_forces_zero_budget",
+    "powersaver_profile_forces_zero_budget",
 )
 
 
@@ -80,11 +87,17 @@ EFFECTS: Tuple[Effect, ...] = (
     Effect("infinite_animation", 5, True, "forbidden: perpetual animation"),
 )
 
-PROFILES: Tuple[Tuple[str, int], ...] = (
-    ("minimal", 0),
-    ("balanced", 2),
-    ("high", 5),
-)
+# One authoritative profile vocabulary shared with feature_overrides. Budgets
+# are monotonically increasing tiers; powersaver is the zero-budget floor.
+PROFILE_BUDGETS: Mapping[str, int] = {
+    "powersaver": 0,
+    "battery": 1,
+    "balanced": 2,
+    "performance": 4,
+    "maximum": 5,
+}
+PROFILES: Tuple[Tuple[str, int], ...] = tuple(
+    (name, PROFILE_BUDGETS[name]) for name in USER_PROFILES)
 PROFILE_NAMES: Tuple[str, ...] = tuple(name for name, _ in PROFILES)
 
 
@@ -170,14 +183,22 @@ def resolve(
     toggles: Optional[Mapping[str, bool]] = None,
     profile: str = DEFAULT_PROFILE,
     budget: Optional[int] = None,
+    signals: Optional[Mapping[str, object]] = None,
 ) -> EffectsPlan:
     """Resolve requested effect toggles into a bounded, auditable plan.
 
     An effect is enabled only when it is requested, not perpetual, and its
     cost still fits the effective budget in declaration priority order. A
-    refusal is a denial with a reason, never a silent downgrade.
+    refusal is a denial with a reason, never a silent downgrade. ``auto`` is
+    resolved to a concrete profile via bounded caller ``signals`` before the
+    ceiling is applied; the returned plan names that concrete profile.
     """
     checked = _checked_toggles(toggles)
+    if profile == AUTO_PROFILE:
+        try:
+            profile = select_auto_profile(signals)
+        except OverrideError as exc:
+            raise PolicyError("invalid auto signals") from exc
     effective_budget = _effective_budget(profile, budget)
 
     decisions = []

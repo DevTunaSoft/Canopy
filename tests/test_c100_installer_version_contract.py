@@ -1,13 +1,13 @@
-"""Offline unit tests for the installer Mint dependency contract.
+"""Offline unit tests for the installer version contract.
 
 These are pure evaluations with caller-supplied data. They do not query a host,
-compile Qt, or test a real Linux Mint guest.
+compile Qt, or test a real guest.
 """
 import inspect
 from pathlib import Path
 import unittest
 
-from canopy_features.installer import mint_dependency_contract as contract
+from canopy_features.installer import version_contract as contract
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -20,7 +20,7 @@ def installed(base=None, **versions):
     return result
 
 
-class MintDependencyContractTests(unittest.TestCase):
+class VersionContractTests(unittest.TestCase):
     def setUp(self):
         self.satisfied = installed(cmake="3.28.3", **{
             "qt6-core": "6.4.2", "qt6-declarative": "6.4.2",
@@ -31,7 +31,7 @@ class MintDependencyContractTests(unittest.TestCase):
         self.assertEqual(report.status, "SATISFIED")
         self.assertTrue(report.ok)
         self.assertTrue(report.stable_release)
-        self.assertEqual(report.mint_version, "22.3")
+        self.assertEqual(report.target_release, "22.3")
         self.assertTrue(report.findings)
         self.assertTrue(all(f.status == "ok" for f in report.findings))
 
@@ -62,7 +62,7 @@ class MintDependencyContractTests(unittest.TestCase):
         self.assertEqual(report.status, "SATISFIED")
         self.assertNotIn("unknown-extra", [f.package for f in report.findings])
 
-    def test_unsupported_mint_release_fails_without_reading_packages(self):
+    def test_unsupported_target_release_fails_without_reading_packages(self):
         for release in ("24.04", "devel", "", None, 22):
             with self.subTest(release=release):
                 report = contract.evaluate(self.satisfied, release)

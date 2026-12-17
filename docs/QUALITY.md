@@ -23,7 +23,9 @@ This table is generated from the `gates` array of `python tools/doctor.py --json
 ## Gate inventory
 
 One row per gate reported by `python tools/doctor.py --json`. Caller columns are the lengths of that gate's lists; the verdict is its status. A `FAIL` gate has no caller anywhere in the tree and must appear here.
-SUPERSEDED_POINT_IN_TIME: the Mint acceptance report gate and its QA tools were retired in CDX-IMPL-CORE10B; their rows are removed from this live inventory and their archived evidence is preserved unchanged.
+SUPERSEDED_POINT_IN_TIME: the Mint acceptance report gate and its QA tools were retired in CDX-IMPL-CORE10B;
+their rows are removed from this live inventory and their archived evidence is preserved unchanged.
+The disposition is recorded in the architecture table; no archived blob was edited.
 
 | Gate | check_foundation.py | Workflow | Tool callers | Test callers | Verdict |
 |---|---:|---:|---:|---:|---|

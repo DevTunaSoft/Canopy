@@ -11,8 +11,8 @@ asset, geometry, color or typography is involved.
 """
 import unittest
 
-from canopy_features.installer import mint_dependency_contract as contract
-from canopy_features.mint import qt_plugin_discovery as discovery
+from canopy_features.installer import version_contract as contract
+from canopy_features.installer import qt_plugin_discovery as discovery
 
 
 SUPERSCRIPT_TWO = "\u00b2"      # isdigit() True, isdecimal() False -> int() raises
@@ -20,7 +20,7 @@ ARABIC_INDI_THREE = "\u0663"   # isdigit() True, int() silently coerces to 3
 DEVANAGARI_FOUR = "\u0968"     # isdigit() True, int() silently coerces to 4
 
 
-class MintDependencyContractUnicodeDigitTests(unittest.TestCase):
+class VersionContractUnicodeDigitTests(unittest.TestCase):
     def test_parse_version_rejects_unicode_digits(self):
         for bad in (SUPERSCRIPT_TWO, "6." + SUPERSCRIPT_TWO,
                     ARABIC_INDI_THREE, "6." + ARABIC_INDI_THREE,

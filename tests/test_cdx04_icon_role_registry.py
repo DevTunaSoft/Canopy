@@ -6,6 +6,7 @@ caller-declared freedesktop catalog; it creates no icon asset, runs no build,
 starts no service and makes no visual or native-desktop claim.
 """
 import json
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -34,6 +35,14 @@ from canopy_features.apps.icon_role_registry import (
     map_apps,
     map_installed_app,
     shared_registry,
+)
+from canopy_features.apps.redmond_role_reader import (
+    GioApp,
+    MAX_DESKTOP_BYTES,
+    MAX_GIO_APPS,
+    NO_NATIVE_CLAIM,
+    RedmondRoleReader,
+    RoleReaderError,
 )
 from canopy_features.launcher.icon_theme_resolution import (
     IconCatalog,
@@ -182,6 +191,179 @@ class IconRoleRegistryTests(unittest.TestCase):
             with self.subTest(case=make):
                 with self.assertRaises(IconRoleError):
                     make()
+
+
+
+
+def write_xdg_fixture(root, *, desktop_id, name, icon, theme, directory="48x48/apps"):
+    """Build a deterministic freedesktop tree with real files, no host data."""
+    base = Path(root)
+    entries = base / "applications"
+    entries.mkdir(parents=True, exist_ok=True)
+    (entries / desktop_id).write_bytes(
+        ("[Desktop Entry]\nType=Application\nName=" + name
+         + "\nIcon=" + icon + "\nExec=/usr/bin/fixture-app\nNoDisplay=false\nHidden=false\n").encode("utf-8"))
+    theme_dir = base / "icons" / theme
+    icon_dir = theme_dir / directory
+    icon_dir.mkdir(parents=True, exist_ok=True)
+    (theme_dir / "index.theme").write_bytes(
+        ("[Icon Theme]\nName=" + theme + "\nDirectories=" + directory
+         + "\nInherits=hicolor\n").encode("utf-8"))
+    (icon_dir / (icon + ".png")).write_bytes(b"\x89PNG fixture")
+    return base.as_posix()
+
+
+def write_theme(base, theme, *, directories, inherits=""):
+    """Add one deterministic extra theme index and its icon files."""
+    root = Path(base)
+    theme_dir = root / "icons" / theme
+    theme_dir.mkdir(parents=True, exist_ok=True)
+    (theme_dir / "index.theme").write_bytes(
+        ("[Icon Theme]\nName=" + theme + "\nDirectories="
+         + ",".join(directories) + "\nInherits=" + inherits + "\n")
+        .encode("utf-8"))
+    for directory in directories:
+        icon_dir = theme_dir / directory
+        icon_dir.mkdir(parents=True, exist_ok=True)
+        (icon_dir / "inherited-icon.png").write_bytes(b"\x89PNG inherited")
+    return theme_dir.as_posix()
+
+
+class RedmondRuntimeRoleReaderTests(unittest.TestCase):
+    def test_reads_xdg_desktop_entry_and_theme_index_for_a_missing_role(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = write_xdg_fixture(
+                tmp, desktop_id="gnome-contacts.desktop", name="Fixture Contacts",
+                icon="fixture-contacts", theme="fixture-theme")
+            reader = RedmondRoleReader(
+                data_roots=(root,), approved_assets=manifest_assets(),
+                theme=THEME_REDMOND, icon_theme="fixture-theme")
+            snapshot = reader.read()
+            contacts = snapshot.roles["Contacts"]
+            self.assertEqual(contacts.status, THEME_ICON)
+            self.assertEqual(contacts.path,
+                             "fixture-theme/48x48/apps/fixture-contacts.png")
+            self.assertIn("xdg", contacts.sources)
+            self.assertEqual(contacts.role, "Contacts")
+            self.assertEqual(snapshot.roles["Notes"].status, GENERIC_FALLBACK)
+            self.assertEqual(len(snapshot.roles), REQUIRED_ROLE_COUNT)
+
+    def test_gio_observation_resolves_a_role_absent_from_the_desktop_tree(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = write_xdg_fixture(
+                tmp, desktop_id="unrelated.desktop", name="Unrelated",
+                icon="fixture-weather", theme="fixture-theme")
+            calls = []
+
+            def observer():
+                calls.append(1)
+                return (GioApp("gnome-weather.desktop", "Fixture Weather",
+                               "fixture-weather"),)
+
+            reader = RedmondRoleReader(
+                data_roots=(root,), approved_assets=manifest_assets(),
+                icon_theme="fixture-theme", gio_observer=observer)
+            snapshot = reader.read()
+            weather = snapshot.roles["Weather"]
+            self.assertEqual(weather.status, THEME_ICON)
+            self.assertEqual(weather.app_id, "gnome-weather.desktop")
+            self.assertIn("gio", weather.sources)
+            self.assertEqual(weather.path,
+                             "fixture-theme/48x48/apps/fixture-weather.png")
+            self.assertEqual(len(calls), 1)
+
+    def test_unsafe_and_unbounded_declarations_fail_closed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = write_xdg_fixture(
+                tmp, desktop_id="unrelated.desktop", name="Unrelated",
+                icon="fixture-weather", theme="fixture-theme")
+            def probe(**kwargs):
+                RedmondRoleReader((root,), manifest_assets(), **kwargs).read()
+
+            cases = (
+                lambda: RedmondRoleReader(("../etc",), manifest_assets()),
+                lambda: RedmondRoleReader(("relative/path",), manifest_assets()),
+                lambda: RedmondRoleReader((), manifest_assets()),
+                lambda: probe(gio_observer=lambda: object()),
+                lambda: probe(gio_observer=lambda: (GioApp("../bad", "Bad"),)),
+                lambda: probe(gio_observer=lambda: tuple(
+                    GioApp("app%d.desktop" % index, "App")
+                    for index in range(MAX_GIO_APPS + 1))),
+                lambda: GioApp("ok.desktop", "Bad\x01"),
+            )
+            for make in cases:
+                with self.subTest(case=make), self.assertRaises(RoleReaderError):
+                    make()
+
+    def test_snapshot_is_deterministic_and_never_echoes_a_host_path(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = write_xdg_fixture(
+                tmp, desktop_id="gnome-contacts.desktop", name="Fixture",
+                icon="fixture-contacts", theme="fixture-theme")
+            reader = RedmondRoleReader(
+                (root,), manifest_assets(), icon_theme="fixture-theme")
+            first = reader.read()
+            self.assertEqual(tuple(first.roles), REQUIRED_ROLES)
+            self.assertEqual(first.theme, THEME_REDMOND)
+            self.assertEqual(first.counts()[APPROVED], 8)
+            self.assertEqual(first.observed_apps, 1)
+            self.assertEqual(reader.read(), first)
+            diagnostic = str(first.to_dict())
+            self.assertNotIn(root, diagnostic)
+            self.assertIn(NO_NATIVE_CLAIM, diagnostic)
+
+    def test_from_environ_uses_xdg_data_home_before_data_dirs(self):
+        with tempfile.TemporaryDirectory() as home, tempfile.TemporaryDirectory() as data:
+            home_root = write_xdg_fixture(
+                home, desktop_id="gnome-contacts.desktop", name="First",
+                icon="first-icon", theme="fixture-theme")
+            data_root = write_xdg_fixture(
+                data, desktop_id="gnome-todo.desktop", name="Second",
+                icon="second-icon", theme="fixture-theme")
+            (Path(home_root) / "applications" / "gnome-todo.desktop").unlink(missing_ok=True)
+            (Path(data_root) / "applications" / "gnome-contacts.desktop").unlink(missing_ok=True)
+            env = {"XDG_DATA_HOME": home_root, "XDG_DATA_DIRS": data_root}
+            reader = RedmondRoleReader.from_environ(
+                env, approved_assets=manifest_assets(),
+                icon_theme="fixture-theme")
+            snapshot = reader.read()
+            self.assertEqual(snapshot.roles["Contacts"].app_id,
+                             "gnome-contacts.desktop")
+            self.assertEqual(snapshot.observed_apps, 2)
+
+    def test_freedesktop_theme_inheritance_is_read_at_runtime(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = write_xdg_fixture(
+                tmp, desktop_id="gnome-contacts.desktop",
+                name="Inherited", icon="inherited-icon", theme="fixture-theme")
+            write_theme(root, "hicolor", directories=("48x48/apps",))
+            (Path(root) / "icons" / "fixture-theme" / "48x48" / "apps"
+             / "inherited-icon.png").unlink(missing_ok=True)
+            reader = RedmondRoleReader(
+                (root,), manifest_assets(), icon_theme="fixture-theme")
+            decision = reader.read().roles["Contacts"]
+            self.assertEqual(decision.status, THEME_ICON)
+            self.assertEqual(decision.path,
+                             "hicolor/48x48/apps/inherited-icon.png")
+
+    def test_malformed_theme_index_rejects_and_oversize_entry_is_skipped(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = write_xdg_fixture(
+                tmp, desktop_id="gnome-contacts.desktop", name="Fixture",
+                icon="fixture-contacts", theme="fixture-theme")
+            index = Path(root) / "icons" / "fixture-theme" / "index.theme"
+            index.write_bytes(b"\xff\xfe not utf-8")
+            with self.assertRaises(RoleReaderError):
+                RedmondRoleReader(
+                    (root,), manifest_assets(),
+                    icon_theme="fixture-theme").read()
+            index.write_bytes(b"[Icon Theme]\nName=fixture-theme\n")
+            (Path(root) / "applications" / "oversize.desktop").write_bytes(
+                b"[Desktop Entry]\n" + b"X" * (MAX_DESKTOP_BYTES + 1))
+            snapshot = RedmondRoleReader(
+                (root,), manifest_assets(), icon_theme="fixture-theme").read()
+            self.assertEqual(snapshot.skipped_entries, 1)
+            self.assertEqual(snapshot.observed_apps, 1)
 
 
 if __name__ == "__main__":

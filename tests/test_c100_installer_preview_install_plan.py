@@ -12,8 +12,6 @@ import unittest
 from unittest.mock import patch
 
 from canopy_features.installer import preview_install_plan as plan
-from tools import mint_classic_qt_smoke as smoke
-from tools import mint_guest_preflight as preflight
 from tools import register_classic_preview as menu
 
 
@@ -85,15 +83,13 @@ class PreviewInstallPlanTests(unittest.TestCase):
         self.assertEqual([step["order"] for step in result["steps"]],
                          list(range(1, len(phases) + 1)))
         by_phase = {step["phase"]: step for step in result["steps"]}
-        self.assertEqual(by_phase["preflight"]["required_tools"],
-                         list(preflight.NEEDED))
-        self.assertEqual(by_phase["smoke"]["resolutions"],
-                         [f"{w}x{h}" for w, h in smoke.SIZES])
-        self.assertEqual(by_phase["smoke"]["required_markers"],
-                         list(smoke.REQUIRED_MARKERS))
+        for phase in ("preflight", "smoke"):
+            with self.subTest(phase=phase):
+                self.assertNotIn("tool", by_phase[phase])
+                self.assertNotIn("command", by_phase[phase])
         self.assertIn("tools/register_classic_preview.py",
                       by_phase["install"]["command"])
-        self.assertEqual(by_phase["smoke"]["status"], "READY")
+        self.assertEqual(by_phase["smoke"]["status"], "RETIRED")
 
     def test_smoke_blocked_when_approved_inputs_missing(self):
         result = self.build(art=None, wallpaper=None, source_sha=None)
@@ -128,11 +124,8 @@ class PreviewInstallPlanTests(unittest.TestCase):
         with self.assertRaisesRegex(plan.PlanError, "40-character"):
             self.build(source_sha="deadbeef")
         with self.assertRaises(plan.PlanError):
-            self.build(mint_release="Linux Mint\nmalicious")
-        with self.assertRaises(plan.PlanError):
             self.build(session_type="x11;rm -rf /")
-        result = self.build(mint_release="21.3", session_type="x11")
-        self.assertEqual(result["mint_release"], "21.3")
+        result = self.build(session_type="x11")
         self.assertEqual(result["session_type"], "x11")
 
     def test_build_has_no_filesystem_side_effects(self):

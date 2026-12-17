@@ -171,5 +171,68 @@ class FeatureOverrideTests(unittest.TestCase):
                 self.assertNotIn(token, code)
 
 
+class AutoProfileSelectionTests(unittest.TestCase):
+    """Regression guards for authority §9's five profiles plus Auto Mode."""
+
+    def test_authoritative_profile_set_is_five_plus_auto(self):
+        from canopy_features.performance import feature_overrides as fo
+        self.assertEqual(
+            fo.USER_PROFILES,
+            ("powersaver", "battery", "balanced", "performance", "maximum"))
+        self.assertEqual(fo.AUTO_PROFILE, "auto")
+        self.assertEqual(fo.PROFILES, fo.USER_PROFILES + (fo.AUTO_PROFILE,))
+        self.assertEqual(len(fo.USER_PROFILES), 5)
+
+    def test_auto_selection_maps_signals_to_concrete_profiles(self):
+        from canopy_features.performance import feature_overrides as fo
+        cases = (
+            ({"on_battery": True, "battery_percent": 8}, "powersaver"),
+            ({"on_battery": True, "battery_percent": 60}, "battery"),
+            ({"performance_requested": True}, "performance"),
+            ({}, "balanced"),
+        )
+        for signals, expected in cases:
+            with self.subTest(signals=signals):
+                chosen = fo.select_auto_profile(signals)
+                self.assertEqual(chosen, expected)
+                self.assertIn(chosen, fo.USER_PROFILES)
+                self.assertNotEqual(chosen, fo.AUTO_PROFILE)
+
+    def test_auto_selection_refuses_invalid_signals(self):
+        from canopy_features.performance import feature_overrides as fo
+        for bad in (
+            {"thermal": "hot"},
+            {"on_battery": 1},
+            {"battery_percent": -1},
+            {"battery_percent": 101},
+            {"battery_percent": True},
+            {"performance_requested": "yes"},
+            {"on_battery": True, "battery_percent": 50,
+             "performance_requested": False, "extra": 1},
+        ):
+            with self.subTest(bad=bad):
+                with self.assertRaises(OverrideError):
+                    fo.select_auto_profile(bad)
+        with self.assertRaises(OverrideError):
+            fo.select_auto_profile("battery")
+
+    def test_auto_selection_wires_into_per_feature_overrides(self):
+        from canopy_features.performance import feature_overrides as fo
+        entries = overrides(
+            ("profile", "blur_effects", True, "battery"),
+            ("user", "dock_animation", True),
+        )
+        signals = {"on_battery": True, "battery_percent": 60}
+        chosen = fo.select_auto_profile(signals)
+        self.assertEqual(chosen, "battery")
+        effective = dict(fo.effective_features_for(entries, fo.AUTO_PROFILE, signals))
+        self.assertTrue(effective["blur_effects"])
+        self.assertTrue(effective["dock_animation"])
+        self.assertFalse(effective["live_wallpaper"])
+        # The selected profile's layer is used, not Auto's own layer.
+        wrong = dict(fo.effective_features(entries, fo.AUTO_PROFILE))
+        self.assertFalse(wrong["blur_effects"])
+
+
 if __name__ == "__main__":
     unittest.main()

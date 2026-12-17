@@ -81,7 +81,7 @@ The two visual pins measure different halves. The projection strips accessibilit
 
 ## The tool set
 
-All 135 runnable scripts under `tools/` (the retired kinoite row below keeps its disposition without a file on disk, and the templates row is counted by doctor but excluded from the disk count above, so the table carries two more rows than the disk count: 135 disk scripts + 1 retired row + 1 templates row = 137 rows). The Caller column reads: **foundation** when `tools/check_foundation.py` runs the file as one of its own steps, **job** when a workflow step runs it (the job is named), **tool** when only another script under `tools/` runs it, **test** when only a module under `tests/` does, and **none** when nothing runs it. A tool marked **none** proves nothing to anyone who is not running it by hand. The Doctor column is `python tools/doctor.py --json`'s own verdict for the files it counts as gates: `PASS` when `check_foundation.py` or a workflow reaches the gate, `WARN` when only a test, or a tool that nothing else runs, does, `FAIL` when no caller exists at all, and `—` for a script that is not a gate. Re-run that command before trusting a cell: a row that disagrees with it is the defect this table exists to prevent. A retired gate keeps its row, marked `retired (#PR)`, so the disposition survives the deletion of the file.
+All 133 runnable scripts under `tools/` (the retired kinoite row and the two retired Mint CLI rows below keep their dispositions without files on disk, and the templates row is counted by doctor but excluded from the disk count above, so the table carries four more rows than the disk count: 133 disk scripts + 3 retired rows + 1 templates row = 137 rows). The Caller column reads: **foundation** when `tools/check_foundation.py` runs the file as one of its own steps, **job** when a workflow step runs it (the job is named), **tool** when only another script under `tools/` runs it, **test** when only a module under `tests/` does, and **none** when nothing runs it. A tool marked **none** proves nothing to anyone who is not running it by hand. The Doctor column is `python tools/doctor.py --json`'s own verdict for the files it counts as gates: `PASS` when `check_foundation.py` or a workflow reaches the gate, `WARN` when only a test, or a tool that nothing else runs, does, `FAIL` when no caller exists at all, and `—` for a script that is not a gate. Re-run that command before trusting a cell: a row that disagrees with it is the defect this table exists to prevent. A retired gate keeps its row, marked `retired (#PR)`, so the disposition survives the deletion of the file.
 
 | Tool | What it proves | Caller | Doctor |
 |---|---|---|---|
@@ -126,9 +126,9 @@ All 135 runnable scripts under `tools/` (the retired kinoite row below keeps its
 | `tools/lacos_sources/check_sources.py` | LacOS P0 sources verified statically and presented read-only | foundation | PASS |
 | `tools/measure-memory.sh` | Per-PID VmRSS samples as a timestamped CSV | **none** | — |
 | `tools/measure_qt.py` | Qt host memory/CPU over an idle window, as a JSON sample compared with a recorded CI baseline (gross-regression verdict, else `NO_BASELINE`) | job: `classic-qt` | — |
-| `tools/mint_acceptance_report_gate.py` | An existing Mint smoke report is internally consistent | tool: tools/qa/mint_acceptance_gate_type_tests.py | WARN |
-| `tools/mint_classic_qt_smoke.py` | Non-destructive Classic Qt screenshots in a real Mint guest | test | — |
-| `tools/mint_guest_preflight.py` | Mint guest readiness, read-only; explicitly not acceptance | test | — |
+| `tools/mint_acceptance_report_gate.py` | SUPERSEDED_POINT_IN_TIME: retired in CDX-IMPL-CORE10B; archived evidence preserved | retired (#CDX-IMPL-CORE10B) | retired |
+| `tools/mint_classic_qt_smoke.py` | SUPERSEDED_POINT_IN_TIME: retired in CDX-IMPL-CORE10-D; archived evidence preserved | retired (#CDX-IMPL-CORE10-D) | retired |
+| `tools/mint_guest_preflight.py` | SUPERSEDED_POINT_IN_TIME: retired in CDX-IMPL-CORE10-D; archived evidence preserved | retired (#CDX-IMPL-CORE10-D) | retired |
 | `tools/native/artifact/build_dev_artifact.py` | One reproducible source+binary development artifact | test | — |
 | `tools/native/baseline_common.py` | Pure fail-closed helpers shared by the baseline build and smoke tools | test | — |
 | `tools/native/build_baseline.py` | The KPackage builds and packages deterministically | test | — |
@@ -176,10 +176,10 @@ All 135 runnable scripts under `tools/` (the retired kinoite row below keeps its
 | `tools/qa/linux_resource_probe.py` | Linux `/proc` resource measurement helpers, read-only | test | — |
 | `tools/qa/merge_plan.py` | The order a set of pull requests can merge, and why | test | — |
 | `tools/qa/merge_train.py` | Parallel-CI, serial-merge train over PR heads | **none** | — |
-| `tools/qa/mint_acceptance_gate_type_tests.py` | Wrong-type evidence paths fail closed with `EvidenceError` | test | WARN |
-| `tools/qa/mint_guest_preflight_type_tests.py` | Wrong-type preflight inputs fail closed | test | — |
-| `tools/qa/mint_smoke_direct_invocation_tests.py` | The Mint evidence gate works when invoked as a script | test | — |
-| `tools/qa/mint_smoke_type_guard_tests.py` | Wrong-type caller inputs fail closed in the Mint gate | test | WARN |
+| `tools/qa/mint_acceptance_gate_type_tests.py` | SUPERSEDED_POINT_IN_TIME: retired in CDX-IMPL-CORE10B; archived evidence preserved | retired (#CDX-IMPL-CORE10B) | retired |
+| `tools/qa/mint_guest_preflight_type_tests.py` | SUPERSEDED_POINT_IN_TIME: retired in CDX-IMPL-CORE10B; archived evidence preserved | retired (#CDX-IMPL-CORE10B) | retired |
+| `tools/qa/mint_smoke_direct_invocation_tests.py` | SUPERSEDED_POINT_IN_TIME: retired in CDX-IMPL-CORE10B; archived evidence preserved | retired (#CDX-IMPL-CORE10B) | retired |
+| `tools/qa/mint_smoke_type_guard_tests.py` | SUPERSEDED_POINT_IN_TIME: retired in CDX-IMPL-CORE10B; archived evidence preserved | retired (#CDX-IMPL-CORE10B) | retired |
 | `tools/qa/notification_source.py` | Private fake `org.freedesktop.Notifications` service for QA measurement | test | — |
 | `tools/qa/perf_artifact_bundle_gate.py` | A bundle of performance artifacts is complete and consistent | test | WARN |
 | `tools/qa/perf_evidence_gate.py` | Qt memory/CPU evidence is well-formed; it never benchmarks | tool: tools/qa/perf_artifact_bundle_gate.py | WARN |

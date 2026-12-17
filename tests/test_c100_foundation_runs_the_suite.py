@@ -397,8 +397,8 @@ class WiredGateTests(unittest.TestCase):
         # The only user-visible claim the retired kinoite gate made about
         # Canopy itself: the install plan is a dry run needing no privilege.
         assert_rows(self, (
-            ("performs", self.assertIn, lambda: 'plan["performs_changes"], False', lambda: (cf.ROOT / "tests/test_mint_install_recovery_plan.py").read_text(encoding="utf-8")),
-            ("privileged", self.assertIn, lambda: 'plan["privileged"], False', lambda: (cf.ROOT / "tests/test_mint_install_recovery_plan.py").read_text(encoding="utf-8")),
+            ("performs", self.assertIn, lambda: 'plan["performs_changes"], False', lambda: (cf.ROOT / "tests/test_install_recovery_plan.py").read_text(encoding="utf-8")),
+            ("privileged", self.assertIn, lambda: 'plan["privileged"], False', lambda: (cf.ROOT / "tests/test_install_recovery_plan.py").read_text(encoding="utf-8")),
         ))
 
     def test_runner_reports_a_failing_gate_and_a_missing_script(self):

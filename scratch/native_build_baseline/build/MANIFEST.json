@@ -66,7 +66,12 @@
     [
       "package_rebuild_byte_identical",
       "PASS",
-      "4ff33d0172a3dba30da2af12224e3d4692033b9e45d082fed0123d61deb27e17"
+      "4d90a29aaa7fe57b4f54b90dc11f012e39763e15968c063b521c57a76be39d7b"
+    ],
+    [
+      "member_modes_preserved",
+      "PASS",
+      "4 executable files"
     ],
     [
       "legal_docs_four_exact",
@@ -79,7 +84,7 @@
       "4 executable files"
     ]
   ],
-  "generated_utc": "2026-11-29T21:11:47Z",
+  "generated_utc": "2026-12-17T15:40:44Z",
   "host": "Windows-11-10.0.26300-SP0",
   "legal_docs": {
     "files": {
@@ -94,8 +99,8 @@
   "note": "SHA-256 values are content identities; SOURCE commit/tree are git SHA-1 identities.",
   "package": {
     "archive": "org.kde.plasma.canopyclassic-0.1.0-dev-baseline.tar.gz",
-    "archive_bytes": 5523602,
-    "archive_sha256": "4ff33d0172a3dba30da2af12224e3d4692033b9e45d082fed0123d61deb27e17",
+    "archive_bytes": 5523654,
+    "archive_sha256": "4d90a29aaa7fe57b4f54b90dc11f012e39763e15968c063b521c57a76be39d7b",
     "determinism": {
       "gzip_filename": "empty",
       "gzip_mtime": 0,
@@ -209,13 +214,13 @@
         "sha256": "94324c5eb7708fa884fc9f3c392ece6c0692b20d5246107ab922b5a61d03c9dc"
       },
       {
-        "bytes": 1553,
+        "bytes": 1635,
         "path": "verify.sh",
-        "sha256": "ffa210cd22807db08dfbb7faafd21ef129eb5cca4d928f86f67c496119b7bb61"
+        "sha256": "e06367b6699c40ea4d86253c19fd80ff4e63ecaa4886960f4754211c3c6d397c"
       }
     ],
     "plasma_api_minimum": "6.0",
-    "rebuild_sha256": "4ff33d0172a3dba30da2af12224e3d4692033b9e45d082fed0123d61deb27e17",
+    "rebuild_sha256": "4d90a29aaa7fe57b4f54b90dc11f012e39763e15968c063b521c57a76be39d7b",
     "structure": "Plasma/Applet",
     "version": "0.1.0-dev-baseline"
   },
@@ -257,7 +262,7 @@
       "verdict": "PASS"
     },
     "note": "No recompile: the pinned Linux ELF and approved assets are preserved byte-for-byte from the shipped archive. Only the #800 FOSS staging, SHA256SUMS and manifest were regenerated.",
-    "source_archive_sha256": "ec9e44cfaa3ba3059aef492b429a6e6c6b94da32a230d4acb6cb28a1ef3ece35"
+    "source_archive_sha256": "4ff33d0172a3dba30da2af12224e3d4692033b9e45d082fed0123d61deb27e17"
   },
   "schema": "canopy.native.build_manifest/1",
   "scope": "DEVELOPMENT_BASELINE_ONLY;NO_RELEASE;NO_VISUAL_APPROVAL;NO_MERGE",

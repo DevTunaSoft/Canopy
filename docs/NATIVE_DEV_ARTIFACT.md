@@ -20,7 +20,7 @@ Owner directive SHA-256: `1fba4b1e7128b6bc33aba577c05fdccfa45fcac56ee714f02e9d8b
 | Package | `org.kde.plasma.canopyclassic`, `Plasma/Applet`, `0.1.0-dev-baseline`, Plasma API min `6.0` |
 | Compiled binary inside package | `4950fd793d067aa722a64ea8b09f0c1c65a55263b7f96c8fd418bf579e9f4a32` (2,442,112 bytes) |
 | Embedded KPackage archive in this 2026-11-28 dev artifact (historical) | `ec9e44cfaa3ba3059aef492b429a6e6c6b94da32a230d4acb6cb28a1ef3ece35` (5,503,210 bytes; 17 inner `SHA256SUMS` entries) |
-| Current shipped KPackage after PR #806 | `4ff33d0172a3dba30da2af12224e3d4692033b9e45d082fed0123d61deb27e17` (5,523,602 bytes; 21 inner `SHA256SUMS` entries) |
+| Current shipped KPackage after PR #806 | `4d90a29aaa7fe57b4f54b90dc11f012e39763e15968c063b521c57a76be39d7b` (5,523,654 bytes; 21 inner `SHA256SUMS` entries) |
 | Approved wallpaper | `8c6cab50a0977fc129c0d2a20523d9361646f36da66f2f3f2b2436a0d9001381` |
 | Artifact archive | `canopy-native-dev-artifact-20261128.tar.gz`; exact SHA-256 in `scratch/native_dev_artifact/SHA256SUMS.txt` and `DEV_ARTIFACT.json` |
 
@@ -154,7 +154,7 @@ For this 2026-11-28 dev artifact, "known-good" means the pinned
 from `ec910d7a7275` (evidence: `docs/NATIVE_BUILD_BASELINE.md` and
 `docs/NATIVE_ROLLBACK.md` in this branch). That is a historical rollback target
 for the embedded artifact. The current standalone shipped KPackage after PR
-#806 is `4ff33d0172a3dba30da2af12224e3d4692033b9e45d082fed0123d61deb27e17`
+#806 is `4d90a29aaa7fe57b4f54b90dc11f012e39763e15968c063b521c57a76be39d7b`
 (21 inner `SHA256SUMS` entries); use that archive for current installs and keep
 the hash in this rollback section scoped to the embedded artifact.
 
@@ -184,7 +184,7 @@ cleanup. It pins `install.sh` = `a4f7ca9ca8fd6a2d4e0a68798b97bacc6a14806553f9829
 compiled binary = `4950fd793d067aa722a64ea8b09f0c1c65a55263b7f96c8fd418bf579e9f4a32`
 and KPackage archive = `ec9e44cfaa3ba3059aef492b429a6e6c6b94da32a230d4acb6cb28a1ef3ece35`
 (the historical guest proof's embedded artifact, not the current shipped
-`4ff33d0172a3dba30da2af12224e3d4692033b9e45d082fed0123d61deb27e17`).
+`4d90a29aaa7fe57b4f54b90dc11f012e39763e15968c063b521c57a76be39d7b`).
 The earlier 67/67 proof in `docs/NATIVE_ROLLBACK.md` is
 `SUPERSEDED_POINT_IN_TIME`: it measured a different script/binary identity and
 does not prove this bundle. Guest wallpaper-D-Bus recovery was required before

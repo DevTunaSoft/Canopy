@@ -127,6 +127,14 @@ honest about the thinness that remains (unresolved third-party licences,
 summaries must not be less honest than the gate or restate the superseded
 absence claim as current.
 
+> Correction (CDX-FIX-QA05-ARCHIVE-1217, rebuild measured 2026-12-17): the shipped
+> KPackage was rebuilt from the HEAD source templates so its `verify.sh` no
+> longer writes diagnostics at `/` on a bare invocation. Its digest is now
+> `4d90a29aaa7fe57b4f54b90dc11f012e39763e15968c063b521c57a76be39d7b`, and it still embeds the same four byte-exact FOSS documents and a
+> 21-member inner `SHA256SUMS`; the earlier digest above is
+> `SUPERSEDED_POINT_IN_TIME`. This records byte identity only: no signature,
+> provenance chain, release or owner acceptance is claimed.
+
 ## Non-claims — what must NEVER be described as certified
 
 Nothing in this tree certifies, and no text may be written to imply

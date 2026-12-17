@@ -101,7 +101,19 @@ REWRITABLE: dict[tuple[str, str], str] = {
         "git blob id of the same bytes -- sha1('blob <len>\\0' + bytes) over "
         "HEAD:prototype/classic/main.cpp, so it can only move when the "
         "committed bytes move",
+    ("tests/test_native_archive_rebuild.py",
+     "KPKG_SHA256"):
+        "sha256 of the committed shipped KPackage archive; a rebuilt archive "
+        "must be re-pinned in its own commit",
 }
+
+# Rectangular gap pins (a bare scalar, not a dict table) that this tool may
+# move.  A gap is deliberately absent from pin_audit.audit().stale, so it needs
+# an explicit declaration here; its digest is recomputed with the same
+# pin_audit.projection() arithmetic the census uses.
+SCALAR_TABLES = frozenset({
+    ("tests/test_native_archive_rebuild.py", "KPKG_SHA256"),
+})
 
 # What a change means for the modules that reference a table.  Keyed by pin
 # kind, so explain() never invents a consequence the owning test does not have.
@@ -399,6 +411,121 @@ def _table_values(text: str, table: str, module: str) -> dict[str, str]:
     raise RefreshError("rewritten %s: %s disappeared" % (module, table))
 
 
+def _scalar_value(text: str, table: str, module: str) -> str:
+    """Read a top-level scalar digest assignment without executing the module."""
+    try:
+        tree = ast.parse(text)
+    except SyntaxError as error:
+        raise RefreshError("cannot parse %s: %s" % (module, error)) from error
+    nodes = [node for node in tree.body if _target_name(node) == table]
+    if len(nodes) != 1:
+        raise RefreshError(
+            "%s: expected exactly one top-level %s assignment, found %d"
+            % (module, table, len(nodes)))
+    try:
+        value = ast.literal_eval(getattr(nodes[0], "value"))
+    except (ValueError, TypeError) as error:
+        raise RefreshError("%s: %s is not a literal" % (module, table)) from error
+    if not isinstance(value, str) or not (HEX64.match(value) or HEX40.match(value)):
+        raise RefreshError("%s: %s is not a digest literal" % (module, table))
+    return value
+
+
+def _scalar_span(text: str, table: str, module: str) -> tuple[int, int]:
+    """Character offsets of the scalar assignment, for a byte-addressed edit."""
+    try:
+        tree = ast.parse(text)
+    except SyntaxError as error:
+        raise RefreshError("cannot parse %s: %s" % (module, error)) from error
+    nodes = [node for node in tree.body if _target_name(node) == table]
+    if len(nodes) != 1:
+        raise RefreshError(
+            "%s: expected exactly one top-level %s assignment, found %d"
+            % (module, table, len(nodes)))
+    lines = text.splitlines(keepends=True)
+    return (sum(len(line) for line in lines[:nodes[0].lineno - 1]),
+            sum(len(line) for line in lines[:nodes[0].end_lineno]))
+
+
+def _plan_scalar(text: str, table: str, pin: pin_audit.Pin, reason: str,
+                 span: tuple[int, int]) -> Edit:
+    """Plan the single digest swap for a scalar pin, with an attribution line."""
+    if pin.computed is None or not (HEX64.match(pin.computed)
+                                    or HEX40.match(pin.computed)):
+        raise RefreshError(
+            "%s: refusing to write a non-digest value %r" % (pin.file, pin.computed))
+    recorded = _scalar_value(text, table, pin.module)
+    if recorded != pin.recorded:
+        raise RefreshError(
+            "%s: table records %s for %s but the audit recorded %s; re-run check"
+            % (pin.module, recorded, table, pin.recorded))
+    pattern = re.compile(r"(?P<q>[\"'])(?P<digest>%s)(?![0-9a-f])(?P=q)"
+                         % pin.recorded)
+    matches = list(pattern.finditer(text, *span))
+    if len(matches) != 1:
+        raise RefreshError(
+            "%s: expected exactly one %s digest inside the table, found %d"
+            % (pin.module, table, len(matches)))
+    match = matches[0]
+    swapped = (match.group(0)[:match.start("digest") - match.start()]
+               + pin.computed
+               + match.group(0)[match.end("digest") - match.start():])
+    line_start = text.rfind("\n", 0, match.start()) + 1
+    indent = text[line_start:match.start()]
+    newline = "\r\n" if "\r\n" in text else "\n"
+    if indent.strip() == "":
+        segment_before = text[line_start:match.end()]
+        segment_after = (_comment_block(indent, reason, newline=newline)
+                         + indent + swapped)
+    else:
+        line_start = match.start()
+        segment_before = match.group(0)
+        segment_after = swapped
+    return Edit(
+        pin=pin,
+        added_bytes=len(segment_after) - len(segment_before),
+        segment_before=segment_before,
+        segment_after=segment_after,
+        offset=line_start,
+    )
+
+
+def _gap_pins(root: Path, audit: pin_audit.AuditReport) -> tuple[list[pin_audit.Pin],
+                                                                 list[pin_audit.Pin]]:
+    """Recompute gap pins whose sources are committed and whose table is owned.
+
+    Returns (stale, all).  The arithmetic is the census's own projection, so a
+    gap cannot be refreshed to a value the census would immediately reject.
+    """
+    stale: list[pin_audit.Pin] = []
+    all_pins: list[pin_audit.Pin] = []
+    for gap in audit.gaps:
+        key = (gap.module, gap.table)
+        if key not in SCALAR_TABLES or key not in REWRITABLE:
+            continue
+        try:
+            computed = pin_audit.projection(gap.how, root)
+        except pin_audit.PinAuditError as error:
+            raise RefreshError("cannot recompute %s: %s" % (gap.name, error)) from error
+        if computed is None:
+            continue
+        module_path = root / gap.module
+        if not module_path.is_file():
+            raise RefreshError("pin module missing: " + gap.module)
+        recorded = _scalar_value(_read_text(module_path), gap.table, gap.module)
+        status = pin_audit.MATCH if computed == recorded else pin_audit.STALE
+        pin = pin_audit.Pin(
+            kind="file_sha256", table=gap.table, module=gap.module,
+            file=gap.target, entry=gap.entry, recorded=recorded,
+            computed=computed, status=status,
+            function="pin_audit.projection(%s)" % gap.how,
+            note="gap pin recomputed from committed bytes")
+        all_pins.append(pin)
+        if status == pin_audit.STALE:
+            stale.append(pin)
+    return stale, all_pins
+
+
 def _read_text(path: Path) -> str:
     try:
         # Keep the file's own line endings; a pin refresh must not turn a
@@ -456,7 +583,9 @@ def refresh(root: Path = ROOT, reason: str = "",
             "refusing to guess: a pin names a file that does not exist: "
             + ", ".join(pin.file for pin in audit.missing))
 
-    stale = _stale(audit)
+    gap_stale, gap_all = _gap_pins(Path(root), audit)
+    stale = sorted(_stale(audit) + gap_stale,
+                   key=lambda p: (p.module, p.table, p.entry))
     applied: list[pin_audit.Pin] = []
     refused: list[pin_audit.Pin] = []
     groups: dict[tuple[str, str], list[pin_audit.Pin]] = {}
@@ -490,10 +619,13 @@ def refresh(root: Path = ROOT, reason: str = "",
         path = Path(root) / module
         previous = by_path.get(module)
         text = previous.after if previous is not None else _read_text(path)
-        span = _table_span(text, table, module)
+        scalar = (module, table) in SCALAR_TABLES
+        span = (_scalar_span(text, table, module) if scalar
+                else _table_span(text, table, module))
         edits: list[Edit] = []
         for pin in sorted(pins, key=lambda p: p.entry):
-            edit = _plan_entry(text, table, pin, reason, span)
+            edit = (_plan_scalar(text, table, pin, reason, span) if scalar
+                    else _plan_entry(text, table, pin, reason, span))
             size = _pin_file_size(Path(root), pin)
             if edit.added_bytes > size:
                 raise RefreshError(
@@ -514,7 +646,10 @@ def refresh(root: Path = ROOT, reason: str = "",
             after = after[:begin] + edit.segment_after + after[end:]
 
         # Prove the edit did what it claims before anything is written.
-        values = _table_values(after, table, module)
+        if scalar:
+            values: dict[str, str] = {"": _scalar_value(after, table, module)}
+        else:
+            values = _table_values(after, table, module)
         for edit in edits:
             expected = values.get(edit.pin.entry)
             if expected != edit.pin.computed:
@@ -525,6 +660,9 @@ def refresh(root: Path = ROOT, reason: str = "",
         unchanged = {pin.entry: pin.recorded for pin in audit.pins
                      if pin.module == module and pin.table == table
                      and pin.status == pin_audit.MATCH}
+        unchanged.update({pin.entry: pin.recorded for pin in gap_all
+                          if pin.module == module and pin.table == table
+                          and pin.status == pin_audit.MATCH})
         for entry, digest in unchanged.items():
             if values.get(entry) != digest:
                 raise RefreshError(
@@ -549,8 +687,12 @@ def refresh(root: Path = ROOT, reason: str = "",
         for file_edit in files:
             written_text = _read_text(file_edit.path)
             for edit in file_edit.edits:
-                written = _table_values(written_text, edit.pin.table,
-                                        file_edit.relative)
+                if (edit.pin.module, edit.pin.table) in SCALAR_TABLES:
+                    written = {"": _scalar_value(written_text, edit.pin.table,
+                                                 file_edit.relative)}
+                else:
+                    written = _table_values(written_text, edit.pin.table,
+                                            file_edit.relative)
                 if written.get(edit.pin.entry) != edit.pin.computed:
                     raise RefreshError(
                         "%s: on-disk %r is %r after the write, expected %r"

@@ -26,6 +26,8 @@ from canopy_features.security import path_jail_checks as jail
 
 SHELL = persistence.SHELL
 SOURCE = persistence.SOURCE
+ROOT = Path(__file__).resolve().parents[1]
+MAIN_QML = ROOT / "tools" / "shell_packs" / "modern" / "ui" / "Main.qml"
 
 
 class TaskbarCustomisationPersistenceTests(unittest.TestCase):
@@ -52,9 +54,8 @@ class TaskbarCustomisationPersistenceTests(unittest.TestCase):
         self.assertEqual(state.revision, 0)
         self.assertEqual(state.version, persistence.FORMAT_VERSION)
         self.assertEqual(
-            persistence.defaults(),
-            {"autohide_enabled":
-             autohide_state.AutohideState().autohide_enabled})
+            persistence.defaults()["autohide_enabled"],
+            autohide_state.AutohideState().autohide_enabled)
         report = persistence.inspect_state(path, root=self.root)
         self.assertEqual(report.status, persistence.STATUS_ABSENT)
         self.assertFalse(path.exists(), "a read must never create a document")
@@ -185,6 +186,102 @@ class TaskbarCustomisationPersistenceTests(unittest.TestCase):
         self.assertNotIn("os.system", module)
         self.assertNotIn("subprocess", module)
         self.assertIsInstance(jail.PathJailError, type)
+
+
+    def test_new_preference_defaults_are_safe_and_bounded(self):
+        defaults = persistence.defaults()
+        self.assertEqual(defaults["autohide_enabled"],
+                         autohide_state.AutohideState().autohide_enabled)
+        self.assertEqual(defaults["density"], "comfortable")
+        self.assertEqual(defaults["position"], "bottom")
+        self.assertEqual(defaults["appearance"], "system")
+        self.assertNotIn("opacity", defaults)
+        self.assertEqual(set(persistence.ENUMS),
+                         {"density", "position", "appearance"})
+        for key, (allowed, default) in persistence.ENUMS.items():
+            with self.subTest(key=key):
+                self.assertIsInstance(allowed, tuple)
+                self.assertGreaterEqual(len(allowed), 2)
+                self.assertIn(default, allowed)
+        store = persistence.TaskbarCustomisationStore.for_user(
+            self.root, "alice")
+        self.assertEqual(store.snapshot(), defaults)
+
+    def test_user_can_set_bounded_enums_and_out_of_range_is_refused(self):
+        store = persistence.TaskbarCustomisationStore.for_user(
+            self.root, "alice")
+        self.assertTrue(store.set("density", "compact"))
+        self.assertTrue(store.set("position", "top"))
+        self.assertTrue(store.set("appearance", "dark"))
+        self.assertEqual(
+            (store.density, store.position, store.appearance),
+            ("compact", "top", "dark"))
+        before = store.path.read_bytes()
+        for key in ("density", "position", "appearance"):
+            with self.subTest(key=key):
+                with self.assertRaises(
+                        persistence.TaskbarCustomisationError) as caught:
+                    store.set(key, "unsupported")
+                self.assertEqual(caught.exception.code,
+                                 persistence.INVALID_VALUE)
+                with self.assertRaises(
+                        persistence.TaskbarCustomisationError) as caught:
+                    store.set(key, 7)
+                self.assertEqual(caught.exception.code,
+                                 persistence.INVALID_VALUE)
+        self.assertEqual(store.path.read_bytes(), before)
+
+    def test_additive_migration_defaults_new_keys_and_keeps_choice(self):
+        path = self._raw(document={
+            "version": 1, "revision": 2, "autohide_enabled": True})
+        state = persistence.read_state(path, root=self.root)
+        self.assertTrue(state.autohide_enabled)
+        self.assertEqual(state.revision, 2)
+        self.assertEqual((state.density, state.position, state.appearance),
+                         ("comfortable", "bottom", "system"))
+        updated = persistence.write_state(
+            path, {"position": "left"}, root=self.root,
+            expected_revision=2)
+        self.assertEqual(updated.revision, 3)
+        migrated = json.loads(path.read_text(encoding="utf-8"))
+        self.assertTrue(migrated["autohide_enabled"])
+        self.assertEqual(migrated["position"], "left")
+        self.assertEqual(migrated["density"], "comfortable")
+        self.assertEqual(migrated["appearance"], "system")
+
+    def test_restore_defaults_resets_every_user_setting(self):
+        store = persistence.TaskbarCustomisationStore.for_user(
+            self.root, "alice")
+        store.set("autohide_enabled", True)
+        store.set("density", "roomy")
+        store.set("position", "right")
+        store.set("appearance", "dark")
+        revision = store.revision
+        self.assertTrue(store.restore_defaults())
+        self.assertEqual(store.revision, revision + 1)
+        self.assertEqual(store.snapshot(), persistence.defaults())
+        restarted = persistence.TaskbarCustomisationStore.for_user(
+            self.root, "alice")
+        self.assertEqual(restarted.snapshot(), persistence.defaults())
+
+    def test_modern_descriptor_uses_bounded_settings_and_keyboard(self):
+        qml = MAIN_QML.read_text(encoding="utf-8")
+        for declaration in (
+                "property string density:", "property string position:",
+                "property string appearance:", "Keys.onPressed",
+                "function restoreDefaults(", "function setDensity(",
+                "function setPosition(", "function setAppearance(",
+                "tileSpacing", "tileWidth", "tileHeight"):
+            with self.subTest(declaration=declaration):
+                self.assertIn(declaration, qml)
+        for value in ("compact", "comfortable", "roomy", "bottom", "top",
+                      "left", "right", "system", "light", "dark"):
+            with self.subTest(value=value):
+                self.assertIn('"%s"' % value, qml)
+        for hardcoded in ("spacing: 4", "width: 48", "height: 40"):
+            with self.subTest(hardcoded=hardcoded):
+                self.assertNotIn(hardcoded, qml)
+        self.assertNotIn("opacity", qml)
 
 
 if __name__ == "__main__":

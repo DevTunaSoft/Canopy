@@ -1951,6 +1951,9 @@ static bool reportDockFocus(WindowActivationState &state,
         const bool accepted = raiser->requestRaise(windowId);
         sheet.raise(accepted ? dock::Facts::Raise::Accepted
                              : dock::Facts::Raise::Refused);
+        // Files owns a Preview surface in the fold: an accepted raise opens
+        // that view, so state the fact its branch requires before deciding.
+        if (accepted && name == QStringLiteral("Files")) sheet.preview(dock::Facts::Preview::Opened);
     }
 
     const dock::Decision decision = dock::decide(name.toStdString(), sheet);
@@ -12710,6 +12713,14 @@ int main(int argc, char *argv[]) {
             return 1;
         }
         qInfo() << "SELF_TEST_PASS: dock running and active indicators reflect trusted snapshot";
+        // Fixture-only focus path: production ties the Files tile to the
+        // preview relay when a files view exists; the disclosing bridge is
+        // the mutually exclusive fallback. Give the fixture its own bridge.
+        auto *fixtureFilesBridge = new FilesDockLaunchBridge(
+            systemLauncher, activationState, windowRaiser, windowObserver,
+            activeWindowObserver, &dockDisclosure, &app);
+        QObject::connect(filesTile, SIGNAL(activated(QString)),
+                         fixtureFilesBridge, SLOT(activate(QString)));
         if (!QMetaObject::invokeMethod(
                     filesTile, "activated", Qt::DirectConnection,
                     Q_ARG(QString, QStringLiteral("Files")))) {

@@ -35,7 +35,7 @@ MERGED_SHA256 = {
     # main.cpp bytes and the LauncherOverlay search branch; digests are
     # recomputed from the committed head, and the projected QML half changed
     # only in the nonvisual search-order branch.
-    "prototype/classic/main.cpp": "e0acd4fc487f338e3d1ad5cc4ea8140225ed808d7c40aef66ce75c07fa16011f",
+    "prototype/classic/main.cpp": "34feb507065f64224f4fd55ae739e7e86c149bb71f887f18af2bc12851ea8e95",
     "tests/test_native_display_contract.py": "440118874a8c53a8817d2f161101b97d5e717b1eb1a1e9b6c0f4cd3e15e24432",
     "scratch/native_host_wiring/canonical_vectors.json": "0898e5748a54238244561e176300ee52d564ce8baae88dd704683adebc424d97",
     "docs/NATIVE_DISPLAY_RESPONSE.md": "ad44c3db448ded7285eba16e9a38106ca7e3702ad715aa0dfa269a922c343b31",

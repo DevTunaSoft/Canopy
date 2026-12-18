@@ -1951,6 +1951,9 @@ static bool reportDockFocus(WindowActivationState &state,
         const bool accepted = raiser->requestRaise(windowId);
         sheet.raise(accepted ? dock::Facts::Raise::Accepted
                              : dock::Facts::Raise::Refused);
+        // Files owns a Preview surface in the fold: an accepted raise opens
+        // that view, so state the fact its branch requires before deciding.
+        if (accepted && name == QStringLiteral("Files")) sheet.preview(dock::Facts::Preview::Opened);
     }
 
     const dock::Decision decision = dock::decide(name.toStdString(), sheet);

@@ -43,7 +43,7 @@ project that builds `canopy-modern-spike` plus the `Canopy.Modern` QML module.
 It hosts the owned `ui/Main.qml` Item descriptor in one `ApplicationWindow`
 and feeds it from a single C++ `TaskbarModel` bridge. It does not switch the
 installed shell, start a second compositor, add a service/daemon/timer/poller,
-touch `prototype/classic` or open a second durable pin store.
+touch the protected Classic tree or open a second durable pin store.
 
 Build and compiled-offscreen checks:
 

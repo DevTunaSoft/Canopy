@@ -19,6 +19,8 @@
     "X-Plasma-ContainmentType": "Desktop",
     "X-Canopy-Role": "DESKTOP_CONTAINMENT_VERTICAL_SLICE",
     "X-Canopy-Fallback": "STOCK_PLASMA;org.kde.plasma.folder",
+    "X-Canopy-Consumer-Contracts": "WALLPAPER_HOST;APPLET_HOST;LAUNCHER;NOTIFICATION_CONSUMER",
+    "X-Canopy-Consumer-Scope": "SOURCE_CONTRACT_ONLY;NOT_RUN",
     "X-Canopy-Not": "NOT_A_SHELL;NOT_A_SESSION;NO_RELEASE;NO_VISUAL_APPROVAL;NO_NATIVE_CLAIM",
     "X-Canopy-Containment-Note": "The root item of contents/ui/main.qml is ContainmentItem. Root-type correctness is a source-contract fact only; loading in a real Plasma 6 session is NOT_RUN and the stock Plasma containment remains the shell.",
     "X-Canopy-Source-Commit": "@SOURCE_SHA@",

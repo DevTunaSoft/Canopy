@@ -17,6 +17,12 @@ import QtQuick
 Item {
     id: modernPresentationRoot
     objectName: "canopyModernTaskbarDescriptor"
+    // Declarative accessibility metadata only. This is a STATIC source
+    // contract: no AT-SPI tree, screen-reader announcement or visual result
+    // is claimed by these bindings.
+    Accessible.role: Accessible.Grouping
+    Accessible.name: "Canopy Modern taskbar"
+    Accessible.description: "Redmond presentation of the shared taskbar; each interactive delegate declares its own role and name."
     implicitWidth: 1280
     implicitHeight: 720
 
@@ -32,6 +38,45 @@ Item {
     property var pinnedApps: []
     property bool overflowOpen: false
     property string activationRequest: ""
+
+    // The host's watched unread-badge document: one `status` plus `counts`
+    // keyed by application id, exactly what canopyNotificationBadges carries in
+    // the Classic shell and canopy_features.notifications.badge_model produces.
+    // This pack keeps no second count and joins no notification rows.
+    property var notificationBadges: null
+    property int notificationUnreadTotal: 0
+    onNotificationBadgesChanged: {
+        const total = notificationUnread()
+        // A malformed document returns the previous total, so assigning it
+        // changes nothing; a valid one replaces it.
+        if (total !== notificationUnreadTotal) notificationUnreadTotal = total
+    }
+
+    // Project the watched document onto one unread total, fail-closed.
+    // `absent` and `stale` mean the document says nothing about the current
+    // rows, so they read as zero with their reason already in the document. A
+    // malformed document - wrong shape, bad status, non-integer or negative
+    // count, invalid app id - is NOT zero: it keeps the last valid total, so a
+    // corrupt payload can never clear a badge. Counts above 99 still total
+    // exactly; only the drawn label clamps.
+    function notificationUnread() {
+        const document = notificationBadges
+        if (document === null || document === undefined) return 0
+        if (typeof document !== "object" || Array.isArray(document)) return notificationUnreadTotal
+        if (document.status === "absent" || document.status === "stale") return 0
+        if (document.status !== "ok") return notificationUnreadTotal
+        const counts = document.counts
+        if (counts === null || typeof counts !== "object" || Array.isArray(counts)) return notificationUnreadTotal
+        let total = 0
+        for (const appId of Object.keys(counts)) {
+            if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(appId)) return notificationUnreadTotal
+            const count = counts[appId]
+            if (typeof count !== "number" || !isFinite(count) || count !== Math.floor(count) || count < 0)
+                return notificationUnreadTotal
+            total += count
+        }
+        return total
+    }
 
     // User-configurable, bounded settings. These are host-side persistence
     // descriptors: no approved control mapping or visual result is claimed.
@@ -173,10 +218,26 @@ Item {
                 objectName: "canopyModernTaskTile_" + modelData.appId
                 width: modernPresentationRoot.tileWidth
                 height: modernPresentationRoot.tileHeight
-                Rectangle { anchors.fill: parent; color: "transparent"; border.width: 1 }
+
+                // The control the user operates carries the semantics. Name
+                // and description are bound to the same model value the
+                // visible label uses, so the announced name cannot drift
+                // from what is drawn. The press action and the Return/Space
+                // handlers make the tile operable without a pointer.
+                activeFocusOnTab: true
+                Accessible.role: Accessible.Button
+                Accessible.name: modelData.label
+                Accessible.description: modernPresentationRoot.groupBadge(modelData.appId) > 0 ? "Running application with " + modernPresentationRoot.groupBadge(modelData.appId) + " windows. Press to activate." : "Pinned application. Press to activate."
+                Accessible.focusPolicy: Accessible.StrongFocus
+                Accessible.onPressAction: modernPresentationRoot.activate(modelData.appId)
+                Keys.onReturnPressed: modernPresentationRoot.activate(modelData.appId)
+                Keys.onSpacePressed: modernPresentationRoot.activate(modelData.appId)
+
+                Rectangle { anchors.fill: parent; color: "transparent"; border.width: 1; Accessible.ignored: true }
                 Text {
                     anchors.centerIn: parent
                     text: modelData.label + (modernPresentationRoot.groupBadge(modelData.appId) ? " x" + modernPresentationRoot.groupBadge(modelData.appId) : "")
+                    Accessible.ignored: true
                 }
                 MouseArea {
                     anchors.fill: parent
@@ -189,8 +250,20 @@ Item {
             visible: modernPresentationRoot.overflowNeeded()
             width: modernPresentationRoot.tileWidth
             height: modernPresentationRoot.tileHeight
-            Rectangle { anchors.fill: parent; color: "transparent"; border.width: 1 }
-            Text { anchors.centerIn: parent; text: "+" + modernPresentationRoot.overflowCount() }
+
+            // Disclosure control: its name states both the action and the
+            // number of hidden entries, and tracks the open state.
+            activeFocusOnTab: true
+            Accessible.role: Accessible.Button
+            Accessible.name: modernPresentationRoot.overflowOpen ? "Close taskbar overflow menu" : "Open taskbar overflow menu, " + modernPresentationRoot.overflowCount() + " hidden items"
+            Accessible.description: "Discloses taskbar entries beyond the visible capacity without clipping or discarding them."
+            Accessible.focusPolicy: Accessible.StrongFocus
+            Accessible.onPressAction: modernPresentationRoot.overflowOpen = !modernPresentationRoot.overflowOpen
+            Keys.onReturnPressed: modernPresentationRoot.overflowOpen = !modernPresentationRoot.overflowOpen
+            Keys.onSpacePressed: modernPresentationRoot.overflowOpen = !modernPresentationRoot.overflowOpen
+
+            Rectangle { anchors.fill: parent; color: "transparent"; border.width: 1; Accessible.ignored: true }
+            Text { anchors.centerIn: parent; text: "+" + modernPresentationRoot.overflowCount(); Accessible.ignored: true }
             MouseArea {
                 anchors.fill: parent
                 onClicked: modernPresentationRoot.overflowOpen = !modernPresentationRoot.overflowOpen
@@ -202,12 +275,72 @@ Item {
         id: overflowPanel
         objectName: "canopyModernTaskbarOverflowPanel"
         visible: modernPresentationRoot.overflowOpen
+        Accessible.role: Accessible.Menu
+        Accessible.name: "Taskbar overflow menu"
+        Accessible.description: "Lists taskbar entries beyond the visible capacity; each item is a named button."
         Repeater {
             model: modernPresentationRoot.overflowEntries()
             delegate: Text {
                 objectName: "canopyModernOverflowEntry_" + modelData.appId
                 text: modelData.label
+
+                // Each overflow entry is a real control: named from the same
+                // label it draws, tabbable, and activatable by pointer, press
+                // action or Return/Space. Activating also closes the menu.
+                activeFocusOnTab: true
+                Accessible.role: Accessible.MenuItem
+                Accessible.name: modelData.label
+                Accessible.description: "Overflow menu entry. Press to activate " + modelData.label + " and close this menu."
+                Accessible.focusPolicy: Accessible.StrongFocus
+                Accessible.onPressAction: {
+                    modernPresentationRoot.activate(modelData.appId)
+                    modernPresentationRoot.overflowOpen = false
+                }
+                Keys.onReturnPressed: {
+                    modernPresentationRoot.activate(modelData.appId)
+                    modernPresentationRoot.overflowOpen = false
+                }
+                Keys.onSpacePressed: {
+                    modernPresentationRoot.activate(modelData.appId)
+                    modernPresentationRoot.overflowOpen = false
+                }
+                MouseArea {
+                    anchors.fill: parent
+                    onClicked: {
+                        modernPresentationRoot.activate(modelData.appId)
+                        modernPresentationRoot.overflowOpen = false
+                    }
+                }
             }
+        }
+    }
+
+    // Unread notification badge. One host-fed total, no second count and no
+    // notification rows: the affordance announces what the host's watched
+    // document already says. It is deliberately NOT a tab stop and has no
+    // input handler - a passive announcement must never take focus from the
+    // task tile or the disclosure control it sits beside. Unread is a count,
+    // not a colour-only cue: the label spells it out for a screen reader.
+    Rectangle {
+        id: notificationBadge
+        objectName: "canopyModernNotificationBadge"
+        visible: modernPresentationRoot.notificationUnreadTotal > 0
+        width: badgeLabel.implicitWidth + 10
+        height: 16
+        radius: height / 2
+        color: "#c8323c"
+        border.color: "#fff6f6"
+        border.width: 1
+        activeFocusOnTab: false
+        Accessible.role: Accessible.Notification
+        Accessible.name: "Notifications: " + modernPresentationRoot.notificationUnread() + " unread"
+        Accessible.description: modernPresentationRoot.notificationUnread() > 99
+                              ? "More than 99 unread notifications" : "Unread notification count"
+        Text {
+            id: badgeLabel
+            anchors.centerIn: parent
+            text: modernPresentationRoot.notificationUnread() > 99 ? "99+" : String(modernPresentationRoot.notificationUnread())
+            Accessible.ignored: true
         }
     }
 }

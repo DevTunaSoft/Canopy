@@ -26,6 +26,24 @@ Item {
     implicitWidth: 1280
     implicitHeight: 720
 
+    // Compiled host bridge. The spike registers its C++ TaskbarModel as
+    // canopyModernTaskbar before loading this component. Pull the shared host
+    // inputs and the three watched setting descriptors in once; this is a
+    // read of the single host seam, never a second store and never a new
+    // runtime hook. The declaration tokens above remain the source contract.
+    Component.onCompleted: {
+        if (typeof canopyModernTaskbar !== "undefined" && canopyModernTaskbar !== null) {
+            if (canopyModernTaskbar.hostWindows.length > 0)
+                hostWindows = canopyModernTaskbar.hostWindows
+            if (canopyModernTaskbar.pinnedApps.length > 0)
+                pinnedApps = canopyModernTaskbar.pinnedApps
+            setDensity(canopyModernTaskbar.density)
+            setPosition(canopyModernTaskbar.position)
+            setAppearance(canopyModernTaskbar.appearance)
+            notificationBadges = canopyModernTaskbar.badgeDocument
+        }
+    }
+
     // Contract bounds. Capacity is a visibility bound, not measured geometry;
     // pinned entries past it are disclosed through overflow, never dropped.
     readonly property int maxPins: 64
@@ -228,7 +246,7 @@ Item {
                 Accessible.role: Accessible.Button
                 Accessible.name: modelData.label
                 Accessible.description: modernPresentationRoot.groupBadge(modelData.appId) > 0 ? "Running application with " + modernPresentationRoot.groupBadge(modelData.appId) + " windows. Press to activate." : "Pinned application. Press to activate."
-                Accessible.focusPolicy: Accessible.StrongFocus
+                Accessible.focusable: true
                 Accessible.onPressAction: modernPresentationRoot.activate(modelData.appId)
                 Keys.onReturnPressed: modernPresentationRoot.activate(modelData.appId)
                 Keys.onSpacePressed: modernPresentationRoot.activate(modelData.appId)
@@ -257,7 +275,7 @@ Item {
             Accessible.role: Accessible.Button
             Accessible.name: modernPresentationRoot.overflowOpen ? "Close taskbar overflow menu" : "Open taskbar overflow menu, " + modernPresentationRoot.overflowCount() + " hidden items"
             Accessible.description: "Discloses taskbar entries beyond the visible capacity without clipping or discarding them."
-            Accessible.focusPolicy: Accessible.StrongFocus
+            Accessible.focusable: true
             Accessible.onPressAction: modernPresentationRoot.overflowOpen = !modernPresentationRoot.overflowOpen
             Keys.onReturnPressed: modernPresentationRoot.overflowOpen = !modernPresentationRoot.overflowOpen
             Keys.onSpacePressed: modernPresentationRoot.overflowOpen = !modernPresentationRoot.overflowOpen
@@ -275,7 +293,7 @@ Item {
         id: overflowPanel
         objectName: "canopyModernTaskbarOverflowPanel"
         visible: modernPresentationRoot.overflowOpen
-        Accessible.role: Accessible.Menu
+        Accessible.role: Accessible.PopupMenu
         Accessible.name: "Taskbar overflow menu"
         Accessible.description: "Lists taskbar entries beyond the visible capacity; each item is a named button."
         Repeater {
@@ -291,7 +309,7 @@ Item {
                 Accessible.role: Accessible.MenuItem
                 Accessible.name: modelData.label
                 Accessible.description: "Overflow menu entry. Press to activate " + modelData.label + " and close this menu."
-                Accessible.focusPolicy: Accessible.StrongFocus
+                Accessible.focusable: true
                 Accessible.onPressAction: {
                     modernPresentationRoot.activate(modelData.appId)
                     modernPresentationRoot.overflowOpen = false

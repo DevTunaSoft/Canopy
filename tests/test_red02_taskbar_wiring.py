@@ -114,6 +114,28 @@ class SharedHostContractTests(unittest.TestCase):
             with self.subTest(token=token):
                 self.assertIn(token, self.code)
 
+    def test_compiled_modern_target_membership(self):
+        from tests.cmake_target_membership import (
+            MODERN_DIR, MODERN_TARGET, MODERN_QML_TARGET,
+            REQUIRED_MODERN_SOURCES, REQUIRED_MODERN_MODULE_SOURCES,
+            REQUIRED_MODERN_QML_FILES, modern_target_membership,
+            qml_module_group_files,
+        )
+        members, commands = modern_target_membership()
+        self.assertIn("qt_add_executable", commands)
+        self.assertEqual(sorted(set(REQUIRED_MODERN_SOURCES) - members), [])
+        module_members, _ = modern_target_membership(MODERN_DIR, MODERN_QML_TARGET)
+        self.assertIn("qt_add_qml_module",
+                      modern_target_membership(MODERN_DIR, MODERN_QML_TARGET)[1])
+        self.assertEqual(sorted(set(REQUIRED_MODERN_MODULE_SOURCES) - module_members), [])
+        qml_files = qml_module_group_files()
+        self.assertEqual(sorted(set(REQUIRED_MODERN_QML_FILES) - set(qml_files)), [])
+        for name in REQUIRED_MODERN_QML_FILES:
+            with self.subTest(qml=name):
+                self.assertTrue((MODERN_DIR / name).is_file(), name)
+        with self.assertRaises(ValueError):
+            modern_target_membership(MODERN_DIR, "no-such-modern-target")
+
     def test_negative_control_detects_a_changed_overflow_guard(self):
         mutated = mutate_once(
             self.source,

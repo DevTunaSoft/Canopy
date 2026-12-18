@@ -37,7 +37,7 @@ MERGED_SHA256 = {
     # only in the nonvisual search-order branch.
     # Pin refreshed by tools/qa/pin_refresh.py: window-activation fixture bridge
     # changes main.cpp; recompute its byte pin against merged trunk
-    "prototype/classic/main.cpp": "57ffadb5b07bb6016d048781831f74eac0be383c9abdde5add7d5cdb5c255cc1",
+    "prototype/classic/main.cpp": "25add48eb0c4d7635011c89825ffb22ea5c634537b1fa1c6f91a5e090a290216",
     "tests/test_native_display_contract.py": "440118874a8c53a8817d2f161101b97d5e717b1eb1a1e9b6c0f4cd3e15e24432",
     "scratch/native_host_wiring/canonical_vectors.json": "0898e5748a54238244561e176300ee52d564ce8baae88dd704683adebc424d97",
     "docs/NATIVE_DISPLAY_RESPONSE.md": "ad44c3db448ded7285eba16e9a38106ca7e3702ad715aa0dfa269a922c343b31",

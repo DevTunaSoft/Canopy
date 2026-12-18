@@ -35,9 +35,9 @@ MERGED_SHA256 = {
     # main.cpp bytes and the LauncherOverlay search branch; digests are
     # recomputed from the committed head, and the projected QML half changed
     # only in the nonvisual search-order branch.
-    # Pin refreshed by tools/qa/pin_refresh.py: re-landed ND-039 bridge
-    # changes main.cpp; recompute its byte and blob pins
-    "prototype/classic/main.cpp": "60709cbb8f03b144ae2b6fc56386c7d10911b61995d28d97e5e9a211593202f3",
+    # Pin refreshed by tools/qa/pin_refresh.py: window-activation fixture bridge
+    # changes main.cpp; recompute its byte pin against merged trunk
+    "prototype/classic/main.cpp": "57ffadb5b07bb6016d048781831f74eac0be383c9abdde5add7d5cdb5c255cc1",
     "tests/test_native_display_contract.py": "440118874a8c53a8817d2f161101b97d5e717b1eb1a1e9b6c0f4cd3e15e24432",
     "scratch/native_host_wiring/canonical_vectors.json": "0898e5748a54238244561e176300ee52d564ce8baae88dd704683adebc424d97",
     "docs/NATIVE_DISPLAY_RESPONSE.md": "ad44c3db448ded7285eba16e9a38106ca7e3702ad715aa0dfa269a922c343b31",

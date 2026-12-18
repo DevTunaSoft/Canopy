@@ -68,6 +68,15 @@ FAKE_PS_SETTLED = (
     "exit 0\n"
 )
 
+# A stand-in for Windows `timeout.exe`, which rejects GNU `timeout SECS CMD`
+# syntax with exit 1 -- the host gap that made a dead owner look unverifiable.
+WINDOWS_TIMEOUT_SHIM = (
+    "#!/bin/sh\n"
+    "# Windows timeout.exe: GNU timeout syntax is rejected\n"
+    "echo ERROR: Invalid syntax. >&2\n"
+    "exit 1\n"
+)
+
 # Tree kill and reaping are the shared harness's job: tests/test_c100_
 # subprocess_bounds.py owns `_kill_tree` and `run_bounded` (the tree-wide
 # contract in that module scans every tests/test_*.py for a bare
@@ -143,6 +152,19 @@ class BuildLockTests(unittest.TestCase):
         and wedge-prone part of the real fallback.
         """
         return self._ps_env(FAKE_PS_SETTLED, None)
+
+    def settled_ps_without_gnu_timeout_env(self) -> dict:
+        """A settled ``ps`` and a ``timeout`` that behaves like timeout.exe.
+
+        Regression fixture for the host portability gap: the liveness probe
+        must own its deadline, not depend on a GNU ``timeout`` binary.
+        """
+        env = self.settled_ps_env()
+        bindir = pathlib.Path(env["PATH"].split(os.pathsep)[0])
+        shim = bindir / "timeout"
+        shim.write_text(WINDOWS_TIMEOUT_SHIM, encoding="utf-8", newline="\n")
+        os.chmod(shim, 0o755)
+        return env
 
     def start_bare_holder(self) -> tuple[subprocess.Popen, int]:
         """A live pid with no record written -- the legacy and pid-reuse fixture.
@@ -793,6 +815,20 @@ class BuildLockTests(unittest.TestCase):
     def test_clear_removes_a_stale_lock(self) -> None:
         self.write_record(pid=999_999_999)
         result = self.run_script("--clear", env=self.settled_ps_env())
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("BUILD_LOCK_CLEARED", result.stderr)
+        self.assertFalse(self.lock.exists())
+
+    def test_bounded_probe_does_not_need_gnu_timeout(self) -> None:
+        """A Windows-like ``timeout.exe`` must not make a dead owner unverifiable.
+
+        Before the portability fix the ps fallback ran under ``timeout``, which
+        on this host is Windows timeout.exe: it rejects GNU syntax and exits 1,
+        so --clear refused to reclaim a genuinely dead holder.
+        """
+        env = self.settled_ps_without_gnu_timeout_env()
+        self.write_record(pid=999_999_999)
+        result = self.run_script("--clear", env=env)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("BUILD_LOCK_CLEARED", result.stderr)
         self.assertFalse(self.lock.exists())

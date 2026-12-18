@@ -29,6 +29,12 @@ CONTAINMENT_TEMPLATES = ("containment-metadata.json.template", "containment-main
 PACKAGE_STRUCTURE = "Plasma/Containment"
 CONTAINMENT_TYPE = "Desktop"
 STOCK_FALLBACK_PLUGIN = "org.kde.plasma.folder"
+# Inert consumer contracts. They declare what a later, owner-gated build would
+# wire; they do not host wallpaper, applets, a launcher or notifications now.
+CONSUMER_CONTRACT_TOKENS = (
+    "WALLPAPER_HOST", "APPLET_HOST", "LAUNCHER", "NOTIFICATION_CONSUMER",
+)
+CONSUMER_SCOPE_TOKENS = ("SOURCE_CONTRACT_ONLY", "NOT_RUN")
 NON_CLAIM_TOKENS = (
     "NOT_A_SHELL", "NOT_A_SESSION", "NO_RELEASE", "NO_VISUAL_APPROVAL", "NO_NATIVE_CLAIM",
 )
@@ -41,6 +47,10 @@ CONTAINMENT_QML_REQUIRED = (
     "import org.kde.plasma.plasmoid",
     'packageId: "org.kde.plasma.canopycontainment"',
     'fallbackPlugin: "org.kde.plasma.folder"',
+    'wallpaperConsumer: "PLASMA_WALLPAPER_HOST;NOT_RUN"',
+    'appletHostConsumer: "PLASMA_APPLET_HOST;NOT_RUN"',
+    'launcherConsumer: "PANEL_LAUNCHER_APPLET;NOT_RUN"',
+    'notificationConsumer: "PLASMA_NOTIFICATION_CONSUMER;NOT_RUN"',
     "must be of type ContainmentItem",
     "NOT_RUN",
     "stock Plasma",
@@ -138,6 +148,14 @@ def verify_containment_package(root: Path) -> dict:
                       if token not in metadata.get("X-Canopy-Not", "")]
     if missing_claims:
         raise ContainmentSliceError("missing non-claim tokens: %s" % missing_claims)
+    missing_consumers = [token for token in CONSUMER_CONTRACT_TOKENS
+                         if token not in metadata.get("X-Canopy-Consumer-Contracts", "")]
+    if missing_consumers:
+        raise ContainmentSliceError("missing consumer contracts: %s" % missing_consumers)
+    missing_scope = [token for token in CONSUMER_SCOPE_TOKENS
+                     if token not in metadata.get("X-Canopy-Consumer-Scope", "")]
+    if missing_scope:
+        raise ContainmentSliceError("consumer scope is not source-only / NOT_RUN: %s" % missing_scope)
     if not is_hex40(metadata.get("X-Canopy-Source-Commit")):
         raise ContainmentSliceError("X-Canopy-Source-Commit is not a 40-hex commit")
 
@@ -171,5 +189,6 @@ def verify_containment_package(root: Path) -> dict:
         "native": "NOT_RUN",
         "package_id": CONTAINMENT_PACKAGE_ID,
         "qml_tokens": len(CONTAINMENT_QML_REQUIRED),
+        "consumer_contracts": len(CONSUMER_CONTRACT_TOKENS),
         "files_checked": checked,
     }

@@ -45,6 +45,8 @@ class ContainmentTemplateTests(unittest.TestCase):
             '"KPackageStructure": "Plasma/Containment"',
             '"X-Plasma-ContainmentType": "Desktop"',
             '"X-Canopy-Role": "DESKTOP_CONTAINMENT_VERTICAL_SLICE"',
+            '"X-Canopy-Consumer-Contracts": "WALLPAPER_HOST;APPLET_HOST;LAUNCHER;NOTIFICATION_CONSUMER"',
+            '"X-Canopy-Consumer-Scope": "SOURCE_CONTRACT_ONLY;NOT_RUN"',
         ))
         forbid_each(self, text, (
             '"Plasma/Applet"', '"PANEL_LAUNCHER_APPLET"',
@@ -64,6 +66,10 @@ class ContainmentTemplateTests(unittest.TestCase):
         text = (TEMPLATE_DIR / "containment-main.qml").read_text(encoding="utf-8")
         require_each(self, text, (
             "ContainmentItem {", "import org.kde.plasma.plasmoid",
+            'wallpaperConsumer: "PLASMA_WALLPAPER_HOST;NOT_RUN"',
+            'appletHostConsumer: "PLASMA_APPLET_HOST;NOT_RUN"',
+            'launcherConsumer: "PANEL_LAUNCHER_APPLET;NOT_RUN"',
+            'notificationConsumer: "PLASMA_NOTIFICATION_CONSUMER;NOT_RUN"',
         ))
         forbid_each(self, text, ("PlasmoidItem {", "import QtQuick.Controls"))
 
@@ -94,6 +100,7 @@ class StagedSliceTests(unittest.TestCase):
             self.assertEqual(verdict["native"], "NOT_RUN")
             self.assertEqual(verdict["package_id"], cs.CONTAINMENT_PACKAGE_ID)
             self.assertGreaterEqual(verdict["files_checked"], 2)
+            self.assertEqual(verdict["consumer_contracts"], len(cs.CONSUMER_CONTRACT_TOKENS))
 
     def test_root_type_drift_is_rejected(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -114,6 +121,27 @@ class StagedSliceTests(unittest.TestCase):
                                      encoding="utf-8")
             with self.assertRaises(cs.ContainmentSliceError):
                 cs.verify_containment_package(root)
+
+    def test_consumer_contract_drift_is_rejected(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = _stage(Path(temporary))
+            metadata_path = root / "metadata.json"
+            metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
+            metadata["X-Canopy-Consumer-Contracts"] = "WALLPAPER_HOST"
+            metadata_path.write_text(json.dumps(metadata, indent=4, sort_keys=True) + "\n",
+                                     encoding="utf-8")
+            with self.assertRaises(cs.ContainmentSliceError):
+                cs.verify_containment_package(root)
+
+    def test_build_guard_admits_slice_role_only(self):
+        self.assertTrue(bb.containment_type_guard(
+            {"X-Canopy-Role": cs.CONTAINMENT_ROLE, "X-Plasma-ContainmentType": "Desktop"},
+            role=cs.CONTAINMENT_ROLE))
+        with self.assertRaises(bb.BuildError):
+            bb.containment_type_guard(
+                {"X-Canopy-Role": "PANEL_LAUNCHER_APPLET", "X-Plasma-ContainmentType": "Desktop"},
+                role="PANEL_LAUNCHER_APPLET")
+        self.assertFalse(bb.containment_type_guard({}, role="PANEL_LAUNCHER_APPLET"))
 
     def test_fallback_claim_is_read_back_from_the_adr(self):
         doc = ADR.read_text(encoding="utf-8")

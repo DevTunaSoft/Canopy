@@ -60,15 +60,23 @@ def _staged_package(temporary: Path) -> Path:
 
 
 class AppletIdentityTests(unittest.TestCase):
-    def test_root_item_is_plasmoiditem_not_containmentitem(self):
+    def test_applet_root_is_plasmoiditem_and_slice_root_is_containmentitem(self):
         text = _qml()
         self.assertIn("PlasmoidItem {", text)
-        # No containment root type is instantiated anywhere in the document.
+        # The shipped applet keeps its own root; no containment root type is
+        # instantiated in that document.
         for line in text.splitlines():
             stripped = line.strip()
             if stripped.startswith("//") or stripped.startswith("*"):
                 continue
             self.assertNotIn("ContainmentItem {", stripped)
+        # The inert, unpinned source-contract slice is the only containment
+        # root at this head, in a different file, not a retype of the applet.
+        slice_text = (TOOLS / "templates" / "containment-main.qml").read_text(encoding="utf-8")
+        self.assertIn("ContainmentItem {", slice_text)
+        self.assertIn("import org.kde.plasma.plasmoid", slice_text)
+        self.assertIn("notificationConsumer", slice_text)
+        self.assertNotEqual(slice_text, text)
 
     def test_docstring_cites_the_containmentitem_requirement(self):
         docstring = _docstring()
@@ -209,6 +217,13 @@ class StagedPackageTests(unittest.TestCase):
             staged_qml = (root / "contents/ui/main.qml").read_text(encoding="utf-8")
             self.assertEqual(staged_qml, _qml())
             self.assertIn("canopy-classic-spike", staged_qml)
+            # The source slice is a separate package: it declares the
+            # containment type the applet path still refuses, and its
+            # consumers are source contracts only, not an installed shell.
+            slice_metadata = (TOOLS / "templates" / "containment-metadata.json.template").read_text(encoding="utf-8")
+            self.assertIn('"X-Plasma-ContainmentType": "Desktop"', slice_metadata)
+            self.assertIn('"X-Canopy-Consumer-Contracts"', slice_metadata)
+            self.assertIn('"KPackageStructure": "Plasma/Containment"', slice_metadata)
 
     def test_placeholder_qml_is_rejected_by_the_builder_gate(self):
         import tempfile

@@ -27,9 +27,9 @@ Issue #107: session, compositor and window ownership.
   Plasma 6.6.7 guest run: applet id 27, the binary as a child of plasmashell, one process across
   repeated clicks, a tooltip on exit 127. #855 (merged `83f874f2`) records the placeholder baseline.
 - **NOT STARTED — The panel item hosts the dock surface.** A containment root must be a
-  `ContainmentItem`; this package declares `PANEL_LAUNCHER_APPLET` and refuses a containment type at
-  `tools/native/build_baseline.py:284`. No `ContainmentItem` exists at this head
-  (`tests/test_c100_plasmoid_launcher_contract.py:103` asserts its absence).
+  `ContainmentItem`; the shipped applet declares `PANEL_LAUNCHER_APPLET` and refuses a containment
+  type at `tools/native/build_baseline.py:528-530`; `tests/test_c100_plasmoid_launcher_contract.py:63-71`
+  keeps that applet root. The inert source slice declares a type-correct `ContainmentItem` root at source-contract scope only, not an installed containment.
 - **NOT STARTED — KWin session integration.** KWin D-Bus operations exist only as a pure contract in
   `canopy_features/windows/native_window_management.py`; nothing executes them, and window
   activation remains modelled state.

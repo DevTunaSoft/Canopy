@@ -802,14 +802,14 @@ SEED_REGISTER_JSON = r"""{
       "test": "tests/test_core_capability_manifest.py"
     },
     {
-      "id": "roadmap-containment-absent",
-      "claim": "No `ContainmentItem` exists at this head",
+      "id": "roadmap-containment-source-slice",
+      "claim": "The inert source slice declares a type-correct `ContainmentItem` root at source-contract scope only",
       "document": "docs/ROADMAP.md",
       "lines": [
         31,
         32
       ],
-      "test": "tests/test_c100_plasmoid_launcher_contract.py"
+      "test": "tests/test_c100_native_containment_slice.py"
     }
   ]
 }"""

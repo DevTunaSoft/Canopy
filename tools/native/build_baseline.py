@@ -504,6 +504,30 @@ def stage_canopy_mark(source: Path, root: Path) -> str:
     return digest
 
 
+CONTAINMENT_SLICE_ROLE = "DESKTOP_CONTAINMENT_VERTICAL_SLICE"
+
+
+def containment_type_guard(metadata: dict, *, role: str) -> bool:
+    """Guard containment-type metadata by package role.
+
+    The shipped panel-launcher applet keeps its own role and archive bytes: a
+    containment type there is still refused. The inert source-contract slice
+    declares a Desktop containment type at source scope only. This is a guard
+    on metadata, not a stage/install/build action: it stages nothing, installs
+    nothing, starts no process and makes no native or visual claim.
+    """
+    if not isinstance(metadata, dict):
+        raise BuildError("containment guard needs a metadata object")
+    has_type = "X-Plasma-ContainmentType" in metadata
+    if role == CONTAINMENT_SLICE_ROLE:
+        if has_type and metadata.get("X-Plasma-ContainmentType") != "Desktop":
+            raise BuildError("slice containment type must be Desktop")
+        return has_type
+    if has_type:
+        raise BuildError("metadata still claims a containment type")
+    return False
+
+
 def verify_applet_launcher(root: Path) -> int:
     """Fail closed when the staged applet is a placeholder again."""
     qml = (Path(root) / "contents/ui/main.qml").read_text(encoding="utf-8")
@@ -526,8 +550,7 @@ def verify_applet_launcher(root: Path) -> int:
     metadata = json.loads((Path(root) / "metadata.json").read_text(encoding="utf-8"))
     if metadata.get("X-Canopy-Role") != "PANEL_LAUNCHER_APPLET":
         raise BuildError("metadata does not declare the launcher-applet role")
-    if "X-Plasma-ContainmentType" in metadata:
-        raise BuildError("metadata still claims a containment type")
+    containment_type_guard(metadata, role=metadata.get("X-Canopy-Role"))
     if metadata.get("X-Canopy-Running-Signal") != "LAUNCHED_CHILD_EXIT_CALLBACK":
         raise BuildError("metadata does not declare the in-session running signal")
     if "OWN_CHILD_ONLY" not in metadata.get("X-Canopy-Process-Visibility", ""):

@@ -46,6 +46,15 @@ ContainmentItem {
     readonly property string packageId: "org.kde.plasma.canopycontainment"
     readonly property string fallbackPlugin: "org.kde.plasma.folder"
 
+    // SOURCE CONTRACTS ONLY. These inert strings name the consumers a later,
+    // owner-gated containment build would wire. This slice hosts no wallpaper,
+    // no applets, no launcher and no notifications and starts no process; a
+    // Plasma 6 guest load is NOT_RUN and stock Plasma remains the shell.
+    readonly property string wallpaperConsumer: "PLASMA_WALLPAPER_HOST;NOT_RUN"
+    readonly property string appletHostConsumer: "PLASMA_APPLET_HOST;NOT_RUN"
+    readonly property string launcherConsumer: "PANEL_LAUNCHER_APPLET;NOT_RUN"
+    readonly property string notificationConsumer: "PLASMA_NOTIFICATION_CONSUMER;NOT_RUN"
+
     // The bounded slice is intentionally inert. Wallpaper, applet hosting and
     // real KWin/KWin session control are later, owner-gated steps; nothing in
     // this root spawns a process or reads the process table.

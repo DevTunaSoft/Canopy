@@ -261,6 +261,73 @@ EXPECTED_LAUNCH_ROUTE_TARGETS = (
 )
 
 
+# The compiled Modern shell spike is a second, independent top-level target.
+# It is owned entirely under tools/shell_packs/modern and never touches the
+# pinned Classic tree. These constants are consumed by the RED-02 source
+# contract so a source silently dropped from the target fails the suite.
+MODERN_DIR = ROOT / "tools" / "shell_packs" / "modern"
+MODERN_TARGET = "canopy-modern-spike"
+# The QML module has a library backing target so qmltestrunner can import it.
+MODERN_QML_TARGET = "canopy-modern-module"
+MODERN_QML_URI = "Canopy.Modern"
+REQUIRED_MODERN_SOURCES = (
+    "main.cpp",
+)
+REQUIRED_MODERN_MODULE_SOURCES = (
+    "TaskbarModel.cpp", "TaskbarModel.h",
+)
+REQUIRED_MODERN_QML_FILES = (
+    "ui/Main.qml",
+    "ui/ModernShellWindow.qml",
+)
+
+
+def qml_module_group_files(cmake_dir: Path = MODERN_DIR,
+                           target: str = MODERN_QML_TARGET,
+                           group: str = "QML_FILES") -> list[str]:
+    """Return the values of one ALL-CAPS group of a qt_add_qml_module form.
+
+    Fail closed: a missing defining form raises instead of returning an empty
+    list, so a source contract cannot pass by parsing nothing.
+    """
+    values: list[str] = []
+    found = False
+    for path in cmake_files(cmake_dir):
+        for command, args in parse_cmake_commands(
+                path.read_text(encoding="utf-8")):
+            if command != "qt_add_qml_module" or not args or args[0] != target:
+                continue
+            found = True
+            in_group = False
+            for value in args[1:]:
+                if value == group:
+                    in_group = True
+                elif _UPPER_KEYWORD.match(value):
+                    in_group = False
+                elif in_group:
+                    values.append(value)
+    if not found:
+        raise ValueError("qt_add_qml_module for %s not found" % target)
+    return values
+
+
+def modern_target_membership(cmake_dir: Path = MODERN_DIR,
+                             target: str = MODERN_TARGET
+                             ) -> tuple[set[str], list[str]]:
+    """Return (members, contributing commands) for the compiled Modern spike.
+
+    Every parsed member must exist on disk and the target must have at least
+    one defining form, otherwise the test that calls this fails closed.
+    """
+    members, commands = classic_target_membership(cmake_dir, target)
+    if not members or not commands:
+        raise ValueError("no source-adding form found for " + target)
+    for name in members:
+        if not (cmake_dir / name).is_file():
+            raise ValueError("parsed member missing on disk: " + name)
+    return members, commands
+
+
 def launch_route_membership(cmake_dir: Path = CLASSIC_DIR
                             ) -> tuple[list[str], dict[str, list[str]]]:
     """Return (targets that compile a launch route, {target: missing sources}).

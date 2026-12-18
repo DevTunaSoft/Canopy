@@ -47,7 +47,7 @@ CONTROL_ROLES = {
 # Non-interactive containers still need to be addressable accessibility nodes.
 SURFACE_ROLES = {
     "canopyModernTaskbarDescriptor": "Accessible.Grouping",
-    "canopyModernTaskbarOverflowPanel": "Accessible.Menu",
+    "canopyModernTaskbarOverflowPanel": "Accessible.PopupMenu",
 }
 # A declared name must be computed from the same value the label draws.
 NAME_TOKENS = {
@@ -137,7 +137,11 @@ def check_control(name: str, block: str) -> dict[str, str]:
                              % (name, label, NAME_TOKENS[name]))
     if not binding(block, "Accessible.description"):
         raise AssertionError("%s declares no accessible description" % name)
-    if binding(block, "Accessible.focusPolicy") != "Accessible.StrongFocus":
+    # Qt 6.12's Accessible attached type exposes ``focusable: bool``; the
+    # earlier ``Accessible.focusPolicy: Accessible.StrongFocus`` token did not
+    # compile (qmltypes + qmltestrunner: "Cannot assign to non-existent
+    # property focusPolicy"). Corrected from the Qt API, not to match code.
+    if binding(block, "Accessible.focusable") != "true":
         raise AssertionError("%s is not a strong accessibility focus target" % name)
     if not PRESS_ACTION.search(block):
         raise AssertionError("%s declares no accessible press action" % name)
@@ -239,8 +243,7 @@ class ModernTaskbarAccessibilityTests(unittest.TestCase):
     def test_task_tile_carries_the_full_contract(self):
         block = self.elements["canopyModernTaskTile_"]
         self.assertEqual(binding(block, "Accessible.name"), "modelData.label")
-        self.assertEqual(binding(block, "Accessible.focusPolicy"),
-                         "Accessible.StrongFocus")
+        self.assertEqual(binding(block, "Accessible.focusable"), "true")
         self.assertTrue(PRESS_ACTION.search(block))
         self.assertIn("activeFocusOnTab: true", block)
 
@@ -248,8 +251,7 @@ class ModernTaskbarAccessibilityTests(unittest.TestCase):
         block = self.elements["canopyModernTaskbarOverflow"]
         self.assertIn("overflowOpen", binding(block, "Accessible.name"))
         self.assertIn("overflowCount()", binding(block, "Accessible.name"))
-        self.assertEqual(binding(block, "Accessible.focusPolicy"),
-                         "Accessible.StrongFocus")
+        self.assertEqual(binding(block, "Accessible.focusable"), "true")
         self.assertTrue(PRESS_ACTION.search(block))
 
     def test_overflow_menu_entry_carries_the_full_contract(self):
@@ -262,7 +264,7 @@ class ModernTaskbarAccessibilityTests(unittest.TestCase):
     def test_menu_and_root_surfaces_are_addressable(self):
         self.assertEqual(set(self.surfaces), set(SURFACE_ROLES))
         self.assertEqual(self.surfaces["canopyModernTaskbarOverflowPanel"]["role"],
-                         "Accessible.Menu")
+                         "Accessible.PopupMenu")
         self.assertEqual(self.surfaces["canopyModernTaskbarDescriptor"]["role"],
                          "Accessible.Grouping")
 
@@ -315,11 +317,11 @@ class ModernTaskbarAccessibilityTests(unittest.TestCase):
         with self.assertRaises(AssertionError):
             check_control(name, element_blocks(hostile)[name])
 
-    def test_negative_control_deleted_focus_policy_fails_closed(self):
+    def test_negative_control_deleted_focusable_fails_closed(self):
         name = "canopyModernOverflowEntry_"
         hostile = with_element(
             self.source, name,
-            drop_line(self.elements[name], "Accessible.focusPolicy:"))
+            drop_line(self.elements[name], "Accessible.focusable:"))
         with self.assertRaises(AssertionError):
             check_control(name, element_blocks(hostile)[name])
 

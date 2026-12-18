@@ -36,6 +36,29 @@ All first-party packs are included at no cost. There is no paid edition,
 unlock, subscription, activation, account, advertisement or mandatory
 telemetry. The manifest carries no endpoint, purchase or activation field.
 
+## Compiled Modern spike (bounded, owned)
+
+`tools/shell_packs/modern/CMakeLists.txt` is a second, independent top-level
+project that builds `canopy-modern-spike` plus the `Canopy.Modern` QML module.
+It hosts the owned `ui/Main.qml` Item descriptor in one `ApplicationWindow`
+and feeds it from a single C++ `TaskbarModel` bridge. It does not switch the
+installed shell, start a second compositor, add a service/daemon/timer/poller,
+touch the protected Classic tree or open a second durable pin store.
+
+Build and compiled-offscreen checks:
+
+```bash
+cmake -S tools/shell_packs/modern -B build/modern -G Ninja
+cmake --build build/modern --target canopy-modern-spike
+ctest --test-dir build/modern --output-on-failure
+QT_QPA_PLATFORM=offscreen build/modern/canopy-modern-spike --self-test
+```
+
+Honest status of this surface: `SYNTHETIC` / `CI-SCOPED` (compiled offscreen),
+`native_session = NOT_RUN`, `owner_visual = AWAITING_OWNER`,
+`release_ready = false`. No approved Redmond artwork is present or invented;
+no final visual, screen-reader or installed-shell claim is made here.
+
 ## Lifecycle boundary
 
 `canopy_features/settings/shell_pack_manifest.py` models prepare/apply/

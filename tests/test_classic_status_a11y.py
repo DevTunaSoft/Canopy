@@ -120,6 +120,10 @@ BASE_VISUAL_PROJECTION_SHA256 = {
     # search ranking tier helper and its comments; no colour, geometry, font,
     # elision, visible string or tile order at rest changed, so the projection
     # moved on comment and expression lines only
+    # Pin refreshed by tools/qa/pin_refresh.py: Stage 2 source commit moved
+    # main.cpp bytes and the LauncherOverlay search branch; digests are
+    # recomputed from the committed head, and the projected QML half changed
+    # only in the nonvisual search-order branch.
     "LauncherOverlay.qml":
         # Pin refreshed by QA-c100-qrc for the resolvable-icon change: the
         # launcher tile URL now goes through bundledIconUrl(), which can only
@@ -139,7 +143,7 @@ BASE_VISUAL_PROJECTION_SHA256 = {
         # Digest recomputed from the merged LauncherOverlay.qml with this
         # module's own visual_projection() (no colour, font, geometry,
         # elision or visible string moved).
-        "7c58bcf455e39ec05ae4f212413eba3876661bec1e36a4938c7420cd710cfee4",
+        "e82d7dcbf1e381f1adcd98210b7cd8fb8e5013279bc98b633f9fea045c604999",
     # Pin refreshed by tools/qa/pin_refresh.py: #1067 rebased onto #1080 on
     # trunk d329855d: topmostOverlay() reads stack.owner and the carriers
     # write meta[overlayId] = { open: true }; no colour, geometry, font,

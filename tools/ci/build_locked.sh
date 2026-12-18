@@ -17,9 +17,11 @@
 #     an event (the dead owner was observed), never "wait for the budget to
 #     expire", and it is attempted a bounded number of times.
 #   * Liveness is probed with kill(0)/proc/ps, and the ps fallback is bounded by
-#     --probe-timeout. A probe that cannot answer in time is reported as
-#     unverifiable (a named failure), never treated as alive or as dead, and
-#     never allowed to outlive the caller's --wait budget by more than one probe.
+#     --probe-timeout through a Python deadline wrapper (no GNU `timeout`, which
+#     is absent on the Windows host). A probe that cannot answer in time is
+#     reported as unverifiable (a named failure), never treated as alive or as
+#     dead, and never allowed to outlive the caller's --wait budget by more than
+#     one probe.
 #   * A lock with no owner record is reported as such and only treated as stale
 #     once it is older than --unrecorded-stale-after (default 120s).
 #   * A lock from another host cannot have its pid verified, so it is honoured
@@ -220,7 +222,9 @@ fmt_duration() {
 #
 # The `ps -W` fallback is an external process, and on a loaded Windows host it
 # can take minutes or wedge: it is the one probe that is not a syscall. It is
-# therefore run under `timeout $PROBE_TIMEOUT` and answers one of four things:
+# therefore run under a small Python deadline wrapper (PROBE_WRAPPER_PY), which
+# is portable here -- `timeout` on this host is Windows timeout.exe and rejects
+# GNU syntax -- and answers one of four things:
 #
 #   alive       kill(0), /proc, or a bounded ps listing contains the pid
 #   dead        every probe answered and none contains the pid
@@ -231,6 +235,51 @@ fmt_duration() {
 # worst outcome, and waiting forever on a wedged ps is the second worst. The
 # caller reports it and fails by name at its deadline.
 # ---------------------------------------------------------------------------
+# Portable bounded probe. GNU `timeout` is not installed in the pinned ucrt64
+# toolchain; the `timeout` on PATH is Windows timeout.exe, which rejects GNU
+# syntax and exits 1. This wrapper owns the deadline in Python and returns GNU
+# timeout's 124 deadline code, so the four-way probe result below keeps exactly
+# the same meaning on every host. ps is started through bash so a PATH-provided
+# ps (the settled/wedged test shims included) resolves the same way as everywhere
+# else in this script; a native Windows python would otherwise find ps.exe.
+PROBE_WRAPPER_PY='
+import os, shutil, subprocess, sys
+
+deadline = float(sys.argv[1])
+# The BASH variable in bash is a POSIX path a native Windows python cannot open;
+# resolve bash from this process PATH (a native path) instead.
+shell = shutil.which("bash") or os.environ.get("BASH") or "/bin/sh"
+argv = [shell] + sys.argv[2:]
+try:
+    proc = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+except OSError:
+    sys.exit(127)
+try:
+    out, _ = proc.communicate(timeout=deadline)
+except subprocess.TimeoutExpired:
+    if os.name == "nt":
+        killer = shutil.which("taskkill")
+        if killer:
+            try:
+                kp = subprocess.Popen(
+                    [killer, "/F", "/T", "/PID", str(proc.pid)],
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                kp.communicate(timeout=5)
+            except (OSError, subprocess.SubprocessError):
+                pass
+    try:
+        proc.kill()
+    except OSError:
+        pass
+    try:
+        proc.communicate(timeout=5)
+    except (OSError, subprocess.SubprocessError):
+        pass
+    sys.exit(124)
+sys.stdout.buffer.write(out)
+sys.exit(proc.returncode)
+'
+
 PROBE_STATE=""
 PROBE_REASON=""
 
@@ -242,12 +291,12 @@ ps_lists_pid() {
         return 0
     }
     if [ "${PROBE_TIMEOUT:-0}" -gt 0 ]; then
-        command -v timeout >/dev/null 2>&1 || {
+        command -v python3 >/dev/null 2>&1 || {
             PROBE_STATE=unknown
-            PROBE_REASON="no timeout command, so the ps probe for pid $pid cannot be bounded"
+            PROBE_REASON="no python3 command, so the ps probe for pid $pid cannot be bounded"
             return 0
         }
-        out=$(timeout "$PROBE_TIMEOUT" ps -W 2>/dev/null)
+        out=$(python3 -c "$PROBE_WRAPPER_PY" "$PROBE_TIMEOUT" -c 'exec ps -W' 2>/dev/null)
         rc=$?
         case "$rc" in
             0) ;;

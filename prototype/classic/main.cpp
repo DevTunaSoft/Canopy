@@ -12710,6 +12710,14 @@ int main(int argc, char *argv[]) {
             return 1;
         }
         qInfo() << "SELF_TEST_PASS: dock running and active indicators reflect trusted snapshot";
+        // Fixture-only focus path: production ties the Files tile to the
+        // preview relay when a files view exists; the disclosing bridge is
+        // the mutually exclusive fallback. Give the fixture its own bridge.
+        auto *fixtureFilesBridge = new FilesDockLaunchBridge(
+            systemLauncher, activationState, windowRaiser, windowObserver,
+            activeWindowObserver, &dockDisclosure, &app);
+        QObject::connect(filesTile, SIGNAL(activated(QString)),
+                         fixtureFilesBridge, SLOT(activate(QString)));
         if (!QMetaObject::invokeMethod(
                     filesTile, "activated", Qt::DirectConnection,
                     Q_ARG(QString, QStringLiteral("Files")))) {

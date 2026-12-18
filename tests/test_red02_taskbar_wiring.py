@@ -94,6 +94,20 @@ class SharedHostContractTests(unittest.TestCase):
         # host-side document; it does not invent either one.
         self.assertIn("TasksModel", self.source)
         self.assertIn("taskbar_customisation_persistence", self.source)
+        # Compiled Modern spike (NEW files only): the executable compiles the
+        # host and its model; the QML module embeds the unchanged pack.
+        from tests.cmake_target_membership import parse_cmake_commands
+        cmake = (ROOT / "tools" / "shell_packs" / "modern" / "CMakeLists.txt").read_text(encoding="utf-8")
+        commands = parse_cmake_commands(cmake)
+        exe = [args for name, args in commands
+               if name == "qt_add_executable" and args[:1] == ["canopy-modern-spike"]]
+        module = [args for name, args in commands
+                  if name == "qt_add_qml_module" and args[:1] == ["canopy-modern-spike"]]
+        self.assertEqual((len(exe), len(module)), (1, 1))
+        for source in ("main.cpp", "TaskbarModel.cpp", "TaskbarModel.h"):
+            with self.subTest(compiled_source=source):
+                self.assertIn(source, exe[0])
+        self.assertIn("ui/Main.qml", module[0])
 
     def test_each_wiring_function_carries_its_contract_expression(self):
         for name, tokens in CONTRACT_TOKENS.items():

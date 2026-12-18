@@ -59,6 +59,9 @@ from tests.qt_toolchain_support import qt_toolchain as _toolchain
 ROOT = Path(__file__).resolve().parents[1]
 QML = ROOT / "prototype" / "classic" / "LauncherOverlay.qml"
 MODEL = ROOT / "prototype" / "classic" / "LauncherModel.h"
+MAIN_CPP = ROOT / "prototype" / "classic" / "main.cpp"
+OVERLAY = ROOT / "prototype" / "classic" / "LauncherOverlay.qml"
+EXPORT_AUDIT = ROOT / "rust" / "canopy-launch" / "tests" / "export_callers.rs"
 
 # LauncherModel::MaxResults, restated here because the table must stay under it
 # for the order comparison to be about order and not about truncation.  The
@@ -383,6 +386,21 @@ class LauncherRankingContractTests(unittest.TestCase):
                        if query.strip().casefold()
                        and query.strip().casefold() in title.casefold()]
             self.assertLessEqual(len(matches), LauncherModelMaxResults, query)
+        # Stage 2 product wire, as a source contract only: the compiled
+        # bridge calls the Rust kernel and the caller audit names that bridge.
+        # The compiled kernel leg is Stage 1's separate carrier and is neither
+        # duplicated nor edited here.
+        host = MAIN_CPP.read_text(encoding="utf-8")
+        audit = EXPORT_AUDIT.read_text(encoding="utf-8")
+        self.assertIn(
+            '#ifdef CANOPY_RUST_LAUNCH\n#include "canopy_launch.h"\n#endif', host)
+        self.assertIn(
+            "Q_INVOKABLE QStringList rank(const QString &query) const", host)
+        self.assertIn("canopy_launch_rank(key.constData(), titles.constData()", host)
+        product, _, probe_only = audit.partition("const PROBE_ONLY:")
+        self.assertIn('("canopy_launch_rank", "main.cpp")', product)
+        self.assertIn('"canopy_launch_rank_reads",', probe_only)
+        self.assertNotIn('"canopy_launch_rank",', probe_only)
 
     def test_model_header_still_declares_the_three_tiers(self):
         header = MODEL.read_text(encoding="utf-8")
@@ -392,6 +410,16 @@ class LauncherRankingContractTests(unittest.TestCase):
         ):
             self.assertIn(needle, header, needle)
         self.assertIn("MaxResults = %d" % LauncherModelMaxResults, header)
+        # The shipped QML asks the compiled bridge first, but keeps its own
+        # tier implementation for OFF builds, probes and fail-closed answers.
+        overlay = OVERLAY.read_text(encoding="utf-8")
+        self.assertIn("canopyLauncherCatalog.rank(searchKey, names)", overlay)
+        self.assertIn(
+            'if (queryState === "browse") return applications.slice()', overlay)
+        self.assertIn('typeof canopyLauncherCatalog !== "undefined"', overlay)
+        for needle in ("matchExact: 3", "matchPrefix: 2", "matchSubstring: 1",
+                       "function matchScore(title, key)"):
+            self.assertIn(needle, overlay, needle)
 
 
 @unittest.skipUnless(_toolchain(), "Qt 6 C++ toolchain not available")

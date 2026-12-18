@@ -234,6 +234,30 @@ FocusScope {
     readonly property var filteredApps: {
         if (queryState === "browse") return applications.slice()
         if (queryState !== "search") return []
+        // The compiled host exposes the Rust kernel as a bridge call. The
+        // typeof guard keeps standalone/probe loading working; the tier
+        // arithmetic below stays for OFF builds and fail-closed answers until
+        // all four fold conditions are met.
+        if (typeof canopyLauncherCatalog !== "undefined" && canopyLauncherCatalog
+                && typeof canopyLauncherCatalog.rank === "function") {
+            var names = []
+            for (var r = 0; r < applications.length; ++r) {
+                var candidate = applications[r]
+                if (!candidate || typeof candidate.title !== "string")
+                    continue
+                names.push(candidate.title)
+            }
+            var ranked = canopyLauncherCatalog.rank(searchKey, names)
+            if (ranked && ranked.length > 0) {
+                var rows = []
+                for (var k = 0; k < ranked.length; ++k) {
+                    var at = names.indexOf(ranked[k])
+                    if (at >= 0) rows.push(applications[at])
+                }
+                if (rows.length > 0)
+                    return rows
+            }
+        }
         var buckets = [[], [], []]
         for (var i = 0; i < applications.length; ++i) {
             var app = applications[i]

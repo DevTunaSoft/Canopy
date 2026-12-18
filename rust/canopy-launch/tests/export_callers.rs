@@ -36,6 +36,10 @@ const PRODUCT: &[(&str, &str)] = &[
     // is not mistaken for a second caller.
     ("canopy_launch_activation_reads", "DockActivation.cpp"),
     ("canopy_launch_last_error", "DockActivation.cpp"),
+    // The LauncherCatalogBridge in main.cpp asks the Rust kernel for the
+    // shipped search order in a CANOPY_RUST_LAUNCH build; LauncherOverlay.qml
+    // maps the returned order back to catalogue rows.
+    ("canopy_launch_rank", "main.cpp"),
 ];
 
 /// The exports with no product caller, and the caller each is waiting for.
@@ -49,14 +53,6 @@ const PROBE_ONLY: &[(&str, &str)] = &[
          canopy_launch_plan(), which the shipped launcher now calls. It survives \
          for the historical \"visibility wins\" fold and RustLaunchProbe.cpp is \
          its only caller.",
-    ),
-    (
-        "canopy_launch_rank",
-        "the ranking the shipped overlay computes itself in \
-         LauncherOverlay.qml; no shipped C++ calls it yet because the pending \
-         host bridge (the LauncherCatalogBridge in main.cpp) does not expose \
-         ranking today. It mirrors filteredApps there until that bridge wires \
-         the call in, and RustLaunchProbe.cpp is its only caller for now.",
     ),
     (
         "canopy_launch_rank_reads",

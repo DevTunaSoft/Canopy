@@ -19,6 +19,9 @@
 #include "DockRefusalText.h"
 #include "DockActivation.h"
 #include "EnterActivation.h"
+#ifdef CANOPY_RUST_LAUNCH
+#include "canopy_launch.h"
+#endif
 
 #include <iostream>
 #include <string>
@@ -5582,6 +5585,49 @@ public:
     Q_INVOKABLE QVariantList applications() const
     {
         return m_model.applications();
+    }
+    // The shipped search order. In an ON build the Rust kernel decides it;
+    // an OFF build keeps the QML tier order and compiles no second ranker.
+    Q_INVOKABLE QStringList rank(const QString &query) const
+    {
+#ifdef CANOPY_RUST_LAUNCH
+        const QVariantList rows = m_model.applications();
+        QByteArray titles;
+        for (const QVariant &row : rows) {
+            const QString title = row.toMap().value(QStringLiteral("title")).toString();
+            if (title.isEmpty() || title.size() > LauncherCatalogModel::MaxTitleChars
+                    || title.indexOf(QLatin1Char('\n')) >= 0
+                    || title.indexOf(QLatin1Char('\r')) >= 0)
+                continue;
+            const QByteArray utf8 = title.toUtf8();
+            if (titles.size() + utf8.size() + 2 > LauncherCatalogModel::MaxSnapshotBytes)
+                break;
+            titles.append(utf8);
+            titles.append('\n');
+        }
+        titles.append('\0');
+        const QByteArray key = query.toUtf8();
+        if (key.isEmpty() || key.size() > 128 || key.indexOf('\n') >= 0)
+            return QStringList();
+        // One newline per title plus the final NUL; the titles buffer already
+        // carries both, so this buffer is bounded by the snapshot ceiling.
+        QByteArray out(titles.size() + 1, '\0');
+        const int count = canopy_launch_rank(key.constData(), titles.constData(),
+                                             out.data(),
+                                             static_cast<size_t>(out.size()));
+        if (count < 0)
+            return QStringList();
+        QStringList ordered;
+        for (const QByteArray &part : out.split('\n')) {
+            if (part.isEmpty())
+                continue;
+            ordered.append(QString::fromUtf8(part));
+        }
+        return ordered;
+#else
+        Q_UNUSED(query);
+        return QStringList();
+#endif
     }
 
 private:

@@ -19,14 +19,23 @@ separate, owner-gated runtime requirement.
 """
 from __future__ import annotations
 
+import json
 import re
+import shutil
 import unittest
 from pathlib import Path
 
-from tests.qml_source_support import block_body, normalized
+from tests.qml_source_support import (block_body, function_body_named,
+                                      normalized)
+
+try:  # direct execution: tests/ is sys.path[0], tests is not importable
+    from tests.test_c100_subprocess_bounds import run_bounded
+except ImportError:  # pragma: no cover - only the direct-script path
+    from test_c100_subprocess_bounds import run_bounded
 
 ROOT = Path(__file__).resolve().parents[1]
 MAIN = ROOT / "tools" / "shell_packs" / "modern" / "ui" / "Main.qml"
+JS_TIMEOUT_SECONDS = 120
 
 # Every interactive control. A delegate template is keyed by the literal
 # prefix of its dynamic objectName, which is exactly what the source declares.
@@ -173,6 +182,40 @@ def with_element(source: str, name: str, block: str) -> str:
     return mutated
 
 
+def execute_qml_function(body: str, documents: list) -> list:
+    """Evaluate one QML (JavaScript) function body over a list of documents.
+
+    The helper is real JavaScript, so it runs in a real engine: ``node`` in a
+    bounded child process, with the watched property rebound before each call
+    exactly as the host would rebind it. No Qt engine, window or AT-SPI bus is
+    involved. The module skips (NOT RUN, never a pass) when node is absent.
+    """
+    node = shutil.which("node")
+    if node is None:
+        raise unittest.SkipTest("node is not available to evaluate QML functions")
+    script = "\n".join([
+        "const documents = JSON.parse(process.argv[1]);",
+        "let notificationBadges = null;",
+        "let notificationUnreadTotal = 0;",
+        "function notificationUnread() {",
+        body,
+        "}",
+        "const out = [];",
+        "for (const document of documents) {",
+        "    notificationBadges = document;",
+        "    const total = notificationUnread();",
+        "    if (total !== notificationUnreadTotal) notificationUnreadTotal = total;",
+        "    out.push(notificationUnreadTotal);",
+        "}",
+        "console.log(JSON.stringify(out));",
+    ])
+    argv = [node, "-e", script, json.dumps(documents)]
+    completed = run_bounded(argv, JS_TIMEOUT_SECONDS, label="modern-a11y-js")
+    if completed.returncode != 0:
+        raise AssertionError("node evaluation failed: " + completed.stderr)
+    return json.loads(completed.stdout)
+
+
 class ModernTaskbarAccessibilityTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -305,6 +348,55 @@ Item {
         hostile = with_element(self.source, name, block)
         with self.assertRaises(AssertionError):
             check_control(name, element_blocks(hostile)[name])
+
+    def test_notification_badge_affordance_carries_the_a11y_contract(self):
+        # RED-06 requires notification badges *and* accessibility in the
+        # shell. The badge is a host-fed, non-interactive announcement: it
+        # declares a role, a name that carries the count, and is never a tab
+        # stop, so it cannot steal focus from the controls.
+        name = "canopyModernNotificationBadge"
+        self.assertIn(name, self.elements)
+        block = self.elements[name]
+        self.assertEqual(binding(block, "Accessible.role"),
+                         "Accessible.Notification")
+        self.assertIn("notificationUnread()", binding(block, "Accessible.name"))
+        self.assertTrue(binding(block, "Accessible.description"))
+        self.assertIn("activeFocusOnTab: false", block)
+        self.assertNotIn("MouseArea", block)
+
+    def test_notification_badge_projection_is_fail_closed(self):
+        # The pack's existing host API: one watched document with a status and
+        # per-application counts, as canopy_features.notifications.badge_model
+        # produces. A malformed document keeps the last valid total; it is
+        # never read as zero. Only a valid document can lower or clear it.
+        body = function_body_named(self.source, "notificationUnread")
+        self.assertIn("status", body)
+        self.assertIn("counts", body)
+        documents = [
+            None,
+            {"status": "ok", "counts": {"files": 2, "mail": 3}},   # 5
+            {"status": "stale", "counts": {"files": 9}},           # 0: says nothing
+            {"status": "absent", "counts": {}},                    # 0
+            {"status": "ok", "counts": {"files": 0}},              # 0
+            # Malformed input is not zero: it keeps the previous valid total.
+            {"status": "ok", "counts": {"files": 4}},              # 4
+            {"status": "ok", "counts": {"files": -1}},             # 4
+            {"status": "ok", "counts": {"files": 1.5}},            # 4
+            {"status": "bogus", "counts": {}},                     # 4
+            ["not", "a", "document"],                             # 4
+            # A valid document with no counts clears the badge.
+            {"status": "ok", "counts": {}},                        # 0
+        ]
+        self.assertEqual(execute_qml_function(body, documents),
+                         [0, 5, 0, 0, 0, 4, 4, 4, 4, 4, 0])
+
+    def test_negative_control_bad_notification_document_does_not_clear(self):
+        # A hostile document must keep the last total, not silently reset it.
+        body = function_body_named(self.source, "notificationUnread")
+        documents = [{"status": "ok", "counts": {"files": 7}},
+                     {"status": "ok", "counts": {"files": "seven"}},
+                     {"status": "ok", "counts": {"files": 2}}]
+        self.assertEqual(execute_qml_function(body, documents), [7, 7, 2])
 
 
 if __name__ == "__main__":

@@ -39,6 +39,45 @@ Item {
     property bool overflowOpen: false
     property string activationRequest: ""
 
+    // The host's watched unread-badge document: one `status` plus `counts`
+    // keyed by application id, exactly what canopyNotificationBadges carries in
+    // the Classic shell and canopy_features.notifications.badge_model produces.
+    // This pack keeps no second count and joins no notification rows.
+    property var notificationBadges: null
+    property int notificationUnreadTotal: 0
+    onNotificationBadgesChanged: {
+        const total = notificationUnread()
+        // A malformed document returns the previous total, so assigning it
+        // changes nothing; a valid one replaces it.
+        if (total !== notificationUnreadTotal) notificationUnreadTotal = total
+    }
+
+    // Project the watched document onto one unread total, fail-closed.
+    // `absent` and `stale` mean the document says nothing about the current
+    // rows, so they read as zero with their reason already in the document. A
+    // malformed document - wrong shape, bad status, non-integer or negative
+    // count, invalid app id - is NOT zero: it keeps the last valid total, so a
+    // corrupt payload can never clear a badge. Counts above 99 still total
+    // exactly; only the drawn label clamps.
+    function notificationUnread() {
+        const document = notificationBadges
+        if (document === null || document === undefined) return 0
+        if (typeof document !== "object" || Array.isArray(document)) return notificationUnreadTotal
+        if (document.status === "absent" || document.status === "stale") return 0
+        if (document.status !== "ok") return notificationUnreadTotal
+        const counts = document.counts
+        if (counts === null || typeof counts !== "object" || Array.isArray(counts)) return notificationUnreadTotal
+        let total = 0
+        for (const appId of Object.keys(counts)) {
+            if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(appId)) return notificationUnreadTotal
+            const count = counts[appId]
+            if (typeof count !== "number" || !isFinite(count) || count !== Math.floor(count) || count < 0)
+                return notificationUnreadTotal
+            total += count
+        }
+        return total
+    }
+
     // User-configurable, bounded settings. These are host-side persistence
     // descriptors: no approved control mapping or visual result is claimed.
     property string density: "comfortable"
@@ -273,6 +312,35 @@ Item {
                     }
                 }
             }
+        }
+    }
+
+    // Unread notification badge. One host-fed total, no second count and no
+    // notification rows: the affordance announces what the host's watched
+    // document already says. It is deliberately NOT a tab stop and has no
+    // input handler - a passive announcement must never take focus from the
+    // task tile or the disclosure control it sits beside. Unread is a count,
+    // not a colour-only cue: the label spells it out for a screen reader.
+    Rectangle {
+        id: notificationBadge
+        objectName: "canopyModernNotificationBadge"
+        visible: modernPresentationRoot.notificationUnreadTotal > 0
+        width: badgeLabel.implicitWidth + 10
+        height: 16
+        radius: height / 2
+        color: "#c8323c"
+        border.color: "#fff6f6"
+        border.width: 1
+        activeFocusOnTab: false
+        Accessible.role: Accessible.Notification
+        Accessible.name: "Notifications: " + modernPresentationRoot.notificationUnread() + " unread"
+        Accessible.description: modernPresentationRoot.notificationUnread() > 99
+                              ? "More than 99 unread notifications" : "Unread notification count"
+        Text {
+            id: badgeLabel
+            anchors.centerIn: parent
+            text: modernPresentationRoot.notificationUnread() > 99 ? "99+" : String(modernPresentationRoot.notificationUnread())
+            Accessible.ignored: true
         }
     }
 }

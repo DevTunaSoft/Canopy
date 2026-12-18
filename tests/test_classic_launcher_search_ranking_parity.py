@@ -37,21 +37,42 @@ and are reported, not "fixed" in this change:
   every match.  ``test_result_cap_is_a_prefix_not_parity`` pins that boundary
   above 64 matches.
 
+The Rust kernel leg
+-------------------
+A third leg now asks the shipped ``canopy_launch_rank`` C API the same table
+and pins its order, Enter target and call counter against the two above.  It
+is *measured*, not wired: the QML ranking still decides Enter in the product,
+``canopy_launch_rank`` stays ``PROBE_ONLY``, and no pin is refreshed here.  The
+accepted divergences are named, never silently averaged away:
+
+* D1 - fuzzy/subsequence tier: rich Python only; not a shipped ranking tier.
+* D2 - within-tier keys (substring position, folded length, folded name): rich
+  Python only; CPP = QML = kernel keep catalogue order within a tier.
+* D3 - cap: ``LauncherModel::MaxResults`` (64) truncates the model while QML and
+  the kernel have no cap.  ``test_result_cap_is_a_prefix_not_parity`` records
+  it by name.
+* D4 - fold: sharp-s / final-sigma.  JS ``toLowerCase`` and Rust
+  ``to_lowercase`` differ from ``toCaseFolded`` on a word-final sigma;
+  ``test_final_sigma_match_divergence_is_named`` records it by name.
+
+The catalogue table below is chosen so none of D1-D4/cap/fold can fire in the
+three parity methods; those methods assert equality exactly, not an average.
+
 No desktop, account, Mint guest, network, asset or dock state is touched.
 """
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
-import subprocess
 import tempfile
 import time
 import unittest
 
 try:  # direct execution: tests/ is sys.path[0], tests is not importable
-    from tests.test_c100_subprocess_bounds import run_required
+    from tests.test_c100_subprocess_bounds import run_bounded, run_required
 except ImportError:  # pragma: no cover - only the direct-script path
-    from test_c100_subprocess_bounds import run_required
+    from test_c100_subprocess_bounds import run_bounded, run_required
 from tests.compiled_probe_cache import cached_build
 from tests.qt_toolchain_support import build_failure_report, toolchain_env
 from tests.qt_toolchain_support import qt_toolchain as _toolchain
@@ -62,6 +83,14 @@ MODEL = ROOT / "prototype" / "classic" / "LauncherModel.h"
 MAIN_CPP = ROOT / "prototype" / "classic" / "main.cpp"
 OVERLAY = ROOT / "prototype" / "classic" / "LauncherOverlay.qml"
 EXPORT_AUDIT = ROOT / "rust" / "canopy-launch" / "tests" / "export_callers.rs"
+
+# The Rust C API leg: built from the capi crate's own release staticlib, linked
+# into this probe exactly as rust/canopy-launch-capi/tests/rank_parity_driver.py
+# links its proven C caller.  These are build inputs, never product wiring.
+CAPI_ROOT = ROOT / "rust" / "canopy-launch-capi"
+CAPI_INCLUDE = CAPI_ROOT / "include"
+CAPI_STATICLIB = CAPI_ROOT / "target" / "release" / "libcanopy_launch_capi.a"
+NATIVE_LIBS = ("-lws2_32", "-luserenv", "-lntdll", "-lsynchronization")
 
 # LauncherModel::MaxResults, restated here because the table must stay under it
 # for the order comparison to be about order and not about truncation.  The
@@ -147,7 +176,9 @@ UNICODE_FINAL_SIGMA_QUERY = "σίσυφοσ"
 
 PROBE = r'''
 #include "LauncherModel.h"
+#include "canopy_launch.h"
 
+#include <cstdint>
 #include <QCoreApplication>
 #include <QFile>
 #include <QGuiApplication>
@@ -186,6 +217,57 @@ static QStringList titles(const QVariantList &rows)
     for (const QVariant &row : rows)
         out.append(row.toMap().value(QStringLiteral("title")).toString());
     return out;
+}
+
+// The Rust-kernel leg.  Mirrors the corpus rules in
+// tools/qa/launcher_rank_probe.py: a title that is empty, over 256 chars or
+// carries a control char cannot be newline-framed, so it is skipped; both
+// buffers are NUL-terminated because the C API reads C strings.  The counter
+// is read around the single call, so a leg that ranked from its own copy
+// cannot pass.  A negative count fails closed (capi.rs:1005-1017): never read
+// a truncated ranking as an empty one.
+static QStringList kernelOrder(const QString &query, const QStringList &names,
+                               int *readsDelta, int *countOut)
+{
+    QByteArray joined;
+    for (const QString &name : names) {
+        if (name.isEmpty() || name.size() > 256)
+            continue;
+        bool control = false;
+        for (int i = 0; i < name.size(); ++i) {
+            const ushort code = name.at(i).unicode();
+            if (code < 0x20 || code == 0x7f) { control = true; break; }
+        }
+        if (control)
+            continue;
+        joined.append(name.toUtf8());
+        joined.append('\n');
+    }
+    joined.append('\0');
+
+    const QByteArray key = query.toUtf8();
+    static char out[1 << 20];
+    out[0] = '\0';
+    const uint64_t before = canopy_launch_rank_reads();
+    const int count = canopy_launch_rank(key.constData(), joined.constData(),
+                                         out, sizeof(out));
+    const uint64_t after = canopy_launch_rank_reads();
+    *readsDelta = static_cast<int>(after - before);
+    *countOut = count;
+
+    QStringList ordered;
+    if (count < 0)   // fail closed; out[0] is NUL on this path
+        return ordered;
+    QByteArray cursor(out);
+    for (int i = 0; i < count && !cursor.isEmpty(); ++i) {
+        const int nl = cursor.indexOf('\n');
+        const QByteArray field = nl < 0 ? cursor : cursor.left(nl);
+        ordered.append(QString::fromUtf8(field));
+        if (nl < 0)
+            break;
+        cursor = cursor.mid(nl + 1);
+    }
+    return ordered;
 }
 
 // The bridge shape the compiled host registers for canopyLauncherCatalog: a
@@ -311,10 +393,26 @@ int main(int argc, char **argv)
             model.insert(QStringLiteral("enter"), view.selectedName());
             model.insert(QStringLiteral("selected"), view.selectedIndex);
 
+            // The Rust kernel's own answer, via the C API, for the same
+            // catalogue and query.  Measured here, never wired into the
+            // product; `reads` is the counter delta for this one call.
+            int kernelReads = 0;
+            int kernelCount = 0;
+            const QStringList kernelNames =
+                kernelOrder(query, names, &kernelReads, &kernelCount);
+            QJsonObject kernel;
+            kernel.insert(QStringLiteral("order"),
+                          QJsonArray::fromStringList(kernelNames));
+            kernel.insert(QStringLiteral("count"), kernelCount);
+            kernel.insert(QStringLiteral("enter"),
+                          kernelNames.isEmpty() ? QString() : kernelNames.first());
+            kernel.insert(QStringLiteral("reads"), kernelReads);
+
             QJsonObject row;
             row.insert(QStringLiteral("query"), query);
             row.insert(QStringLiteral("qml"), qml);
             row.insert(QStringLiteral("model"), model);
+            row.insert(QStringLiteral("kernel"), kernel);
             queryResults.append(row);
         }
 
@@ -366,6 +464,33 @@ def _rows(payload: dict, name: str) -> dict:
         if case["name"] == name:
             return {row["query"]: row for row in case["results"]}
     raise AssertionError("probe reported no case named " + name)
+
+
+def _decode(raw) -> str:
+    """Decode a bounded child's bytes: UTF-8, with a cp1252 Qt/host fallback."""
+    if isinstance(raw, str):
+        return raw
+    try:
+        return raw.decode("utf-8")
+    except UnicodeDecodeError:
+        return raw.decode("cp1252", "replace")
+
+
+def _cargo():
+    """(cargo executable, its bin dir or None), or (None, None) when absent.
+
+    On this host rustup shims live in $HOME/.cargo/bin and are not on the bash
+    PATH, so look there first before falling back to PATH.
+    """
+    shim_dir = Path.home() / ".cargo" / "bin"
+    shim = shim_dir / ("cargo.exe" if os.name == "nt" else "cargo")
+    if shim.is_file() or shim.is_symlink():
+        return str(shim), shim_dir
+    found = next((Path(p) / ("cargo.exe" if os.name == "nt" else "cargo")
+                  for p in os.environ.get("PATH", "").split(os.pathsep) if p), None)
+    if found is not None and found.is_file():
+        return str(found), found.parent
+    return None, None
 
 
 class LauncherRankingContractTests(unittest.TestCase):
@@ -436,6 +561,31 @@ class LauncherRankingParityTests(unittest.TestCase):
         if tool is None:  # pragma: no cover - the decorator skips first
             raise unittest.SkipTest("Qt 6 C++ toolchain not available")
         gpp, includes, libs = tool
+
+        # Build the capi release staticlib the same way the proven FFI driver
+        # does.  A missing Rust toolchain is a SKIP with an explicit reason;
+        # a present toolchain that fails to produce the artifact is a FAIL.
+        cargo, cargo_dir = _cargo()
+        if cargo is None:
+            raise unittest.SkipTest(
+                "Rust cargo toolchain not available: no cargo in $HOME/.cargo/bin "
+                "or on PATH; the canopy_launch_rank kernel leg cannot be measured")
+        cargo_env = os.environ.copy()
+        if cargo_dir is not None:
+            cargo_env["PATH"] = str(cargo_dir) + os.pathsep + cargo_env.get("PATH", "")
+        cargo_cmd = [cargo, "build", "--release", "--manifest-path",
+                     str(CAPI_ROOT / "Cargo.toml")]
+        cargo_run = run_bounded(cargo_cmd, 900,
+                                label="cargo build canopy-launch-capi staticlib",
+                                env=cargo_env, cwd=str(ROOT), text=False)
+        if cargo_run.returncode != 0:
+            raise AssertionError(
+                "cargo build of the capi staticlib exited %d:\n%s"
+                % (cargo_run.returncode, _decode(cargo_run.stderr)[-4000:]))
+        if not CAPI_STATICLIB.is_file():
+            raise AssertionError("capi staticlib missing after cargo build: "
+                                 + str(CAPI_STATICLIB))
+
         with tempfile.TemporaryDirectory(prefix="canopy-launcher-ranking-") as folder:
             workspace = Path(folder)
             source = workspace / "probe.cpp"
@@ -450,9 +600,10 @@ class LauncherRankingParityTests(unittest.TestCase):
                 if module_dir.is_dir():
                     include_args.append("-I" + str(module_dir))
             compile_cmd = [gpp, "-std=c++17", "-fPIC", *include_args,
-                           "-I" + str(MODEL.parent), str(source),
+                           "-I" + str(MODEL.parent), "-I" + str(CAPI_INCLUDE),
+                           str(source), str(CAPI_STATICLIB),
                            "-L" + libs, "-lQt6Quick", "-lQt6Qml", "-lQt6Gui",
-                           "-lQt6Core", "-o", str(binary)]
+                           "-lQt6Core", *NATIVE_LIBS, "-o", str(binary)]
 
             def compile_once():
                 built = cached_build(
@@ -473,7 +624,7 @@ class LauncherRankingParityTests(unittest.TestCase):
                 built = compile_once()
             if built.returncode != 0:
                 raise AssertionError(build_failure_report(
-                    compile_cmd, built.stdout.decode("utf-8", "replace"),
+                    compile_cmd, _decode(built.stdout),
                     compiler=gpp, libs=libs, returncode=built.returncode,
                     context="the compiled launcher ranking parity probe did not build"))
 
@@ -482,16 +633,13 @@ class LauncherRankingParityTests(unittest.TestCase):
             env["QT_FORCE_STDERR_LOGGING"] = "1"
             env["QT_QUICK_CONTROLS_STYLE"] = "Basic"
             env.pop("DISPLAY", None)
-            # bounds: leaf probe - this child is the compiled probe whose C++
-            # source is a constant in this module; that source has no QProcess,
-            # std::system or popen, and it loads one QML file offscreen, so it
-            # cannot spawn.
-            run = subprocess.run([str(binary), str(QML), str(cases_path)],
-                                 env=env, cwd=str(workspace),
-                                 stdout=subprocess.PIPE,
-                                 stderr=subprocess.DEVNULL, timeout=120,
-                                 check=False)
-            output = run.stdout.decode("utf-8", "replace").strip().splitlines()
+            # bounds: every child goes through run_bounded, which kills the
+            # whole tree on expiry.  The compiled probe's C++ source is a
+            # constant in this module; it loads one QML file offscreen.
+            run = run_bounded([str(binary), str(QML), str(cases_path)], 120,
+                              env=env, cwd=str(workspace), text=False,
+                              label="compiled launcher ranking parity probe")
+            output = _decode(run.stdout).strip().splitlines()
             if run.returncode != 0 or not output:
                 raise AssertionError(
                     "launcher ranking parity probe exited %d\n%s"
@@ -518,6 +666,21 @@ class LauncherRankingParityTests(unittest.TestCase):
                                  "for %r" % query)
                 self.assertEqual(row["qml"]["selected"], row["model"]["selected"])
                 self.assertEqual(row["qml"]["state"], row["model"]["state"])
+                # The Rust kernel leg, measured not wired.  The catalogue table
+                # has no D1-D4/cap/fold divergence, so all three orders and
+                # Enter targets agree exactly here -- not on an average.  The
+                # accepted divergences are named in the module docstring and
+                # recorded by test_result_cap_is_a_prefix_not_parity (D3) and
+                # test_final_sigma_match_divergence_is_named (D4).
+                self.assertEqual(row["qml"]["order"], row["kernel"]["order"],
+                                 "kernel order differs from QML for %r" % query)
+                self.assertEqual(row["model"]["order"], row["kernel"]["order"],
+                                 "kernel order differs from model for %r" % query)
+                self.assertEqual(row["kernel"]["reads"], 1,
+                                 "kernel call counter did not advance exactly "
+                                 "once for %r" % query)
+                self.assertEqual(row["kernel"]["enter"], row["qml"]["enter"],
+                                 "kernel Enter differs from QML for %r" % query)
 
     def test_the_typed_title_is_what_enter_launches(self):
         rows = _rows(self.payload, "catalogue")
@@ -527,10 +690,15 @@ class LauncherRankingParityTests(unittest.TestCase):
                 self.assertEqual(row["qml"]["enter"], expected,
                                  "typing %r launched %r" % (query, row["qml"]["enter"]))
                 self.assertEqual(row["qml"]["order"][0], expected)
+                self.assertEqual(row["kernel"]["enter"], expected,
+                                 "kernel Enter for %r launched %r"
+                                 % (query, row["kernel"]["enter"]))
 
     def test_exact_beats_prefix_beats_substring(self):
         row = _rows(self.payload, "catalogue")["term"]
         self.assertEqual(row["qml"]["order"],
+                         ["Term", "Terminal Emulator", "Terminal"])
+        self.assertEqual(row["kernel"]["order"],
                          ["Term", "Terminal Emulator", "Terminal"])
 
     def test_empty_query_browses_the_catalogue_and_enter_launches_the_first(self):

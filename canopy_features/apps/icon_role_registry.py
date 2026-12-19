@@ -8,12 +8,13 @@ caller-declared facts only:
   theme icon resolves; and
 * what to show when neither exists (a lazy generic fallback plus a WARN).
 
-The eight approved roles come from the committed approved manifest. The other
-24 role names are declared here from issue #1380 section A but have **no asset
-at this base**. A missing asset is a structured WARN, never an exception, so CI
-stays honest about coverage instead of turning a known shortfall into a hard
-failure. No icon, master or protected asset is created, edited or promoted
-here; this is registry/lookup/mapping/fallback code only.
+Thirty roles resolve to committed MODIFIED elementary/icons adaptations for
+both shells; the eight former approved PNG masters stay byte-identical but
+unreferenced as historical masters. Weather and Maps have **no genuine source**
+and remain a structured WARN, never an exception, so CI stays honest about
+coverage instead of turning a known shortfall into a hard failure. No icon,
+master or protected asset is created, edited or promoted here; this is
+registry/lookup/mapping/fallback code only.
 
 The freedesktop leg is a *consumer* of ``icon_theme_resolution.resolve_icon``:
 the caller supplies an ``IconCatalog`` and installed-app observations, and the
@@ -67,21 +68,55 @@ APPROVED_ROLES = frozenset({
     "Settings",
 })
 
-# Four meaning-matched icons imported 2026-12-18 from elementary/icons at the
-# byte-pinned commit 809bc78199dfc7a7d73c1d6611d2294276592bf7 (GPL-3.0-or-later).
-# These are MODIFIED third-party adaptations, NOT approved CDX masters and not
-# visually accepted; the approved manifest is untouched. This registry only
-# loads/maps their committed relative paths for both shells.
+# Thirty meaning-matched icons imported 2026-12-18 from elementary/icons at
+# the byte-pinned commit 809bc78199dfc7a7d73c1d6611d2294276592bf7
+# (GPL-3.0-or-later). These are MODIFIED third-party adaptations, NOT approved
+# CDX masters and not visually accepted. They supersede the eight approved PNG
+# masters for role resolution; those files stay byte-identical on disk as
+# unreferenced historical masters. Weather and Maps have no genuine upstream
+# source and remain missing WARN. This registry only maps committed paths for
+# both shells.
 ELEMENTARY_IMPORTED_ROLES = frozenset({
-    "Calculator", "System Monitor", "App Hub", "Screenshot",
+    "Files", "Browser", "Mail", "Calendar", "Contacts", "Notes", "Photos",
+    "Music", "Videos", "Camera", "Paint", "Documents", "Spreadsheets",
+    "Presentations", "PDF Viewer", "Calculator", "Settings", "Terminal",
+    "System Monitor", "App Hub", "App Launcher", "Clock", "Screenshot",
+    "Archive Manager", "Downloads", "Trash", "Home", "Network",
+    "External Drive", "Documents Folder",
 })
 ELEMENTARY_ICON_ROOT = (
     "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18")
 ELEMENTARY_ICON_ASSETS: Mapping[str, str] = MappingProxyType({
+    "Files": ELEMENTARY_ICON_ROOT + "/system-file-manager.svg",
+    "Browser": ELEMENTARY_ICON_ROOT + "/applications-internet.svg",
+    "Mail": ELEMENTARY_ICON_ROOT + "/mail-inbox.svg",
+    "Calendar": ELEMENTARY_ICON_ROOT + "/x-office-calendar.svg",
+    "Contacts": ELEMENTARY_ICON_ROOT + "/x-office-address-book.svg",
+    "Notes": ELEMENTARY_ICON_ROOT + "/accessories-text-editor.svg",
+    "Photos": ELEMENTARY_ICON_ROOT + "/image-x-generic.svg",
+    "Music": ELEMENTARY_ICON_ROOT + "/audio-x-generic.svg",
+    "Videos": ELEMENTARY_ICON_ROOT + "/video-x-generic.svg",
+    "Camera": ELEMENTARY_ICON_ROOT + "/camera-photo.svg",
+    "Paint": ELEMENTARY_ICON_ROOT + "/applications-graphics.svg",
+    "Documents": ELEMENTARY_ICON_ROOT + "/x-office-document.svg",
+    "Spreadsheets": ELEMENTARY_ICON_ROOT + "/x-office-spreadsheet.svg",
+    "Presentations": ELEMENTARY_ICON_ROOT + "/x-office-presentation.svg",
+    "PDF Viewer": ELEMENTARY_ICON_ROOT + "/application-pdf.svg",
     "Calculator": ELEMENTARY_ICON_ROOT + "/accessories-calculator.svg",
+    "Settings": ELEMENTARY_ICON_ROOT + "/preferences-system.svg",
+    "Terminal": ELEMENTARY_ICON_ROOT + "/utilities-terminal.svg",
     "System Monitor": ELEMENTARY_ICON_ROOT + "/utilities-system-monitor.svg",
     "App Hub": ELEMENTARY_ICON_ROOT + "/system-software-install.svg",
+    "App Launcher": ELEMENTARY_ICON_ROOT + "/application-default-icon.svg",
+    "Clock": ELEMENTARY_ICON_ROOT + "/preferences-system-time.svg",
     "Screenshot": ELEMENTARY_ICON_ROOT + "/accessories-screenshot-tool.svg",
+    "Archive Manager": ELEMENTARY_ICON_ROOT + "/package-x-generic.svg",
+    "Downloads": ELEMENTARY_ICON_ROOT + "/folder-download.svg",
+    "Trash": ELEMENTARY_ICON_ROOT + "/user-trash.svg",
+    "Home": ELEMENTARY_ICON_ROOT + "/user-home.svg",
+    "Network": ELEMENTARY_ICON_ROOT + "/preferences-system-network.svg",
+    "External Drive": ELEMENTARY_ICON_ROOT + "/drive-removable-media-usb.svg",
+    "Documents Folder": ELEMENTARY_ICON_ROOT + "/folder-documents.svg",
 })
 COVERED_ROLES = APPROVED_ROLES | ELEMENTARY_IMPORTED_ROLES
 MISSING_ROLES: Tuple[str, ...] = tuple(
@@ -351,8 +386,8 @@ class IconRoleRegistry:
     """One shared registry carrying both shells' declared facts.
 
     ``approved_by_theme`` maps each shell theme to its role -> relative asset
-    path table; at this base both tables are the same eight approved assets
-    (shared assets where suitable, issue #1380 section A).
+    path table; at this base both tables carry the same 30 elementary adaptive
+    assets (shared assets where suitable, issue #1380 section A).
     ``icon_theme_by_theme`` maps each shell theme to the freedesktop icon theme
     name used as the start of the third-party lookup chain.
     """

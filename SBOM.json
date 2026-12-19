@@ -52,7 +52,7 @@
         "evidence": "tools/native/templates/metadata.json.template:9; rendered into package metadata.json by tools/native/build_baseline.py:187-198"
       },
       "hashes": {
-        "kpackage_sha256": "ec9e44cfaa3ba3059aef492b429a6e6c6b94da32a230d4acb6cb28a1ef3ece35",
+        "kpackage_sha256": "4d90a29aaa7fe57b4f54b90dc11f012e39763e15968c063b521c57a76be39d7b",
         "binary_sha256": "4950fd793d067aa722a64ea8b09f0c1c65a55263b7f96c8fd418bf579e9f4a32"
       },
       "evidence": "docs/NATIVE_DEV_ARTIFACT.md:17-24,30-42,157-166; docs/NATIVE_BUILD_BASELINE.md:12-21"
@@ -239,8 +239,8 @@
   "gaps": [
     {
       "id": "SHIPPED_ARCHIVE_HAS_NO_LICENSE_NOTICE_SBOM",
-      "status": "OPEN_NOT_REBUILT",
-      "detail": "The 2026-11-28 KPackage ec9e44cf...ece35 declares GPL-2.0-or-later in metadata.json but carries no license text, NOTICE or SBOM. This draft adds repository evidence only; embedding it in a future archive is a packaging follow-up."
+      "status": "RESOLVED_IN_CURRENT_SHIPPED_ARCHIVE",
+      "detail": "The current shipped KPackage 4d90a29a...be39d7b embeds LICENSE, LICENSE.GPL-3.0, NOTICE and SBOM.json plus SHA256SUMS at its root; the archive inner SHA256SUMS records their byte identities. The earlier 2026-11-28 KPackage ec9e44cf...ece35 carried no license text, NOTICE or SBOM; that historical statement is SUPERSEDED_POINT_IN_TIME and does not describe the shipped artifact."
     },
     {
       "id": "THIRD_PARTY_LICENSES_UNVERIFIED",

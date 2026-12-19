@@ -202,12 +202,16 @@ def validate(root: Path = ROOT, head_commit: str | None = None,
                     problems.append("UNKNOWN license lacks an UNKNOWN status: %s" % name)
 
         gaps = sbom.get("gaps")
-        if not isinstance(gaps, list) or not any(
-            isinstance(gap, dict)
+        shipped = [
+            gap for gap in gaps if isinstance(gap, dict)
             and gap.get("id") == "SHIPPED_ARCHIVE_HAS_NO_LICENSE_NOTICE_SBOM"
-            for gap in gaps
-        ):
-            problems.append("SBOM.json lacks the shipped-archive evidence gap")
+        ] if isinstance(gaps, list) else []
+        if not shipped:
+            problems.append("SBOM.json lacks the shipped-archive FOSS record")
+        elif any(gap.get("status") == "OPEN_NOT_REBUILT" for gap in shipped):
+            problems.append(
+                "SBOM.json still marks the shipped archive as lacking FOSS docs"
+            )
 
     return problems
 

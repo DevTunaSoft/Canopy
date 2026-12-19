@@ -5,9 +5,11 @@ It uses the committed approved manifest for the eight real roles and a
 caller-declared freedesktop catalog; it creates no icon asset, runs no build,
 starts no service and makes no visual or native-desktop claim.
 """
+import hashlib
 import json
 import tempfile
 import unittest
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 from canopy_features.apps.icon_role_registry import (
@@ -48,16 +50,27 @@ from canopy_features.launcher.icon_theme_resolution import (
     IconCatalog,
     ThemeIndex,
 )
+from tools.check_icon_set import verify_icon
 
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = ROOT / "prototype" / "classic" / "assets" / "approved" / "manifest.json"
 EXPECTED_MISSING = (
     "Contacts", "Notes", "Videos", "Camera", "Paint", "Documents",
-    "Spreadsheets", "Presentations", "PDF Viewer", "Calculator",
-    "System Monitor", "App Hub", "App Launcher", "Clock", "Weather",
-    "Maps", "Screenshot", "Archive Manager", "Downloads", "Trash",
+    "Spreadsheets", "Presentations", "PDF Viewer", "App Launcher",
+    "Clock", "Weather", "Maps", "Archive Manager", "Downloads", "Trash",
     "Home", "Network", "External Drive", "Documents Folder",
 )
+IMPORTED_ROLES = ("Calculator", "System Monitor", "App Hub", "Screenshot")
+ELEMENTARY_ASSET_ROOT = (
+    "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18")
+ELEMENTARY_ASSETS = {
+    "Calculator": ELEMENTARY_ASSET_ROOT + "/accessories-calculator.svg",
+    "System Monitor": ELEMENTARY_ASSET_ROOT + "/utilities-system-monitor.svg",
+    "App Hub": ELEMENTARY_ASSET_ROOT + "/system-software-install.svg",
+    "Screenshot": ELEMENTARY_ASSET_ROOT + "/accessories-screenshot-tool.svg",
+}
+UPSTREAM_ASSET_ROOT = (
+    "prototype/classic/assets/upstream/elementary-icons/809bc781")
 
 
 def catalog():
@@ -84,8 +97,9 @@ class IconRoleRegistryTests(unittest.TestCase):
                          frozenset(("Browser", "Mail", "Files", "Calendar",
                                     "Photos", "Music", "Terminal", "Settings")))
         self.assertEqual(MISSING_ROLES, EXPECTED_MISSING)
-        self.assertEqual(len(MISSING_ROLES), 24)
-        self.assertEqual(len(APPROVED_ROLES) + len(MISSING_ROLES), 32)
+        self.assertEqual(len(MISSING_ROLES), 20)
+        self.assertEqual(len(APPROVED_ROLES) + len(IMPORTED_ROLES)
+                         + len(MISSING_ROLES), 32)
         self.assertNotIn(GENERIC_ROLE, REQUIRED_ROLES)
 
     def test_manifest_feeds_both_themes_with_coverage_warn(self):
@@ -94,7 +108,7 @@ class IconRoleRegistryTests(unittest.TestCase):
             with self.subTest(theme=theme):
                 report = self.registry.coverage(theme)
                 self.assertEqual((report.approved, report.required),
-                                 (8, 32))
+                                 (12, 32))
                 self.assertEqual(report.missing, EXPECTED_MISSING)
                 warns = self.registry.warnings(theme)
                 self.assertEqual(len(warns), 1)
@@ -173,6 +187,57 @@ class IconRoleRegistryTests(unittest.TestCase):
         self.assertEqual(lazy.roles_for_apps()["gimp.desktop"], "Paint")
         unknown = lazy.resolve("unlisted.desktop")
         self.assertEqual(unknown.warning.code, WARN_NOT_INSTALLED)
+
+    def test_verified_elementary_roles_are_mapped_for_both_themes(self):
+        for theme in THEMES:
+            with self.subTest(theme=theme):
+                for role, path in ELEMENTARY_ASSETS.items():
+                    decision = self.registry.resolve_role(theme, role)
+                    self.assertEqual(decision.status, APPROVED)
+                    self.assertEqual(decision.path, path)
+                    self.assertIsNone(decision.warning)
+                for role in EXPECTED_MISSING:
+                    decision = self.registry.resolve_role(theme, role)
+                    self.assertEqual(decision.status, GENERIC_FALLBACK)
+                    self.assertEqual(decision.warning.code, WARN_ASSET_MISSING)
+                for role, path in manifest_assets().items():
+                    self.assertEqual(self.registry.asset(theme, role), path)
+
+        manifest_path = ROOT / ELEMENTARY_ASSET_ROOT / "ATTRIBUTION_MANIFEST.json"
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        entries = {entry["cdx_role"]: entry for entry in manifest["files"]}
+        self.assertEqual(set(entries), set(IMPORTED_ROLES))
+        self.assertEqual(manifest["exact_commit"],
+                         "809bc78199dfc7a7d73c1d6611d2294276592bf7")
+        self.assertEqual(manifest["source_repo_url"],
+                         "https://github.com/elementary/icons")
+        self.assertEqual(manifest["licence"], "GPL-3.0-or-later")
+        upstream = ROOT / UPSTREAM_ASSET_ROOT
+        copying = (upstream / "COPYING").read_bytes()
+        self.assertIn(b"GNU GENERAL PUBLIC LICENSE", copying)
+        self.assertGreater(len(copying), 30000)
+        self.assertEqual(hashlib.sha256(copying).hexdigest(),
+                         manifest["originals"]["copying_sha256"])
+        for role, path in ELEMENTARY_ASSETS.items():
+            entry = entries[role]
+            target = ROOT / path
+            raw = target.read_bytes()
+            self.assertLessEqual(len(raw), 20000)
+            verify_icon(target)
+            svg = ET.fromstring(raw)
+            title = svg.find("{http://www.w3.org/2000/svg}title")
+            self.assertTrue(title.text.startswith("Canopy "))
+            self.assertFalse(any("metadata" in el.tag.lower() or "rdf" in el.tag.lower()
+                                 for el in svg.iter()))
+            self.assertEqual(entry["destination_path"], path)
+            self.assertEqual(entry["unchanged_or_modified"], "modified")
+            self.assertEqual(entry["modification_date"], "2026-12-18")
+            self.assertEqual(entry["theme"], ["Cupertino", "Redmond"])
+            original = upstream / entry["original_path"]
+            self.assertEqual(hashlib.sha256(original.read_bytes()).hexdigest(),
+                             entry["source_sha256"])
+            self.assertEqual(hashlib.sha256(raw).hexdigest(),
+                             entry["adaptation_sha256"])
 
     def test_malformed_declarations_fail_closed(self):
         good = catalog()
@@ -305,7 +370,7 @@ class RedmondRuntimeRoleReaderTests(unittest.TestCase):
             first = reader.read()
             self.assertEqual(tuple(first.roles), REQUIRED_ROLES)
             self.assertEqual(first.theme, THEME_REDMOND)
-            self.assertEqual(first.counts()[APPROVED], 8)
+            self.assertEqual(first.counts()[APPROVED], 12)
             self.assertEqual(first.observed_apps, 1)
             self.assertEqual(reader.read(), first)
             diagnostic = str(first.to_dict())

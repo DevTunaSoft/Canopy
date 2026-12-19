@@ -1,0 +1,120 @@
+{
+  "schema": "cdx-elementary-icons-attribution-1",
+  "task_id": "CDX-ICON-IMPL-1218",
+  "created": "2026-12-18",
+  "scope": "icons-only import; no merge, no approval, no visual claim",
+  "source_repo_url": "https://github.com/elementary/icons",
+  "exact_commit": "809bc78199dfc7a7d73c1d6611d2294276592bf7",
+  "licence": "GPL-3.0-or-later",
+  "full_licence_text": "prototype/classic/assets/upstream/elementary-icons/809bc781/COPYING",
+  "originals": {
+    "location": "prototype/classic/assets/upstream/elementary-icons/809bc781",
+    "byte_preserved": true,
+    "copying_complete": true,
+    "copying_sha256": "0b383d5a63da644f628d99c33976ea6487ed89aaa59f0b3257992deac1171e6b"
+  },
+  "adaptations": {
+    "location": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18",
+    "status": "MODIFIED",
+    "modification_date": "2026-12-18",
+    "not_original_cdx_artwork": true,
+    "visual_acceptance": "NOT_CLAIMED"
+  },
+  "verification": {
+    "gate": "tools/check_icon_set.verify_icon",
+    "viewBox": "0 0 128 128",
+    "title_prefix": "Canopy ",
+    "max_bytes": 20000,
+    "rdf_or_metadata": false
+  },
+  "files": [
+    {
+      "cdx_role": "Calculator",
+      "theme": [
+        "Cupertino",
+        "Redmond"
+      ],
+      "source_repo_url": "https://github.com/elementary/icons",
+      "exact_commit": "809bc78199dfc7a7d73c1d6611d2294276592bf7",
+      "original_path": "apps/128/accessories-calculator.svg",
+      "original_filename": "accessories-calculator.svg",
+      "size_variant": "apps/128 - 128x128 SVG",
+      "destination_path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/accessories-calculator.svg",
+      "destination_filename": "accessories-calculator.svg",
+      "unchanged_or_modified": "modified",
+      "notices": "GPL-3.0-or-later. Full upstream notice text preserved verbatim at prototype/classic/assets/upstream/elementary-icons/809bc781/COPYING. Source notice retained in the adaptation's <desc>. Modified 2026-12-18: RDF/metadata removed, group transforms baked into path geometry, style properties converted to whitelisted attributes, gradient references flattened and pruned, Canopy <title>/<desc> added. MODIFIED third-party adaptation; NOT original CDX artwork and NOT visually accepted.",
+      "modification_date": "2026-12-18",
+      "source_sha256": "9a9870cad641ff9870c65d2c7b795400c6a56ea349f012d0ae22bbf9eae0231a",
+      "preserved_original_sha256": "9a9870cad641ff9870c65d2c7b795400c6a56ea349f012d0ae22bbf9eae0231a",
+      "adaptation_sha256": "46781124973832c98f08e9167f593127f910b9b9a13e95189acf77bc08b835af",
+      "source_bytes": 22718,
+      "adaptation_bytes": 11338
+    },
+    {
+      "cdx_role": "System Monitor",
+      "theme": [
+        "Cupertino",
+        "Redmond"
+      ],
+      "source_repo_url": "https://github.com/elementary/icons",
+      "exact_commit": "809bc78199dfc7a7d73c1d6611d2294276592bf7",
+      "original_path": "apps/128/utilities-system-monitor.svg",
+      "original_filename": "utilities-system-monitor.svg",
+      "size_variant": "apps/128 - 128x128 SVG",
+      "destination_path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/utilities-system-monitor.svg",
+      "destination_filename": "utilities-system-monitor.svg",
+      "unchanged_or_modified": "modified",
+      "notices": "GPL-3.0-or-later. Full upstream notice text preserved verbatim at prototype/classic/assets/upstream/elementary-icons/809bc781/COPYING. Source notice retained in the adaptation's <desc>. Modified 2026-12-18: RDF/metadata removed, group transforms baked into path geometry, style properties converted to whitelisted attributes, gradient references flattened and pruned, Canopy <title>/<desc> added. MODIFIED third-party adaptation; NOT original CDX artwork and NOT visually accepted.",
+      "modification_date": "2026-12-18",
+      "source_sha256": "b86d79635b52ea4e1be6ab18bfb66144db3b038aeff95cececd792daebca2638",
+      "preserved_original_sha256": "b86d79635b52ea4e1be6ab18bfb66144db3b038aeff95cececd792daebca2638",
+      "adaptation_sha256": "62c99dcec692d71eafb3801166e0ad36c08fa29bd54b5da163eeb7265a08265a",
+      "source_bytes": 12108,
+      "adaptation_bytes": 5760
+    },
+    {
+      "cdx_role": "App Hub",
+      "theme": [
+        "Cupertino",
+        "Redmond"
+      ],
+      "source_repo_url": "https://github.com/elementary/icons",
+      "exact_commit": "809bc78199dfc7a7d73c1d6611d2294276592bf7",
+      "original_path": "apps/128/system-software-install.svg",
+      "original_filename": "system-software-install.svg",
+      "size_variant": "apps/128 - 128x128 SVG",
+      "destination_path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/system-software-install.svg",
+      "destination_filename": "system-software-install.svg",
+      "unchanged_or_modified": "modified",
+      "notices": "GPL-3.0-or-later. Full upstream notice text preserved verbatim at prototype/classic/assets/upstream/elementary-icons/809bc781/COPYING. Source notice retained in the adaptation's <desc>. Modified 2026-12-18: RDF/metadata removed, group transforms baked into path geometry, style properties converted to whitelisted attributes, gradient references flattened and pruned, Canopy <title>/<desc> added. MODIFIED third-party adaptation; NOT original CDX artwork and NOT visually accepted.",
+      "modification_date": "2026-12-18",
+      "source_sha256": "e689cdb87232ad1fb4d40d276e45f8811360b1b365db88034325cf8ff81e1b3c",
+      "preserved_original_sha256": "e689cdb87232ad1fb4d40d276e45f8811360b1b365db88034325cf8ff81e1b3c",
+      "adaptation_sha256": "80076d72f27f41ed0b3e3c947688a0583925317a4cf76049b0b403900f172e3f",
+      "source_bytes": 25215,
+      "adaptation_bytes": 14841
+    },
+    {
+      "cdx_role": "Screenshot",
+      "theme": [
+        "Cupertino",
+        "Redmond"
+      ],
+      "source_repo_url": "https://github.com/elementary/icons",
+      "exact_commit": "809bc78199dfc7a7d73c1d6611d2294276592bf7",
+      "original_path": "apps/128/accessories-screenshot-tool.svg",
+      "original_filename": "accessories-screenshot-tool.svg",
+      "size_variant": "apps/128 - 128x128 SVG",
+      "destination_path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/accessories-screenshot-tool.svg",
+      "destination_filename": "accessories-screenshot-tool.svg",
+      "unchanged_or_modified": "modified",
+      "notices": "GPL-3.0-or-later. Full upstream notice text preserved verbatim at prototype/classic/assets/upstream/elementary-icons/809bc781/COPYING. Source notice retained in the adaptation's <desc>. Modified 2026-12-18: RDF/metadata removed, group transforms baked into path geometry, style properties converted to whitelisted attributes, gradient references flattened and pruned, Canopy <title>/<desc> added. MODIFIED third-party adaptation; NOT original CDX artwork and NOT visually accepted.",
+      "modification_date": "2026-12-18",
+      "source_sha256": "03b6dd31515a9e76d682a39297ebd0e5e237576c903b19749b4ea988a47a724a",
+      "preserved_original_sha256": "03b6dd31515a9e76d682a39297ebd0e5e237576c903b19749b4ea988a47a724a",
+      "adaptation_sha256": "5b7856be53f94a27d7bd15a832fe2e67d7f9ac6cb657dd580f2bd6ea52befa58",
+      "source_bytes": 34195,
+      "adaptation_bytes": 18588
+    }
+  ]
+}

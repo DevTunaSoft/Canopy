@@ -412,8 +412,14 @@ classify_tile() { # tile slice
 # BatchMode=yes keeps a missing key a failure instead of a prompt, and
 # accept-new pins a first-seen host key without ever disabling verification.
 # ---------------------------------------------------------------------------
+# Deterministic SSH injection. A PATH-prepended extensionless `ssh` shim is
+# reordered after /usr/bin by Git-for-Windows, so the real client is reached
+# and every run refuses guest_unreachable before any click. CANOPY_SSH_BIN
+# names the binary outright; BatchMode and StrictHostKeyChecking=accept-new
+# are untouched, and every refusal still goes through remote().
+SSH_BIN="${CANOPY_SSH_BIN:-ssh}"
 remote() {
-    ssh -i "$SSH_KEY" -p "$SSH_PORT" \
+    "$SSH_BIN" -i "$SSH_KEY" -p "$SSH_PORT" \
         -o BatchMode=yes -o StrictHostKeyChecking=accept-new \
         -o ConnectTimeout=10 -o LogLevel=ERROR \
         "$SSH_USER@$SSH_HOST" "$@"

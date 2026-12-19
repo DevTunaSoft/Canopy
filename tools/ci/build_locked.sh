@@ -285,6 +285,15 @@ PROBE_REASON=""
 
 ps_lists_pid() {
     local pid=$1 out rc
+    # Deterministic liveness-probe injection. On Git-for-Windows hosts a shim
+    # prepended to PATH is reordered after /usr/bin, so `ps -W` reaches the real
+    # binary and a wedged/dead owner is answered immediately instead of timing
+    # out. An explicit binary name removes that ambiguity; the four-way result
+    # contract (alive/dead/unknown/unreadable) is unchanged.
+    local ps_cmd='exec ps -W'
+    if [ -n "${CANOPY_BUILD_LOCK_PS:-}" ]; then
+        ps_cmd="exec \"$CANOPY_BUILD_LOCK_PS\" -W"
+    fi
     command -v ps >/dev/null 2>&1 || {
         PROBE_STATE=unknown
         PROBE_REASON="no ps on PATH, so pid $pid cannot be verified from this host"
@@ -296,7 +305,7 @@ ps_lists_pid() {
             PROBE_REASON="no python3 command, so the ps probe for pid $pid cannot be bounded"
             return 0
         }
-        out=$(python3 -c "$PROBE_WRAPPER_PY" "$PROBE_TIMEOUT" -c 'exec ps -W' 2>/dev/null)
+        out=$(python3 -c "$PROBE_WRAPPER_PY" "$PROBE_TIMEOUT" -c "$ps_cmd" 2>/dev/null)
         rc=$?
         case "$rc" in
             0) ;;
@@ -330,7 +339,13 @@ ps_lists_pid() {
             PROBE_STATE=alive
             break
         fi
-    done < <(ps -W 2>/dev/null)
+    done < <(
+        if [ -n "${CANOPY_BUILD_LOCK_PS:-}" ]; then
+            "$CANOPY_BUILD_LOCK_PS" -W 2>/dev/null
+        else
+            ps -W 2>/dev/null
+        fi
+    )
     return 0
 }
 

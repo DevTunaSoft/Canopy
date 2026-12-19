@@ -365,6 +365,10 @@ class GuestSimulation:
         self.out = self.tmp / "evidence"
         env = dict(os.environ)
         env["PATH"] = str(self.tmp) + os.pathsep + env.get("PATH", "")
+        # Name the stub explicitly: a PATH-prepended extensionless shim is
+        # reordered after /usr/bin under Git-for-Windows, so the real client
+        # would be reached and every run would refuse guest_unreachable.
+        env["CANOPY_SSH_BIN"] = stub.as_posix()
         env["STUB_ROOT"] = self.guest.as_posix()
         env["STUB_MODE"] = mode
         # A full run is eleven stub-ssh round trips; on a loaded Windows host
@@ -427,10 +431,15 @@ class ScriptShapeTests(unittest.TestCase):
         self.assertNotRegex(code, r"\beval\b")
 
     def test_one_ssh_shape_names_key_and_port(self):
-        calls = [line for line in _code().splitlines() if line.strip().startswith("ssh ")]
+        # The binary is named explicitly (CANOPY_SSH_BIN, default ssh) because
+        # a PATH shim is shadowed on Git-for-Windows. Same one-call contract,
+        # same key/port flags -- the shape needle follows the explicit binary.
+        calls = [line for line in _code().splitlines()
+                 if line.strip().startswith('"$SSH_BIN" ')]
         self.assertEqual(len(calls), 1, calls)
         require_each(self, calls[0], ('-i "$SSH_KEY"', '-p "$SSH_PORT"'))
-        self.assertEqual(_code().count('ssh -i "$SSH_KEY"'), 1)
+        self.assertEqual(_code().count('"$SSH_BIN" -i "$SSH_KEY"'), 1)
+        self.assertEqual(_code().count('SSH_BIN="${CANOPY_SSH_BIN:-ssh}"'), 1)
 
     def test_ssh_never_prompts_or_weakens_host_key_checking(self):
         text = _source()
@@ -730,6 +739,10 @@ class SimulatedRunTests(unittest.TestCase):
 
     def test_a_passing_run_writes_the_table_with_both_columns(self):
         sim = simulation("ok")
+        # A refusal is a named failure with its reason, never an IndexError on
+        # an empty table (which used to hide the real guest_unreachable cause).
+        self.assertEqual(sim.result.returncode, 0,
+                         sim.result.stdout + sim.result.stderr)
         table = sim.table()
         require_each(self, table.splitlines()[0], ("expected", "actual"))
         self.assertEqual(len(table.splitlines()), 7, table)

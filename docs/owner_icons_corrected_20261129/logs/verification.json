@@ -1,0 +1,58 @@
+{
+  "all_pass": true,
+  "fail_count": 0,
+  "fail_lines": [],
+  "head": "HEAD=effe9e822e27c14581a9fe34494a3ff6aeea35e3",
+  "markers": {
+    "CANOPY_APPROVED_ART_VERIFIED": 1,
+    "CANOPY_CLASSIC_WINDOW_READY": 1,
+    "CANOPY_LANDSCAPE_WALLPAPER_VERIFIED": 1,
+    "CANOPY_OWNER_DOCK_FROST_ACTIVE": 1,
+    "CANOPY_OWNER_ICONS_VERIFIED": 1
+  },
+  "sizes": {
+    "1200x750": {
+      "crop_same_scale_pass": true,
+      "dimension_pass": true,
+      "dock_crop": "/home/canopy/canopy_visual_correction_20261129_agent142/evidence/dock_crops/dock_zoom_1200x750.png",
+      "dock_crop_dim": [
+        560,
+        120
+      ],
+      "screenshot": "/home/canopy/canopy_visual_correction_20261129_agent142/evidence/screenshots/canopy_owner_icons_1200x750.png",
+      "screenshot_dim": [
+        1200,
+        750
+      ]
+    },
+    "1920x1080": {
+      "crop_same_scale_pass": true,
+      "dimension_pass": true,
+      "dock_crop": "/home/canopy/canopy_visual_correction_20261129_agent142/evidence/dock_crops/dock_zoom_1920x1080.png",
+      "dock_crop_dim": [
+        560,
+        120
+      ],
+      "screenshot": "/home/canopy/canopy_visual_correction_20261129_agent142/evidence/screenshots/canopy_owner_icons_1920x1080.png",
+      "screenshot_dim": [
+        1920,
+        1080
+      ]
+    },
+    "760x500": {
+      "crop_same_scale_pass": true,
+      "dimension_pass": true,
+      "dock_crop": "/home/canopy/canopy_visual_correction_20261129_agent142/evidence/dock_crops/dock_zoom_760x500.png",
+      "dock_crop_dim": [
+        560,
+        120
+      ],
+      "screenshot": "/home/canopy/canopy_visual_correction_20261129_agent142/evidence/screenshots/canopy_owner_icons_760x500.png",
+      "screenshot_dim": [
+        760,
+        500
+      ]
+    }
+  },
+  "visual_acceptance_claim": false
+}

@@ -1,0 +1,15 @@
+CAPTURE_START 2026-11-29T06:23:21Z
+GIT_HEAD effe9e822e27c14581a9fe34494a3ff6aeea35e3
+BRANCH visual/owner-icon-corrected-derivatives-20261129-agent141
+BINARY_SHA256 beda2d4bf3b4878c0148f98c006b9c6a5d60d028d162fa569d9a2f27b56d4af1
+FRAMEBUFFER 1920 x 1080
+APP_PID 157225
+WINDOW_ID 60817426
+SCROT 1920x1080 dim=1920x1080 path=/home/canopy/canopy_visual_correction_20261129_agent142/evidence/screenshots/canopy_owner_icons_1920x1080.png
+CROP_OK 1920x1080 path=/home/canopy/canopy_visual_correction_20261129_agent142/evidence/dock_crops/dock_zoom_1920x1080.png
+SCROT 1200x750 dim=1200x750 path=/home/canopy/canopy_visual_correction_20261129_agent142/evidence/screenshots/canopy_owner_icons_1200x750.png
+CROP_OK 1200x750 path=/home/canopy/canopy_visual_correction_20261129_agent142/evidence/dock_crops/dock_zoom_1200x750.png
+SCROT 760x500 dim=760x500 path=/home/canopy/canopy_visual_correction_20261129_agent142/evidence/screenshots/canopy_owner_icons_760x500.png
+CROP_OK 760x500 path=/home/canopy/canopy_visual_correction_20261129_agent142/evidence/dock_crops/dock_zoom_760x500.png
+CAPTURE_DONE 2026-11-29T06:23:41Z
+SEAL_REGENERATED 2026-11-29T06:26:00Z

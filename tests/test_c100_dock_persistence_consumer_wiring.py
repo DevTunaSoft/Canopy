@@ -9,8 +9,10 @@ loss and that a fresh consumer is a real restart boundary.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import shutil
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -19,10 +21,12 @@ from canopy_features.accessibility import reduced_motion_contract as motion
 from canopy_features.dock import dock_customisation_persistence as dock_custom
 from canopy_features.dock import dock_pin_persistence as pins
 from canopy_features.dock import persistence_consumer as consumer
+from canopy_features.installer import uninstall_integrity as uninstall
 from canopy_features.settings import persisted_preferences as prefs
 from canopy_features.shell_packs import (
     taskbar_customisation_persistence as taskbar,
 )
+from tests.test_c100_subprocess_bounds import run_bounded
 
 factory = consumer.DockPersistenceConsumer
 
@@ -117,6 +121,88 @@ class RestartSurvivalTests(_RootMixin, unittest.TestCase):
         restarted = factory.for_redmond(self.root, self.user, ("browser",))
         self.assertEqual(restarted.view(), first.view())
         self.assertEqual(restarted.view()["pins"], ["browser"])
+
+    def test_uninstall_restart_reread_shared_pin_contract(self):
+        """One integrated host-side path: uninstall -> restart -> re-read pin.
+
+        The head decides the pin list is one per-user document shared by both
+        shells; only customisation is per-shell. An ownership-managed uninstall
+        removes one installed app payload, a bounded fresh interpreter is the
+        restart boundary, and its view is the re-read. The removed app's pin
+        must not reappear, the survivor and the shared pin list must survive,
+        and autohide must stay per-shell.
+        """
+        repo = Path(__file__).resolve().parents[1]
+        install = self.root / "install"
+        install.mkdir()
+        payloads = {
+            "apps/browser/app.desktop": b"browser installed",
+            "apps/mail/app.desktop": b"mail installed",
+        }
+        for rel, data in payloads.items():
+            path = install.joinpath(*rel.split("/"))
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+        manifest = self.root / "ownership.json"
+        manifest.write_bytes(json.dumps({
+            "schema": uninstall.SCHEMA,
+            "files": {"apps/mail/app.desktop": hashlib.sha256(
+                payloads["apps/mail/app.desktop"]).hexdigest()},
+        }).encode("utf-8"))
+
+        live = factory.for_cupertino(self.root, self.user, ("browser", "mail"))
+        self.assertTrue(live.pin("browser"))
+        self.assertTrue(live.pin("mail"))
+        self.assertTrue(live.set_autohide(True))
+        pin_path = live.state_paths()["pins"]
+        self.assertEqual(pin_path, pins.state_path_for_user(self.root, self.user))
+        self.assertNotIn(consumer.CUPERTINO, pin_path.parts)
+        pin_raw = pin_path.read_bytes()
+        self.assertNotIn(consumer.REDMOND, pin_path.parts,
+                         "the pin list is shared, not per-shell")
+
+        plan = uninstall.plan_uninstall_file(install, manifest)
+        self.assertTrue(plan.safe)
+        self.assertEqual(plan.remove_files, ("apps/mail/app.desktop",))
+        self.assertTrue(any("apps/browser" in reason
+                            for reason in plan.preserved))
+        for rel in plan.remove_files:
+            install.joinpath(*rel.split("/")).unlink()
+        for rel in plan.remove_dirs:
+            install.joinpath(*rel.split("/")).rmdir()
+        self.assertFalse((install / "apps" / "mail" / "app.desktop").exists())
+        self.assertTrue((install / "apps" / "browser" / "app.desktop").is_file())
+        self.assertEqual(pin_path.read_bytes(), pin_raw,
+                         "uninstall must not erase or rewrite user pin state")
+        surviving = factory.for_cupertino(self.root, self.user, ("browser",))
+        self.assertEqual(surviving.reconcile_removed_apps(), ("mail",))
+        self.assertEqual(surviving.view()["pins"], ["browser"])
+
+        child = (
+            "import json,sys\n"
+            "repo,state,user=sys.argv[1],sys.argv[2],sys.argv[3]\n"
+            "sys.path.insert(0,repo)\n"
+            "from canopy_features.dock import persistence_consumer as c\n"
+            "out={}\n"
+            "for name,make in ((\"cupertino\",c.DockPersistenceConsumer.for_cupertino),(\"redmond\",c.DockPersistenceConsumer.for_redmond)):\n"
+            " v=make(state,user,(\"browser\",)).view()\n"
+            " out[name]={\"pins\":v[\"pins\"],\"status\":v[\"status\"][\"pins\"],\"autohide\":v[\"autohide_enabled\"]}\n"
+            "print(json.dumps(out))\n"
+        )
+        completed = run_bounded(
+            [sys.executable, "-c", child, str(repo), str(self.root), self.user],
+            timeout=90, cwd=str(repo), label="art08 uninstall restart reread")
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        reread = json.loads(completed.stdout)
+        self.assertEqual(reread["cupertino"]["pins"], ["browser"])
+        self.assertEqual(reread["redmond"]["pins"],
+                         reread["cupertino"]["pins"],
+                         "one shared per-user pin list across shells")
+        self.assertEqual(reread["cupertino"]["status"], pins.STATUS_OK)
+        self.assertEqual(reread["redmond"]["status"], pins.STATUS_OK)
+        self.assertTrue(reread["cupertino"]["autohide"])
+        self.assertFalse(reread["redmond"]["autohide"],
+                         "customisation stays per-shell")
 
 
 class MigrationAndRecoveryTests(_RootMixin, unittest.TestCase):

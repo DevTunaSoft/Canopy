@@ -132,6 +132,11 @@ class BuildLockTests(unittest.TestCase):
         os.chmod(shim, 0o755)
         env = dict(os.environ)
         env["PATH"] = str(bindir) + os.pathsep + env.get("PATH", "")
+        # Name the binary explicitly: Git-for-Windows reorders a PATH-prepended
+        # shim after /usr/bin, so a plain `ps` lookup reaches the real binary
+        # and the wedge never wedges. A forward-slash native path is what the
+        # probe's Git-for-Windows bash can exec directly.
+        env["CANOPY_BUILD_LOCK_PS"] = shim.as_posix()
         if probe_timeout is not None:
             env["CANOPY_BUILD_LOCK_PROBE_TIMEOUT"] = probe_timeout
         return env
@@ -425,8 +430,36 @@ class BuildLockTests(unittest.TestCase):
     def test_hard_killed_holder_is_detected_stale_and_reclaimed(self) -> None:
         """A crash (TerminateProcess, no trap runs) must not block the next caller."""
         holder = self.start_event_holder()
+        pid_before = self.holder_pid()
         holder.kill()          # no cleanup handler runs, like a real crash
         holder.wait(timeout=20)
+        pid_after = self.holder_pid()
+        # TerminateProcess kills the outer wrapper, not the MSYS child whose $$
+        # was written into the record. If kill -0 still succeeds the owner is
+        # genuinely live: the script must refuse to break it, and this host
+        # cannot produce a dead owner this way. Never claim a stale reclaim.
+        alive = run_bounded(
+            [BASH, "-c", "kill -0 %d" % pid_after], CHILD_TIMEOUT_SECONDS,
+            label="kill -0 the recorded holder pid")
+        if alive.returncode == 0:
+            # Assert the live-lock refusal, release the fixture, then end as a
+            # NAMED SKIP with an explicit reason -- not a pass and not a stale
+            # reclaim. The refusal assertion stays unconditional in this branch.
+            refusal = self.run_script("--clear")
+            self.assertEqual(refusal.returncode, 1,
+                             "a live lock must never be cleared: %s" % refusal.stderr)
+            self.assertIn("REFUSED", refusal.stderr)
+            self.assertTrue(self.lock.exists(),
+                            "a live lock must survive a clear attempt")
+            run_bounded(
+                [BASH, "-c", "kill -TERM %d" % pid_after], CHILD_TIMEOUT_SECONDS,
+                label="release the still-alive MSYS holder")
+            self.skipTest(
+                "MSYS holder pid %d survived TerminateProcess of the wrapper "
+                "(kill -0 still succeeds); live-lock refusal asserted, stale "
+                "reclaim not claimed on this host" % pid_after)
+        self.assertEqual(pid_before, pid_after,
+                         "the owner pid changed across the crash")
         status = None
         # Wait for the event "status calls this stale". A live holder never
         # becomes stale, so a ceiling of 120s cannot turn a busy lock green; it

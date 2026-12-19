@@ -293,6 +293,9 @@ def _stub_env(tmp, bin_dir, png_dir):
            if not key.startswith("CANOPY_")}
     env["HOME"] = str(tmp)
     env["PATH"] = str(bin_dir) + os.pathsep + os.environ.get("PATH", "")
+    # Name the stub outright: on Git-for-Windows a PATH-prepended shim is
+    # reordered after /usr/bin and the real ssh would fail host-key checks.
+    env["CANOPY_SSH_BIN"] = (bin_dir / "ssh").as_posix()
     env["TMPDIR"] = str(tmp / "tmp")
     (tmp / "tmp").mkdir(exist_ok=True)
     env["STUB_PNG_DIR"] = str(png_dir)

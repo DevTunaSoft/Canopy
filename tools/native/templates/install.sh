@@ -45,7 +45,7 @@ plasma-apply-wallpaperimage "$WALLPAPER"
 # or skips the on-disk KConfig sync. Persist the exact path in the existing
 # image-wallpaper group in place; every other byte of the user config is kept.
 python3 - "$CONFIG" "$WALLPAPER" <<'PY'
-import re, sys
+import os, re, sys, tempfile
 config, wallpaper = sys.argv[1], sys.argv[2]
 with open(config, encoding="utf-8") as stream:
     text = stream.read()
@@ -58,8 +58,25 @@ if match is None:
 body = re.sub(r'(?m)^Image=.*$', 'Image=file://' + wallpaper, match.group(2), count=1)
 if body == match.group(2) and 'Image=file://' + wallpaper not in text:
     sys.exit("INSTALL_FAIL: could not set Image key in wallpaper group")
-with open(config, "w", encoding="utf-8", newline="") as stream:
-    stream.write(text[:match.start()] + match.group(1) + body + text[match.end():])
+# Fail-closed atomic rewrite: never truncate the live config in place.
+# Capture the recorded mode before any write so the replacement keeps it.
+recorded_mode = os.stat(config).st_mode & 0o7777
+target_dir = os.path.dirname(os.path.abspath(config))
+new_text = text[:match.start()] + match.group(1) + body + text[match.end():]
+fd, temp_path = tempfile.mkstemp(prefix=".plasma-canopy-", dir=target_dir)
+try:
+    with os.fdopen(fd, "w", encoding="utf-8", newline="") as stream:
+        stream.write(new_text)
+        stream.flush()
+        os.fsync(stream.fileno())
+    os.chmod(temp_path, recorded_mode)
+    os.replace(temp_path, config)  # atomic same-directory rename
+except BaseException:
+    try:
+        os.unlink(temp_path)
+    except OSError:
+        pass
+    raise
 PY
 for _i in $(seq 1 20); do
   grep -Fq "Canopy_Classic_Master_Wallpaper_1920x1080.png" "$CONFIG" 2>/dev/null && break
@@ -69,5 +86,6 @@ if ! grep -Fq "Canopy_Classic_Master_Wallpaper_1920x1080.png" "$CONFIG" 2>/dev/n
     echo "INSTALL_FAIL: wallpaper path not present in Plasma config" >&2
     exit 4
 fi
+# Journaled only after the atomic rename above succeeded.
 sha256sum "$CONFIG" | awk '{print $1}' > "$STATE/installed-config.sha256"
 echo "INSTALL_PASS: user-scope KPackage installed; approved wallpaper applied"

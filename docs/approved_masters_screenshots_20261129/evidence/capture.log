@@ -1,0 +1,19 @@
+CAPTURE_START 2026-11-29T10:52:21Z
+CAPTURE_PIN f1186683a0bc35d12870fcf87555841ec031e96b
+APPROVED_DIR /home/canopy/agent200_approved_screenshots/src/prototype/classic/assets/approved
+BINARY_SHA256 c6e59e4a8c159eb3bfbe5553ff7c1641c475334ceb371c0074dcee3ba8e500ed
+SOURCE_TAR_SHA256 47940161a0de0560217abb12474c32b1f17a1479e1aa40bb2e290d7a8097dc2c
+FRAMEBUFFER 1920 x 1080
+LAUNCH_FLAGS --approved-art-dir APPROVED --landscape-wallpaper APPROVED_MASTER_WALLPAPER --self-test-approved (no --owner-icons-preview)
+APP_PID 165058
+WINDOW_ID 44040210
+SCROT 1920x1080 dim=1920x1080 path=/home/canopy/agent200_approved_screenshots/evidence/screenshots/canopy_approved_masters_1920x1080.png
+CROP_OK 1920x1080 path=/home/canopy/agent200_approved_screenshots/evidence/dock_crops/dock_zoom_1920x1080.png
+SCROT 1200x750 dim=1200x750 path=/home/canopy/agent200_approved_screenshots/evidence/screenshots/canopy_approved_masters_1200x750.png
+CROP_OK 1200x750 path=/home/canopy/agent200_approved_screenshots/evidence/dock_crops/dock_zoom_1200x750.png
+SCROT 760x500 dim=760x500 path=/home/canopy/agent200_approved_screenshots/evidence/screenshots/canopy_approved_masters_760x500.png
+CROP_OK 760x500 path=/home/canopy/agent200_approved_screenshots/evidence/dock_crops/dock_zoom_760x500.png
+CAPTURE_FAIL verification writer
+VERIFIER_CRASH_RECOVERED standalone finalizer rebuilt verification.json from frozen bytes; no recapture
+CAPTURE_DONE 2026-11-29T10:54:33Z
+SEAL_CORRECTION original seal had two bare path lines from printf; regenerated with sha256sum output; no evidence bytes changed

@@ -20,8 +20,8 @@ import build_baseline as bb  # noqa: E402  (bda puts tools/native on sys.path)
 LEGAL_PINS = {
     "LICENSE": "edaef632cbb643e4e7a221717a6c441a4c1a7c918e6e4d56debc3d8739b233f6",
     "LICENSE.GPL-3.0": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986",
-    "NOTICE": "8561c8f0316bf54d4f5dc038bd82304bc9ee1005e2a5fb1d8fcf3d2842b24816",
-    "SBOM.json": "9e0b0bcd6a4d47c2f9382787028f16ce13755d83aa4410ab2d7daea78f791d52",
+    "NOTICE": "ec55a10075700000bfa77a016c1b5ea013ef8bd21fc452458ff17c826ed21206",
+    "SBOM.json": "e84962c02961de9bc986849b3349edb68217457ac621968a5f60684543ae4446",
 }
 
 

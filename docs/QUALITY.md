@@ -42,7 +42,7 @@ The disposition is recorded in the architecture table; no archived blob was edit
 | `tools/check_shell_pack.py` | 0 | 0 | 0 | 13 | WARN |
 | `tools/check_visual_lock.py` | 0 | 0 | 0 | 2 | WARN |
 | `tools/check_visual_region_identity.py` | 0 | 0 | 0 | 1 | WARN |
-| `tools/check_wallpaper.py` | 0 | 0 | 1 | 3 | PASS |
+| `tools/check_wallpaper.py` | 0 | 0 | 1 | 4 | PASS |
 | `tools/lacos_app_isolation/run_contract_checks.py` | 1 | 0 | 1 | 1 | PASS |
 | `tools/lacos_atomic_updates/fixture_gate.py` | 1 | 0 | 1 | 1 | PASS |
 | `tools/lacos_backup_recovery/run_contract_checks.py` | 1 | 0 | 1 | 1 | PASS |

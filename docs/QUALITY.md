@@ -36,7 +36,7 @@ The disposition is recorded in the architecture table; no archived blob was edit
 | `tools/check_five_dock_centering.py` | 0 | 1 | 0 | 1 | PASS |
 | `tools/check_foss_evidence.py` | 1 | 0 | 1 | 4 | PASS |
 | `tools/check_foundation.py` | 0 | 1 | 1 | 11 | PASS |
-| `tools/check_icon_set.py` | 0 | 0 | 0 | 1 | WARN |
+| `tools/check_icon_set.py` | 0 | 0 | 0 | 2 | WARN |
 | `tools/check_provenance_links.py` | 0 | 0 | 0 | 1 | WARN |
 | `tools/check_screenshot.py` | 0 | 1 | 0 | 2 | PASS |
 | `tools/check_shell_pack.py` | 0 | 0 | 0 | 13 | WARN |

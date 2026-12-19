@@ -66,8 +66,26 @@ APPROVED_ROLES = frozenset({
     "Browser", "Mail", "Files", "Calendar", "Photos", "Music", "Terminal",
     "Settings",
 })
+
+# Four meaning-matched icons imported 2026-12-18 from elementary/icons at the
+# byte-pinned commit 809bc78199dfc7a7d73c1d6611d2294276592bf7 (GPL-3.0-or-later).
+# These are MODIFIED third-party adaptations, NOT approved CDX masters and not
+# visually accepted; the approved manifest is untouched. This registry only
+# loads/maps their committed relative paths for both shells.
+ELEMENTARY_IMPORTED_ROLES = frozenset({
+    "Calculator", "System Monitor", "App Hub", "Screenshot",
+})
+ELEMENTARY_ICON_ROOT = (
+    "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18")
+ELEMENTARY_ICON_ASSETS: Mapping[str, str] = MappingProxyType({
+    "Calculator": ELEMENTARY_ICON_ROOT + "/accessories-calculator.svg",
+    "System Monitor": ELEMENTARY_ICON_ROOT + "/utilities-system-monitor.svg",
+    "App Hub": ELEMENTARY_ICON_ROOT + "/system-software-install.svg",
+    "Screenshot": ELEMENTARY_ICON_ROOT + "/accessories-screenshot-tool.svg",
+})
+COVERED_ROLES = APPROVED_ROLES | ELEMENTARY_IMPORTED_ROLES
 MISSING_ROLES: Tuple[str, ...] = tuple(
-    role for role in REQUIRED_ROLES if role not in APPROVED_ROLES)
+    role for role in REQUIRED_ROLES if role not in COVERED_ROLES)
 
 # Generic bucket for third-party apps that map to no declared role. It is a
 # fallback label only, never a fake default launcher or a pinned-app default.
@@ -356,8 +374,8 @@ class IconRoleRegistry:
             entries = {}
             for role, path in table.items():
                 checked = _required_role(role)
-                if checked not in APPROVED_ROLES:
-                    raise IconRoleError("approved table may only name the eight roles")
+                if checked not in COVERED_ROLES:
+                    raise IconRoleError("approved table may only name covered roles")
                 entries[checked] = _rel_path(path)
             approved[theme] = MappingProxyType(entries)
         object.__setattr__(self, "approved_by_theme", MappingProxyType(approved))
@@ -474,6 +492,11 @@ def shared_registry(
         checked = _required_role(role)
         if checked not in APPROVED_ROLES:
             raise IconRoleError("approved_assets may only name the eight roles")
+        cleaned[checked] = _rel_path(path)
+    for role, path in ELEMENTARY_ICON_ASSETS.items():
+        checked = _required_role(role)
+        if checked not in ELEMENTARY_IMPORTED_ROLES:
+            raise IconRoleError("elementary import names an unverified role")
         cleaned[checked] = _rel_path(path)
     name = _icon_theme(icon_theme)
     return IconRoleRegistry(

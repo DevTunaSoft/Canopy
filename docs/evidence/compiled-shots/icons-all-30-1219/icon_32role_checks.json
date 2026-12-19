@@ -1,0 +1,3594 @@
+{
+  "task_id": "CDX-ICON-ALL-VERIFY-1218",
+  "head": "984e8be69fbd55a714054f2c2605ccc0c7cf0413",
+  "classification": "CI-SCOPED/offscreen, icons-only; NOT native/visual acceptance",
+  "sizes": [
+    "1920x1080",
+    "1200x750",
+    "760x500"
+  ],
+  "supported_icon_px": {
+    "1920x1080": 128,
+    "1200x750": 80,
+    "760x500": 51
+  },
+  "role_count": 32,
+  "counts": {
+    "PASS": 30,
+    "FLAGGED_NO_GENUINE_MATCH": 2
+  },
+  "class_counts": {
+    "mapped": 30,
+    "missing": 2
+  },
+  "flagged_roles": [
+    "Weather",
+    "Maps"
+  ],
+  "manifest_integrity": {
+    "originals_checked": 30,
+    "originals_byte_preserved": 30,
+    "adaptations_checked": 30,
+    "adaptation_sha_match": 30,
+    "verify_icon_pass": 30,
+    "mismatches": []
+  },
+  "approved_masters": {
+    "Browser": {
+      "path": "icons/Browser_Option_3.png",
+      "sha256": "28283672dec0621172f3cf793dc6f00174fdce944d986ff144a1d2d1a881469a",
+      "manifest_match": true
+    },
+    "Mail": {
+      "path": "icons/Mail_Option_5.png",
+      "sha256": "7baad00f0ddd507b1def24dc067e949e32991e3db06d246bf3a61ec9eaf98b79",
+      "manifest_match": true
+    },
+    "Files": {
+      "path": "icons/Files_Option_2.png",
+      "sha256": "aa659307d1a5273fdaa61a9df6f8f70546882d6e89b1380b23ff0f9eb59bf57b",
+      "manifest_match": true
+    },
+    "Calendar": {
+      "path": "icons/Calendar_Option_3.png",
+      "sha256": "c99c3356a178f8d0a28c809fada712c8df571c12db8d0f3472521f732fa559b2",
+      "manifest_match": true
+    },
+    "Photos": {
+      "path": "icons/Photos_Option_2.png",
+      "sha256": "8ed643b8f67e676ae1ffddfd997cc1156fbc859acfd1e9c935c2b9085e11fc5f",
+      "manifest_match": true
+    },
+    "Music": {
+      "path": "icons/Music_Option_3.png",
+      "sha256": "57ca966467597ad0ea8485b51701d8856b2584dd3b28bd194010ffeed149c43f",
+      "manifest_match": true
+    },
+    "Terminal": {
+      "path": "icons/Terminal_Option_4.png",
+      "sha256": "40473e715b42037d2619c87e37fa1757419b6a1cdf99cb9ce5236d6bbfd929a5",
+      "manifest_match": true
+    },
+    "Settings": {
+      "path": "icons/Settings_Option_8.png",
+      "sha256": "7ee4434d0acf34c676a3d3d908ee363b2553228debd5f7157b3693f7faee6a79",
+      "manifest_match": true
+    }
+  },
+  "results": [
+    {
+      "role": "Files",
+      "class": "mapped",
+      "resolved_path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/system-file-manager.svg",
+      "cells": {
+        "theme_lookup": "PASS",
+        "icon_rendering": "PASS",
+        "scaling": "PASS",
+        "missing_icon": "PASS"
+      },
+      "overall": "PASS",
+      "per_size": {
+        "1920x1080": {
+          "theme_lookup": {
+            "Cupertino": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/system-file-manager.svg",
+              "warning": null
+            },
+            "Redmond": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/system-file-manager.svg",
+              "warning": null
+            }
+          },
+          "icon_rendering": {
+            "status": "PASS",
+            "detail": "verify_icon PASS viewBox=0 0 128 128",
+            "asset": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/system-file-manager.svg"
+          },
+          "scaling": {
+            "status": "PASS",
+            "target_px": 128,
+            "detail": "128x128 4475B",
+            "sha256": "a3bbb21efaae7ec2b748b0487ea798b69ed833b873aca5fef8a14cea732a12ee"
+          },
+          "missing_icon": {
+            "status": "PASS",
+            "in_MISSING_ROLES": false,
+            "registry_coverage_consistent": true
+          }
+        },
+        "1200x750": {
+          "theme_lookup": {
+            "Cupertino": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/system-file-manager.svg",
+              "warning": null
+            },
+            "Redmond": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/system-file-manager.svg",
+              "warning": null
+            }
+          },
+          "icon_rendering": {
+            "status": "PASS",
+            "detail": "verify_icon PASS viewBox=0 0 128 128",
+            "asset": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/system-file-manager.svg"
+          },
+          "scaling": {
+            "status": "PASS",
+            "target_px": 80,
+            "detail": "80x80 2773B",
+            "sha256": "53329291e118134c75baabbcaaea9d8be294e1ce7cea652bab5f6391108613ef"
+          },
+          "missing_icon": {
+            "status": "PASS",
+            "in_MISSING_ROLES": false,
+            "registry_coverage_consistent": true
+          }
+        },
+        "760x500": {
+          "theme_lookup": {
+            "Cupertino": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/system-file-manager.svg",
+              "warning": null
+            },
+            "Redmond": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/system-file-manager.svg",
+              "warning": null
+            }
+          },
+          "icon_rendering": {
+            "status": "PASS",
+            "detail": "verify_icon PASS viewBox=0 0 128 128",
+            "asset": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/system-file-manager.svg"
+          },
+          "scaling": {
+            "status": "PASS",
+            "target_px": 51,
+            "detail": "51x51 1656B",
+            "sha256": "09de4b8da097fbea0936005c16e848d929330cc86651b6f81622d819e8052497"
+          },
+          "missing_icon": {
+            "status": "PASS",
+            "in_MISSING_ROLES": false,
+            "registry_coverage_consistent": true
+          }
+        }
+      }
+    },
+    {
+      "role": "Browser",
+      "class": "mapped",
+      "resolved_path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/applications-internet.svg",
+      "cells": {
+        "theme_lookup": "PASS",
+        "icon_rendering": "PASS",
+        "scaling": "PASS",
+        "missing_icon": "PASS"
+      },
+      "overall": "PASS",
+      "per_size": {
+        "1920x1080": {
+          "theme_lookup": {
+            "Cupertino": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/applications-internet.svg",
+              "warning": null
+            },
+            "Redmond": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/applications-internet.svg",
+              "warning": null
+            }
+          },
+          "icon_rendering": {
+            "status": "PASS",
+            "detail": "verify_icon PASS viewBox=0 0 128 128",
+            "asset": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/applications-internet.svg"
+          },
+          "scaling": {
+            "status": "PASS",
+            "target_px": 128,
+            "detail": "128x128 5450B",
+            "sha256": "2616417a73d4a93614767a7549e2461d191678cab151744357431438d79ad0f5"
+          },
+          "missing_icon": {
+            "status": "PASS",
+            "in_MISSING_ROLES": false,
+            "registry_coverage_consistent": true
+          }
+        },
+        "1200x750": {
+          "theme_lookup": {
+            "Cupertino": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/applications-internet.svg",
+              "warning": null
+            },
+            "Redmond": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/applications-internet.svg",
+              "warning": null
+            }
+          },
+          "icon_rendering": {
+            "status": "PASS",
+            "detail": "verify_icon PASS viewBox=0 0 128 128",
+            "asset": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/applications-internet.svg"
+          },
+          "scaling": {
+            "status": "PASS",
+            "target_px": 80,
+            "detail": "80x80 3257B",
+            "sha256": "c15f0dea3f4bf3691ffaefdc34d85f64972d52a7849060a146fd94385fb2413e"
+          },
+          "missing_icon": {
+            "status": "PASS",
+            "in_MISSING_ROLES": false,
+            "registry_coverage_consistent": true
+          }
+        },
+        "760x500": {
+          "theme_lookup": {
+            "Cupertino": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/applications-internet.svg",
+              "warning": null
+            },
+            "Redmond": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/applications-internet.svg",
+              "warning": null
+            }
+          },
+          "icon_rendering": {
+            "status": "PASS",
+            "detail": "verify_icon PASS viewBox=0 0 128 128",
+            "asset": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/applications-internet.svg"
+          },
+          "scaling": {
+            "status": "PASS",
+            "target_px": 51,
+            "detail": "51x51 1899B",
+            "sha256": "a0779165984a4a5640e6c41f838864891312b369de5d3c5bd412d81efcc757c4"
+          },
+          "missing_icon": {
+            "status": "PASS",
+            "in_MISSING_ROLES": false,
+            "registry_coverage_consistent": true
+          }
+        }
+      }
+    },
+    {
+      "role": "Mail",
+      "class": "mapped",
+      "resolved_path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/mail-inbox.svg",
+      "cells": {
+        "theme_lookup": "PASS",
+        "icon_rendering": "PASS",
+        "scaling": "PASS",
+        "missing_icon": "PASS"
+      },
+      "overall": "PASS",
+      "per_size": {
+        "1920x1080": {
+          "theme_lookup": {
+            "Cupertino": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/mail-inbox.svg",
+              "warning": null
+            },
+            "Redmond": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/mail-inbox.svg",
+              "warning": null
+            }
+          },
+          "icon_rendering": {
+            "status": "PASS",
+            "detail": "verify_icon PASS viewBox=0 0 128 128",
+            "asset": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/mail-inbox.svg"
+          },
+          "scaling": {
+            "status": "PASS",
+            "target_px": 128,
+            "detail": "128x128 2802B",
+            "sha256": "45e4c18d79be4d9d9b0b612cc8519ed74188be1b4dcfa8b3d6676161a558c212"
+          },
+          "missing_icon": {
+            "status": "PASS",
+            "in_MISSING_ROLES": false,
+            "registry_coverage_consistent": true
+          }
+        },
+        "1200x750": {
+          "theme_lookup": {
+            "Cupertino": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/mail-inbox.svg",
+              "warning": null
+            },
+            "Redmond": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/mail-inbox.svg",
+              "warning": null
+            }
+          },
+          "icon_rendering": {
+            "status": "PASS",
+            "detail": "verify_icon PASS viewBox=0 0 128 128",
+            "asset": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/mail-inbox.svg"
+          },
+          "scaling": {
+            "status": "PASS",
+            "target_px": 80,
+            "detail": "80x80 2442B",
+            "sha256": "94d983931c888e7d53078a3a945998e215a67f1fbb4fb2d1c9d3841791df0b9e"
+          },
+          "missing_icon": {
+            "status": "PASS",
+            "in_MISSING_ROLES": false,
+            "registry_coverage_consistent": true
+          }
+        },
+        "760x500": {
+          "theme_lookup": {
+            "Cupertino": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/mail-inbox.svg",
+              "warning": null
+            },
+            "Redmond": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/mail-inbox.svg",
+              "warning": null
+            }
+          },
+          "icon_rendering": {
+            "status": "PASS",
+            "detail": "verify_icon PASS viewBox=0 0 128 128",
+            "asset": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/mail-inbox.svg"
+          },
+          "scaling": {
+            "status": "PASS",
+            "target_px": 51,
+            "detail": "51x51 1930B",
+            "sha256": "50fce1fcb7890fc26141ca982184fc58e1eb7ff4e965ea7fa2749725b822b82b"
+          },
+          "missing_icon": {
+            "status": "PASS",
+            "in_MISSING_ROLES": false,
+            "registry_coverage_consistent": true
+          }
+        }
+      }
+    },
+    {
+      "role": "Calendar",
+      "class": "mapped",
+      "resolved_path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/x-office-calendar.svg",
+      "cells": {
+        "theme_lookup": "PASS",
+        "icon_rendering": "PASS",
+        "scaling": "PASS",
+        "missing_icon": "PASS"
+      },
+      "overall": "PASS",
+      "per_size": {
+        "1920x1080": {
+          "theme_lookup": {
+            "Cupertino": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/x-office-calendar.svg",
+              "warning": null
+            },
+            "Redmond": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/x-office-calendar.svg",
+              "warning": null
+            }
+          },
+          "icon_rendering": {
+            "status": "PASS",
+            "detail": "verify_icon PASS viewBox=0 0 128 128",
+            "asset": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/x-office-calendar.svg"
+          },
+          "scaling": {
+            "status": "PASS",
+            "target_px": 128,
+            "detail": "128x128 2885B",
+            "sha256": "ecceeb77f633d764e785112d24a8fb7a39b57854dd518b36b7d4115b1f43980d"
+          },
+          "missing_icon": {
+            "status": "PASS",
+            "in_MISSING_ROLES": false,
+            "registry_coverage_consistent": true
+          }
+        },
+        "1200x750": {
+          "theme_lookup": {
+            "Cupertino": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/x-office-calendar.svg",
+              "warning": null
+            },
+            "Redmond": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/x-office-calendar.svg",
+              "warning": null
+            }
+          },
+          "icon_rendering": {
+            "status": "PASS",
+            "detail": "verify_icon PASS viewBox=0 0 128 128",
+            "asset": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/x-office-calendar.svg"
+          },
+          "scaling": {
+            "status": "PASS",
+            "target_px": 80,
+            "detail": "80x80 2544B",
+            "sha256": "226755114366f162b8f5f1e592d515e1d0d4a32eff106f82a9ae0d471e23a172"
+          },
+          "missing_icon": {
+            "status": "PASS",
+            "in_MISSING_ROLES": false,
+            "registry_coverage_consistent": true
+          }
+        },
+        "760x500": {
+          "theme_lookup": {
+            "Cupertino": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/x-office-calendar.svg",
+              "warning": null
+            },
+            "Redmond": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/x-office-calendar.svg",
+              "warning": null
+            }
+          },
+          "icon_rendering": {
+            "status": "PASS",
+            "detail": "verify_icon PASS viewBox=0 0 128 128",
+            "asset": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/x-office-calendar.svg"
+          },
+          "scaling": {
+            "status": "PASS",
+            "target_px": 51,
+            "detail": "51x51 1775B",
+            "sha256": "7bec5c3c3d610aba46c2d6d448f973b77c4966fd4a2868a2d7d2d4dafd788ab4"
+          },
+          "missing_icon": {
+            "status": "PASS",
+            "in_MISSING_ROLES": false,
+            "registry_coverage_consistent": true
+          }
+        }
+      }
+    },
+    {
+      "role": "Contacts",
+      "class": "mapped",
+      "resolved_path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/x-office-address-book.svg",
+      "cells": {
+        "theme_lookup": "PASS",
+        "icon_rendering": "PASS",
+        "scaling": "PASS",
+        "missing_icon": "PASS"
+      },
+      "overall": "PASS",
+      "per_size": {
+        "1920x1080": {
+          "theme_lookup": {
+            "Cupertino": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/x-office-address-book.svg",
+              "warning": null
+            },
+            "Redmond": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/x-office-address-book.svg",
+              "warning": null
+            }
+          },
+          "icon_rendering": {
+            "status": "PASS",
+            "detail": "verify_icon PASS viewBox=0 0 128 128",
+            "asset": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/x-office-address-book.svg"
+          },
+          "scaling": {
+            "status": "PASS",
+            "target_px": 128,
+            "detail": "128x128 2278B",
+            "sha256": "f169f9932e78d7b4eee956101c0b122f4825f1dbd8b5aec56167340877490f73"
+          },
+          "missing_icon": {
+            "status": "PASS",
+            "in_MISSING_ROLES": false,
+            "registry_coverage_consistent": true
+          }
+        },
+        "1200x750": {
+          "theme_lookup": {
+            "Cupertino": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/x-office-address-book.svg",
+              "warning": null
+            },
+            "Redmond": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/x-office-address-book.svg",
+              "warning": null
+            }
+          },
+          "icon_rendering": {
+            "status": "PASS",
+            "detail": "verify_icon PASS viewBox=0 0 128 128",
+            "asset": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/x-office-address-book.svg"
+          },
+          "scaling": {
+            "status": "PASS",
+            "target_px": 80,
+            "detail": "80x80 1484B",
+            "sha256": "5f7d186c1175fb82772ac0057b8d510f5b3265cf8350d8d809fc7cdc38737353"
+          },
+          "missing_icon": {
+            "status": "PASS",
+            "in_MISSING_ROLES": false,
+            "registry_coverage_consistent": true
+          }
+        },
+        "760x500": {
+          "theme_lookup": {
+            "Cupertino": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/x-office-address-book.svg",
+              "warning": null
+            },
+            "Redmond": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/x-office-address-book.svg",
+              "warning": null
+            }
+          },
+          "icon_rendering": {
+            "status": "PASS",
+            "detail": "verify_icon PASS viewBox=0 0 128 128",
+            "asset": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/x-office-address-book.svg"
+          },
+          "scaling": {
+            "status": "PASS",
+            "target_px": 51,
+            "detail": "51x51 1005B",
+            "sha256": "e81cfd6d41f581aa3fed2bdd38fa6744f49c5685b97c3a4c33ff9a295644a2d3"
+          },
+          "missing_icon": {
+            "status": "PASS",
+            "in_MISSING_ROLES": false,
+            "registry_coverage_consistent": true
+          }
+        }
+      }
+    },
+    {
+      "role": "Notes",
+      "class": "mapped",
+      "resolved_path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/accessories-text-editor.svg",
+      "cells": {
+        "theme_lookup": "PASS",
+        "icon_rendering": "PASS",
+        "scaling": "PASS",
+        "missing_icon": "PASS"
+      },
+      "overall": "PASS",
+      "per_size": {
+        "1920x1080": {
+          "theme_lookup": {
+            "Cupertino": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/accessories-text-editor.svg",
+              "warning": null
+            },
+            "Redmond": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/accessories-text-editor.svg",
+              "warning": null
+            }
+          },
+          "icon_rendering": {
+            "status": "PASS",
+            "detail": "verify_icon PASS viewBox=0 0 128 128",
+            "asset": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/accessories-text-editor.svg"
+          },
+          "scaling": {
+            "status": "PASS",
+            "target_px": 128,
+            "detail": "128x128 11111B",
+            "sha256": "e9e1c2e2cb1e25c77797e0bd1ffda1f43c00f5f1abb3d55f205ff9a3c1b59d54"
+          },
+          "missing_icon": {
+            "status": "PASS",
+            "in_MISSING_ROLES": false,
+            "registry_coverage_consistent": true
+          }
+        },
+        "1200x750": {
+          "theme_lookup": {
+            "Cupertino": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/accessories-text-editor.svg",
+              "warning": null
+            },
+            "Redmond": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/accessories-text-editor.svg",
+              "warning": null
+            }
+          },
+          "icon_rendering": {
+            "status": "PASS",
+            "detail": "verify_icon PASS viewBox=0 0 128 128",
+            "asset": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/accessories-text-editor.svg"
+          },
+          "scaling": {
+            "status": "PASS",
+            "target_px": 80,
+            "detail": "80x80 6822B",
+            "sha256": "2c4748fc4cca0722ea257cc11699a9aea836a442a21253ce220d1f510b59a4c6"
+          },
+          "missing_icon": {
+            "status": "PASS",
+            "in_MISSING_ROLES": false,
+            "registry_coverage_consistent": true
+          }
+        },
+        "760x500": {
+          "theme_lookup": {
+            "Cupertino": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/accessories-text-editor.svg",
+              "warning": null
+            },
+            "Redmond": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/accessories-text-editor.svg",
+              "warning": null
+            }
+          },
+          "icon_rendering": {
+            "status": "PASS",
+            "detail": "verify_icon PASS viewBox=0 0 128 128",
+            "asset": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/accessories-text-editor.svg"
+          },
+          "scaling": {
+            "status": "PASS",
+            "target_px": 51,
+            "detail": "51x51 4131B",
+            "sha256": "168c06ab91cbba0dcfb3977e3cd22f304725304271813adf895580ef323a52c3"
+          },
+          "missing_icon": {
+            "status": "PASS",
+            "in_MISSING_ROLES": false,
+            "registry_coverage_consistent": true
+          }
+        }
+      }
+    },
+    {
+      "role": "Photos",
+      "class": "mapped",
+      "resolved_path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/image-x-generic.svg",
+      "cells": {
+        "theme_lookup": "PASS",
+        "icon_rendering": "PASS",
+        "scaling": "PASS",
+        "missing_icon": "PASS"
+      },
+      "overall": "PASS",
+      "per_size": {
+        "1920x1080": {
+          "theme_lookup": {
+            "Cupertino": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/image-x-generic.svg",
+              "warning": null
+            },
+            "Redmond": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/image-x-generic.svg",
+              "warning": null
+            }
+          },
+          "icon_rendering": {
+            "status": "PASS",
+            "detail": "verify_icon PASS viewBox=0 0 128 128",
+            "asset": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/image-x-generic.svg"
+          },
+          "scaling": {
+            "status": "PASS",
+            "target_px": 128,
+            "detail": "128x128 4316B",
+            "sha256": "9595e733065b6a9b60fdfff3e60b4c50d4a8c0b34cc1efb936613762443803f2"
+          },
+          "missing_icon": {
+            "status": "PASS",
+            "in_MISSING_ROLES": false,
+            "registry_coverage_consistent": true
+          }
+        },
+        "1200x750": {
+          "theme_lookup": {
+            "Cupertino": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/image-x-generic.svg",
+              "warning": null
+            },
+            "Redmond": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/image-x-generic.svg",
+              "warning": null
+            }
+          },
+          "icon_rendering": {
+            "status": "PASS",
+            "detail": "verify_icon PASS viewBox=0 0 128 128",
+            "asset": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/image-x-generic.svg"
+          },
+          "scaling": {
+            "status": "PASS",
+            "target_px": 80,
+            "detail": "80x80 2819B",
+            "sha256": "b341dcb4126d5fa903fb25989c1281855ed0a071de3392b08b105322bbdaac5d"
+          },
+          "missing_icon": {
+            "status": "PASS",
+            "in_MISSING_ROLES": false,
+            "registry_coverage_consistent": true
+          }
+        },
+        "760x500": {
+          "theme_lookup": {
+            "Cupertino": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/image-x-generic.svg",
+              "warning": null
+            },
+            "Redmond": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/image-x-generic.svg",
+              "warning": null
+            }
+          },
+          "icon_rendering": {
+            "status": "PASS",
+            "detail": "verify_icon PASS viewBox=0 0 128 128",
+            "asset": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/image-x-generic.svg"
+          },
+          "scaling": {
+            "status": "PASS",
+            "target_px": 51,
+            "detail": "51x51 1738B",
+            "sha256": "5b1da73606e57fc3396c5085e91eb4c849e8513c64fe72bad7a1775c1240ee2d"
+          },
+          "missing_icon": {
+            "status": "PASS",
+            "in_MISSING_ROLES": false,
+            "registry_coverage_consistent": true
+          }
+        }
+      }
+    },
+    {
+      "role": "Music",
+      "class": "mapped",
+      "resolved_path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/audio-x-generic.svg",
+      "cells": {
+        "theme_lookup": "PASS",
+        "icon_rendering": "PASS",
+        "scaling": "PASS",
+        "missing_icon": "PASS"
+      },
+      "overall": "PASS",
+      "per_size": {
+        "1920x1080": {
+          "theme_lookup": {
+            "Cupertino": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/audio-x-generic.svg",
+              "warning": null
+            },
+            "Redmond": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/audio-x-generic.svg",
+              "warning": null
+            }
+          },
+          "icon_rendering": {
+            "status": "PASS",
+            "detail": "verify_icon PASS viewBox=0 0 128 128",
+            "asset": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/audio-x-generic.svg"
+          },
+          "scaling": {
+            "status": "PASS",
+            "target_px": 128,
+            "detail": "128x128 164B",
+            "sha256": "962ed35e1dd52c8dbe24558e037fdcbff3d469b40c71480966f75d3ea0c8d072"
+          },
+          "missing_icon": {
+            "status": "PASS",
+            "in_MISSING_ROLES": false,
+            "registry_coverage_consistent": true
+          }
+        },
+        "1200x750": {
+          "theme_lookup": {
+            "Cupertino": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/audio-x-generic.svg",
+              "warning": null
+            },
+            "Redmond": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/audio-x-generic.svg",
+              "warning": null
+            }
+          },
+          "icon_rendering": {
+            "status": "PASS",
+            "detail": "verify_icon PASS viewBox=0 0 128 128",
+            "asset": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/audio-x-generic.svg"
+          },
+          "scaling": {
+            "status": "PASS",
+            "target_px": 80,
+            "detail": "80x80 126B",
+            "sha256": "171ed25461f62f068199fcf9bf3dcab11b210ce58fc20d5e8756cc20ec308763"
+          },
+          "missing_icon": {
+            "status": "PASS",
+            "in_MISSING_ROLES": false,
+            "registry_coverage_consistent": true
+          }
+        },
+        "760x500": {
+          "theme_lookup": {
+            "Cupertino": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/audio-x-generic.svg",
+              "warning": null
+            },
+            "Redmond": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/audio-x-generic.svg",
+              "warning": null
+            }
+          },
+          "icon_rendering": {
+            "status": "PASS",
+            "detail": "verify_icon PASS viewBox=0 0 128 128",
+            "asset": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/audio-x-generic.svg"
+          },
+          "scaling": {
+            "status": "PASS",
+            "target_px": 51,
+            "detail": "51x51 111B",
+            "sha256": "eff4edad8de6fb78b36f12981a892c4d1e7a1495158264a2fd348980405c9974"
+          },
+          "missing_icon": {
+            "status": "PASS",
+            "in_MISSING_ROLES": false,
+            "registry_coverage_consistent": true
+          }
+        }
+      }
+    },
+    {
+      "role": "Videos",
+      "class": "mapped",
+      "resolved_path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/video-x-generic.svg",
+      "cells": {
+        "theme_lookup": "PASS",
+        "icon_rendering": "PASS",
+        "scaling": "PASS",
+        "missing_icon": "PASS"
+      },
+      "overall": "PASS",
+      "per_size": {
+        "1920x1080": {
+          "theme_lookup": {
+            "Cupertino": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/video-x-generic.svg",
+              "warning": null
+            },
+            "Redmond": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/video-x-generic.svg",
+              "warning": null
+            }
+          },
+          "icon_rendering": {
+            "status": "PASS",
+            "detail": "verify_icon PASS viewBox=0 0 128 128",
+            "asset": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/video-x-generic.svg"
+          },
+          "scaling": {
+            "status": "PASS",
+            "target_px": 128,
+            "detail": "128x128 7939B",
+            "sha256": "1d997737053cbd27b3c4392f8c4acfcb7abec5a6299bef1daaf9edee91dc539c"
+          },
+          "missing_icon": {
+            "status": "PASS",
+            "in_MISSING_ROLES": false,
+            "registry_coverage_consistent": true
+          }
+        },
+        "1200x750": {
+          "theme_lookup": {
+            "Cupertino": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/video-x-generic.svg",
+              "warning": null
+            },
+            "Redmond": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/video-x-generic.svg",
+              "warning": null
+            }
+          },
+          "icon_rendering": {
+            "status": "PASS",
+            "detail": "verify_icon PASS viewBox=0 0 128 128",
+            "asset": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/video-x-generic.svg"
+          },
+          "scaling": {
+            "status": "PASS",
+            "target_px": 80,
+            "detail": "80x80 4443B",
+            "sha256": "becd2e1ce8161049cdc7c9556e5eed7c59e6583d9af4f3bb703ee2a2ac32e04a"
+          },
+          "missing_icon": {
+            "status": "PASS",
+            "in_MISSING_ROLES": false,
+            "registry_coverage_consistent": true
+          }
+        },
+        "760x500": {
+          "theme_lookup": {
+            "Cupertino": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/video-x-generic.svg",
+              "warning": null
+            },
+            "Redmond": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/video-x-generic.svg",
+              "warning": null
+            }
+          },
+          "icon_rendering": {
+            "status": "PASS",
+            "detail": "verify_icon PASS viewBox=0 0 128 128",
+            "asset": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/video-x-generic.svg"
+          },
+          "scaling": {
+            "status": "PASS",
+            "target_px": 51,
+            "detail": "51x51 2401B",
+            "sha256": "25746c142539b4f87579dfb9cba23c687b08f5d9ac195ac59f85354102d2f752"
+          },
+          "missing_icon": {
+            "status": "PASS",
+            "in_MISSING_ROLES": false,
+            "registry_coverage_consistent": true
+          }
+        }
+      }
+    },
+    {
+      "role": "Camera",
+      "class": "mapped",
+      "resolved_path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/camera-photo.svg",
+      "cells": {
+        "theme_lookup": "PASS",
+        "icon_rendering": "PASS",
+        "scaling": "PASS",
+        "missing_icon": "PASS"
+      },
+      "overall": "PASS",
+      "per_size": {
+        "1920x1080": {
+          "theme_lookup": {
+            "Cupertino": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/camera-photo.svg",
+              "warning": null
+            },
+            "Redmond": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/camera-photo.svg",
+              "warning": null
+            }
+          },
+          "icon_rendering": {
+            "status": "PASS",
+            "detail": "verify_icon PASS viewBox=0 0 128 128",
+            "asset": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/camera-photo.svg"
+          },
+          "scaling": {
+            "status": "PASS",
+            "target_px": 128,
+            "detail": "128x128 13940B",
+            "sha256": "0093673d1caf3de038097981c7fa663d17f8699802dbb73348b521db1f3bab83"
+          },
+          "missing_icon": {
+            "status": "PASS",
+            "in_MISSING_ROLES": false,
+            "registry_coverage_consistent": true
+          }
+        },
+        "1200x750": {
+          "theme_lookup": {
+            "Cupertino": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/camera-photo.svg",
+              "warning": null
+            },
+            "Redmond": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/camera-photo.svg",
+              "warning": null
+            }
+          },
+          "icon_rendering": {
+            "status": "PASS",
+            "detail": "verify_icon PASS viewBox=0 0 128 128",
+            "asset": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/camera-photo.svg"
+          },
+          "scaling": {
+            "status": "PASS",
+            "target_px": 80,
+            "detail": "80x80 7896B",
+            "sha256": "434f548f52105a508560e8fd5708b99671293e0b62e8cc605735c95593e392eb"
+          },
+          "missing_icon": {
+            "status": "PASS",
+            "in_MISSING_ROLES": false,
+            "registry_coverage_consistent": true
+          }
+        },
+        "760x500": {
+          "theme_lookup": {
+            "Cupertino": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/camera-photo.svg",
+              "warning": null
+            },
+            "Redmond": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/camera-photo.svg",
+              "warning": null
+            }
+          },
+          "icon_rendering": {
+            "status": "PASS",
+            "detail": "verify_icon PASS viewBox=0 0 128 128",
+            "asset": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/camera-photo.svg"
+          },
+          "scaling": {
+            "status": "PASS",
+            "target_px": 51,
+            "detail": "51x51 4461B",
+            "sha256": "7996684595a9271563dc1bae137228c292f6de4aa0438f9be732b01cf02fca44"
+          },
+          "missing_icon": {
+            "status": "PASS",
+            "in_MISSING_ROLES": false,
+            "registry_coverage_consistent": true
+          }
+        }
+      }
+    },
+    {
+      "role": "Paint",
+      "class": "mapped",
+      "resolved_path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/applications-graphics.svg",
+      "cells": {
+        "theme_lookup": "PASS",
+        "icon_rendering": "PASS",
+        "scaling": "PASS",
+        "missing_icon": "PASS"
+      },
+      "overall": "PASS",
+      "per_size": {
+        "1920x1080": {
+          "theme_lookup": {
+            "Cupertino": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/applications-graphics.svg",
+              "warning": null
+            },
+            "Redmond": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/applications-graphics.svg",
+              "warning": null
+            }
+          },
+          "icon_rendering": {
+            "status": "PASS",
+            "detail": "verify_icon PASS viewBox=0 0 128 128",
+            "asset": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/applications-graphics.svg"
+          },
+          "scaling": {
+            "status": "PASS",
+            "target_px": 128,
+            "detail": "128x128 8325B",
+            "sha256": "b31b85254f5458848cee3429ac4cfd375bf0e2bd97f2648ba5512a8f5f3aaf0d"
+          },
+          "missing_icon": {
+            "status": "PASS",
+            "in_MISSING_ROLES": false,
+            "registry_coverage_consistent": true
+          }
+        },
+        "1200x750": {
+          "theme_lookup": {
+            "Cupertino": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/applications-graphics.svg",
+              "warning": null
+            },
+            "Redmond": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/applications-graphics.svg",
+              "warning": null
+            }
+          },
+          "icon_rendering": {
+            "status": "PASS",
+            "detail": "verify_icon PASS viewBox=0 0 128 128",
+            "asset": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/applications-graphics.svg"
+          },
+          "scaling": {
+            "status": "PASS",
+            "target_px": 80,
+            "detail": "80x80 4737B",
+            "sha256": "9720fa211e8355537ca4eae324e3f2cf5ad68b9e783257fcc528059d8b5826d9"
+          },
+          "missing_icon": {
+            "status": "PASS",
+            "in_MISSING_ROLES": false,
+            "registry_coverage_consistent": true
+          }
+        },
+        "760x500": {
+          "theme_lookup": {
+            "Cupertino": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/applications-graphics.svg",
+              "warning": null
+            },
+            "Redmond": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/applications-graphics.svg",
+              "warning": null
+            }
+          },
+          "icon_rendering": {
+            "status": "PASS",
+            "detail": "verify_icon PASS viewBox=0 0 128 128",
+            "asset": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/applications-graphics.svg"
+          },
+          "scaling": {
+            "status": "PASS",
+            "target_px": 51,
+            "detail": "51x51 2756B",
+            "sha256": "c0a9ec7052e36a7947e7c3ef9b2b01c14e5762c5f11158a55ad941543c1d2014"
+          },
+          "missing_icon": {
+            "status": "PASS",
+            "in_MISSING_ROLES": false,
+            "registry_coverage_consistent": true
+          }
+        }
+      }
+    },
+    {
+      "role": "Documents",
+      "class": "mapped",
+      "resolved_path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/x-office-document.svg",
+      "cells": {
+        "theme_lookup": "PASS",
+        "icon_rendering": "PASS",
+        "scaling": "PASS",
+        "missing_icon": "PASS"
+      },
+      "overall": "PASS",
+      "per_size": {
+        "1920x1080": {
+          "theme_lookup": {
+            "Cupertino": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/x-office-document.svg",
+              "warning": null
+            },
+            "Redmond": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/x-office-document.svg",
+              "warning": null
+            }
+          },
+          "icon_rendering": {
+            "status": "PASS",
+            "detail": "verify_icon PASS viewBox=0 0 128 128",
+            "asset": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/x-office-document.svg"
+          },
+          "scaling": {
+            "status": "PASS",
+            "target_px": 128,
+            "detail": "128x128 641B",
+            "sha256": "d132016297b29d931ce7448e7b697e7b9a84fb35dc27d2442009cf171080d9b2"
+          },
+          "missing_icon": {
+            "status": "PASS",
+            "in_MISSING_ROLES": false,
+            "registry_coverage_consistent": true
+          }
+        },
+        "1200x750": {
+          "theme_lookup": {
+            "Cupertino": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/x-office-document.svg",
+              "warning": null
+            },
+            "Redmond": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/x-office-document.svg",
+              "warning": null
+            }
+          },
+          "icon_rendering": {
+            "status": "PASS",
+            "detail": "verify_icon PASS viewBox=0 0 128 128",
+            "asset": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/x-office-document.svg"
+          },
+          "scaling": {
+            "status": "PASS",
+            "target_px": 80,
+            "detail": "80x80 592B",
+            "sha256": "f035997e379f3eeccd9664866a00dfab166c0e7517c5335b55142ece928821c3"
+          },
+          "missing_icon": {
+            "status": "PASS",
+            "in_MISSING_ROLES": false,
+            "registry_coverage_consistent": true
+          }
+        },
+        "760x500": {
+          "theme_lookup": {
+            "Cupertino": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/x-office-document.svg",
+              "warning": null
+            },
+            "Redmond": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/x-office-document.svg",
+              "warning": null
+            }
+          },
+          "icon_rendering": {
+            "status": "PASS",
+            "detail": "verify_icon PASS viewBox=0 0 128 128",
+            "asset": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/x-office-document.svg"
+          },
+          "scaling": {
+            "status": "PASS",
+            "target_px": 51,
+            "detail": "51x51 423B",
+            "sha256": "79a4ed5013574368a1f9e93252c997a2b75fe183c6576955ecc9659ac3d66864"
+          },
+          "missing_icon": {
+            "status": "PASS",
+            "in_MISSING_ROLES": false,
+            "registry_coverage_consistent": true
+          }
+        }
+      }
+    },
+    {
+      "role": "Spreadsheets",
+      "class": "mapped",
+      "resolved_path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/x-office-spreadsheet.svg",
+      "cells": {
+        "theme_lookup": "PASS",
+        "icon_rendering": "PASS",
+        "scaling": "PASS",
+        "missing_icon": "PASS"
+      },
+      "overall": "PASS",
+      "per_size": {
+        "1920x1080": {
+          "theme_lookup": {
+            "Cupertino": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/x-office-spreadsheet.svg",
+              "warning": null
+            },
+            "Redmond": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/x-office-spreadsheet.svg",
+              "warning": null
+            }
+          },
+          "icon_rendering": {
+            "status": "PASS",
+            "detail": "verify_icon PASS viewBox=0 0 128 128",
+            "asset": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/x-office-spreadsheet.svg"
+          },
+          "scaling": {
+            "status": "PASS",
+            "target_px": 128,
+            "detail": "128x128 471B",
+            "sha256": "4f977a4bf1abf8832a24e4dce2dabd94552f566bc3d4e11578393c691c439cc6"
+          },
+          "missing_icon": {
+            "status": "PASS",
+            "in_MISSING_ROLES": false,
+            "registry_coverage_consistent": true
+          }
+        },
+        "1200x750": {
+          "theme_lookup": {
+            "Cupertino": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/x-office-spreadsheet.svg",
+              "warning": null
+            },
+            "Redmond": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/x-office-spreadsheet.svg",
+              "warning": null
+            }
+          },
+          "icon_rendering": {
+            "status": "PASS",
+            "detail": "verify_icon PASS viewBox=0 0 128 128",
+            "asset": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/x-office-spreadsheet.svg"
+          },
+          "scaling": {
+            "status": "PASS",
+            "target_px": 80,
+            "detail": "80x80 780B",
+            "sha256": "f2768795e41a6be9b3ae7911c951c2a33085f090b1d5e3686ad3fb4822e54375"
+          },
+          "missing_icon": {
+            "status": "PASS",
+            "in_MISSING_ROLES": false,
+            "registry_coverage_consistent": true
+          }
+        },
+        "760x500": {
+          "theme_lookup": {
+            "Cupertino": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/x-office-spreadsheet.svg",
+              "warning": null
+            },
+            "Redmond": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/x-office-spreadsheet.svg",
+              "warning": null
+            }
+          },
+          "icon_rendering": {
+            "status": "PASS",
+            "detail": "verify_icon PASS viewBox=0 0 128 128",
+            "asset": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/x-office-spreadsheet.svg"
+          },
+          "scaling": {
+            "status": "PASS",
+            "target_px": 51,
+            "detail": "51x51 646B",
+            "sha256": "a24f043fb0c7c784dc5df358827960e6c20b87e5bf0cc293f811b9da7b5b0d6e"
+          },
+          "missing_icon": {
+            "status": "PASS",
+            "in_MISSING_ROLES": false,
+            "registry_coverage_consistent": true
+          }
+        }
+      }
+    },
+    {
+      "role": "Presentations",
+      "class": "mapped",
+      "resolved_path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/x-office-presentation.svg",
+      "cells": {
+        "theme_lookup": "PASS",
+        "icon_rendering": "PASS",
+        "scaling": "PASS",
+        "missing_icon": "PASS"
+      },
+      "overall": "PASS",
+      "per_size": {
+        "1920x1080": {
+          "theme_lookup": {
+            "Cupertino": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/x-office-presentation.svg",
+              "warning": null
+            },
+            "Redmond": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/x-office-presentation.svg",
+              "warning": null
+            }
+          },
+          "icon_rendering": {
+            "status": "PASS",
+            "detail": "verify_icon PASS viewBox=0 0 128 128",
+            "asset": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/x-office-presentation.svg"
+          },
+          "scaling": {
+            "status": "PASS",
+            "target_px": 128,
+            "detail": "128x128 2133B",
+            "sha256": "b2464249f8b9809161646af3ae1714fb8dbe1430bcad0ac91a5b60c56901006a"
+          },
+          "missing_icon": {
+            "status": "PASS",
+            "in_MISSING_ROLES": false,
+            "registry_coverage_consistent": true
+          }
+        },
+        "1200x750": {
+          "theme_lookup": {
+            "Cupertino": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/x-office-presentation.svg",
+              "warning": null
+            },
+            "Redmond": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/x-office-presentation.svg",
+              "warning": null
+            }
+          },
+          "icon_rendering": {
+            "status": "PASS",
+            "detail": "verify_icon PASS viewBox=0 0 128 128",
+            "asset": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/x-office-presentation.svg"
+          },
+          "scaling": {
+            "status": "PASS",
+            "target_px": 80,
+            "detail": "80x80 1897B",
+            "sha256": "7b24b97067ed4718ebb341881d59c09b41b7e25971d5553155786ca0ea11eacf"
+          },
+          "missing_icon": {
+            "status": "PASS",
+            "in_MISSING_ROLES": false,
+            "registry_coverage_consistent": true
+          }
+        },
+        "760x500": {
+          "theme_lookup": {
+            "Cupertino": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/x-office-presentation.svg",
+              "warning": null
+            },
+            "Redmond": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/x-office-presentation.svg",
+              "warning": null
+            }
+          },
+          "icon_rendering": {
+            "status": "PASS",
+            "detail": "verify_icon PASS viewBox=0 0 128 128",
+            "asset": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/x-office-presentation.svg"
+          },
+          "scaling": {
+            "status": "PASS",
+            "target_px": 51,
+            "detail": "51x51 1562B",
+            "sha256": "c85cbf8374995d6c9bdf575cff718a9c430b59efcbec2054505da4e08374c824"
+          },
+          "missing_icon": {
+            "status": "PASS",
+            "in_MISSING_ROLES": false,
+            "registry_coverage_consistent": true
+          }
+        }
+      }
+    },
+    {
+      "role": "PDF Viewer",
+      "class": "mapped",
+      "resolved_path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/application-pdf.svg",
+      "cells": {
+        "theme_lookup": "PASS",
+        "icon_rendering": "PASS",
+        "scaling": "PASS",
+        "missing_icon": "PASS"
+      },
+      "overall": "PASS",
+      "per_size": {
+        "1920x1080": {
+          "theme_lookup": {
+            "Cupertino": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/application-pdf.svg",
+              "warning": null
+            },
+            "Redmond": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/application-pdf.svg",
+              "warning": null
+            }
+          },
+          "icon_rendering": {
+            "status": "PASS",
+            "detail": "verify_icon PASS viewBox=0 0 128 128",
+            "asset": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/application-pdf.svg"
+          },
+          "scaling": {
+            "status": "PASS",
+            "target_px": 128,
+            "detail": "128x128 2233B",
+            "sha256": "748c51afe3fcea3696144e2ff67af6ba3c206c15ee4a1e472a6a864cee1fc766"
+          },
+          "missing_icon": {
+            "status": "PASS",
+            "in_MISSING_ROLES": false,
+            "registry_coverage_consistent": true
+          }
+        },
+        "1200x750": {
+          "theme_lookup": {
+            "Cupertino": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/application-pdf.svg",
+              "warning": null
+            },
+            "Redmond": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/application-pdf.svg",
+              "warning": null
+            }
+          },
+          "icon_rendering": {
+            "status": "PASS",
+            "detail": "verify_icon PASS viewBox=0 0 128 128",
+            "asset": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/application-pdf.svg"
+          },
+          "scaling": {
+            "status": "PASS",
+            "target_px": 80,
+            "detail": "80x80 1410B",
+            "sha256": "941052273de631469f45824e232872496025c08072de9ba315d8f008edd530af"
+          },
+          "missing_icon": {
+            "status": "PASS",
+            "in_MISSING_ROLES": false,
+            "registry_coverage_consistent": true
+          }
+        },
+        "760x500": {
+          "theme_lookup": {
+            "Cupertino": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/application-pdf.svg",
+              "warning": null
+            },
+            "Redmond": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/application-pdf.svg",
+              "warning": null
+            }
+          },
+          "icon_rendering": {
+            "status": "PASS",
+            "detail": "verify_icon PASS viewBox=0 0 128 128",
+            "asset": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/application-pdf.svg"
+          },
+          "scaling": {
+            "status": "PASS",
+            "target_px": 51,
+            "detail": "51x51 923B",
+            "sha256": "45432cd1928ed5c396f1c74a2d83ab3df60fd0bf65495def619b077b4684278d"
+          },
+          "missing_icon": {
+            "status": "PASS",
+            "in_MISSING_ROLES": false,
+            "registry_coverage_consistent": true
+          }
+        }
+      }
+    },
+    {
+      "role": "Calculator",
+      "class": "mapped",
+      "resolved_path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/accessories-calculator.svg",
+      "cells": {
+        "theme_lookup": "PASS",
+        "icon_rendering": "PASS",
+        "scaling": "PASS",
+        "missing_icon": "PASS"
+      },
+      "overall": "PASS",
+      "per_size": {
+        "1920x1080": {
+          "theme_lookup": {
+            "Cupertino": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/accessories-calculator.svg",
+              "warning": null
+            },
+            "Redmond": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/accessories-calculator.svg",
+              "warning": null
+            }
+          },
+          "icon_rendering": {
+            "status": "PASS",
+            "detail": "verify_icon PASS viewBox=0 0 128 128",
+            "asset": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/accessories-calculator.svg"
+          },
+          "scaling": {
+            "status": "PASS",
+            "target_px": 128,
+            "detail": "128x128 3174B",
+            "sha256": "473c61ec0c2ab41703f482c06681743e005781fa163c0b1b85c7f01ae8641919"
+          },
+          "missing_icon": {
+            "status": "PASS",
+            "in_MISSING_ROLES": false,
+            "registry_coverage_consistent": true
+          }
+        },
+        "1200x750": {
+          "theme_lookup": {
+            "Cupertino": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/accessories-calculator.svg",
+              "warning": null
+            },
+            "Redmond": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/accessories-calculator.svg",
+              "warning": null
+            }
+          },
+          "icon_rendering": {
+            "status": "PASS",
+            "detail": "verify_icon PASS viewBox=0 0 128 128",
+            "asset": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/accessories-calculator.svg"
+          },
+          "scaling": {
+            "status": "PASS",
+            "target_px": 80,
+            "detail": "80x80 2334B",
+            "sha256": "1f44dbc4f3b9e15e6b0f6b301bd4dbb9aa75e656252c2da9828b1f38128ccd2a"
+          },
+          "missing_icon": {
+            "status": "PASS",
+            "in_MISSING_ROLES": false,
+            "registry_coverage_consistent": true
+          }
+        },
+        "760x500": {
+          "theme_lookup": {
+            "Cupertino": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/accessories-calculator.svg",
+              "warning": null
+            },
+            "Redmond": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/accessories-calculator.svg",
+              "warning": null
+            }
+          },
+          "icon_rendering": {
+            "status": "PASS",
+            "detail": "verify_icon PASS viewBox=0 0 128 128",
+            "asset": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/accessories-calculator.svg"
+          },
+          "scaling": {
+            "status": "PASS",
+            "target_px": 51,
+            "detail": "51x51 1554B",
+            "sha256": "dbe8de3df01c48d0db81abf2abcf1480ffd7a093ff9d1c8fea9b43764a1885d0"
+          },
+          "missing_icon": {
+            "status": "PASS",
+            "in_MISSING_ROLES": false,
+            "registry_coverage_consistent": true
+          }
+        }
+      }
+    },
+    {
+      "role": "Settings",
+      "class": "mapped",
+      "resolved_path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/preferences-system.svg",
+      "cells": {
+        "theme_lookup": "PASS",
+        "icon_rendering": "PASS",
+        "scaling": "PASS",
+        "missing_icon": "PASS"
+      },
+      "overall": "PASS",
+      "per_size": {
+        "1920x1080": {
+          "theme_lookup": {
+            "Cupertino": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/preferences-system.svg",
+              "warning": null
+            },
+            "Redmond": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/preferences-system.svg",
+              "warning": null
+            }
+          },
+          "icon_rendering": {
+            "status": "PASS",
+            "detail": "verify_icon PASS viewBox=0 0 128 128",
+            "asset": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/preferences-system.svg"
+          },
+          "scaling": {
+            "status": "PASS",
+            "target_px": 128,
+            "detail": "128x128 16348B",
+            "sha256": "65c667c37ec8906480300ee324129b694f8ca9bb5311340684b2401bb2a239f2"
+          },
+          "missing_icon": {
+            "status": "PASS",
+            "in_MISSING_ROLES": false,
+            "registry_coverage_consistent": true
+          }
+        },
+        "1200x750": {
+          "theme_lookup": {
+            "Cupertino": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/preferences-system.svg",
+              "warning": null
+            },
+            "Redmond": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/preferences-system.svg",
+              "warning": null
+            }
+          },
+          "icon_rendering": {
+            "status": "PASS",
+            "detail": "verify_icon PASS viewBox=0 0 128 128",
+            "asset": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/preferences-system.svg"
+          },
+          "scaling": {
+            "status": "PASS",
+            "target_px": 80,
+            "detail": "80x80 8616B",
+            "sha256": "76d40a9979184b1f651069f1c1e1a03c4eb96cabd46851af765e84328d0ab545"
+          },
+          "missing_icon": {
+            "status": "PASS",
+            "in_MISSING_ROLES": false,
+            "registry_coverage_consistent": true
+          }
+        },
+        "760x500": {
+          "theme_lookup": {
+            "Cupertino": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/preferences-system.svg",
+              "warning": null
+            },
+            "Redmond": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/preferences-system.svg",
+              "warning": null
+            }
+          },
+          "icon_rendering": {
+            "status": "PASS",
+            "detail": "verify_icon PASS viewBox=0 0 128 128",
+            "asset": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/preferences-system.svg"
+          },
+          "scaling": {
+            "status": "PASS",
+            "target_px": 51,
+            "detail": "51x51 4571B",
+            "sha256": "c9700ac3bc37db7c216f5b79e321a7d1e29e1d15aa907e32b7c945d9c4208062"
+          },
+          "missing_icon": {
+            "status": "PASS",
+            "in_MISSING_ROLES": false,
+            "registry_coverage_consistent": true
+          }
+        }
+      }
+    },
+    {
+      "role": "Terminal",
+      "class": "mapped",
+      "resolved_path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/utilities-terminal.svg",
+      "cells": {
+        "theme_lookup": "PASS",
+        "icon_rendering": "PASS",
+        "scaling": "PASS",
+        "missing_icon": "PASS"
+      },
+      "overall": "PASS",
+      "per_size": {
+        "1920x1080": {
+          "theme_lookup": {
+            "Cupertino": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/utilities-terminal.svg",
+              "warning": null
+            },
+            "Redmond": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/utilities-terminal.svg",
+              "warning": null
+            }
+          },
+          "icon_rendering": {
+            "status": "PASS",
+            "detail": "verify_icon PASS viewBox=0 0 128 128",
+            "asset": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/utilities-terminal.svg"
+          },
+          "scaling": {
+            "status": "PASS",
+            "target_px": 128,
+            "detail": "128x128 2357B",
+            "sha256": "e163ad4aa9da52d4e6fed58dd345f1f80f84001a5626fc583699c2e7f050155c"
+          },
+          "missing_icon": {
+            "status": "PASS",
+            "in_MISSING_ROLES": false,
+            "registry_coverage_consistent": true
+          }
+        },
+        "1200x750": {
+          "theme_lookup": {
+            "Cupertino": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/utilities-terminal.svg",
+              "warning": null
+            },
+            "Redmond": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/utilities-terminal.svg",
+              "warning": null
+            }
+          },
+          "icon_rendering": {
+            "status": "PASS",
+            "detail": "verify_icon PASS viewBox=0 0 128 128",
+            "asset": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/utilities-terminal.svg"
+          },
+          "scaling": {
+            "status": "PASS",
+            "target_px": 80,
+            "detail": "80x80 1640B",
+            "sha256": "c4870bd98f277e02ed74ff46b9ef440c418788b5ee66f71f39f0831e5500d467"
+          },
+          "missing_icon": {
+            "status": "PASS",
+            "in_MISSING_ROLES": false,
+            "registry_coverage_consistent": true
+          }
+        },
+        "760x500": {
+          "theme_lookup": {
+            "Cupertino": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/utilities-terminal.svg",
+              "warning": null
+            },
+            "Redmond": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/utilities-terminal.svg",
+              "warning": null
+            }
+          },
+          "icon_rendering": {
+            "status": "PASS",
+            "detail": "verify_icon PASS viewBox=0 0 128 128",
+            "asset": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/utilities-terminal.svg"
+          },
+          "scaling": {
+            "status": "PASS",
+            "target_px": 51,
+            "detail": "51x51 988B",
+            "sha256": "01fda226ff5992703d9c217801f9d1ec24c3157ee5e61ba7041e1c793c8b70aa"
+          },
+          "missing_icon": {
+            "status": "PASS",
+            "in_MISSING_ROLES": false,
+            "registry_coverage_consistent": true
+          }
+        }
+      }
+    },
+    {
+      "role": "System Monitor",
+      "class": "mapped",
+      "resolved_path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/utilities-system-monitor.svg",
+      "cells": {
+        "theme_lookup": "PASS",
+        "icon_rendering": "PASS",
+        "scaling": "PASS",
+        "missing_icon": "PASS"
+      },
+      "overall": "PASS",
+      "per_size": {
+        "1920x1080": {
+          "theme_lookup": {
+            "Cupertino": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/utilities-system-monitor.svg",
+              "warning": null
+            },
+            "Redmond": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/utilities-system-monitor.svg",
+              "warning": null
+            }
+          },
+          "icon_rendering": {
+            "status": "PASS",
+            "detail": "verify_icon PASS viewBox=0 0 128 128",
+            "asset": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/utilities-system-monitor.svg"
+          },
+          "scaling": {
+            "status": "PASS",
+            "target_px": 128,
+            "detail": "128x128 3596B",
+            "sha256": "3d0766fbe7e59d7e5f437bf2b1efc1e1831ffe11f5a145d710c8c6ca087a7a5b"
+          },
+          "missing_icon": {
+            "status": "PASS",
+            "in_MISSING_ROLES": false,
+            "registry_coverage_consistent": true
+          }
+        },
+        "1200x750": {
+          "theme_lookup": {
+            "Cupertino": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/utilities-system-monitor.svg",
+              "warning": null
+            },
+            "Redmond": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/utilities-system-monitor.svg",
+              "warning": null
+            }
+          },
+          "icon_rendering": {
+            "status": "PASS",
+            "detail": "verify_icon PASS viewBox=0 0 128 128",
+            "asset": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/utilities-system-monitor.svg"
+          },
+          "scaling": {
+            "status": "PASS",
+            "target_px": 80,
+            "detail": "80x80 2109B",
+            "sha256": "52abe0d03d047b37f38023a464b20b0918a4ab23a8edbf840284fa041087378f"
+          },
+          "missing_icon": {
+            "status": "PASS",
+            "in_MISSING_ROLES": false,
+            "registry_coverage_consistent": true
+          }
+        },
+        "760x500": {
+          "theme_lookup": {
+            "Cupertino": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/utilities-system-monitor.svg",
+              "warning": null
+            },
+            "Redmond": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/utilities-system-monitor.svg",
+              "warning": null
+            }
+          },
+          "icon_rendering": {
+            "status": "PASS",
+            "detail": "verify_icon PASS viewBox=0 0 128 128",
+            "asset": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/utilities-system-monitor.svg"
+          },
+          "scaling": {
+            "status": "PASS",
+            "target_px": 51,
+            "detail": "51x51 1268B",
+            "sha256": "1f87c0e236ac73bdc16a77e8ab0988f6f12137eb843b705df529e936659f69f8"
+          },
+          "missing_icon": {
+            "status": "PASS",
+            "in_MISSING_ROLES": false,
+            "registry_coverage_consistent": true
+          }
+        }
+      }
+    },
+    {
+      "role": "App Hub",
+      "class": "mapped",
+      "resolved_path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/system-software-install.svg",
+      "cells": {
+        "theme_lookup": "PASS",
+        "icon_rendering": "PASS",
+        "scaling": "PASS",
+        "missing_icon": "PASS"
+      },
+      "overall": "PASS",
+      "per_size": {
+        "1920x1080": {
+          "theme_lookup": {
+            "Cupertino": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/system-software-install.svg",
+              "warning": null
+            },
+            "Redmond": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/system-software-install.svg",
+              "warning": null
+            }
+          },
+          "icon_rendering": {
+            "status": "PASS",
+            "detail": "verify_icon PASS viewBox=0 0 128 128",
+            "asset": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/system-software-install.svg"
+          },
+          "scaling": {
+            "status": "PASS",
+            "target_px": 128,
+            "detail": "128x128 5404B",
+            "sha256": "85c1482541082c1be3a1b767aa4c63832fc62df19030e7ab5010b19b1358265b"
+          },
+          "missing_icon": {
+            "status": "PASS",
+            "in_MISSING_ROLES": false,
+            "registry_coverage_consistent": true
+          }
+        },
+        "1200x750": {
+          "theme_lookup": {
+            "Cupertino": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/system-software-install.svg",
+              "warning": null
+            },
+            "Redmond": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/system-software-install.svg",
+              "warning": null
+            }
+          },
+          "icon_rendering": {
+            "status": "PASS",
+            "detail": "verify_icon PASS viewBox=0 0 128 128",
+            "asset": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/system-software-install.svg"
+          },
+          "scaling": {
+            "status": "PASS",
+            "target_px": 80,
+            "detail": "80x80 3790B",
+            "sha256": "1b535fdd77925e2f6848dcb6c07b4858377d4e501d290e867532096a2e4b8f7d"
+          },
+          "missing_icon": {
+            "status": "PASS",
+            "in_MISSING_ROLES": false,
+            "registry_coverage_consistent": true
+          }
+        },
+        "760x500": {
+          "theme_lookup": {
+            "Cupertino": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/system-software-install.svg",
+              "warning": null
+            },
+            "Redmond": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/system-software-install.svg",
+              "warning": null
+            }
+          },
+          "icon_rendering": {
+            "status": "PASS",
+            "detail": "verify_icon PASS viewBox=0 0 128 128",
+            "asset": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/system-software-install.svg"
+          },
+          "scaling": {
+            "status": "PASS",
+            "target_px": 51,
+            "detail": "51x51 2293B",
+            "sha256": "b71bde712bda548002ace58def2a3a92b5246e1ed656c8999c9f498ded64eba8"
+          },
+          "missing_icon": {
+            "status": "PASS",
+            "in_MISSING_ROLES": false,
+            "registry_coverage_consistent": true
+          }
+        }
+      }
+    },
+    {
+      "role": "App Launcher",
+      "class": "mapped",
+      "resolved_path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/application-default-icon.svg",
+      "cells": {
+        "theme_lookup": "PASS",
+        "icon_rendering": "PASS",
+        "scaling": "PASS",
+        "missing_icon": "PASS"
+      },
+      "overall": "PASS",
+      "per_size": {
+        "1920x1080": {
+          "theme_lookup": {
+            "Cupertino": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/application-default-icon.svg",
+              "warning": null
+            },
+            "Redmond": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/application-default-icon.svg",
+              "warning": null
+            }
+          },
+          "icon_rendering": {
+            "status": "PASS",
+            "detail": "verify_icon PASS viewBox=0 0 128 128",
+            "asset": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/application-default-icon.svg"
+          },
+          "scaling": {
+            "status": "PASS",
+            "target_px": 128,
+            "detail": "128x128 3332B",
+            "sha256": "b3fa826dffe02ba22f66915c69bb0b0cfccc1b0ff992d9d225b169cec4fcbeb0"
+          },
+          "missing_icon": {
+            "status": "PASS",
+            "in_MISSING_ROLES": false,
+            "registry_coverage_consistent": true
+          }
+        },
+        "1200x750": {
+          "theme_lookup": {
+            "Cupertino": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/application-default-icon.svg",
+              "warning": null
+            },
+            "Redmond": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/application-default-icon.svg",
+              "warning": null
+            }
+          },
+          "icon_rendering": {
+            "status": "PASS",
+            "detail": "verify_icon PASS viewBox=0 0 128 128",
+            "asset": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/application-default-icon.svg"
+          },
+          "scaling": {
+            "status": "PASS",
+            "target_px": 80,
+            "detail": "80x80 2043B",
+            "sha256": "8a93e60e6055b47ffbb27f177022f2b64c30afb4a6aada4afebab7f2a1d93747"
+          },
+          "missing_icon": {
+            "status": "PASS",
+            "in_MISSING_ROLES": false,
+            "registry_coverage_consistent": true
+          }
+        },
+        "760x500": {
+          "theme_lookup": {
+            "Cupertino": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/application-default-icon.svg",
+              "warning": null
+            },
+            "Redmond": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/application-default-icon.svg",
+              "warning": null
+            }
+          },
+          "icon_rendering": {
+            "status": "PASS",
+            "detail": "verify_icon PASS viewBox=0 0 128 128",
+            "asset": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/application-default-icon.svg"
+          },
+          "scaling": {
+            "status": "PASS",
+            "target_px": 51,
+            "detail": "51x51 1318B",
+            "sha256": "c9b13672b990dcd57a596d56e9271390208a7ae98bd1a64f37f4bc5f86a06929"
+          },
+          "missing_icon": {
+            "status": "PASS",
+            "in_MISSING_ROLES": false,
+            "registry_coverage_consistent": true
+          }
+        }
+      }
+    },
+    {
+      "role": "Clock",
+      "class": "mapped",
+      "resolved_path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/preferences-system-time.svg",
+      "cells": {
+        "theme_lookup": "PASS",
+        "icon_rendering": "PASS",
+        "scaling": "PASS",
+        "missing_icon": "PASS"
+      },
+      "overall": "PASS",
+      "per_size": {
+        "1920x1080": {
+          "theme_lookup": {
+            "Cupertino": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/preferences-system-time.svg",
+              "warning": null
+            },
+            "Redmond": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/preferences-system-time.svg",
+              "warning": null
+            }
+          },
+          "icon_rendering": {
+            "status": "PASS",
+            "detail": "verify_icon PASS viewBox=0 0 128 128",
+            "asset": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/preferences-system-time.svg"
+          },
+          "scaling": {
+            "status": "PASS",
+            "target_px": 128,
+            "detail": "128x128 2804B",
+            "sha256": "feadbe5413593f7c40120d138bd133c0c05c312826ccc316cb78a11990a8a337"
+          },
+          "missing_icon": {
+            "status": "PASS",
+            "in_MISSING_ROLES": false,
+            "registry_coverage_consistent": true
+          }
+        },
+        "1200x750": {
+          "theme_lookup": {
+            "Cupertino": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/preferences-system-time.svg",
+              "warning": null
+            },
+            "Redmond": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/preferences-system-time.svg",
+              "warning": null
+            }
+          },
+          "icon_rendering": {
+            "status": "PASS",
+            "detail": "verify_icon PASS viewBox=0 0 128 128",
+            "asset": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/preferences-system-time.svg"
+          },
+          "scaling": {
+            "status": "PASS",
+            "target_px": 80,
+            "detail": "80x80 1779B",
+            "sha256": "25969bbbb493c0402c15c17dbc421f378dd7dc844fb1a069affa760a88f0c637"
+          },
+          "missing_icon": {
+            "status": "PASS",
+            "in_MISSING_ROLES": false,
+            "registry_coverage_consistent": true
+          }
+        },
+        "760x500": {
+          "theme_lookup": {
+            "Cupertino": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/preferences-system-time.svg",
+              "warning": null
+            },
+            "Redmond": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/preferences-system-time.svg",
+              "warning": null
+            }
+          },
+          "icon_rendering": {
+            "status": "PASS",
+            "detail": "verify_icon PASS viewBox=0 0 128 128",
+            "asset": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/preferences-system-time.svg"
+          },
+          "scaling": {
+            "status": "PASS",
+            "target_px": 51,
+            "detail": "51x51 1096B",
+            "sha256": "96042dee92e1d8a7f75f9cbe362b18eb76309459f74d348b7c6af893beb2458f"
+          },
+          "missing_icon": {
+            "status": "PASS",
+            "in_MISSING_ROLES": false,
+            "registry_coverage_consistent": true
+          }
+        }
+      }
+    },
+    {
+      "role": "Weather",
+      "class": "missing",
+      "resolved_path": null,
+      "cells": {
+        "theme_lookup": "PASS",
+        "icon_rendering": "NOT_RUN",
+        "scaling": "NOT_RUN",
+        "missing_icon": "FLAGGED_NO_GENUINE_MATCH"
+      },
+      "overall": "FLAGGED_NO_GENUINE_MATCH",
+      "per_size": {
+        "1920x1080": {
+          "theme_lookup": {
+            "Cupertino": {
+              "status": "PASS",
+              "decision": "GENERIC_FALLBACK",
+              "path": null,
+              "warning": "ROLE_ASSET_MISSING"
+            },
+            "Redmond": {
+              "status": "PASS",
+              "decision": "GENERIC_FALLBACK",
+              "path": null,
+              "warning": "ROLE_ASSET_MISSING"
+            }
+          },
+          "icon_rendering": {
+            "status": "NOT_RUN",
+            "detail": "no genuine asset at exact head"
+          },
+          "scaling": {
+            "status": "NOT_RUN",
+            "detail": "no asset to scale",
+            "target_px": 128
+          },
+          "missing_icon": {
+            "status": "FLAGGED_NO_GENUINE_MATCH",
+            "in_MISSING_ROLES": true,
+            "registry_coverage_consistent": true,
+            "detail": "no genuine upstream match; WARN retained, not filled"
+          }
+        },
+        "1200x750": {
+          "theme_lookup": {
+            "Cupertino": {
+              "status": "PASS",
+              "decision": "GENERIC_FALLBACK",
+              "path": null,
+              "warning": "ROLE_ASSET_MISSING"
+            },
+            "Redmond": {
+              "status": "PASS",
+              "decision": "GENERIC_FALLBACK",
+              "path": null,
+              "warning": "ROLE_ASSET_MISSING"
+            }
+          },
+          "icon_rendering": {
+            "status": "NOT_RUN",
+            "detail": "no genuine asset at exact head"
+          },
+          "scaling": {
+            "status": "NOT_RUN",
+            "detail": "no asset to scale",
+            "target_px": 80
+          },
+          "missing_icon": {
+            "status": "FLAGGED_NO_GENUINE_MATCH",
+            "in_MISSING_ROLES": true,
+            "registry_coverage_consistent": true,
+            "detail": "no genuine upstream match; WARN retained, not filled"
+          }
+        },
+        "760x500": {
+          "theme_lookup": {
+            "Cupertino": {
+              "status": "PASS",
+              "decision": "GENERIC_FALLBACK",
+              "path": null,
+              "warning": "ROLE_ASSET_MISSING"
+            },
+            "Redmond": {
+              "status": "PASS",
+              "decision": "GENERIC_FALLBACK",
+              "path": null,
+              "warning": "ROLE_ASSET_MISSING"
+            }
+          },
+          "icon_rendering": {
+            "status": "NOT_RUN",
+            "detail": "no genuine asset at exact head"
+          },
+          "scaling": {
+            "status": "NOT_RUN",
+            "detail": "no asset to scale",
+            "target_px": 51
+          },
+          "missing_icon": {
+            "status": "FLAGGED_NO_GENUINE_MATCH",
+            "in_MISSING_ROLES": true,
+            "registry_coverage_consistent": true,
+            "detail": "no genuine upstream match; WARN retained, not filled"
+          }
+        }
+      }
+    },
+    {
+      "role": "Maps",
+      "class": "missing",
+      "resolved_path": null,
+      "cells": {
+        "theme_lookup": "PASS",
+        "icon_rendering": "NOT_RUN",
+        "scaling": "NOT_RUN",
+        "missing_icon": "FLAGGED_NO_GENUINE_MATCH"
+      },
+      "overall": "FLAGGED_NO_GENUINE_MATCH",
+      "per_size": {
+        "1920x1080": {
+          "theme_lookup": {
+            "Cupertino": {
+              "status": "PASS",
+              "decision": "GENERIC_FALLBACK",
+              "path": null,
+              "warning": "ROLE_ASSET_MISSING"
+            },
+            "Redmond": {
+              "status": "PASS",
+              "decision": "GENERIC_FALLBACK",
+              "path": null,
+              "warning": "ROLE_ASSET_MISSING"
+            }
+          },
+          "icon_rendering": {
+            "status": "NOT_RUN",
+            "detail": "no genuine asset at exact head"
+          },
+          "scaling": {
+            "status": "NOT_RUN",
+            "detail": "no asset to scale",
+            "target_px": 128
+          },
+          "missing_icon": {
+            "status": "FLAGGED_NO_GENUINE_MATCH",
+            "in_MISSING_ROLES": true,
+            "registry_coverage_consistent": true,
+            "detail": "no genuine upstream match; WARN retained, not filled"
+          }
+        },
+        "1200x750": {
+          "theme_lookup": {
+            "Cupertino": {
+              "status": "PASS",
+              "decision": "GENERIC_FALLBACK",
+              "path": null,
+              "warning": "ROLE_ASSET_MISSING"
+            },
+            "Redmond": {
+              "status": "PASS",
+              "decision": "GENERIC_FALLBACK",
+              "path": null,
+              "warning": "ROLE_ASSET_MISSING"
+            }
+          },
+          "icon_rendering": {
+            "status": "NOT_RUN",
+            "detail": "no genuine asset at exact head"
+          },
+          "scaling": {
+            "status": "NOT_RUN",
+            "detail": "no asset to scale",
+            "target_px": 80
+          },
+          "missing_icon": {
+            "status": "FLAGGED_NO_GENUINE_MATCH",
+            "in_MISSING_ROLES": true,
+            "registry_coverage_consistent": true,
+            "detail": "no genuine upstream match; WARN retained, not filled"
+          }
+        },
+        "760x500": {
+          "theme_lookup": {
+            "Cupertino": {
+              "status": "PASS",
+              "decision": "GENERIC_FALLBACK",
+              "path": null,
+              "warning": "ROLE_ASSET_MISSING"
+            },
+            "Redmond": {
+              "status": "PASS",
+              "decision": "GENERIC_FALLBACK",
+              "path": null,
+              "warning": "ROLE_ASSET_MISSING"
+            }
+          },
+          "icon_rendering": {
+            "status": "NOT_RUN",
+            "detail": "no genuine asset at exact head"
+          },
+          "scaling": {
+            "status": "NOT_RUN",
+            "detail": "no asset to scale",
+            "target_px": 51
+          },
+          "missing_icon": {
+            "status": "FLAGGED_NO_GENUINE_MATCH",
+            "in_MISSING_ROLES": true,
+            "registry_coverage_consistent": true,
+            "detail": "no genuine upstream match; WARN retained, not filled"
+          }
+        }
+      }
+    },
+    {
+      "role": "Screenshot",
+      "class": "mapped",
+      "resolved_path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/accessories-screenshot-tool.svg",
+      "cells": {
+        "theme_lookup": "PASS",
+        "icon_rendering": "PASS",
+        "scaling": "PASS",
+        "missing_icon": "PASS"
+      },
+      "overall": "PASS",
+      "per_size": {
+        "1920x1080": {
+          "theme_lookup": {
+            "Cupertino": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/accessories-screenshot-tool.svg",
+              "warning": null
+            },
+            "Redmond": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/accessories-screenshot-tool.svg",
+              "warning": null
+            }
+          },
+          "icon_rendering": {
+            "status": "PASS",
+            "detail": "verify_icon PASS viewBox=0 0 128 128",
+            "asset": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/accessories-screenshot-tool.svg"
+          },
+          "scaling": {
+            "status": "PASS",
+            "target_px": 128,
+            "detail": "128x128 6696B",
+            "sha256": "24cf26c55853871bb35a637ab69eb4c1a6af0632fb6ed8654c7015ba6f06220b"
+          },
+          "missing_icon": {
+            "status": "PASS",
+            "in_MISSING_ROLES": false,
+            "registry_coverage_consistent": true
+          }
+        },
+        "1200x750": {
+          "theme_lookup": {
+            "Cupertino": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/accessories-screenshot-tool.svg",
+              "warning": null
+            },
+            "Redmond": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/accessories-screenshot-tool.svg",
+              "warning": null
+            }
+          },
+          "icon_rendering": {
+            "status": "PASS",
+            "detail": "verify_icon PASS viewBox=0 0 128 128",
+            "asset": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/accessories-screenshot-tool.svg"
+          },
+          "scaling": {
+            "status": "PASS",
+            "target_px": 80,
+            "detail": "80x80 4055B",
+            "sha256": "35aedc9dcec4d0255df9ac74804bd0f4825f85e37744f92aeb57d47c436c5b1d"
+          },
+          "missing_icon": {
+            "status": "PASS",
+            "in_MISSING_ROLES": false,
+            "registry_coverage_consistent": true
+          }
+        },
+        "760x500": {
+          "theme_lookup": {
+            "Cupertino": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/accessories-screenshot-tool.svg",
+              "warning": null
+            },
+            "Redmond": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/accessories-screenshot-tool.svg",
+              "warning": null
+            }
+          },
+          "icon_rendering": {
+            "status": "PASS",
+            "detail": "verify_icon PASS viewBox=0 0 128 128",
+            "asset": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/accessories-screenshot-tool.svg"
+          },
+          "scaling": {
+            "status": "PASS",
+            "target_px": 51,
+            "detail": "51x51 2449B",
+            "sha256": "f69ce27b24d2543e6e338fce2da2b97c1ea642cb43ea03a1d36d96e06b7a156e"
+          },
+          "missing_icon": {
+            "status": "PASS",
+            "in_MISSING_ROLES": false,
+            "registry_coverage_consistent": true
+          }
+        }
+      }
+    },
+    {
+      "role": "Archive Manager",
+      "class": "mapped",
+      "resolved_path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/package-x-generic.svg",
+      "cells": {
+        "theme_lookup": "PASS",
+        "icon_rendering": "PASS",
+        "scaling": "PASS",
+        "missing_icon": "PASS"
+      },
+      "overall": "PASS",
+      "per_size": {
+        "1920x1080": {
+          "theme_lookup": {
+            "Cupertino": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/package-x-generic.svg",
+              "warning": null
+            },
+            "Redmond": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/package-x-generic.svg",
+              "warning": null
+            }
+          },
+          "icon_rendering": {
+            "status": "PASS",
+            "detail": "verify_icon PASS viewBox=0 0 128 128",
+            "asset": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/package-x-generic.svg"
+          },
+          "scaling": {
+            "status": "PASS",
+            "target_px": 128,
+            "detail": "128x128 2072B",
+            "sha256": "e156fe7cd9bd68d98ec18b1777ed8ac45b034827bf5b988d3ee08725845ca205"
+          },
+          "missing_icon": {
+            "status": "PASS",
+            "in_MISSING_ROLES": false,
+            "registry_coverage_consistent": true
+          }
+        },
+        "1200x750": {
+          "theme_lookup": {
+            "Cupertino": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/package-x-generic.svg",
+              "warning": null
+            },
+            "Redmond": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/package-x-generic.svg",
+              "warning": null
+            }
+          },
+          "icon_rendering": {
+            "status": "PASS",
+            "detail": "verify_icon PASS viewBox=0 0 128 128",
+            "asset": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/package-x-generic.svg"
+          },
+          "scaling": {
+            "status": "PASS",
+            "target_px": 80,
+            "detail": "80x80 1438B",
+            "sha256": "f1e3bfc36555cb2110b804b459f5929bcb5a5b60557f9b5eac2999cbfa843fe7"
+          },
+          "missing_icon": {
+            "status": "PASS",
+            "in_MISSING_ROLES": false,
+            "registry_coverage_consistent": true
+          }
+        },
+        "760x500": {
+          "theme_lookup": {
+            "Cupertino": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/package-x-generic.svg",
+              "warning": null
+            },
+            "Redmond": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/package-x-generic.svg",
+              "warning": null
+            }
+          },
+          "icon_rendering": {
+            "status": "PASS",
+            "detail": "verify_icon PASS viewBox=0 0 128 128",
+            "asset": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/package-x-generic.svg"
+          },
+          "scaling": {
+            "status": "PASS",
+            "target_px": 51,
+            "detail": "51x51 984B",
+            "sha256": "eb1d5fd1ef78e1a90eb5ac0cb1eec96861a7ac5be489fa42f53a4b0b67caabb9"
+          },
+          "missing_icon": {
+            "status": "PASS",
+            "in_MISSING_ROLES": false,
+            "registry_coverage_consistent": true
+          }
+        }
+      }
+    },
+    {
+      "role": "Downloads",
+      "class": "mapped",
+      "resolved_path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/folder-download.svg",
+      "cells": {
+        "theme_lookup": "PASS",
+        "icon_rendering": "PASS",
+        "scaling": "PASS",
+        "missing_icon": "PASS"
+      },
+      "overall": "PASS",
+      "per_size": {
+        "1920x1080": {
+          "theme_lookup": {
+            "Cupertino": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/folder-download.svg",
+              "warning": null
+            },
+            "Redmond": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/folder-download.svg",
+              "warning": null
+            }
+          },
+          "icon_rendering": {
+            "status": "PASS",
+            "detail": "verify_icon PASS viewBox=0 0 128 128",
+            "asset": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/folder-download.svg"
+          },
+          "scaling": {
+            "status": "PASS",
+            "target_px": 128,
+            "detail": "128x128 5302B",
+            "sha256": "2c65095916414272cc004dbf14e6479e8a2cc23431c5d5b277c1f6dcb81984b0"
+          },
+          "missing_icon": {
+            "status": "PASS",
+            "in_MISSING_ROLES": false,
+            "registry_coverage_consistent": true
+          }
+        },
+        "1200x750": {
+          "theme_lookup": {
+            "Cupertino": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/folder-download.svg",
+              "warning": null
+            },
+            "Redmond": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/folder-download.svg",
+              "warning": null
+            }
+          },
+          "icon_rendering": {
+            "status": "PASS",
+            "detail": "verify_icon PASS viewBox=0 0 128 128",
+            "asset": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/folder-download.svg"
+          },
+          "scaling": {
+            "status": "PASS",
+            "target_px": 80,
+            "detail": "80x80 3464B",
+            "sha256": "3018e7d1a6530f787cbdb40e440f391698b361c25c884c6861453c61d2c297b9"
+          },
+          "missing_icon": {
+            "status": "PASS",
+            "in_MISSING_ROLES": false,
+            "registry_coverage_consistent": true
+          }
+        },
+        "760x500": {
+          "theme_lookup": {
+            "Cupertino": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/folder-download.svg",
+              "warning": null
+            },
+            "Redmond": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/folder-download.svg",
+              "warning": null
+            }
+          },
+          "icon_rendering": {
+            "status": "PASS",
+            "detail": "verify_icon PASS viewBox=0 0 128 128",
+            "asset": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/folder-download.svg"
+          },
+          "scaling": {
+            "status": "PASS",
+            "target_px": 51,
+            "detail": "51x51 2180B",
+            "sha256": "d6dc9681687bf7ad3c7424b05f858a7d48c34beb7f69c8181fe2d958c6160e02"
+          },
+          "missing_icon": {
+            "status": "PASS",
+            "in_MISSING_ROLES": false,
+            "registry_coverage_consistent": true
+          }
+        }
+      }
+    },
+    {
+      "role": "Trash",
+      "class": "mapped",
+      "resolved_path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/user-trash.svg",
+      "cells": {
+        "theme_lookup": "PASS",
+        "icon_rendering": "PASS",
+        "scaling": "PASS",
+        "missing_icon": "PASS"
+      },
+      "overall": "PASS",
+      "per_size": {
+        "1920x1080": {
+          "theme_lookup": {
+            "Cupertino": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/user-trash.svg",
+              "warning": null
+            },
+            "Redmond": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/user-trash.svg",
+              "warning": null
+            }
+          },
+          "icon_rendering": {
+            "status": "PASS",
+            "detail": "verify_icon PASS viewBox=0 0 128 128",
+            "asset": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/user-trash.svg"
+          },
+          "scaling": {
+            "status": "PASS",
+            "target_px": 128,
+            "detail": "128x128 4803B",
+            "sha256": "1c564c7e95f79c1fa0c79e1f6dbd3fd364a3cc5116a06c80f16f54de4e90ac98"
+          },
+          "missing_icon": {
+            "status": "PASS",
+            "in_MISSING_ROLES": false,
+            "registry_coverage_consistent": true
+          }
+        },
+        "1200x750": {
+          "theme_lookup": {
+            "Cupertino": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/user-trash.svg",
+              "warning": null
+            },
+            "Redmond": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/user-trash.svg",
+              "warning": null
+            }
+          },
+          "icon_rendering": {
+            "status": "PASS",
+            "detail": "verify_icon PASS viewBox=0 0 128 128",
+            "asset": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/user-trash.svg"
+          },
+          "scaling": {
+            "status": "PASS",
+            "target_px": 80,
+            "detail": "80x80 2884B",
+            "sha256": "30d325334fd8d194eb287bf9684d4ac2b04815fb9628fbfffd62f2ef46148e2e"
+          },
+          "missing_icon": {
+            "status": "PASS",
+            "in_MISSING_ROLES": false,
+            "registry_coverage_consistent": true
+          }
+        },
+        "760x500": {
+          "theme_lookup": {
+            "Cupertino": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/user-trash.svg",
+              "warning": null
+            },
+            "Redmond": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/user-trash.svg",
+              "warning": null
+            }
+          },
+          "icon_rendering": {
+            "status": "PASS",
+            "detail": "verify_icon PASS viewBox=0 0 128 128",
+            "asset": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/user-trash.svg"
+          },
+          "scaling": {
+            "status": "PASS",
+            "target_px": 51,
+            "detail": "51x51 1662B",
+            "sha256": "338be8ecdcea74fa7ab1d75fbed48a20724f0e56fc3c0acb834981b11adfdb7d"
+          },
+          "missing_icon": {
+            "status": "PASS",
+            "in_MISSING_ROLES": false,
+            "registry_coverage_consistent": true
+          }
+        }
+      }
+    },
+    {
+      "role": "Home",
+      "class": "mapped",
+      "resolved_path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/user-home.svg",
+      "cells": {
+        "theme_lookup": "PASS",
+        "icon_rendering": "PASS",
+        "scaling": "PASS",
+        "missing_icon": "PASS"
+      },
+      "overall": "PASS",
+      "per_size": {
+        "1920x1080": {
+          "theme_lookup": {
+            "Cupertino": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/user-home.svg",
+              "warning": null
+            },
+            "Redmond": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/user-home.svg",
+              "warning": null
+            }
+          },
+          "icon_rendering": {
+            "status": "PASS",
+            "detail": "verify_icon PASS viewBox=0 0 128 128",
+            "asset": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/user-home.svg"
+          },
+          "scaling": {
+            "status": "PASS",
+            "target_px": 128,
+            "detail": "128x128 2915B",
+            "sha256": "e8abbf386c5ce82d01b1266c4c36738f5244a239cc9a3dc086b5569dc332bb4f"
+          },
+          "missing_icon": {
+            "status": "PASS",
+            "in_MISSING_ROLES": false,
+            "registry_coverage_consistent": true
+          }
+        },
+        "1200x750": {
+          "theme_lookup": {
+            "Cupertino": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/user-home.svg",
+              "warning": null
+            },
+            "Redmond": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/user-home.svg",
+              "warning": null
+            }
+          },
+          "icon_rendering": {
+            "status": "PASS",
+            "detail": "verify_icon PASS viewBox=0 0 128 128",
+            "asset": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/user-home.svg"
+          },
+          "scaling": {
+            "status": "PASS",
+            "target_px": 80,
+            "detail": "80x80 2210B",
+            "sha256": "77de8eae03f6f2c16888286834b9253240e57a9df2af6573aa3f263ccd6e9cfd"
+          },
+          "missing_icon": {
+            "status": "PASS",
+            "in_MISSING_ROLES": false,
+            "registry_coverage_consistent": true
+          }
+        },
+        "760x500": {
+          "theme_lookup": {
+            "Cupertino": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/user-home.svg",
+              "warning": null
+            },
+            "Redmond": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/user-home.svg",
+              "warning": null
+            }
+          },
+          "icon_rendering": {
+            "status": "PASS",
+            "detail": "verify_icon PASS viewBox=0 0 128 128",
+            "asset": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/user-home.svg"
+          },
+          "scaling": {
+            "status": "PASS",
+            "target_px": 51,
+            "detail": "51x51 1516B",
+            "sha256": "fef220e581ade8b5df9c7575f35eb169800e7ad882a54bdf5dc295ffd467680e"
+          },
+          "missing_icon": {
+            "status": "PASS",
+            "in_MISSING_ROLES": false,
+            "registry_coverage_consistent": true
+          }
+        }
+      }
+    },
+    {
+      "role": "Network",
+      "class": "mapped",
+      "resolved_path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/preferences-system-network.svg",
+      "cells": {
+        "theme_lookup": "PASS",
+        "icon_rendering": "PASS",
+        "scaling": "PASS",
+        "missing_icon": "PASS"
+      },
+      "overall": "PASS",
+      "per_size": {
+        "1920x1080": {
+          "theme_lookup": {
+            "Cupertino": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/preferences-system-network.svg",
+              "warning": null
+            },
+            "Redmond": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/preferences-system-network.svg",
+              "warning": null
+            }
+          },
+          "icon_rendering": {
+            "status": "PASS",
+            "detail": "verify_icon PASS viewBox=0 0 128 128",
+            "asset": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/preferences-system-network.svg"
+          },
+          "scaling": {
+            "status": "PASS",
+            "target_px": 128,
+            "detail": "128x128 5743B",
+            "sha256": "9bae37ab0588471e291dcac273e364472f31a335fe5db6226bd025a79d836b8b"
+          },
+          "missing_icon": {
+            "status": "PASS",
+            "in_MISSING_ROLES": false,
+            "registry_coverage_consistent": true
+          }
+        },
+        "1200x750": {
+          "theme_lookup": {
+            "Cupertino": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/preferences-system-network.svg",
+              "warning": null
+            },
+            "Redmond": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/preferences-system-network.svg",
+              "warning": null
+            }
+          },
+          "icon_rendering": {
+            "status": "PASS",
+            "detail": "verify_icon PASS viewBox=0 0 128 128",
+            "asset": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/preferences-system-network.svg"
+          },
+          "scaling": {
+            "status": "PASS",
+            "target_px": 80,
+            "detail": "80x80 3500B",
+            "sha256": "3554897d5c58618d2ded3637de7adf7adf470118eea1fc42fbc3011f99949e12"
+          },
+          "missing_icon": {
+            "status": "PASS",
+            "in_MISSING_ROLES": false,
+            "registry_coverage_consistent": true
+          }
+        },
+        "760x500": {
+          "theme_lookup": {
+            "Cupertino": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/preferences-system-network.svg",
+              "warning": null
+            },
+            "Redmond": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/preferences-system-network.svg",
+              "warning": null
+            }
+          },
+          "icon_rendering": {
+            "status": "PASS",
+            "detail": "verify_icon PASS viewBox=0 0 128 128",
+            "asset": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/preferences-system-network.svg"
+          },
+          "scaling": {
+            "status": "PASS",
+            "target_px": 51,
+            "detail": "51x51 2156B",
+            "sha256": "9d29ab67ae48247f04ac7f8959c7e67f620e69e253f473b78d51b22373fdabaf"
+          },
+          "missing_icon": {
+            "status": "PASS",
+            "in_MISSING_ROLES": false,
+            "registry_coverage_consistent": true
+          }
+        }
+      }
+    },
+    {
+      "role": "External Drive",
+      "class": "mapped",
+      "resolved_path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/drive-removable-media-usb.svg",
+      "cells": {
+        "theme_lookup": "PASS",
+        "icon_rendering": "PASS",
+        "scaling": "PASS",
+        "missing_icon": "PASS"
+      },
+      "overall": "PASS",
+      "per_size": {
+        "1920x1080": {
+          "theme_lookup": {
+            "Cupertino": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/drive-removable-media-usb.svg",
+              "warning": null
+            },
+            "Redmond": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/drive-removable-media-usb.svg",
+              "warning": null
+            }
+          },
+          "icon_rendering": {
+            "status": "PASS",
+            "detail": "verify_icon PASS viewBox=0 0 128 128",
+            "asset": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/drive-removable-media-usb.svg"
+          },
+          "scaling": {
+            "status": "PASS",
+            "target_px": 128,
+            "detail": "128x128 1560B",
+            "sha256": "1f4decacdbb52563c011326f61abdbf2a602957d6d890800010948ebd5d9123d"
+          },
+          "missing_icon": {
+            "status": "PASS",
+            "in_MISSING_ROLES": false,
+            "registry_coverage_consistent": true
+          }
+        },
+        "1200x750": {
+          "theme_lookup": {
+            "Cupertino": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/drive-removable-media-usb.svg",
+              "warning": null
+            },
+            "Redmond": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/drive-removable-media-usb.svg",
+              "warning": null
+            }
+          },
+          "icon_rendering": {
+            "status": "PASS",
+            "detail": "verify_icon PASS viewBox=0 0 128 128",
+            "asset": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/drive-removable-media-usb.svg"
+          },
+          "scaling": {
+            "status": "PASS",
+            "target_px": 80,
+            "detail": "80x80 967B",
+            "sha256": "84483ac62700d00c6a9f06d65965947b016575d82f44f291d9dd6c0df466cac1"
+          },
+          "missing_icon": {
+            "status": "PASS",
+            "in_MISSING_ROLES": false,
+            "registry_coverage_consistent": true
+          }
+        },
+        "760x500": {
+          "theme_lookup": {
+            "Cupertino": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/drive-removable-media-usb.svg",
+              "warning": null
+            },
+            "Redmond": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/drive-removable-media-usb.svg",
+              "warning": null
+            }
+          },
+          "icon_rendering": {
+            "status": "PASS",
+            "detail": "verify_icon PASS viewBox=0 0 128 128",
+            "asset": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/drive-removable-media-usb.svg"
+          },
+          "scaling": {
+            "status": "PASS",
+            "target_px": 51,
+            "detail": "51x51 659B",
+            "sha256": "9018dafaf71117df101337bb93d29f15265e9740448122a669c21fb29da6676b"
+          },
+          "missing_icon": {
+            "status": "PASS",
+            "in_MISSING_ROLES": false,
+            "registry_coverage_consistent": true
+          }
+        }
+      }
+    },
+    {
+      "role": "Documents Folder",
+      "class": "mapped",
+      "resolved_path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/folder-documents.svg",
+      "cells": {
+        "theme_lookup": "PASS",
+        "icon_rendering": "PASS",
+        "scaling": "PASS",
+        "missing_icon": "PASS"
+      },
+      "overall": "PASS",
+      "per_size": {
+        "1920x1080": {
+          "theme_lookup": {
+            "Cupertino": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/folder-documents.svg",
+              "warning": null
+            },
+            "Redmond": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/folder-documents.svg",
+              "warning": null
+            }
+          },
+          "icon_rendering": {
+            "status": "PASS",
+            "detail": "verify_icon PASS viewBox=0 0 128 128",
+            "asset": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/folder-documents.svg"
+          },
+          "scaling": {
+            "status": "PASS",
+            "target_px": 128,
+            "detail": "128x128 2880B",
+            "sha256": "5f7d6d96f6c6b47459243fb5870c5e88b623285b5a83ba5be7c7a00c24d893e8"
+          },
+          "missing_icon": {
+            "status": "PASS",
+            "in_MISSING_ROLES": false,
+            "registry_coverage_consistent": true
+          }
+        },
+        "1200x750": {
+          "theme_lookup": {
+            "Cupertino": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/folder-documents.svg",
+              "warning": null
+            },
+            "Redmond": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/folder-documents.svg",
+              "warning": null
+            }
+          },
+          "icon_rendering": {
+            "status": "PASS",
+            "detail": "verify_icon PASS viewBox=0 0 128 128",
+            "asset": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/folder-documents.svg"
+          },
+          "scaling": {
+            "status": "PASS",
+            "target_px": 80,
+            "detail": "80x80 2120B",
+            "sha256": "b8932b3d36ab37af5929d6ad5c6843b966a453f3164d1cf3a0c0bd1811575b3c"
+          },
+          "missing_icon": {
+            "status": "PASS",
+            "in_MISSING_ROLES": false,
+            "registry_coverage_consistent": true
+          }
+        },
+        "760x500": {
+          "theme_lookup": {
+            "Cupertino": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/folder-documents.svg",
+              "warning": null
+            },
+            "Redmond": {
+              "status": "PASS",
+              "decision": "APPROVED",
+              "path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/folder-documents.svg",
+              "warning": null
+            }
+          },
+          "icon_rendering": {
+            "status": "PASS",
+            "detail": "verify_icon PASS viewBox=0 0 128 128",
+            "asset": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18/folder-documents.svg"
+          },
+          "scaling": {
+            "status": "PASS",
+            "target_px": 51,
+            "detail": "51x51 1429B",
+            "sha256": "56edf7708100359b9d112306cd559c2c0281238f050c376d239eb68d77431b91"
+          },
+          "missing_icon": {
+            "status": "PASS",
+            "in_MISSING_ROLES": false,
+            "registry_coverage_consistent": true
+          }
+        }
+      }
+    }
+  ]
+}

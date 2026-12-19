@@ -1,0 +1,167 @@
+{
+  "task_id": "CDX-ICON-ALL-VERIFY-1218",
+  "head": "984e8be69fbd55a714054f2c2605ccc0c7cf0413",
+  "scope": "ICONS-ONLY verification; CI-SCOPED/offscreen+Xvfb; NOT native/visual acceptance",
+  "build": {
+    "build_type": "Release",
+    "jobs": "-j1",
+    "qt6core": null,
+    "cmake": null,
+    "ninja": null,
+    "gcc": null,
+    "classic_configure_rc": "0",
+    "classic_build_rc": "0",
+    "modern_configure_rc": "0",
+    "modern_build_rc": "0"
+  },
+  "binaries": {
+    "Cupertino/classic canopy-classic-spike": {
+      "path": "/home/canopy/cdx-icon-all-verify-1218-build-classic/canopy-classic-spike",
+      "sha256": "3fabcc0027bbd7a5a95c2a1cd649c46333ac1bd8c27988ae45843c885ea6d3dd",
+      "build_type": "Release"
+    },
+    "Redmond/modern canopy-modern-spike": {
+      "path": "/home/canopy/cdx-icon-all-verify-1218-build-modern/canopy-modern-spike",
+      "sha256": "445cd58ef9dc9870e7876ba3dcc8a86d6ad73e82b06cd48fabfebd4afcaf8903",
+      "build_type": "Release"
+    },
+    "compiled Qt SVG rasterizer": {
+      "path": "/home/canopy/cdx-icon-all-verify-1218-qtsvg-raster",
+      "sha256": "b076c4d49a4bf03c0cecbc3cd20368ea18ae1e86896097d22a7d5961c2ef6dd0",
+      "build_type": "Release (-O2)"
+    }
+  },
+  "screenshots": {
+    "Cupertino/classic 1920x1080": {
+      "path": "/home/canopy/cdx-icon-all-verify-1218-evidence/captures/classic/1920x1080.png",
+      "sha256": "4a1b98cb2f178dd34c8fa29305712236cf432f004bcf483b0377548ecadb81dc",
+      "png_dimensions": [
+        1920,
+        1080
+      ],
+      "expected_dimensions": [
+        1920,
+        1080
+      ]
+    },
+    "Cupertino/classic 1200x750": {
+      "path": "/home/canopy/cdx-icon-all-verify-1218-evidence/captures/classic/1200x750.png",
+      "sha256": "1d6ee0dd6e26cc950f30e8d48481a0dfb8a9abda723bd55f9249708bd2a79160",
+      "png_dimensions": [
+        1200,
+        750
+      ],
+      "expected_dimensions": [
+        1200,
+        750
+      ]
+    },
+    "Cupertino/classic 760x500": {
+      "path": "/home/canopy/cdx-icon-all-verify-1218-evidence/captures/classic/760x500.png",
+      "sha256": "591cea6644d7727d47170c6ee0ce236a13c9381b3008d81bc6aae2e724a206cd",
+      "png_dimensions": [
+        760,
+        500
+      ],
+      "expected_dimensions": [
+        760,
+        500
+      ]
+    },
+    "Redmond/modern 1920x1080": {
+      "path": "/home/canopy/cdx-icon-all-verify-1218-evidence/captures/modern/1920x1080.png",
+      "sha256": "88a51ced7772d0d9a09ba74829fddc3e27a4ba5b91027051a86d7353e4e8ed93",
+      "png_dimensions": [
+        1920,
+        1080
+      ],
+      "expected_dimensions": [
+        1920,
+        1080
+      ]
+    },
+    "Redmond/modern 1200x750": {
+      "path": "/home/canopy/cdx-icon-all-verify-1218-evidence/captures/modern/1200x750.png",
+      "sha256": "5989c8d3a7241e9581d89340a5050c46e0fe879719e61db0e727139f9edb1c2f",
+      "png_dimensions": [
+        1200,
+        750
+      ],
+      "expected_dimensions": [
+        1200,
+        750
+      ]
+    },
+    "Redmond/modern 760x500": {
+      "path": "/home/canopy/cdx-icon-all-verify-1218-evidence/captures/modern/760x500.png",
+      "sha256": "d6931593074a47a859c61be4aaa81ed5358884b676b0abbed6537545a024f89c",
+      "png_dimensions": [
+        760,
+        500
+      ],
+      "expected_dimensions": [
+        760,
+        500
+      ]
+    }
+  },
+  "contact_sheet": {
+    "path": "/home/canopy/cdx-icon-all-verify-1218-evidence/contact/cdx_icon_contact_sheet_mapped30_1218.png",
+    "sha256": "4e42329f1612570a591363276a9ffc389d1a35cf6965fe87a49c95f1c32d37d3",
+    "png_dimensions": [
+      972,
+      900
+    ],
+    "mapped_count": 30,
+    "legend": "/home/canopy/cdx-icon-all-verify-1218-evidence/contact/legend.txt",
+    "flagged": [
+      {
+        "reason": "NO GENUINE MATCH: full tree has no weather/sun/forecast icon. The only cloud is applications-internet (internet category), unrelated to weather.",
+        "role": "Weather",
+        "status": "FLAGGED_NO_GENUINE_MATCH"
+      },
+      {
+        "reason": "NO GENUINE MATCH: no geography/map icon. accessories-character-map is a character map; find-location is a navigation arrow; neither depicts a map.",
+        "role": "Maps",
+        "status": "FLAGGED_NO_GENUINE_MATCH"
+      }
+    ]
+  },
+  "checks": {
+    "path": "/home/canopy/cdx-icon-all-verify-1218-evidence/icon_32role_checks.json",
+    "sha256": "4ec507f8a00f9c222373346fe537343b5a64553ce48b9b54d4e1cb77b4d40144",
+    "role_count": 32,
+    "counts": {
+      "PASS": 30,
+      "FLAGGED_NO_GENUINE_MATCH": 2
+    },
+    "supported_icon_px": {
+      "1920x1080": 128,
+      "1200x750": 80,
+      "760x500": 51
+    },
+    "flagged_roles": [
+      "Weather",
+      "Maps"
+    ],
+    "manifest_integrity": {
+      "originals_checked": 30,
+      "originals_byte_preserved": 30,
+      "adaptations_checked": 30,
+      "adaptation_sha_match": 30,
+      "verify_icon_pass": 30,
+      "mismatches": []
+    }
+  },
+  "log_sha256": {
+    "build-meta.txt": "b7fc1e8b70ae568d5ebdd4cb623bc92f5c550e4859a8ae67ad1e594d56b96cd0",
+    "capture-meta.txt": "a92be5f146e463e5e12cdde7dbfd5ca80904662703fddfc106db3da2840131ac",
+    "contact-meta.txt": "ca2f84eef03bfb27fb9535bc851d38bb6f886f119a87683f2d624c705f692974",
+    "classic-1920x1080.log": "68db6dd05f716e933ee39a7494ea35b726704c5fbd55d7e42e1421839557052b",
+    "classic-1200x750.log": "e48fd3666c50c1e94657111d649eccb743faa17d53ca8f2c3fb85ec8bcea07ae",
+    "classic-760x500.log": "0840506c9f96b58c52bf7a51d7b5b6fe07ba94a04ab9f029cb973837fca8394c",
+    "modern-1920x1080.log": "aa31b60c3dce3b6fca64a4e935931007230553656e12ab8919bdeb416cdaa7e4",
+    "modern-1200x750.log": "51679ded7be1fc7f8d1c6977e4871f76b912841c77bd58831fd58148b7878fe8",
+    "modern-760x500.log": "40f64784bbc7a0640e473c21f66d1303c27f94b52aa922ede3282da45a6d187a"
+  }
+}

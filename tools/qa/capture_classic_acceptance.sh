@@ -1012,7 +1012,11 @@ SSH_KEY=$(host_path "$SSH_KEY")
 OUT_DIR=$(host_path "$OUT_DIR")
 OUT_DIR="${OUT_DIR%/}"
 
-command -v ssh >/dev/null 2>&1 || die "ssh is not on PATH"
+# Deterministic SSH injection: a PATH-prepended shim is reordered after
+# /usr/bin on Git-for-Windows. CANOPY_SSH_BIN names it outright; the default
+# stays ssh and StrictHostKeyChecking=yes is untouched.
+SSH_BIN="${CANOPY_SSH_BIN:-ssh}"
+command -v "$SSH_BIN" >/dev/null 2>&1 || die "ssh is not on PATH: $SSH_BIN"
 command -v od >/dev/null 2>&1 || die "od is not on PATH (needed to read PNG dimensions)"
 [ -f "$VBOXMANAGE" ] || die "VBoxManage is not a file: $VBOXMANAGE"
 "$VBOXMANAGE" --version >/dev/null 2>&1 || die "VBoxManage is not executable: $VBOXMANAGE"
@@ -1041,7 +1045,7 @@ write_guest_helper "$HELPER_TMP"
 SSH_OPTS=(-o BatchMode=yes -o ConnectTimeout=10 -o StrictHostKeyChecking=yes
           -o ServerAliveInterval=15 -o ServerAliveCountMax=4)
 [ -n "$KNOWN_HOSTS" ] && SSH_OPTS+=(-o "UserKnownHostsFile=$(host_path "$KNOWN_HOSTS")")
-SSH=(ssh -p "$SSH_PORT" -i "$SSH_KEY" "${SSH_OPTS[@]}" "${SSH_USER}@${SSH_HOST}")
+SSH=("$SSH_BIN" -p "$SSH_PORT" -i "$SSH_KEY" "${SSH_OPTS[@]}" "${SSH_USER}@${SSH_HOST}")
 
 GUEST_RUNTIME_DIR=""
 GUEST_XAUTHORITY=""

@@ -14,9 +14,24 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import shutil
 import subprocess
+import sys
 import time
 from pathlib import Path
+
+# Bounded child-process contract: every child goes through run_bounded
+# with binary capture; decoding stays local to this harness.
+REPO_ROOT = Path(__file__).resolve().parents[2]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+from tests.test_c100_subprocess_bounds import run_bounded, BASH, REAP_TIMEOUT, KILL_SLACK
+
+assert REAP_TIMEOUT == 15.0 and KILL_SLACK == 25.0
+
+
+def _decode(value):
+    return value.decode("utf-8", "replace") if isinstance(value, bytes) else (value or "")
 
 SCRATCH = Path("C:/Users/X1/AppData/Local/hermes/cache/scratch")
 REPO = Path("C:/Users/X1/AppData/Local/hermes/cache/scratch/wt-native-rollback-20261127")
@@ -91,15 +106,24 @@ def clean(text: str) -> str:
     return text.replace("\r\n", "\n").rstrip("\n")
 
 
-def run(argv: list[str], timeout: int = 300) -> tuple[int, str]:
+def run(argv: list[str], timeout: int = 300, *,
+        stdin_bytes: bytes | None = None) -> tuple[int, str]:
+    """Every child in this harness is bounded and binary-captured."""
     try:
-        proc = subprocess.run(argv, capture_output=True, text=True,
-                              encoding="utf-8", errors="replace", timeout=timeout)
+        child = [str(a) for a in argv]
+        if child and child[0].endswith(".sh"):
+            child = [BASH] + child  # Windows Popen cannot use a .sh shebang
+        proc = run_bounded(child, timeout, text=False,
+                           input=stdin_bytes,
+                           label=" ".join(child[:3]))
     except Exception as exc:  # noqa: BLE001 - record and keep the ledger terminal
         return 124, "HARNESS_EXCEPTION: %s" % type(exc).__name__
-    out = clean(proc.stdout)
-    err = clean(proc.stderr)
-    return proc.returncode, out + (("\n[stderr]\n" + err) if err else "")
+    out = clean(_decode(proc.stdout))
+    err = clean(_decode(proc.stderr))
+    combined = out + (("\n[stderr]\n" + err) if err else "")
+    if proc.returncode == -9 and "<run_bounded:" in err:
+        return 124, combined
+    return proc.returncode, combined
 
 
 def guest(cmd: str, timeout: int = 300) -> tuple[int, str]:
@@ -111,7 +135,7 @@ def host(cmd: str, timeout: int = 300) -> tuple[int, str]:
 
 
 def record(cid, stage, command, rc, output, expect=0, contains=None,
-           forbids=None, extra=None, logname=None):
+           forbids=None, extra=None, logname=None, log_dir=None):
     contains = contains or []
     forbids = forbids or []
     ok = rc == expect
@@ -128,14 +152,16 @@ def record(cid, stage, command, rc, output, expect=0, contains=None,
     label = "PASS" if ok else "HOLD"
     entry = {"id": cid, "stage": stage, "label": label,
              "command": command, "rc": rc, "expected_rc": expect,
-             "log": "logs/" + (logname or cid.lower() + ".out")}
+             "log": (("logs/" if log_dir is None else str(Path(log_dir)) + "/")
+                     + (logname or cid.lower() + ".out"))}
     if contains:
         entry["expected_tokens"] = contains
     if forbids:
         entry["forbidden_tokens"] = forbids
     if extra:
         entry.update(extra)
-    path = LOGS / (logname or cid.lower() + ".out")
+    logroot = Path(log_dir) if log_dir else LOGS
+    path = logroot / (logname or cid.lower() + ".out")
     with open(path, "w", encoding="utf-8", newline="\n") as handle:
         handle.write("ID: %s\nSTAGE: %s\nLABEL: %s\nCOMMAND: %s\nrc=%s\n%s\n"
                      % (cid, stage, label, command, rc, output))
@@ -222,6 +248,244 @@ def write_manifest():
     with open(OUT / "SHA256SUMS.txt", "w", encoding="utf-8", newline="\n") as handle:
         for rel in files:
             handle.write("%s  %s\n" % (sha_file(OUT / rel), rel))
+
+
+
+# ---- CDX-QA05-ATOMICFIX-1219I host-only SYNTHETIC interrupt proof ----
+# Reads the exact script bytes at HEAD (the carrier), injects a host-only
+# interrupt into the config-write window, and reuses this harness's config
+# hash/mode capture (parse_cfg) and ledger (record/checks). No VM, no guest,
+# no product bytes are written by the injection.
+HOST_PROOF = SCRATCH / ("qa05_atomicfix_1219i_host_" + time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()))
+WALL_HASH_LITERAL = "8c6cab50a0977fc129c0d2a20523d9361646f36da66f2f3f2b2436a0d9001381"
+CFG_REL = ".config/plasma-org.kde.plasma.desktop-appletsrc"
+WALL_NAME = "Canopy_Classic_Master_Wallpaper_1920x1080.png"
+
+
+def head_bytes(path: str) -> bytes:
+    proc = run_bounded(["git", "-C", str(REPO_ROOT), "show", "HEAD:" + path], 30,
+                       text=False, label="git show HEAD:" + path)
+    if proc.returncode != 0:
+        raise RuntimeError("git show HEAD:%s failed" % path)
+    return proc.stdout
+
+
+def head_sha() -> str:
+    proc = run_bounded(["git", "-C", str(REPO_ROOT), "rev-parse", "HEAD"], 30,
+                       text=False, label="git rev-parse HEAD")
+    return _decode(proc.stdout).strip()
+
+
+def host_interrupt_proof() -> None:
+    case = HOST_PROOF
+    assert not case.exists(), "fresh scratch case dir expected: %s" % case
+    for sub in ("root/contents/approved/wallpaper", "bin", "state",
+                "state_ok", "state_uninstall", "home/.config",
+                "home_ok/.config", "home_uninstall/.config"):
+        (case / sub).mkdir(parents=True, exist_ok=True)
+    case_posix = case.as_posix().replace("C:/", "/c/")
+    bin_dir = case / "bin"
+
+    # Synthetic wallpaper + SHA256SUMS so the head script's own integrity gate passes.
+    wall_bytes = b"SYNTHETIC_WALLPAPER\n"
+    wall = case / "root/contents/approved/wallpaper" / WALL_NAME
+    wall.write_bytes(wall_bytes)
+    wall_hash = sha_bytes(wall_bytes)
+    (case / "root/SHA256SUMS").write_text(
+        "%s  contents/approved/wallpaper/%s\n" % (wall_hash, WALL_NAME),
+        encoding="utf-8", newline="\n")
+    (case / "root/package.tar.gz").write_bytes(b"synthetic\n")
+
+    before_bytes = (b"[Containments][1][Wallpaper][org.kde.image][General]\n"
+                    b"Image=file:///old.png\n"
+                    b"Plugin=org.kde.image\n\n"
+                    b"[Containments][2]\n"
+                    b"UnrelatedKey=keep\n")
+    for home in ("home", "home_ok"):
+        (case / home / CFG_REL).write_bytes(before_bytes)
+
+    install_head = head_bytes("tools/native/templates/install.sh")
+    uninstall_head = head_bytes("tools/native/templates/uninstall.sh")
+    install_txt = install_head.decode("utf-8")
+    assert install_txt.count(WALL_HASH_LITERAL) == 1, "wallpaper pin needle"
+    install_ok_txt = install_txt.replace(WALL_HASH_LITERAL, wall_hash, 1)
+
+    fixed_needle = "    os.replace(temp_path, config)  # atomic same-directory rename\n"
+    legacy_needle = '    with open(config, "w", encoding="utf-8", newline="") as stream:'
+    if fixed_needle in install_ok_txt:
+        needle, point = fixed_needle, "before-atomic-rename"
+    elif legacy_needle in install_ok_txt:
+        needle, point = legacy_needle, "between-open-w-and-stream.write (legacy head)"
+    else:
+        raise RuntimeError("no supported config-write needle at HEAD")
+    assert install_ok_txt.count(needle) == 1, "write-window needle"
+    injection = (
+        "    # SYNTHETIC INTERRUPT INJECTION (host-only fixture; no product bytes)\n"
+        "    import os as _os, sys as _sys\n"
+        '    _sys.stderr.write("SYNTHETIC_INTERRUPT: ' + point + '\\n")\n'
+        "    _sys.stderr.flush()\n"
+        "    _os._exit(97)\n") + needle
+    (case / "root/install.sh").write_text(
+        install_ok_txt.replace(needle, injection, 1), encoding="utf-8", newline="\n")
+    (case / "root/install_ok.sh").write_text(
+        install_ok_txt, encoding="utf-8", newline="\n")
+    (case / "root/uninstall.sh").write_bytes(uninstall_head)
+
+    # Stubs and path shim (MSYS /c/... argv -> native C:/... for the heredoc).
+    (bin_dir / "kpackagetool6").write_text(
+        "#!/usr/bin/env bash\n"
+        'if [ "${1:-}" = "--show" ]; then echo SYNTHETIC_STUB:kpackagetool6-show; fi\n'
+        "exit 0\n", encoding="utf-8", newline="\n")
+    (bin_dir / "plasma-apply-wallpaperimage").write_text(
+        "#!/usr/bin/env bash\necho SYNTHETIC_STUB:wallpaper-applied\nexit 0\n",
+        encoding="utf-8", newline="\n")
+    native_py = Path(sys.executable).as_posix()
+    (bin_dir / "python3").write_text(
+        "#!/usr/bin/env bash\n"
+        "args=()\n"
+        'for a in "$@"; do\n'
+        "  case \"$a\" in\n"
+        '    /c/*) args+=("C:${a#/c}") ;;\n'
+        '    *) args+=("$a") ;;\n'
+        "  esac\n"
+        "done\n"
+        'exec "' + native_py + '" "${args[@]}"\n',
+        encoding="utf-8", newline="\n")
+    (bin_dir / "cfg_capture.sh").write_text(
+        "#!/usr/bin/env bash\n"
+        'c="$1"\n'
+        'if [ -f "$c" ]; then\n'
+        "  printf 'CFG %s sha256=%s mode=%s size=%s\\n' \"$(basename \"$c\")\" "
+        "\"$(sha256sum \"$c\" | awk '{print $1}')\" "
+        "\"$(stat -c '%a' \"$c\")\" \"$(stat -c '%s' \"$c\")\"\n"
+        "else\n"
+        "  printf 'CFG %s ABSENT\\n' \"$(basename \"$c\")\"\n"
+        "fi\n", encoding="utf-8", newline="\n")
+    (bin_dir / "run_case.sh").write_text(
+        "#!/usr/bin/env bash\n"
+        'case_dir="$1"; script="$2"; home_dir="${3:-$case_dir/home}"\n'
+        'state_dir="${4:-$case_dir/state}"\n'
+        'export HOME="$home_dir"\n'
+        'export PATH="$case_dir/bin:$PATH"\n'
+        "export MSYS_NO_PATHCONV=1\n"
+        'cd "$case_dir/root"\n'
+        'if [ "$script" = "uninstall.sh" ]; then\n'
+        '  bash "$case_dir/root/$script" "$state_dir"\n'
+        'else\n'
+        '  bash "$case_dir/root/$script" package.tar.gz "$state_dir"\n'
+        'fi\n',
+        encoding="utf-8", newline="\n")
+    for stub in bin_dir.iterdir():
+        stub.chmod(0o755)
+
+    run_case = str(bin_dir / "run_case.sh")
+    cfg_before = case_posix + "/home/" + CFG_REL
+    cfg_ok = case_posix + "/home_ok/" + CFG_REL
+
+    def capture(cid: str, stage: str, path: str):
+        rc, out = run([str(bin_dir / "cfg_capture.sh"), path], 20)
+        ok, _ = record(cid, stage, "cfg_capture.sh " + path, rc, out,
+                       expect=0, contains=["CFG "], log_dir=case)
+        return ok, parse_cfg(out)
+
+    ok_b, before = capture("Q00", "host config hash/mode capture before", cfg_before)
+    checks["qa05_before"] = before
+    snap = case / "state/backup/plasma-org.kde.plasma.desktop-appletsrc"
+
+    # Interrupt case: derived script dies inside the write window.
+    rc_i, out_i = run([run_case, case_posix, "install.sh",
+                       case_posix + "/home", case_posix + "/state"], 60)
+    ok_a, after = capture("Q01", "host config hash/mode capture after interrupt", cfg_before)
+    cfg_after_bytes = (case / "home" / CFG_REL).read_bytes()
+    snap_after = snap.read_bytes() if snap.exists() else None
+    journal = case / "state/installed-config.sha256"
+    interrupt_intact = (cfg_after_bytes == before_bytes and before == after
+                        and snap_after == before_bytes and not journal.exists()
+                        and rc_i == 97 and "SYNTHETIC_INTERRUPT:" in out_i)
+    checks["qa05_interrupt"] = {
+        "injection_point": point,
+        "before": before, "after": after,
+        "config_bytes_identical": cfg_after_bytes == before_bytes,
+        "snapshot_bytes_identical": snap_after == before_bytes,
+        "journal_written": journal.exists(), "rc": rc_i,
+        "marker": "SYNTHETIC_INTERRUPT:" in out_i,
+    }
+    record("Q02", "QA-05 interrupt: config byte/mode intact, no journal",
+           "host byte+hash+mode comparison after synthetic interrupt",
+           0 if interrupt_intact else 1,
+           "before=%d after=%d equal=%s snap_equal=%s journal=%s rc=%s\n%s"
+           % (len(before_bytes), len(cfg_after_bytes),
+              cfg_after_bytes == before_bytes, snap_after == before_bytes,
+              journal.exists(), rc_i, out_i[-800:]),
+           log_dir=case, logname="q02_interrupt_assertion.out")
+    record("Q03", "QA-05 interrupt: child exited via injected marker",
+           "bounded derived install.sh with synthetic interrupt", rc_i, out_i,
+           expect=97, contains=["SYNTHETIC_INTERRUPT:"], log_dir=case)
+
+    # Happy path: unmodified (re-pinned) head script with no injection.
+    ok_hb, happy_before = capture("Q04", "happy path config before", cfg_ok)
+    rc_ok, out_ok = run([run_case, case_posix, "install_ok.sh",
+                         case_posix + "/home_ok", case_posix + "/state_ok"], 60)
+    ok_ha, happy_after = capture("Q05", "happy path config after", cfg_ok)
+    ok_journal = case / "state_ok/installed-config.sha256"
+    ok_cfg_bytes = (case / "home_ok" / CFG_REL).read_bytes()
+    happy = (rc_ok == 0 and ok_journal.exists() and ok_cfg_bytes != before_bytes
+             and WALL_NAME.encode("utf-8") in ok_cfg_bytes
+             and happy_before != happy_after)
+    checks["qa05_happy_path"] = {
+        "before": happy_before, "after": happy_after,
+        "journal_written": ok_journal.exists(), "rc": rc_ok,
+        "config_changed": ok_cfg_bytes != before_bytes,
+    }
+    record("Q06", "QA-05 fixed install happy path (no interrupt)",
+           "bounded head install.sh with synthetic wallpaper", rc_ok, out_ok,
+           expect=0, contains=["INSTALL_PASS:"], log_dir=case)
+
+    # Uninstall fail-closed: config absent at hash step, no silent empty journal.
+    rc_u, out_u = run([run_case, case_posix, "uninstall.sh",
+                       case_posix + "/home_uninstall",
+                       case_posix + "/state_uninstall"], 40)
+    u_journal = case / "state_uninstall/uninstalled-config.sha256"
+    u_fail = (rc_u == 5 and "UNINSTALL_FAIL" in out_u and not u_journal.exists())
+    checks["qa05_uninstall_fail_closed"] = {
+        "rc": rc_u, "explicit_fail": "UNINSTALL_FAIL" in out_u,
+        "journal_written": u_journal.exists(),
+        "preservation_branch": "UNINSTALL_PASS_USER_CONFIG_PRESERVED" in out_u,
+    }
+    record("Q07", "QA-05 uninstall: fail closed on missing config hash",
+           "bounded head uninstall.sh with config absent", rc_u, out_u,
+           expect=5, contains=["UNINSTALL_FAIL"], log_dir=case)
+    record("Q08", "QA-05 uninstall: no silent empty hash journal",
+           "host journal existence assertion", 0 if u_fail else 1,
+           "rc=%s journal=%s\n%s" % (rc_u, u_journal.exists(), out_u[-600:]),
+           log_dir=case, logname="q08_uninstall_journal.out")
+
+    verdict = "PASS" if all((ok_b, ok_a, interrupt_intact, ok_hb, ok_ha, happy,
+                             u_fail)) else "FAIL"
+    evidence = {
+        "schema_version": "qa05_atomicfix_host_interrupt/1",
+        "task": "CDX-QA05-ATOMICFIX-1219I",
+        "head_sha": head_sha(),
+        "base_sha": "b0f34574bf345f014d4f8f0cb0ec7245eba50905",
+        "install_sha256": sha_bytes(install_head),
+        "uninstall_sha256": sha_bytes(uninstall_head),
+        "injection_point": point,
+        "harness_local_decode": True,
+        "bounded_capture": "run_bounded(text=False)",
+        "checks": checks,
+        "ledger_ids": [row["id"] for row in ledger],
+        "verdict": verdict,
+    }
+    ev = case / "host_interrupt_evidence.json"
+    ev.write_text(json.dumps(evidence, indent=2, sort_keys=True) + "\n",
+                  encoding="utf-8", newline="\n")
+    print("HOST_PROOF", case.as_posix(), "sha256=" + sha_file(ev), flush=True)
+    print("VERDICT", verdict, flush=True)
+
+
+if __name__ == "__main__" and "--host-interrupt-proof" in sys.argv:
+    host_interrupt_proof()
+    raise SystemExit(0)
 
 
 started = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
@@ -502,22 +766,12 @@ try:
           "rm -rf %s; echo STAGING=$([ -e %s ]&&echo PRESENT||echo ABSENT)"
           % (GDIR, GDIR), contains=["STAGING=ABSENT"])
     script = (HIST_DIR / "guest_state.sh").read_text(encoding="utf-8").replace("\r\n", "\n")
-    try:
-        proc = subprocess.run(["ssh"] + SSH_OPTS + [REMOTE, ENV + "bash -s"],
-                              input=script.encode("utf-8"), capture_output=True,
-                              timeout=300)
-        out = clean(proc.stdout.decode("utf-8", "replace"))
-        err = clean(proc.stderr.decode("utf-8", "replace"))
-        combined = out + (("\n[stderr]\n" + err) if err else "")
-        record("R21", "final stock state after staging cleanup (inline probe)",
-               "ssh <redacted-key> 'bash -s' < guest_state.sh (host inline)",
-               proc.returncode, combined, contains=["=== STATE DONE ==="],
-               logname="r21_state.out")
-    except Exception as exc:  # noqa: BLE001
-        record("R21", "final stock state after staging cleanup (inline probe)",
-               "ssh <redacted-key> 'bash -s' < guest_state.sh (host inline)",
-               124, "HARNESS_EXCEPTION: %s" % type(exc).__name__,
-               logname="r21_state.out")
+    rc21, combined = run(["ssh"] + SSH_OPTS + [REMOTE, ENV + "bash -s"], 300,
+                         stdin_bytes=script.encode("utf-8"))
+    record("R21", "final stock state after staging cleanup (inline probe)",
+           "ssh <redacted-key> 'bash -s' < guest_state.sh (host inline)",
+           rc21, combined, contains=["=== STATE DONE ==="],
+           logname="r21_state.out")
     hstep("R22", "VM state after proof",
           '"%s" showvminfo %s --machinereadable | grep -E "^(VMState|Forwarding)"'
           % (VBOX, VM), contains=['VMState="running"'], logname="r22_vm_state.out")

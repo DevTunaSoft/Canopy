@@ -54,20 +54,46 @@ from tools.check_icon_set import verify_icon
 
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = ROOT / "prototype" / "classic" / "assets" / "approved" / "manifest.json"
-EXPECTED_MISSING = (
-    "Contacts", "Notes", "Videos", "Camera", "Paint", "Documents",
-    "Spreadsheets", "Presentations", "PDF Viewer", "App Launcher",
-    "Clock", "Weather", "Maps", "Archive Manager", "Downloads", "Trash",
-    "Home", "Network", "External Drive", "Documents Folder",
-)
-IMPORTED_ROLES = ("Calculator", "System Monitor", "App Hub", "Screenshot")
+EXPECTED_MISSING = ("Weather", "Maps")
+FLAGGED_ROLES = ("Weather", "Maps")
+IMPORTED_FILES = {
+    "Files": "system-file-manager.svg",
+    "Browser": "applications-internet.svg",
+    "Mail": "mail-inbox.svg",
+    "Calendar": "x-office-calendar.svg",
+    "Contacts": "x-office-address-book.svg",
+    "Notes": "accessories-text-editor.svg",
+    "Photos": "image-x-generic.svg",
+    "Music": "audio-x-generic.svg",
+    "Videos": "video-x-generic.svg",
+    "Camera": "camera-photo.svg",
+    "Paint": "applications-graphics.svg",
+    "Documents": "x-office-document.svg",
+    "Spreadsheets": "x-office-spreadsheet.svg",
+    "Presentations": "x-office-presentation.svg",
+    "PDF Viewer": "application-pdf.svg",
+    "Calculator": "accessories-calculator.svg",
+    "Settings": "preferences-system.svg",
+    "Terminal": "utilities-terminal.svg",
+    "System Monitor": "utilities-system-monitor.svg",
+    "App Hub": "system-software-install.svg",
+    "App Launcher": "application-default-icon.svg",
+    "Clock": "preferences-system-time.svg",
+    "Screenshot": "accessories-screenshot-tool.svg",
+    "Archive Manager": "package-x-generic.svg",
+    "Downloads": "folder-download.svg",
+    "Trash": "user-trash.svg",
+    "Home": "user-home.svg",
+    "Network": "preferences-system-network.svg",
+    "External Drive": "drive-removable-media-usb.svg",
+    "Documents Folder": "folder-documents.svg",
+}
+IMPORTED_ROLES = tuple(IMPORTED_FILES)
 ELEMENTARY_ASSET_ROOT = (
     "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18")
 ELEMENTARY_ASSETS = {
-    "Calculator": ELEMENTARY_ASSET_ROOT + "/accessories-calculator.svg",
-    "System Monitor": ELEMENTARY_ASSET_ROOT + "/utilities-system-monitor.svg",
-    "App Hub": ELEMENTARY_ASSET_ROOT + "/system-software-install.svg",
-    "Screenshot": ELEMENTARY_ASSET_ROOT + "/accessories-screenshot-tool.svg",
+    role: ELEMENTARY_ASSET_ROOT + "/" + name
+    for role, name in IMPORTED_FILES.items()
 }
 UPSTREAM_ASSET_ROOT = (
     "prototype/classic/assets/upstream/elementary-icons/809bc781")
@@ -97,9 +123,9 @@ class IconRoleRegistryTests(unittest.TestCase):
                          frozenset(("Browser", "Mail", "Files", "Calendar",
                                     "Photos", "Music", "Terminal", "Settings")))
         self.assertEqual(MISSING_ROLES, EXPECTED_MISSING)
-        self.assertEqual(len(MISSING_ROLES), 20)
-        self.assertEqual(len(APPROVED_ROLES) + len(IMPORTED_ROLES)
-                         + len(MISSING_ROLES), 32)
+        self.assertEqual(len(MISSING_ROLES), 2)
+        self.assertEqual(APPROVED_ROLES <= frozenset(IMPORTED_ROLES), True)
+        self.assertEqual(len(set(IMPORTED_ROLES) | set(MISSING_ROLES)), 32)
         self.assertNotIn(GENERIC_ROLE, REQUIRED_ROLES)
 
     def test_manifest_feeds_both_themes_with_coverage_warn(self):
@@ -108,7 +134,7 @@ class IconRoleRegistryTests(unittest.TestCase):
             with self.subTest(theme=theme):
                 report = self.registry.coverage(theme)
                 self.assertEqual((report.approved, report.required),
-                                 (12, 32))
+                                 (30, 32))
                 self.assertEqual(report.missing, EXPECTED_MISSING)
                 warns = self.registry.warnings(theme)
                 self.assertEqual(len(warns), 1)
@@ -121,9 +147,13 @@ class IconRoleRegistryTests(unittest.TestCase):
                 approved = self.registry.resolve_role(theme, "Browser")
                 self.assertEqual(approved.status, APPROVED)
                 self.assertTrue(approved.usable)
-                self.assertEqual(approved.path, "icons/Browser_Option_3.png")
+                self.assertEqual(approved.path, ELEMENTARY_ASSETS["Browser"])
+                self.assertNotIn(approved.path, manifest_assets().values())
                 self.assertIsNone(approved.warning)
-                missing = self.registry.resolve_role(theme, "Notes")
+                mapped = self.registry.resolve_role(theme, "Notes")
+                self.assertEqual(mapped.status, APPROVED)
+                self.assertEqual(mapped.path, ELEMENTARY_ASSETS["Notes"])
+                missing = self.registry.resolve_role(theme, "Maps")
                 self.assertEqual(missing.status, GENERIC_FALLBACK)
                 self.assertFalse(missing.usable)
                 self.assertIsNone(missing.path)
@@ -200,13 +230,19 @@ class IconRoleRegistryTests(unittest.TestCase):
                     decision = self.registry.resolve_role(theme, role)
                     self.assertEqual(decision.status, GENERIC_FALLBACK)
                     self.assertEqual(decision.warning.code, WARN_ASSET_MISSING)
-                for role, path in manifest_assets().items():
-                    self.assertEqual(self.registry.asset(theme, role), path)
+                self.assertFalse(
+                    set(self.registry.asset(theme, role) for role in REQUIRED_ROLES)
+                    & set(manifest_assets().values()))
 
         manifest_path = ROOT / ELEMENTARY_ASSET_ROOT / "ATTRIBUTION_MANIFEST.json"
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
         entries = {entry["cdx_role"]: entry for entry in manifest["files"]}
         self.assertEqual(set(entries), set(IMPORTED_ROLES))
+        self.assertEqual(len(entries), 30)
+        self.assertEqual(tuple(e["cdx_role"] for e in manifest["flagged"]),
+                         FLAGGED_ROLES)
+        self.assertEqual(manifest["roles"]["mapped"], 30)
+        self.assertEqual(manifest["roles"]["flagged"], 2)
         self.assertEqual(manifest["exact_commit"],
                          "809bc78199dfc7a7d73c1d6611d2294276592bf7")
         self.assertEqual(manifest["source_repo_url"],
@@ -238,6 +274,22 @@ class IconRoleRegistryTests(unittest.TestCase):
                              entry["source_sha256"])
             self.assertEqual(hashlib.sha256(raw).hexdigest(),
                              entry["adaptation_sha256"])
+
+    def test_all_thirty_roles_resolve_elementary_for_both_themes(self):
+        for theme in THEMES:
+            with self.subTest(theme=theme):
+                for role in IMPORTED_ROLES:
+                    decision = self.registry.resolve_role(theme, role)
+                    self.assertEqual(decision.status, APPROVED)
+                    self.assertEqual(decision.path, ELEMENTARY_ASSETS[role])
+                    self.assertIsNone(decision.warning)
+                for role in EXPECTED_MISSING:
+                    decision = self.registry.resolve_role(theme, role)
+                    self.assertEqual(decision.status, GENERIC_FALLBACK)
+                    self.assertEqual(decision.warning.code, WARN_ASSET_MISSING)
+                self.assertEqual(self.registry.coverage(theme).approved, 30)
+                self.assertEqual(self.registry.coverage(theme).missing,
+                                 EXPECTED_MISSING)
 
     def test_malformed_declarations_fail_closed(self):
         good = catalog()
@@ -298,19 +350,19 @@ class RedmondRuntimeRoleReaderTests(unittest.TestCase):
     def test_reads_xdg_desktop_entry_and_theme_index_for_a_missing_role(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = write_xdg_fixture(
-                tmp, desktop_id="gnome-contacts.desktop", name="Fixture Contacts",
-                icon="fixture-contacts", theme="fixture-theme")
+                tmp, desktop_id="gnome-weather.desktop", name="Fixture Weather",
+                icon="fixture-weather", theme="fixture-theme")
             reader = RedmondRoleReader(
                 data_roots=(root,), approved_assets=manifest_assets(),
                 theme=THEME_REDMOND, icon_theme="fixture-theme")
             snapshot = reader.read()
-            contacts = snapshot.roles["Contacts"]
-            self.assertEqual(contacts.status, THEME_ICON)
-            self.assertEqual(contacts.path,
-                             "fixture-theme/48x48/apps/fixture-contacts.png")
-            self.assertIn("xdg", contacts.sources)
-            self.assertEqual(contacts.role, "Contacts")
-            self.assertEqual(snapshot.roles["Notes"].status, GENERIC_FALLBACK)
+            weather = snapshot.roles["Weather"]
+            self.assertEqual(weather.status, THEME_ICON)
+            self.assertEqual(weather.path,
+                             "fixture-theme/48x48/apps/fixture-weather.png")
+            self.assertIn("xdg", weather.sources)
+            self.assertEqual(weather.role, "Weather")
+            self.assertEqual(snapshot.roles["Maps"].status, GENERIC_FALLBACK)
             self.assertEqual(len(snapshot.roles), REQUIRED_ROLE_COUNT)
 
     def test_gio_observation_resolves_a_role_absent_from_the_desktop_tree(self):
@@ -370,7 +422,7 @@ class RedmondRuntimeRoleReaderTests(unittest.TestCase):
             first = reader.read()
             self.assertEqual(tuple(first.roles), REQUIRED_ROLES)
             self.assertEqual(first.theme, THEME_REDMOND)
-            self.assertEqual(first.counts()[APPROVED], 12)
+            self.assertEqual(first.counts()[APPROVED], 30)
             self.assertEqual(first.observed_apps, 1)
             self.assertEqual(reader.read(), first)
             diagnostic = str(first.to_dict())
@@ -380,33 +432,33 @@ class RedmondRuntimeRoleReaderTests(unittest.TestCase):
     def test_from_environ_uses_xdg_data_home_before_data_dirs(self):
         with tempfile.TemporaryDirectory() as home, tempfile.TemporaryDirectory() as data:
             home_root = write_xdg_fixture(
-                home, desktop_id="gnome-contacts.desktop", name="First",
+                home, desktop_id="gnome-weather.desktop", name="First",
                 icon="first-icon", theme="fixture-theme")
             data_root = write_xdg_fixture(
-                data, desktop_id="gnome-todo.desktop", name="Second",
+                data, desktop_id="gnome-maps.desktop", name="Second",
                 icon="second-icon", theme="fixture-theme")
-            (Path(home_root) / "applications" / "gnome-todo.desktop").unlink(missing_ok=True)
-            (Path(data_root) / "applications" / "gnome-contacts.desktop").unlink(missing_ok=True)
+            (Path(home_root) / "applications" / "gnome-maps.desktop").unlink(missing_ok=True)
+            (Path(data_root) / "applications" / "gnome-weather.desktop").unlink(missing_ok=True)
             env = {"XDG_DATA_HOME": home_root, "XDG_DATA_DIRS": data_root}
             reader = RedmondRoleReader.from_environ(
                 env, approved_assets=manifest_assets(),
                 icon_theme="fixture-theme")
             snapshot = reader.read()
-            self.assertEqual(snapshot.roles["Contacts"].app_id,
-                             "gnome-contacts.desktop")
+            self.assertEqual(snapshot.roles["Weather"].app_id,
+                             "gnome-weather.desktop")
             self.assertEqual(snapshot.observed_apps, 2)
 
     def test_freedesktop_theme_inheritance_is_read_at_runtime(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = write_xdg_fixture(
-                tmp, desktop_id="gnome-contacts.desktop",
+                tmp, desktop_id="gnome-weather.desktop",
                 name="Inherited", icon="inherited-icon", theme="fixture-theme")
             write_theme(root, "hicolor", directories=("48x48/apps",))
             (Path(root) / "icons" / "fixture-theme" / "48x48" / "apps"
              / "inherited-icon.png").unlink(missing_ok=True)
             reader = RedmondRoleReader(
                 (root,), manifest_assets(), icon_theme="fixture-theme")
-            decision = reader.read().roles["Contacts"]
+            decision = reader.read().roles["Weather"]
             self.assertEqual(decision.status, THEME_ICON)
             self.assertEqual(decision.path,
                              "hicolor/48x48/apps/inherited-icon.png")

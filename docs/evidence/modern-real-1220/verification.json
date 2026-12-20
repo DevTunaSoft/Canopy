@@ -1,0 +1,225 @@
+{
+  "task_id": "CDX-MODERN-REAL-CAPTURE-1220",
+  "verified_by": "verify_png.py (stdlib PNG decode + SHA-256)",
+  "artifacts": [
+    {
+      "path": "captures/window-interactive-1024x686.png",
+      "sha256": "31fa32ca43972fe80bf120407e2bbb8caf2ca3d482207c65a725e7e6cf07b662",
+      "bytes": 1735,
+      "png_signature_ok": true,
+      "ihdr": {
+        "width": 1024,
+        "height": 686,
+        "bit_depth": 8,
+        "color_type": 0,
+        "compression": 0,
+        "filter": 0,
+        "interlace": 0
+      },
+      "chunks": [
+        [
+          "IHDR",
+          13,
+          true
+        ],
+        [
+          "cHRM",
+          32,
+          true
+        ],
+        [
+          "bKGD",
+          2,
+          true
+        ],
+        [
+          "IDAT",
+          1620,
+          true
+        ],
+        [
+          "IEND",
+          0,
+          true
+        ]
+      ],
+      "all_chunk_crc_ok": true,
+      "channels": 1,
+      "decoded_samples": 702464,
+      "unique_colors": 2,
+      "sample_mean": 13.413448,
+      "sample_stddev": 5.890211,
+      "sample_min": 0,
+      "sample_max": 16,
+      "verdict": "BLANK_OR_NEARLY_BLANK"
+    },
+    {
+      "path": "captures/desktop-interactive-1024x768.png",
+      "sha256": "fb553bb787aa720f91b45e999b0536b101dfb036078057813849e3e21993a66d",
+      "bytes": 66381,
+      "png_signature_ok": true,
+      "ihdr": {
+        "width": 1024,
+        "height": 768,
+        "bit_depth": 8,
+        "color_type": 2,
+        "compression": 0,
+        "filter": 0,
+        "interlace": 0
+      },
+      "chunks": [
+        [
+          "IHDR",
+          13,
+          true
+        ],
+        [
+          "cHRM",
+          32,
+          true
+        ],
+        [
+          "bKGD",
+          6,
+          true
+        ],
+        [
+          "IDAT",
+          32768,
+          true
+        ],
+        [
+          "IDAT",
+          32768,
+          true
+        ],
+        [
+          "IDAT",
+          702,
+          true
+        ],
+        [
+          "IEND",
+          0,
+          true
+        ]
+      ],
+      "all_chunk_crc_ok": true,
+      "channels": 3,
+      "decoded_samples": 2359296,
+      "unique_colors": 6776,
+      "sample_mean": 31.234966,
+      "sample_stddev": 45.63312,
+      "sample_min": 0,
+      "sample_max": 255,
+      "verdict": "NON_BLANK"
+    },
+    {
+      "path": "captures/desktop-interactive-swbackend-1024x768.png",
+      "sha256": "6097853c04c45dae41a223af40749f1f1307deb7056bb8112cbb3b3b85e0561f",
+      "bytes": 66133,
+      "png_signature_ok": true,
+      "ihdr": {
+        "width": 1024,
+        "height": 768,
+        "bit_depth": 8,
+        "color_type": 2,
+        "compression": 0,
+        "filter": 0,
+        "interlace": 0
+      },
+      "chunks": [
+        [
+          "IHDR",
+          13,
+          true
+        ],
+        [
+          "cHRM",
+          32,
+          true
+        ],
+        [
+          "bKGD",
+          6,
+          true
+        ],
+        [
+          "IDAT",
+          32768,
+          true
+        ],
+        [
+          "IDAT",
+          32768,
+          true
+        ],
+        [
+          "IDAT",
+          454,
+          true
+        ],
+        [
+          "IEND",
+          0,
+          true
+        ]
+      ],
+      "all_chunk_crc_ok": true,
+      "channels": 3,
+      "decoded_samples": 2359296,
+      "unique_colors": 6726,
+      "sample_mean": 31.226034,
+      "sample_stddev": 45.615453,
+      "sample_min": 0,
+      "sample_max": 255,
+      "verdict": "NON_BLANK"
+    },
+    {
+      "path": "captures/PRIOR-SYNTHETIC-1200x750.png",
+      "sha256": "5989c8d3a7241e9581d89340a5050c46e0fe879719e61db0e727139f9edb1c2f",
+      "bytes": 7320,
+      "png_signature_ok": true,
+      "ihdr": {
+        "width": 1200,
+        "height": 750,
+        "bit_depth": 8,
+        "color_type": 6,
+        "compression": 0,
+        "filter": 0,
+        "interlace": 0
+      },
+      "chunks": [
+        [
+          "IHDR",
+          13,
+          true
+        ],
+        [
+          "pHYs",
+          9,
+          true
+        ],
+        [
+          "IDAT",
+          7242,
+          true
+        ],
+        [
+          "IEND",
+          0,
+          true
+        ]
+      ],
+      "all_chunk_crc_ok": true,
+      "channels": 4,
+      "decoded_samples": 3600000,
+      "unique_colors": 77,
+      "sample_mean": 75.762836,
+      "sample_stddev": 103.498844,
+      "sample_min": 0,
+      "sample_max": 255,
+      "verdict": "NON_BLANK"
+    }
+  ]
+}

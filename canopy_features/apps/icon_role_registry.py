@@ -8,13 +8,16 @@ caller-declared facts only:
   theme icon resolves; and
 * what to show when neither exists (a lazy generic fallback plus a WARN).
 
-Thirty roles resolve to committed MODIFIED elementary/icons adaptations for
+Thirty-two roles resolve to committed MODIFIED elementary/icons adaptations for
 both shells; the eight former approved PNG masters stay byte-identical but
-unreferenced as historical masters. Weather and Maps have **no genuine source**
-and remain a structured WARN, never an exception, so CI stays honest about
-coverage instead of turning a known shortfall into a hard failure. No icon,
-master or protected asset is created, edited or promoted here; this is
-registry/lookup/mapping/fallback code only.
+unreferenced as historical masters. Weather and Maps have **no app-specific
+source** in the byte-pinned tree: owner authorization 2026-12-20 maps them to
+the closest documented symbolic glyphs (a sun+cloud weather condition and a
+map-pin location marker), classified `FALLBACK_NOT_APP_SPECIFIC`. They are
+adaptations of third-party symbolic artwork, never app icons and never visually
+accepted. No icon, master or protected asset is created, edited or promoted
+in this module (aside from mapping committed paths); this is registry/lookup/
+mapping/fallback code only.
 
 The freedesktop leg is a *consumer* of ``icon_theme_resolution.resolve_icon``:
 the caller supplies an ``IconCatalog`` and installed-app observations, and the
@@ -68,24 +71,29 @@ APPROVED_ROLES = frozenset({
     "Settings",
 })
 
-# Thirty meaning-matched icons imported 2026-12-18 from elementary/icons at
+# Thirty-two meaning-matched/fallback icons imported from elementary/icons at
 # the byte-pinned commit 809bc78199dfc7a7d73c1d6611d2294276592bf7
 # (GPL-3.0-or-later). These are MODIFIED third-party adaptations, NOT approved
 # CDX masters and not visually accepted. They supersede the eight approved PNG
 # masters for role resolution; those files stay byte-identical on disk as
-# unreferenced historical masters. Weather and Maps have no genuine upstream
-# source and remain missing WARN. This registry only maps committed paths for
-# both shells.
+# unreferenced historical masters. Weather and Maps have no app-specific
+# upstream source; owner authorization 2026-12-20 maps them to the closest
+# documented symbolic glyphs and classifies them FALLBACK_NOT_APP_SPECIFIC.
+# This registry only maps committed paths for both shells.
+FALLBACK_NOT_APP_SPECIFIC = "FALLBACK_NOT_APP_SPECIFIC"
+FALLBACK_ROLES = frozenset({"Weather", "Maps"})
 ELEMENTARY_IMPORTED_ROLES = frozenset({
     "Files", "Browser", "Mail", "Calendar", "Contacts", "Notes", "Photos",
     "Music", "Videos", "Camera", "Paint", "Documents", "Spreadsheets",
     "Presentations", "PDF Viewer", "Calculator", "Settings", "Terminal",
-    "System Monitor", "App Hub", "App Launcher", "Clock", "Screenshot",
-    "Archive Manager", "Downloads", "Trash", "Home", "Network",
+    "System Monitor", "App Hub", "App Launcher", "Clock", "Weather", "Maps",
+    "Screenshot", "Archive Manager", "Downloads", "Trash", "Home", "Network",
     "External Drive", "Documents Folder",
 })
 ELEMENTARY_ICON_ROOT = (
     "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-18")
+FALLBACK_ICON_ROOT = (
+    "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-20")
 ELEMENTARY_ICON_ASSETS: Mapping[str, str] = MappingProxyType({
     "Files": ELEMENTARY_ICON_ROOT + "/system-file-manager.svg",
     "Browser": ELEMENTARY_ICON_ROOT + "/applications-internet.svg",
@@ -109,6 +117,8 @@ ELEMENTARY_ICON_ASSETS: Mapping[str, str] = MappingProxyType({
     "App Hub": ELEMENTARY_ICON_ROOT + "/system-software-install.svg",
     "App Launcher": ELEMENTARY_ICON_ROOT + "/application-default-icon.svg",
     "Clock": ELEMENTARY_ICON_ROOT + "/preferences-system-time.svg",
+    "Weather": FALLBACK_ICON_ROOT + "/weather-few-clouds-symbolic.svg",
+    "Maps": FALLBACK_ICON_ROOT + "/mark-location-symbolic.svg",
     "Screenshot": ELEMENTARY_ICON_ROOT + "/accessories-screenshot-tool.svg",
     "Archive Manager": ELEMENTARY_ICON_ROOT + "/package-x-generic.svg",
     "Downloads": ELEMENTARY_ICON_ROOT + "/folder-download.svg",
@@ -386,8 +396,9 @@ class IconRoleRegistry:
     """One shared registry carrying both shells' declared facts.
 
     ``approved_by_theme`` maps each shell theme to its role -> relative asset
-    path table; at this base both tables carry the same 30 elementary adaptive
-    assets (shared assets where suitable, issue #1380 section A).
+    path table; at this base both tables carry the same 32 elementary adaptive
+    assets (30 meaning-matched plus 2 documented symbolic fallbacks; shared
+    assets where suitable, issue #1380 section A).
     ``icon_theme_by_theme`` maps each shell theme to the freedesktop icon theme
     name used as the start of the third-party lookup chain.
     """
@@ -465,9 +476,12 @@ class IconRoleRegistry:
         checked_role = _required_role(role)
         path = self.approved_by_theme[checked_theme].get(checked_role)
         if path is not None:
+            reason = (FALLBACK_NOT_APP_SPECIFIC + " documented symbolic fallback"
+                      if checked_role in FALLBACK_ROLES
+                      else "approved asset retained")
             return RoleDecision(
                 APPROVED, checked_role, checked_theme, checked_role, path=path,
-                reason="approved asset retained")
+                reason=reason)
         return RoleDecision(
             GENERIC_FALLBACK, checked_role, checked_theme, checked_role,
             reason="no approved asset; lazy generic fallback",
@@ -482,7 +496,10 @@ class IconRoleRegistry:
         role = map_installed_app(app) or GENERIC_ROLE
         value = app.icon or app.app_id
 
-        if role != GENERIC_ROLE:
+        if role != GENERIC_ROLE and role not in FALLBACK_ROLES:
+            # Meaning-matched committed assets are locked. A documented
+            # FALLBACK_NOT_APP_SPECIFIC asset is not an app match, so a genuine
+            # observed theme icon is allowed to win over it.
             path = self.approved_by_theme[checked_theme].get(role)
             if path is not None:
                 return RoleDecision(

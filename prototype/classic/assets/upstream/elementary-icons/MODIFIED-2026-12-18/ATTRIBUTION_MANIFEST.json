@@ -2,8 +2,8 @@
   "schema": "cdx-elementary-icons-attribution-1",
   "task_id": "CDX-ICON-ALL-IMPL-1218",
   "created": "2026-12-18",
-  "updated": "2026-12-18",
-  "scope": "icons-only import; no merge, no approval, no visual claim",
+  "updated": "2026-12-20",
+  "scope": "icons-only mapping; no merge, no approval, no visual claim; two documented non-app-specific symbolic fallbacks",
   "source_repo_url": "https://github.com/elementary/icons",
   "exact_commit": "809bc78199dfc7a7d73c1d6611d2294276592bf7",
   "licence": "GPL-3.0-or-later",
@@ -19,7 +19,8 @@
     "status": "MODIFIED",
     "modification_date": "2026-12-18",
     "not_original_cdx_artwork": true,
-    "visual_acceptance": "NOT_CLAIMED"
+    "visual_acceptance": "NOT_CLAIMED",
+    "fallback_modification_date": "2026-12-20"
   },
   "verification": {
     "gate": "tools/check_icon_set.verify_icon",
@@ -29,13 +30,14 @@
     "rdf_or_metadata": false
   },
   "roles": {
-    "mapped": 30,
+    "mapped": 32,
     "flagged": 2,
     "flagged_roles": [
       "Weather",
       "Maps"
     ],
-    "note": "Cupertino and Redmond share one elementary/icons source; 30 mapped roles cover 60 role-theme slots. Weather and Maps have no genuine upstream source and remain missing WARN."
+    "note": "Cupertino and Redmond share one elementary/icons source; 32 mapped roles cover 64 role-theme slots (30 meaning-matched + 2 FALLBACK_NOT_APP_SPECIFIC). Weather and Maps are no longer missing WARN: owner authorization 2026-12-20 maps them to documented symbolic fallbacks, not app-specific artwork.",
+    "fallbacks": 2
   },
   "files": [
     {
@@ -545,6 +547,56 @@
       "originals_byte_preserved": true
     },
     {
+      "cdx_role": "Weather",
+      "theme": [
+        "Cupertino",
+        "Redmond"
+      ],
+      "source_repo_url": "https://github.com/elementary/icons",
+      "exact_commit": "809bc78199dfc7a7d73c1d6611d2294276592bf7",
+      "original_path": "status/symbolic/weather-few-clouds-symbolic.svg",
+      "original_filename": "weather-few-clouds-symbolic.svg",
+      "size_variant": "16 px symbolic; flat colour",
+      "destination_path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-20/weather-few-clouds-symbolic.svg",
+      "destination_filename": "weather-few-clouds-symbolic.svg",
+      "unchanged_or_modified": "modified",
+      "notices": "GPL-3.0-or-later. Full upstream notice text preserved verbatim at prototype/classic/assets/upstream/elementary-icons/809bc781/COPYING. Source notice retained in the adaptation's <desc>. Modified 2026-12-20: RDF/metadata removed, 16px symbolic geometry uniformly scaled x8 into viewBox 0 0 128 128, compound paths split into gate-shaped per-element subpaths, gradient-paint fallbacks flattened to literal colours, Canopy <title>/<desc> added. FALLBACK_NOT_APP_SPECIFIC: the byte-pinned tree has no app-specific Weather/forecast glyph. status/symbolic/weather-few-clouds-symbolic.svg is the closest documented symbolic weather-condition glyph (sun + cloud) and is adapted as a condition symbol, not an application icon. Owner authorization 2026-12-20. MODIFIED third-party adaptation; NOT original CDX artwork and NOT visually accepted.",
+      "modification_date": "2026-12-20",
+      "source_sha256": "7495b2fac4d97cfb0cd7a73f3897377a711aafda8978d9f83096f768a15ae38c",
+      "preserved_original_sha256": "7495b2fac4d97cfb0cd7a73f3897377a711aafda8978d9f83096f768a15ae38c",
+      "adaptation_sha256": "3fdf2b4a960415c54f22a929e5b5895ca7a77ea7a5e10256c764b52d25b1c872",
+      "source_bytes": 2591,
+      "adaptation_bytes": 2977,
+      "originals_byte_preserved": true,
+      "fallback_classification": "FALLBACK_NOT_APP_SPECIFIC",
+      "fallback_rationale": "FALLBACK_NOT_APP_SPECIFIC: the byte-pinned tree has no app-specific Weather/forecast glyph. status/symbolic/weather-few-clouds-symbolic.svg is the closest documented symbolic weather-condition glyph (sun + cloud) and is adapted as a condition symbol, not an application icon. Owner authorization 2026-12-20."
+    },
+    {
+      "cdx_role": "Maps",
+      "theme": [
+        "Cupertino",
+        "Redmond"
+      ],
+      "source_repo_url": "https://github.com/elementary/icons",
+      "exact_commit": "809bc78199dfc7a7d73c1d6611d2294276592bf7",
+      "original_path": "actions/symbolic/mark-location-symbolic.svg",
+      "original_filename": "mark-location-symbolic.svg",
+      "size_variant": "16 px symbolic; flat colour",
+      "destination_path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-20/mark-location-symbolic.svg",
+      "destination_filename": "mark-location-symbolic.svg",
+      "unchanged_or_modified": "modified",
+      "notices": "GPL-3.0-or-later. Full upstream notice text preserved verbatim at prototype/classic/assets/upstream/elementary-icons/809bc781/COPYING. Source notice retained in the adaptation's <desc>. Modified 2026-12-20: RDF/metadata removed, 16px symbolic geometry uniformly scaled x8 into viewBox 0 0 128 128, compound paths split into gate-shaped per-element subpaths, gradient-paint fallbacks flattened to literal colours, Canopy <title>/<desc> added. FALLBACK_NOT_APP_SPECIFIC: the byte-pinned tree has no geography/map glyph (accessories-character-map is a character map; find-location and view-pin are navigation controls). actions/symbolic/mark-location-symbolic.svg is the closest documented symbolic location-marker glyph (map pin), adapted as a marker, not an application icon. Owner authorization 2026-12-20. MODIFIED third-party adaptation; NOT original CDX artwork and NOT visually accepted.",
+      "modification_date": "2026-12-20",
+      "source_sha256": "ea72e329d02c84cdd8739c3662a94ae3e1342f84d4f7385cb4db8f0f0a6b311f",
+      "preserved_original_sha256": "ea72e329d02c84cdd8739c3662a94ae3e1342f84d4f7385cb4db8f0f0a6b311f",
+      "adaptation_sha256": "947ef781b311f9d66c2f1c0b18741a235511aca5f250ab0a7745cc454509f8bc",
+      "source_bytes": 709,
+      "adaptation_bytes": 1404,
+      "originals_byte_preserved": true,
+      "fallback_classification": "FALLBACK_NOT_APP_SPECIFIC",
+      "fallback_rationale": "FALLBACK_NOT_APP_SPECIFIC: the byte-pinned tree has no geography/map glyph (accessories-character-map is a character map; find-location and view-pin are navigation controls). actions/symbolic/mark-location-symbolic.svg is the closest documented symbolic location-marker glyph (map pin), adapted as a marker, not an application icon. Owner authorization 2026-12-20."
+    },
+    {
       "cdx_role": "Screenshot",
       "theme": [
         "Cupertino",
@@ -736,10 +788,13 @@
         "Cupertino",
         "Redmond"
       ],
-      "status": "FLAGGED_NO_GENUINE_MATCH",
-      "destination_filename": "NONE - FLAGGED",
-      "reason": "NO GENUINE MATCH: full tree has no weather/sun/forecast icon. The only cloud is applications-internet (internet category), unrelated to weather.",
-      "caveat": "FLAGGED_NO_MATCH_NOT_FILLED"
+      "status": "FALLBACK_NOT_APP_SPECIFIC_RESOLVED",
+      "destination_filename": "weather-few-clouds-symbolic.svg",
+      "reason": "FALLBACK_NOT_APP_SPECIFIC: the byte-pinned tree has no app-specific Weather/forecast glyph. status/symbolic/weather-few-clouds-symbolic.svg is the closest documented symbolic weather-condition glyph (sun + cloud) and is adapted as a condition symbol, not an application icon. Owner authorization 2026-12-20.",
+      "caveat": "FALLBACK_DOCUMENTED_NOT_APP_SPECIFIC; NOT original CDX artwork; no visual acceptance",
+      "original_path": "status/symbolic/weather-few-clouds-symbolic.svg",
+      "destination_path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-20/weather-few-clouds-symbolic.svg",
+      "classification": "FALLBACK_NOT_APP_SPECIFIC"
     },
     {
       "cdx_role": "Maps",
@@ -747,10 +802,44 @@
         "Cupertino",
         "Redmond"
       ],
-      "status": "FLAGGED_NO_GENUINE_MATCH",
-      "destination_filename": "NONE - FLAGGED",
-      "reason": "NO GENUINE MATCH: no geography/map icon. accessories-character-map is a character map; find-location is a navigation arrow; neither depicts a map.",
-      "caveat": "FLAGGED_NO_MATCH_NOT_FILLED"
+      "status": "FALLBACK_NOT_APP_SPECIFIC_RESOLVED",
+      "destination_filename": "mark-location-symbolic.svg",
+      "reason": "FALLBACK_NOT_APP_SPECIFIC: the byte-pinned tree has no geography/map glyph (accessories-character-map is a character map; find-location and view-pin are navigation controls). actions/symbolic/mark-location-symbolic.svg is the closest documented symbolic location-marker glyph (map pin), adapted as a marker, not an application icon. Owner authorization 2026-12-20.",
+      "caveat": "FALLBACK_DOCUMENTED_NOT_APP_SPECIFIC; NOT original CDX artwork; no visual acceptance",
+      "original_path": "actions/symbolic/mark-location-symbolic.svg",
+      "destination_path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-20/mark-location-symbolic.svg",
+      "classification": "FALLBACK_NOT_APP_SPECIFIC"
+    }
+  ],
+  "fallback_task_id": "CDX-ICON-FALLBACK-1220",
+  "fallbacks": [
+    {
+      "cdx_role": "Weather",
+      "theme": [
+        "Cupertino",
+        "Redmond"
+      ],
+      "classification": "FALLBACK_NOT_APP_SPECIFIC",
+      "original_path": "status/symbolic/weather-few-clouds-symbolic.svg",
+      "destination_path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-20/weather-few-clouds-symbolic.svg",
+      "rationale": "FALLBACK_NOT_APP_SPECIFIC: the byte-pinned tree has no app-specific Weather/forecast glyph. status/symbolic/weather-few-clouds-symbolic.svg is the closest documented symbolic weather-condition glyph (sun + cloud) and is adapted as a condition symbol, not an application icon. Owner authorization 2026-12-20.",
+      "authorization": "owner 2026-12-20",
+      "app_specific": false,
+      "visual_acceptance": "NOT_CLAIMED"
+    },
+    {
+      "cdx_role": "Maps",
+      "theme": [
+        "Cupertino",
+        "Redmond"
+      ],
+      "classification": "FALLBACK_NOT_APP_SPECIFIC",
+      "original_path": "actions/symbolic/mark-location-symbolic.svg",
+      "destination_path": "prototype/classic/assets/upstream/elementary-icons/MODIFIED-2026-12-20/mark-location-symbolic.svg",
+      "rationale": "FALLBACK_NOT_APP_SPECIFIC: the byte-pinned tree has no geography/map glyph (accessories-character-map is a character map; find-location and view-pin are navigation controls). actions/symbolic/mark-location-symbolic.svg is the closest documented symbolic location-marker glyph (map pin), adapted as a marker, not an application icon. Owner authorization 2026-12-20.",
+      "authorization": "owner 2026-12-20",
+      "app_specific": false,
+      "visual_acceptance": "NOT_CLAIMED"
     }
   ]
 }

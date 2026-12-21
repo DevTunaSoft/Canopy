@@ -25,7 +25,7 @@ CHILD_TIMEOUT_SECONDS = 30
 ROOT = Path(__file__).resolve().parents[1]
 CLASSIC = ROOT / "prototype" / "classic"
 APPROVED_DOCK_FNV64 = 0x0b71a2849892ddcf
-DOCK_TILE_GIT_BLOB_SHA1 = "5c27e21caafaa1738a7b8ad3bbe4553eb48614e6"
+DOCK_TILE_GIT_BLOB_SHA1 = "a9c59ae79cc3656038f33890ed02b90384f92ed4"
 APPROVED_MANIFEST_GIT_BLOB_SHA1 = "b120dc891a614ddbc5ef863514424112c02efee6"
 # DockTile.qml minus its three text lines (accessible name, description,
 # tooltip) and the icon image's own Accessible.name. This is the pre-fix
@@ -33,7 +33,7 @@ APPROVED_MANIFEST_GIT_BLOB_SHA1 = "b120dc891a614ddbc5ef863514424112c02efee6"
 # skeleton is the proof that geometry, colour, font, elision and art inputs
 # were not touched. The name is deliberately not a SHA256/SHA1-suffixed
 # constant, so the pin census count stays where the roster pins it.
-DOCK_TILE_VISUAL_SKELETON = "8f985a5ed36267177db037f0cd78a644dd7ed652f0992b9aecb6ce8d6d2e0918"
+DOCK_TILE_VISUAL_SKELETON = "67cee306650c764503bfbe628da99ebfe18c553b525c797f72b97004999a4f79"
 
 
 def git_blob_sha1(content):

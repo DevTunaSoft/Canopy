@@ -45,6 +45,13 @@ Output is a human table by default and ``--json`` for a machine. Exit status is
 disagree or when the requested host state cannot be produced, and 2 for bad
 arguments.
 
+The current panel routes the Power row through ``hostStatusAdapter()``: it
+reads ``adapter.view("power")`` itself and names the state from
+``powerStatusLabel``'s token switch. Session state is the three statements
+type, seat and lock, and the read-only marker is the row's badge composed by
+``rowAccessibleName``. This probe parses those functions instead of an older
+sentence shape, so it fails closed when the panel changes again.
+
 Read-only by construction: the provider opens every fixture file read-only
 with its own byte caps, this tool writes nothing but stdout, and it never reads
 the live ``/proc``/``/sys`` or the process environment.

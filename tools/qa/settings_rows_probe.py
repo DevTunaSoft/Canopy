@@ -137,6 +137,7 @@ class Sentences:
     detail_separator: str
     marker_separator: str
     percent_suffix: str
+    session_statements: dict
 
     def validate(self, domains):
         """Refuse a QML whose sentences contradict the rows this probe prints."""
@@ -161,6 +162,7 @@ class Sentences:
             "detailSeparator": self.detail_separator,
             "markerSeparator": self.marker_separator,
             "percentSuffix": self.percent_suffix,
+            "sessionStatements": dict(self.session_statements),
         }
 
 
@@ -284,18 +286,14 @@ def load_sentences(qml_path):
     if title_default is None:
         raise QmlDisagreement("titleFor has no default title")
 
+    # Current trunk routes Power through hostStatusAdapter(): the panel reads
+    # adapter.view("power") itself and names the state from powerStatusLabel's
+    # token switch, not from a kernel detail string. Derive it from that switch.
     power_body = _function_body(source, "powerStatusLabel")
-    power_detail_labels = {
-        _unquote(k): _unquote(v) for k, v in re.findall(
-            r'if\s*\(\s*detail\s*===\s*(%s)\s*\)\s*return\s+(%s)'
-            % (_STRING_LITERAL, _STRING_LITERAL), power_body)}
-    power_status_labels = {
-        _unquote(k): _unquote(v) for k, v in re.findall(
-            r'if\s*\(\s*view\.status\s*===\s*(%s)\s*\)\s*return\s+(%s)'
-            % (_STRING_LITERAL, _STRING_LITERAL), power_body)}
-    power_returns = _return_literals(power_body)
-    if not power_returns:
-        raise QmlDisagreement("powerStatusLabel returns no sentence")
+    power_status_labels, power_fallback = _switch(power_body)
+    if not power_status_labels:
+        raise QmlDisagreement("powerStatusLabel is not a status-token switch")
+    power_detail_labels = {}
 
     audio_body = _function_body(source, "audioStatusLabel")
     audio_status_labels = {
@@ -308,14 +306,18 @@ def load_sentences(qml_path):
         raise QmlDisagreement(
             "audioStatusLabel no longer joins a card name with a separator")
 
-    sentence_body = _function_body(source, "hostStateSentence")
-    marker_join = re.search(
-        r'return\s+readonlyMarker\s*\+\s*(%s)\s*\+\s*state' % _STRING_LITERAL,
-        sentence_body)
-    if marker_join is None:
+    # The announced row is composed in rowAccessibleName: title, badge and
+    # sentence joined by one em dash. The read-only marker is the badge; it is
+    # no longer a prefix inside hostStateSentence as the older panel had it.
+    accessible_body = _function_body(source, "rowAccessibleName")
+    row_join = re.search(r'\.join\(\s*(%s)\s*\)' % _STRING_LITERAL,
+                         accessible_body)
+    if row_join is None:
         raise QmlDisagreement(
-            "hostStateSentence no longer prefixes the row with readonlyMarker")
+            "rowAccessibleName no longer joins the row parts")
+    marker_separator = _unquote(row_join.group(1))
 
+    sentence_body = _function_body(source, "hostStateSentence")
     separators = {
         _unquote(value) for value in re.findall(
             r'\bstate\s*\+=\s*(%s)\s*\+\s*view\.detail_value'
@@ -331,27 +333,82 @@ def load_sentences(qml_path):
         raise QmlDisagreement(
             "hostStateSentence no longer appends a percent suffix")
 
-    session_body = _function_body(source, "sessionStatusLabel")
-    session_separators = {
-        _unquote(value) for value in re.findall(
-            r'return\s+label\s*\+\s*(%s)\s*\+\s*view\.detail_value'
-            % _STRING_LITERAL, session_body)}
-    if session_separators != separators:
+    # Power's adapter branch must use the same separator and suffix; a change
+    # in one branch only is a disagreement, not a sentence the probe may invent.
+    power_branch = re.search(
+        r'return\s+label\s*\+\s*(%s)\s*\+\s*value\s*\+\s*(%s)'
+        % (_STRING_LITERAL, _STRING_LITERAL), sentence_body)
+    if power_branch is None:
         raise QmlDisagreement(
-            "sessionStatusLabel and hostStateSentence disagree on the separator")
-
-    for called in ("hostStatusLabel(view.status)", "audioStatusLabel(view)",
-                   "powerStatusLabel(view)", "sessionStatusLabel(view)"):
+            "hostStateSentence no longer appends Power detail from the adapter")
+    if (_unquote(power_branch.group(1)) != next(iter(separators))
+            or _unquote(power_branch.group(2)) != _unquote(percent.group(1))):
+        raise QmlDisagreement(
+            "Power adapter branch and hostStateSentence use different separators")
+    for called in ("hostStatusAdapter()", 'adapter.view("power")',
+                   "powerStatusLabel(view.status)",
+                   "view.status_label !== label",
+                   'view.detail_kind === "battery"',
+                   'hostUnreportedSentence("power")'):
         if called not in sentence_body:
             raise QmlDisagreement(
                 "hostStateSentence no longer calls %s" % called)
 
+    session_body = _function_body(source, "sessionStatusLabel")
+    if "return sessionStatement(view)" not in session_body:
+        raise QmlDisagreement(
+            "sessionStatusLabel no longer states the three session facts")
+    statement_body = _function_body(source, "sessionStatement")
+    session_separators = {
+        _unquote(value) for value in re.findall(
+            r'\+\s*(%s)\s*\+\s*session' % _STRING_LITERAL, statement_body)}
+    if session_separators != separators:
+        raise QmlDisagreement(
+            "sessionStatement and hostStateSentence disagree on the separator")
+
+    type_body = _function_body(source, "sessionTypeStatementFor")
+    session_types, type_default = _switch(type_body)
+    type_statement_body = _function_body(source, "sessionTypeStatement")
+    type_fallback = re.search(
+        r'return\s+statement\s*===\s*""\s*\?\s*(%s)' % _STRING_LITERAL,
+        type_statement_body)
+    if type_fallback is None:
+        raise QmlDisagreement(
+            "sessionTypeStatement lost its unknown-type sentence")
+    seat_body = _function_body(source, "sessionSeatStatement")
+    seat_prefix = re.search(
+        r'return\s+(%s)\s*\+\s*view\.seat' % _STRING_LITERAL, seat_body)
+    if seat_prefix is None:
+        raise QmlDisagreement("sessionSeatStatement no longer prefixes the seat")
+    lock_body = _function_body(source, "sessionLockStatement")
+    lock_true = re.search(
+        r'view\.locked\s*===\s*true\)\s*return\s+(%s)' % _STRING_LITERAL,
+        lock_body)
+    lock_false = re.search(
+        r'view\.locked\s*===\s*false\)\s*return\s+(%s)' % _STRING_LITERAL,
+        lock_body)
+    lock_returns = _return_literals(lock_body)
+    if lock_true is None or lock_false is None or not lock_returns:
+        raise QmlDisagreement("sessionLockStatement lost a lock sentence")
+    session_statements = {
+        "types": session_types,
+        "type_default": type_default or "",
+        "type_fallback": _unquote(type_fallback.group(1)),
+        "seat_prefix": _unquote(seat_prefix.group(1)),
+        "seat_returns": _return_literals(seat_body),
+        "lock_true": _unquote(lock_true.group(1)),
+        "lock_false": _unquote(lock_false.group(1)),
+        "lock_fallback": lock_returns[-1],
+        "separator": next(iter(session_separators)),
+    }
+
     badge_body = _function_body(source, "rowBadgeFor")
-    badge_unavailable = re.search(
-        r"\?\s*readonlyMarker\s*:\s*(%s)" % _STRING_LITERAL, badge_body)
-    if badge_unavailable is None:
+    if "viewFor(key).readOnly === true ? readonlyMarker" not in badge_body:
         raise QmlDisagreement(
             "rowBadgeFor no longer contrasts the marker with another badge")
+    badge_returns = _return_literals(_function_body(source, "rowBadgeText"))
+    if not badge_returns:
+        raise QmlDisagreement("rowBadgeText returns no badge")
 
     sentences = Sentences(
         marker=_property_literal(source, "readonlyMarker"),
@@ -363,14 +420,15 @@ def load_sentences(qml_path):
         titles=titles,
         power_detail_labels=power_detail_labels,
         power_status_labels=power_status_labels,
-        power_fallback=power_returns[-1],
+        power_fallback=power_fallback,
         audio_status_labels=audio_status_labels,
         audio_card_prefix=_unquote(card_prefix.group(1)),
         audio_card_fallback=_return_literals(audio_body)[-1],
-        badge_unavailable=_unquote(badge_unavailable.group(1)),
+        badge_unavailable=badge_returns[-1],
         detail_separator=separators.pop(),
-        marker_separator=_unquote(marker_join.group(1)),
+        marker_separator=marker_separator,
         percent_suffix=_unquote(percent.group(1)),
+        session_statements=session_statements,
     )
     sentences.validate(_property_string_list(source, "statusDomains"))
     return sentences
@@ -426,18 +484,27 @@ def _validate_sentences(sentences, domains):
                    "hostStatusLabel no longer labels %r" % token)
         _check(domain in sentences.titles,
                "titleFor no longer titles %r" % domain)
-    _check("charging" in sentences.power_status_labels
-           and "discharging" in sentences.power_status_labels,
-           "powerStatusLabel lost a battery state sentence")
-    _check("full" in sentences.power_detail_labels
-           and "not charging" in sentences.power_detail_labels,
-           "powerStatusLabel lost a kernel detail sentence")
+    for token in ("charging", "discharging", "full", "not_charging"):
+        _check(token in sentences.power_status_labels
+               and sentences.power_status_labels[token] != "",
+               "powerStatusLabel lost the %s sentence" % token)
+    _check(sentences.power_fallback == "",
+           "powerStatusLabel's unknown token is not the empty sentence")
     _check("muted" in sentences.audio_status_labels
            and "unmuted" in sentences.audio_status_labels,
            "audioStatusLabel lost a mute sentence")
     _check(sentences.audio_card_prefix.endswith(sentences.detail_separator),
            "audio card prefix %r does not end with the detail separator"
            % sentences.audio_card_prefix)
+    _check(sentences.badge_unavailable.startswith("Unavailable"),
+           "rowBadgeText lost the Unavailable badge")
+    st = sentences.session_statements
+    _check("x11" in st["types"] and st["type_fallback"] != "",
+           "sessionTypeStatement lost a type sentence")
+    _check(bool(st["seat_returns"]) and st["seat_returns"][-1] != "",
+           "sessionSeatStatement lost its unknown-seat sentence")
+    _check(st["separator"] == sentences.detail_separator,
+           "session and host state use different separators")
     return sentences
 
 
@@ -471,11 +538,12 @@ def _decision(reason):
 
 
 def _view(sentences, domain, *, status, detail_kind=None, detail_value=None,
-          detail=None, observed, source):
+          detail=None, observed, source, status_label=None, extra=None):
     return {
         "domain": domain,
         "status": status,
-        "status_label": sentences.labels.get(status, sentences.unknown_label),
+        "status_label": (status_label if status_label is not None else
+                         sentences.labels.get(status, sentences.unknown_label)),
         "source": source,
         "observed": observed,
         "availability": "AVAILABLE" if observed else "UNAVAILABLE",
@@ -486,6 +554,7 @@ def _view(sentences, domain, *, status, detail_kind=None, detail_value=None,
         "detail_kind": detail_kind,
         "detail_value": detail_value,
         "detail": detail,
+        **(extra or {}),
     }
 
 
@@ -547,8 +616,12 @@ def views_from_tree(sentences, root):
     power = status.power
     if power.available:
         value = power.value
+        # hostStatusAdapter's power branch checks status_label against
+        # powerStatusLabel, not hostStatusLabel; model the adapter's view.
         views["power"] = _view(
             sentences, "power", status=value.status,
+            status_label=sentences.power_status_labels.get(
+                value.status, sentences.power_fallback),
             detail_kind="battery", detail_value=value.percent,
             detail=value.detail, observed=True, source="host-status")
     else:
@@ -568,7 +641,11 @@ def views_from_tree(sentences, root):
             sentences, "session",
             status="locked" if locked else "active",
             detail_kind=kind, detail_value=detail_value,
-            observed=True, source="host-status")
+            observed=True, source="host-status",
+            extra={"session_type": value.session_type or None,
+                   "seat": value.seat or None,
+                   "desktop": value.desktop or None,
+                   "locked": value.locked})
     else:
         views["session"] = _unobserved(sentences, "session")
     return views
@@ -617,10 +694,17 @@ def accept_view(sentences, domain, view):
     """Return the view only when the panel would accept it as read-only."""
     if not isinstance(view, dict):
         return None
-    label = sentences.labels.get(view.get("status"), sentences.unknown_label)
+    status = view.get("status")
+    if domain == "power" and status in sentences.power_status_labels:
+        # The adapter branch validates the power token against
+        # powerStatusLabel, not hostStatusLabel's mixed vocabulary.
+        label = sentences.power_status_labels[status]
+        known = label != ""
+    else:
+        label = sentences.labels.get(status, sentences.unknown_label)
+        known = (status == "unknown"
+                 or status in DOMAIN_STATUSES.get(domain, ()))
     detail = view.get("detail")
-    known = (view.get("status") == "unknown"
-             or view.get("status") in DOMAIN_STATUSES.get(domain, ()))
     if not (
             view.get("domain") == domain
             and known
@@ -664,23 +748,43 @@ def state_text(sentences, domain, view):
             return sentences.audio_card_prefix + value
         return sentences.audio_card_fallback
     if domain == "power":
-        raw = view.get("detail")
-        detail = raw.strip().lower() if isinstance(raw, str) else ""
-        if detail in sentences.power_detail_labels:
-            text = sentences.power_detail_labels[detail]
-        elif status in sentences.power_status_labels:
-            text = sentences.power_status_labels[status]
-        else:
-            text = sentences.power_fallback
-        if _bounded_percent(value):
+        # Mirror hostStateSentence's hostStatusAdapter branch: the token and
+        # its published label must agree, or the panel renders no sentence.
+        label = sentences.power_status_labels.get(status,
+                                                   sentences.power_fallback)
+        if label == "" or view.get("status_label") != label:
+            return ""
+        text = label
+        if kind == "battery" and _bounded_percent(value):
             text += sentences.detail_separator + str(value)
             text += sentences.percent_suffix
         return text
     if domain == "session":
-        text = sentences.labels[status]
-        if kind in ("desktop", "session_type") and isinstance(value, str):
-            text += sentences.detail_separator + value
-        return text
+        st = sentences.session_statements
+        if kind in ("desktop", "session_type"):
+            token = view.get("session_type")
+            if token not in st["types"] and kind == "session_type" \
+                    and isinstance(value, str):
+                token = value
+            if token not in st["types"]:
+                token = st["type_default"]
+            seat = view.get("seat")
+            if isinstance(seat, str) and re.fullmatch(
+                    r"[A-Za-z0-9_.:-]{1,64}", seat) is not None:
+                seat_text = st["seat_prefix"] + seat
+            else:
+                seat_text = st["seat_returns"][-1]
+            locked = view.get("locked")
+            if locked is True:
+                lock_text = st["lock_true"]
+            elif locked is False:
+                lock_text = st["lock_false"]
+            else:
+                lock_text = st["lock_fallback"]
+            return st["separator"].join(
+                (st["types"].get(token, st["type_fallback"]),
+                 seat_text, lock_text))
+        return sentences.labels.get(status, sentences.unknown_label)
     return ""
 
 
@@ -691,6 +795,9 @@ def sentence_for(sentences, domain, view):
     if accepted["observed"] is not True:
         return sentences.unreported[domain]
     text = state_text(sentences, domain, accepted)
+    if text == "":
+        raise QmlDisagreement(
+            "an observed %s row has no sentence from the current QML" % domain)
     sentence = sentences.marker + sentences.marker_separator + text
     _check(not sentence.startswith("Unavailable"),
            "an observed %s row would render %r" % (domain, sentence))

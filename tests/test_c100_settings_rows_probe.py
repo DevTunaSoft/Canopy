@@ -12,10 +12,11 @@ from __future__ import annotations
 import importlib.util
 import json
 from pathlib import Path
-import subprocess
 import sys
 import tempfile
 import unittest
+
+from tests.test_c100_subprocess_bounds import run_bounded
 
 REPO = Path(__file__).resolve().parents[1]
 TOOL = REPO / "tools" / "qa" / "settings_rows_probe.py"
@@ -50,11 +51,11 @@ SENTENCES = PROBE.load_sentences(QML)
 
 
 def run_cli(*args):
-    return subprocess.run(
-        [sys.executable, str(TOOL), *args], cwd=str(REPO),
-        capture_output=True, text=True, encoding="utf-8", check=False,
-        timeout=60,
-    )
+    # Sibling idiom: run_bounded kills the child's whole tree on expiry; a
+    # stdlib subprocess.run(timeout=) can wedge the test process on Windows.
+    return run_bounded(
+        [sys.executable, str(TOOL), *args], timeout=60, cwd=str(REPO),
+        encoding="utf-8", label="settings rows probe")
 
 
 class FixtureCase(unittest.TestCase):
@@ -144,24 +145,24 @@ class ObservedRowTests(FixtureCase):
         self.assertEqual(self.sentence("power"),
                          "Read-only — On battery · 87%")
 
-    def test_power_full_is_named_from_the_kernel_detail(self):
+    def test_power_full_is_named_from_the_power_vocabulary(self):
         self.host()
         self.battery(capacity="100\n", status="Full\n")
         self.assertEqual(self.sentence("power"),
-                         "Read-only — Full · 100%")
+                         "Read-only — Fully charged · 100%")
 
-    def test_session_active_names_the_desktop(self):
+    def test_session_active_states_type_seat_and_lock(self):
         self.host()
         self.assertEqual(self.sentence("session"),
-                         "Read-only — Active · X-Cinnamon")
+                         "Read-only — X11 session · Seat unknown · Unlocked")
 
     def test_session_locked_uses_the_lock_signal(self):
         self.host()
         self.session(lock="locked")
-        # The panel appends the session detail to whatever state it names, so a
-        # locked row still says which desktop is behind the lock.
+        # The current panel states session type, seat and lock separately; it
+        # no longer folds a desktop name into the status sentence.
         self.assertEqual(self.sentence("session"),
-                         "Read-only — Locked · X-Cinnamon")
+                         "Read-only — X11 session · Seat unknown · Locked")
 
 
 class RefusalRowTests(FixtureCase):

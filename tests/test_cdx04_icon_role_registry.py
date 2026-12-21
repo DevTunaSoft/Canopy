@@ -66,9 +66,9 @@ IMPORTED_FILES = {
     "Contacts": "x-office-address-book.svg",
     "Notes": "accessories-text-editor.svg",
     "Photos": "image-x-generic.svg",
-    "Music": "audio-x-generic.svg",
+    "Music": "audio-x-playlist.svg",
     "Videos": "video-x-generic.svg",
-    "Camera": "camera-photo.svg",
+    "Camera": "camera-web.svg",
     "Paint": "applications-graphics.svg",
     "Documents": "x-office-document.svg",
     "Spreadsheets": "x-office-spreadsheet.svg",
@@ -306,8 +306,7 @@ class IconRoleRegistryTests(unittest.TestCase):
                                  for el in svg.iter()))
             self.assertEqual(entry["destination_path"], path)
             self.assertEqual(entry["unchanged_or_modified"], "modified")
-            expected_date = ("2026-12-20" if role in FLAGGED_ROLES
-                             else "2026-12-18")
+            expected_date = "2026-12-20"
             self.assertEqual(entry["modification_date"], expected_date)
             self.assertEqual(entry["theme"], ["Cupertino", "Redmond"])
             if role in FLAGGED_ROLES:

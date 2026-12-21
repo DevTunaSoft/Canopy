@@ -43,7 +43,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-AUDITED_HEAD = "812e720f0a1d3b655b3d090b4ba962a9e6589f6c"
+AUDITED_HEAD = "c028957955e19da4c81e0a66f06aa959fdfd10cd"
 BLOB_SOURCE_EXACT = "audited-commit-object"
 BLOB_SOURCE_HEAD = "checked-out-commit-object"
 
@@ -146,7 +146,7 @@ AUDIT_PINS = Pins(
     wallpaper_sha="8c6cab50a0977fc129c0d2a20523d9361646f36da66f2f3f2b2436a0d9001381",
     wallpaper_bytes=3107170,
     wallpaper_preview_sha="1efa6e83deee160ce9cf225db010025f4f162975f4dfc23e6da3f3ca0973528a",
-    dock_tile_sha="841a77a11fa1124a42eb85b130cd969fdcc401fd90597f261e16c75391d0567d",
+    dock_tile_sha="4f108c8f2d4f13f2e58c219e58b2669febad72ba3f9f4c3c412aaa2eea552315",
     svg=SVG_ROOTS,
     required_roles=REQUIRED_ROLES,
     order=tuple(MASTERS),

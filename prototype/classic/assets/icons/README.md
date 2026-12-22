@@ -12,23 +12,20 @@ Cupertino substitutes.
 - Byte-preserved originals and the per-file attribution/modification manifest
   are under `../upstream/elementary-icons/809bc781/` and
   `../upstream/elementary-icons/MODIFIED-2026-12-18/`.
-- Visual normalization 2026-12-20: each bundled SVG's rendered alpha bounds were
-  measured with `rsvg-convert`, then the original paths were centred into a
-  96px safe area inside a 128×128 viewBox with a luminance-derived two-tone
-  contrast outline. Nested scaling layers were then baked into direct path
-  geometry so Qt's SVG renderer draws the same artwork as `rsvg-convert`.
-  Geometry, sources and provenance are preserved; no glyph was replaced with
-  unrelated artwork.
+- **No geometry baking, no safe-area rescaling, no recoloring, no added
+  strokes.** Each bundled SVG is a byte-preserved copy of its Elementary source
+  with only an attribution `<title>`/`<desc>` added. The upstream renders in
+  `rsvg-convert` (and therefore in Qt's SVG renderer) exactly as authored.
 
 | Bundled file | Elementary adaptation | Runtime status |
 |---|---|---|
 | `browser.svg` | `applications-internet.svg` | superseded at runtime by `browser-installed.png` |
 | `browser-installed.png` | not Elementary — installed Firefox icon | used verbatim for Browser |
-| `files.svg` | `system-file-manager.svg` | normalised Elementary adaptation |
-| `photos.svg` | `image-x-generic.svg` | normalised Elementary adaptation |
-| `settings.svg` | `preferences-system.svg` | normalised Elementary adaptation |
-| `terminal.svg` | `utilities-terminal.svg` | normalised Elementary adaptation |
-| `trash.svg` | `user-trash.svg` | normalised Elementary adaptation |
+| `files.svg` | `system-file-manager.svg` | byte-preserved Elementary copy |
+| `photos.svg` | `image-x-generic.svg` | byte-preserved Elementary copy |
+| `settings.svg` | `preferences-system.svg` | byte-preserved Elementary copy |
+| `terminal.svg` | `utilities-terminal.svg` | byte-preserved Elementary copy |
+| `trash.svg` | `user-trash.svg` | byte-preserved Elementary copy |
 
 Elementary has no Firefox application icon at the pinned commit. Browser must
 use the installed browser's own icon, so `browser-installed.png` is a byte copy

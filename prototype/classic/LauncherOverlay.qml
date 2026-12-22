@@ -195,6 +195,11 @@ FocusScope {
             key = bundledIconAliases[key]
         if (bundledIconNames.indexOf(key) < 0)
             return ""
+        // Browser deliberately uses the installed Firefox icon, not a custom
+        // or Elementary stand-in. The byte is copied verbatim from the guest's
+        // firefox package; provenance is in assets/upstream/installed-browser.
+        if (key === "browser")
+            return "qrc:/Canopy/Classic/assets/icons/browser-installed.png"
         return "qrc:/Canopy/Classic/assets/icons/" + key + ".svg"
     }
     // Match tiers. These are the three tiers LauncherModel::filter() uses in

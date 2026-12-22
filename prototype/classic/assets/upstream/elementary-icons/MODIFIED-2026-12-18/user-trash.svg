@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+<title>Canopy Trash</title>
+<desc>Trash application icon</desc>
+<rect x="36" y="32" width="56" height="64" rx="6" fill="#555555" stroke="#333333" stroke-width="3"/>
+<rect x="46" y="104" width="14" height="12" fill="#333333"/>
+<path d="M48 48 L80 48 L80 64 H48 Z" fill="#444444"/>
+<circle cx="56" cy="52" r="4" fill="#cccccc"/>
+<circle cx="72" cy="52" r="4" fill="#cccccc"/>
+</svg>

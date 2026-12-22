@@ -56,7 +56,7 @@ class IconSourceTests(unittest.TestCase):
 
     def test_broken_gradient_not_allowed(self):
         source = (ICONS / "browser.svg").read_text(encoding="utf-8")
-        self.check_reject(source.replace("url(#n)", "url(#notthere)", 1),
+        self.check_reject(source.replace("url(#" + source.split("url(#", 1)[1].split(")", 1)[0] + ")", "url(#notthere)", 1),
                           "undefined gradient")
 
     def test_missing_asset_fails_set(self):

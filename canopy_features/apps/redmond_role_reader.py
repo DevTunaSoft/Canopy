@@ -28,6 +28,7 @@ from typing import Optional, Tuple
 
 from canopy_features.apps.icon_role_registry import (
     APPROVED,
+    FALLBACK_ROLES,
     GENERIC_FALLBACK,
     REJECTED,
     REQUIRED_ROLES,
@@ -411,7 +412,10 @@ def _build_catalog(roots, theme: str) -> IconCatalog:
 
 def _decide(registry: IconRoleRegistry, theme: str, role: str, by_role) -> RoleResolution:
     static = registry.resolve_role(theme, role)
-    if static.status == APPROVED:
+    # A meaning-matched committed asset is locked. A FALLBACK_NOT_APP_SPECIFIC
+    # asset is not an app match, so a genuine observed app icon still wins;
+    # that is the only runtime path the former missing Weather/Maps roles had.
+    if static.status == APPROVED and role not in FALLBACK_ROLES:
         return RoleResolution(
             role, APPROVED, SOURCE_APPROVED, icon=role, path=static.path)
     rejected = None
@@ -428,6 +432,10 @@ def _decide(registry: IconRoleRegistry, theme: str, role: str, by_role) -> RoleR
         return RoleResolution(
             role, REJECTED, SOURCE_REJECTED,
             warning=WARN_NO_ICON)
+    if static.status == APPROVED:
+        # Documented generic fallback: no genuine app icon was observed.
+        return RoleResolution(
+            role, APPROVED, SOURCE_APPROVED, icon=role, path=static.path)
     warning = WARN_ASSET_MISSING if not by_role.get(role) else WARN_NO_ICON
     return RoleResolution(
         role, GENERIC_FALLBACK, SOURCE_FALLBACK, warning=warning)

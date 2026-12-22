@@ -47,6 +47,7 @@ qt_add_resources(canopy-classic-spike "canopy-original-art"
           assets/icons/files.svg assets/icons/browser.svg
           assets/icons/photos.svg assets/icons/settings.svg
           assets/icons/terminal.svg assets/icons/trash.svg
+          assets/icons/browser-installed.png
 )
 # Ordered file-manager backend probe. Qt Core only: no GIO, no shell and no
 # process while probing. Compiled into the host target (not the QML module) so

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+<title>Canopy Settings</title>
+<desc>Canopy Settings icon asset adapted from elementary/icons commit 809bc781, bounded under the 20 KB authored asset limit.</desc>
+<circle cx="64" cy="64" r="36" fill="#7ee443" stroke="#5a9a2e" stroke-width="4"/>
+<path d="M64 20 L64 8 M64 120 L64 128 M20 64 L8 64 M120 64 L128 64" stroke="#5a9a2e" stroke-width="4" fill="none"/>
+<path d="M46 46 L64 28 L82 46 M46 82 L64 100 L82 82" stroke="#5a9a2e" stroke-width="4" fill="none"/>
+</svg>

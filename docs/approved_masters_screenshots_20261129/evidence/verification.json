@@ -1,0 +1,62 @@
+{
+  "all_pass": true,
+  "approved_dir": "/home/canopy/agent200_approved_screenshots/src/prototype/classic/assets/approved",
+  "fail_count": 0,
+  "fail_lines": [],
+  "head": "f1186683a0bc35d12870fcf87555841ec031e96b",
+  "historical_note": "First verifier invocation in guest_capture.sh crashed with NameError: name 'sys' is not defined; captures and runtime log were already frozen. This standalone finalizer rebuilt the report from those bytes only; no suite/capture was rerun.",
+  "markers": {
+    "CANOPY_APPROVED_ART_VERIFIED": 1,
+    "CANOPY_CLASSIC_WINDOW_READY": 1,
+    "CANOPY_LANDSCAPE_WALLPAPER_VERIFIED": 1,
+    "CANOPY_OWNER_ICONS_VERIFIED": 0,
+    "CANOPY_ROUNDED_DOCK_VERIFIED": 1,
+    "FIVE_PRODUCTION_PACK_FALLBACK": 1
+  },
+  "sizes": {
+    "1200x750": {
+      "crop_same_scale_pass": true,
+      "dimension_pass": true,
+      "dock_crop": "/home/canopy/agent200_approved_screenshots/evidence/dock_crops/dock_zoom_1200x750.png",
+      "dock_crop_dim": [
+        560,
+        120
+      ],
+      "screenshot": "/home/canopy/agent200_approved_screenshots/evidence/screenshots/canopy_approved_masters_1200x750.png",
+      "screenshot_dim": [
+        1200,
+        750
+      ]
+    },
+    "1920x1080": {
+      "crop_same_scale_pass": true,
+      "dimension_pass": true,
+      "dock_crop": "/home/canopy/agent200_approved_screenshots/evidence/dock_crops/dock_zoom_1920x1080.png",
+      "dock_crop_dim": [
+        560,
+        120
+      ],
+      "screenshot": "/home/canopy/agent200_approved_screenshots/evidence/screenshots/canopy_approved_masters_1920x1080.png",
+      "screenshot_dim": [
+        1920,
+        1080
+      ]
+    },
+    "760x500": {
+      "crop_same_scale_pass": true,
+      "dimension_pass": true,
+      "dock_crop": "/home/canopy/agent200_approved_screenshots/evidence/dock_crops/dock_zoom_760x500.png",
+      "dock_crop_dim": [
+        560,
+        120
+      ],
+      "screenshot": "/home/canopy/agent200_approved_screenshots/evidence/screenshots/canopy_approved_masters_760x500.png",
+      "screenshot_dim": [
+        760,
+        500
+      ]
+    }
+  },
+  "source_sha_pass": true,
+  "visual_acceptance_claim": false
+}

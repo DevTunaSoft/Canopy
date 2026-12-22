@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+<title>Canopy Terminal</title>
+<desc>Terminal application icon</desc>
+<rect x="20" y="28" width="88" height="72" rx="8" fill="#333333" stroke="#1a1a1a" stroke-width="3"/>
+<rect x="30" y="40" width="20" height="6" fill="#555555"/>
+<rect x="30" y="50" width="32" height="4" fill="#555555"/>
+<rect x="30" y="58" width="20" height="6" fill="#555555"/>
+</svg>

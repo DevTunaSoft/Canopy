@@ -15,8 +15,10 @@ Button {
     // This avoids square corners and keeps all imagery within the card.
     readonly property string iconUrl: canopyApprovedMode
         ? "image://canopy-dock/" + iconName.toLowerCase()
-        : "qrc:/Canopy/Classic/assets/icons/"
-          + iconName.toLowerCase() + ".svg"
+        : (iconName === "Browser"
+           ? "qrc:/Canopy/Classic/assets/icons/browser-installed.png"
+           : "qrc:/Canopy/Classic/assets/icons/"
+             + iconName.toLowerCase() + ".svg")
     readonly property bool roundedArtActive: canopyApprovedMode
     readonly property bool iconReady: iconArt.status === Image.Ready
     width: 58

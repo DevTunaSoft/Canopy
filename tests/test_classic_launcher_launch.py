@@ -415,7 +415,21 @@ class ClassicLauncherLaunchTests(unittest.TestCase):
         self.bin = self.base / "bin"; self.bin.mkdir(); self.fixture = self.install_fixture(); self.marker = self.base / "marker.txt"
 
     def tearDown(self):
-        self.tmp.cleanup()
+        # QProcess::startDetached leaves the fixture child alive briefly after
+        # it wrote the marker. Windows keeps the copied executable mapped until
+        # that child exits, so rmtree can hit WinError 5 on the .exe even though
+        # every assertion already passed. Retry the deletion for a bounded
+        # window while the child releases the image; a still-locked executable
+        # after the deadline remains a real failure.
+        deadline = time.monotonic() + 10.0
+        while True:
+            try:
+                self.tmp.cleanup()
+                return
+            except PermissionError:
+                if time.monotonic() >= deadline:
+                    raise
+                time.sleep(0.05)
 
     def install_fixture(self) -> Path:
         name = "canopy-launch-fixture" + (".exe" if os.name == "nt" else ""); target = self.bin / name; shutil.copy2(self.backend_probe, target)

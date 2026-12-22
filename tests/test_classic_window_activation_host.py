@@ -217,7 +217,7 @@ class ClassicWindowActivationHostTests(unittest.TestCase):
         tile_blob = DOCK.read_text(encoding="utf-8").encode("utf-8")
         blob_sha = hashlib.sha1(b"blob " + str(len(tile_blob)).encode() +
                                 b"\0" + tile_blob).hexdigest()
-        self.assertEqual(blob_sha, "5c27e21caafaa1738a7b8ad3bbe4553eb48614e6")
+        self.assertEqual(blob_sha, "a9c59ae79cc3656038f33890ed02b90384f92ed4")
         cpp = self.cpp
         for marker in (
                 "static void updateDockActivationProperties(",

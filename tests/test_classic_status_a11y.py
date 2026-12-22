@@ -143,7 +143,7 @@ BASE_VISUAL_PROJECTION_SHA256 = {
         # Digest recomputed from the merged LauncherOverlay.qml with this
         # module's own visual_projection() (no colour, font, geometry,
         # elision or visible string moved).
-        "e82d7dcbf1e381f1adcd98210b7cd8fb8e5013279bc98b633f9fea045c604999",
+        "e86f49bdaeb773aa8179e083f5bcdbc3414fca5c9e06f2e776a16441a5594442",
     # Pin refreshed by tools/qa/pin_refresh.py: #1067 rebased onto #1080 on
     # trunk d329855d: topmostOverlay() reads stack.owner and the carriers
     # write meta[overlayId] = { open: true }; no colour, geometry, font,

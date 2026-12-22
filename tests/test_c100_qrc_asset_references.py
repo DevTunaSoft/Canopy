@@ -671,10 +671,10 @@ class RealTreeTests(unittest.TestCase):
     def test_real_tree_has_no_unresolved_reference(self):
         self.assertEqual([problem.message() for problem in scan(ROOT)], [])
 
-    def test_reference_count_is_six(self):
-        # The compiled Classic wallpaper adds one closed qrc URL; the
-        # no-unresolved-reference test above is the substantive gate.
-        self.assertEqual(reference_count(ROOT), 6)
+    def test_reference_count_is_eight(self):
+        # Six closed SVG URLs plus two direct references to the installed
+        # browser PNG exception (dock and launcher).
+        self.assertEqual(reference_count(ROOT), 8)
 
     def test_launcher_pins_the_two_titles_reported_at_runtime(self):
         text = self.texts["prototype/classic/LauncherOverlay.qml"]

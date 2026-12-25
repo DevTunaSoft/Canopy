@@ -34,4 +34,13 @@ else
     fi
     echo "UNINSTALL_PASS_USER_CONFIG_PRESERVED: config differs from install snapshot; not overwritten"
 fi
-sha256sum "$CONFIG" 2>/dev/null | awk '{print $1}' > "$STATE/uninstalled-config.sha256" || true
+# Fail closed: an unhashable config is never journaled as success.
+if ! UNINSTALL_CONFIG_HASH="$(sha256sum "$CONFIG" | awk '{print $1}')"; then
+    echo "UNINSTALL_FAIL: could not hash config after uninstall" >&2
+    exit 5
+fi
+if [ -z "$UNINSTALL_CONFIG_HASH" ]; then
+    echo "UNINSTALL_FAIL: empty config hash after uninstall" >&2
+    exit 5
+fi
+printf '%s\n' "$UNINSTALL_CONFIG_HASH" > "$STATE/uninstalled-config.sha256"

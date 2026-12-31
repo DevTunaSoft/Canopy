@@ -140,11 +140,11 @@ class GitFixture:
         self.close()
 class FixtureContractTests(unittest.TestCase):
     """The contract proves itself on temporary git fixtures."""
-    def _check_test_clean_tree_passes_and_counts_by_kind(self):
+    def test_clean_tree_passes_and_counts_by_kind(self):
         with GitFixture() as repo:
             repo.write('module.py', "print('ok')\n"); repo.write('deploy.sh', '#!/usr/bin/env bash\necho ok\n'); repo.write('README.md', '# Title\n'); repo.write('icon.png', b'\x89PNG\r\n\x1a\n'); repo.write('build.log', 'noise\r\n'); repo.write('.gitattributes', REQUIRED_RULE + '\n'); repo.stage(); result = scan(repo.root); errors, covered = attribute_errors(repo.root); gate_errors, notes = audit(result, covered, allowlist=(), ledger={})
         eqs(self, (lambda: result.tracked.__len__(), lambda: 6)); eqs(self, (lambda: result.text_by_kind, lambda: {'.py': 1, '.sh': 1, '.md': 1})); eqs(self, (lambda: result.skipped_by_kind, lambda: {'.png': 1, '.log': 1, '<no suffix>': 1})); eqs(self, (lambda: result.violations, lambda: ())); eqs(self, (lambda: result.bom, lambda: ())); eqs(self, (lambda: errors, lambda: [])); ins(self, (lambda: '.sh', lambda: covered)); eqs(self, (lambda: gate_errors, lambda: [])); eqs(self, (lambda: notes, lambda: []))
-    def _check_test_crlf_script_fails_naming_file_and_line_count(self):
+    def test_crlf_script_fails_naming_file_and_line_count(self):
         with GitFixture() as repo:
             # The script is staged BEFORE the rule exists: `*.sh text eol=lf`
             # normalises at add time, so a CRLF blob can only predate the
@@ -152,85 +152,81 @@ class FixtureContractTests(unittest.TestCase):
             # host ignoring it. That blob is exactly what the gate must catch.
             repo.write('deploy.sh', '#!/usr/bin/env bash\r\necho one\r\necho two\r\necho three\n'); repo.stage(); repo.write('.gitattributes', REQUIRED_RULE + '\n'); repo.stage('.gitattributes'); result = scan(repo.root); _, covered = attribute_errors(repo.root); gate_errors, _ = audit(result, covered, allowlist=(), ledger={})
         eqs(self, (lambda: len(result.violations), lambda: 1)); violation = result.violations[0]; eqs(self, (lambda: violation.path, lambda: 'deploy.sh')); eqs(self, (lambda: violation.crlf, lambda: 3)); eqs(self, (lambda: len(gate_errors), lambda: 1)); ins(self, (lambda: 'deploy.sh', lambda: gate_errors[0])); ins(self, (lambda: '3 CRLF line endings', lambda: gate_errors[0])); ins(self, (lambda: 'eol=lf', lambda: gate_errors[0]))
-    def _check_test_crlf_outside_a_rule_is_a_new_violation(self):
+    def test_crlf_outside_a_rule_is_a_new_violation(self):
         with GitFixture() as repo:
             repo.write('module.py', 'x = 1\r\ny = 2\r\n'); repo.write('.gitattributes', REQUIRED_RULE + '\n'); repo.stage(); result = scan(repo.root); _, covered = attribute_errors(repo.root); gate_errors, _ = audit(result, covered, allowlist=(), ledger={})
         eqs(self, (lambda: len(gate_errors), lambda: 1)); ins(self, (lambda: 'module.py', lambda: gate_errors[0])); ins(self, (lambda: 'new CRLF in .py', lambda: gate_errors[0])); eqs(self, (lambda: result.violations[0].crlf, lambda: 2))
-    def _check_test_bom_is_reported_and_does_not_fail(self):
+    def test_bom_is_reported_and_does_not_fail(self):
         with GitFixture() as repo:
             repo.write('bom_module.py', UTF8_BOM + b'value = 1\n'); repo.write('.gitattributes', REQUIRED_RULE + '\n'); repo.stage(); result = scan(repo.root); _, covered = attribute_errors(repo.root); gate_errors, _ = audit(result, covered, allowlist=(), ledger={})
         eqs(self, (lambda: result.bom, lambda: ('bom_module.py',))); eqs(self, (lambda: result.violations, lambda: ())); eqs(self, (lambda: gate_errors, lambda: []))
-    def _check_test_bom_does_not_mask_crlf(self):
+    def test_bom_does_not_mask_crlf(self):
         with GitFixture() as repo:
             repo.write('bom_module.py', UTF8_BOM + b'value = 1\r\n'); repo.write('.gitattributes', REQUIRED_RULE + '\n'); repo.stage(); result = scan(repo.root); _, covered = attribute_errors(repo.root); gate_errors, _ = audit(result, covered, allowlist=(), ledger={})
         eqs(self, (lambda: result.bom, lambda: ('bom_module.py',))); eqs(self, (lambda: len(gate_errors), lambda: 1)); ins(self, (lambda: 'bom_module.py', lambda: gate_errors[0]))
-    def _check_test_binary_suffix_is_skipped_not_read(self):
+    def test_binary_suffix_is_skipped_not_read(self):
         with GitFixture() as repo:
             repo.write('shot.png', b'\x89PNG\r\n\x1a\n\r\n\r\n'); repo.write('pack.kpackage', b'\r\n'); repo.write('module.py', 'x = 1\n'); repo.stage(); result = scan(repo.root)
         eqs(self, (lambda: result.violations, lambda: ())); eqs(self, (lambda: result.text_by_kind, lambda: {'.py': 1})); eqs(self, (lambda: result.skipped_by_kind, lambda: {'.png': 1, '.kpackage': 1}))
-    def _check_test_allowlisted_crlf_fixture_is_tolerated(self):
+    def test_allowlisted_crlf_fixture_is_tolerated(self):
         with GitFixture() as repo:
             repo.write('tests/fixtures/windows/notes.txt', 'one\r\ntwo\r\n'); repo.write('.gitattributes', REQUIRED_RULE + '\n'); repo.stage(); result = scan(repo.root); _, covered = attribute_errors(repo.root); gate_errors, notes = audit(result, covered, allowlist=(('tests/fixtures/windows/notes.txt', 'Windows Notepad fixture'),), ledger={})
         eqs(self, (lambda: gate_errors, lambda: [])); eqs(self, (lambda: len(notes), lambda: 1)); ins(self, (lambda: 'allowed CRLF', lambda: notes[0])); ins(self, (lambda: 'Windows Notepad fixture', lambda: notes[0]))
-    def _check_test_missing_allowlist_entry_fails(self):
+    def test_missing_allowlist_entry_fails(self):
         with GitFixture() as repo:
             repo.write('tests/fixtures/windows/notes.txt', 'one\r\ntwo\r\n'); repo.write('.gitattributes', REQUIRED_RULE + '\n'); repo.stage(); result = scan(repo.root); _, covered = attribute_errors(repo.root); gate_errors, _ = audit(result, covered, allowlist=(('tests/fixtures/windows/gone.txt', 'Windows CRLF fixture'),), ledger={})
         messages = ' | '.join(gate_errors); ins(self, (lambda: 'allowlisted file is missing from the tree', lambda: messages)); ins(self, (lambda: 'gone.txt', lambda: messages)); ins(self, (lambda: 'new CRLF in .txt', lambda: messages))
-    def _check_test_allowlist_cannot_exempt_a_declared_kind(self):
+    def test_allowlist_cannot_exempt_a_declared_kind(self):
         with GitFixture() as repo:
             repo.write('deploy.sh', '#!/usr/bin/env bash\r\n'); repo.stage(); repo.write('.gitattributes', REQUIRED_RULE + '\n'); repo.stage('.gitattributes'); result = scan(repo.root); _, covered = attribute_errors(repo.root); gate_errors, _ = audit(result, covered, allowlist=(('deploy.sh', 'pretend fixture'),), ledger={})
         eqs(self, (lambda: len(gate_errors), lambda: 1)); ins(self, (lambda: 'eol=lf', lambda: gate_errors[0]))
-    def _check_test_missing_gitattributes_fails(self):
+    def test_missing_gitattributes_fails(self):
         with GitFixture() as repo:
             repo.write('module.py', 'x = 1\n'); repo.stage(); errors, covered = attribute_errors(repo.root)
         eqs(self, (lambda: len(errors), lambda: 1)); ins(self, (lambda: '.gitattributes is missing', lambda: errors[0])); eqs(self, (lambda: covered, lambda: set()))
-    def _check_test_gitattributes_must_declare_the_sh_rule(self):
+    def test_gitattributes_must_declare_the_sh_rule(self):
         for body in ("*.py text eol=lf\n", "*.sh text eol=crlf\n", "*.sh text\n"):
             with self.subTest(body=body):
                 with GitFixture() as repo:
                     repo.write('module.py', 'x = 1\n'); repo.write('.gitattributes', body); repo.stage(); errors, covered = attribute_errors(repo.root)
                 self.assertEqual(len(errors), 1); self.assertIn(REQUIRED_RULE, errors[0]); self.assertNotIn('.sh', covered)
-    def _check_test_crlf_rule_is_read_and_unruled_kinds_reported(self):
+    def test_crlf_rule_is_read_and_unruled_kinds_reported(self):
         with GitFixture() as repo:
             repo.write('a.py', 'x = 1\n'); repo.write('b.md', '# b\n'); repo.write('c.json', '{}\n'); repo.write('d.sh', '#!/usr/bin/env bash\n'); repo.write('.gitattributes', REQUIRED_RULE + '\n'); repo.stage(); result = scan(repo.root); errors, covered = attribute_errors(repo.root)
         eqs(self, (lambda: errors, lambda: [])); eqs(self, (lambda: covered, lambda: {'.sh'})); eqs(self, (lambda: sorted(set(result.text_by_kind) - covered), lambda: ['.json', '.md', '.py']))
-    def _check_test_ledger_pins_debt_and_fails_growth(self):
+    def test_ledger_pins_debt_and_fails_growth(self):
         with GitFixture() as repo:
             repo.write('legacy.py', 'a = 1\r\nb = 2\r\n'); repo.write('.gitattributes', REQUIRED_RULE + '\n'); repo.stage(); result = scan(repo.root); _, covered = attribute_errors(repo.root); pinned_errors, pinned_notes = audit(result, covered, allowlist=(), ledger={'legacy.py': 2}); grown_errors, _ = audit(result, covered, allowlist=(), ledger={'legacy.py': 1})
         eqs(self, (lambda: pinned_errors, lambda: [])); eqs(self, (lambda: len(pinned_notes), lambda: 1)); ins(self, (lambda: 'legacy CRLF debt', lambda: pinned_notes[0])); eqs(self, (lambda: len(grown_errors), lambda: 1)); ins(self, (lambda: 'pinned legacy debt is 1', lambda: grown_errors[0]))
-    def _check_test_improved_ledger_entry_is_prunable_not_a_failure(self):
+    def test_improved_ledger_entry_is_prunable_not_a_failure(self):
         with GitFixture() as repo:
             repo.write('legacy.py', 'a = 1\n'); repo.write('.gitattributes', REQUIRED_RULE + '\n'); repo.stage(); result = scan(repo.root); _, covered = attribute_errors(repo.root); gate_errors, notes = audit(result, covered, allowlist=(), ledger={'legacy.py': 2})
         eqs(self, (lambda: gate_errors, lambda: [])); eqs(self, (lambda: len(notes), lambda: 1)); ins(self, (lambda: 'prunable debt entry', lambda: notes[0]))
-    def _check_test_bare_cr_is_a_violation(self):
+    def test_bare_cr_is_a_violation(self):
         with GitFixture() as repo:
             repo.write('module.py', 'a = 1\rb = 2\n'); repo.write('.gitattributes', REQUIRED_RULE + '\n'); repo.stage(); result = scan(repo.root); _, covered = attribute_errors(repo.root); gate_errors, _ = audit(result, covered, allowlist=(), ledger={'module.py': 1})
         eqs(self, (lambda: result.violations[0].bare_cr, lambda: 1)); eqs(self, (lambda: result.violations[0].crlf, lambda: 0)); eqs(self, (lambda: len(gate_errors), lambda: 1)); ins(self, (lambda: 'bare CR', lambda: gate_errors[0]))
-    def _check_test_committed_bytes_are_read_not_the_worktree(self):
+    def test_committed_bytes_are_read_not_the_worktree(self):
         # A developer normalises the file on disk and forgets to re-stage: the
         # index still carries CRLF, so the gate must stay red.
         with GitFixture() as repo:
             path = repo.write('module.py', 'a = 1\r\nb = 2\r\n'); repo.write('.gitattributes', REQUIRED_RULE + '\n'); repo.stage(); path.write_bytes(b'a = 1\nb = 2\n'); result = scan(repo.root)
         eqs(self, (lambda: len(result.violations), lambda: 1)); eqs(self, (lambda: result.violations[0].crlf, lambda: 2))
-    def test_all_reclaimed_checks(self):
-        for name in ('test_clean_tree_passes_and_counts_by_kind', 'test_crlf_script_fails_naming_file_and_line_count', 'test_crlf_outside_a_rule_is_a_new_violation', 'test_bom_is_reported_and_does_not_fail', 'test_bom_does_not_mask_crlf', 'test_binary_suffix_is_skipped_not_read', 'test_allowlisted_crlf_fixture_is_tolerated', 'test_missing_allowlist_entry_fails', 'test_allowlist_cannot_exempt_a_declared_kind', 'test_missing_gitattributes_fails', 'test_gitattributes_must_declare_the_sh_rule', 'test_crlf_rule_is_read_and_unruled_kinds_reported', 'test_ledger_pins_debt_and_fails_growth', 'test_improved_ledger_entry_is_prunable_not_a_failure', 'test_bare_cr_is_a_violation', 'test_committed_bytes_are_read_not_the_worktree'):
-            with self.subTest(check=name):
-                getattr(self, '_check_' + name)()
 class RealTreeContractTests(unittest.TestCase):
     """The audited tree: counts, declarations, coverage gaps and the gate."""
     @classmethod
     def setUpClass(cls):
         cls.result = scan(ROOT); cls.attribute_errors, cls.covered = attribute_errors(ROOT)
-    def _check_test_every_tracked_file_is_classified(self):
+    def test_every_tracked_file_is_classified(self):
         result = self.result; eqs(self, (lambda: len(result.tracked), lambda: len(set(result.tracked)))); eqs(self, (lambda: result.text_total + sum(result.skipped_by_kind.values()), lambda: len(result.tracked))); gt(self, (lambda: result.text_total, lambda: 1000))
         for kind in (".py", ".sh", ".md", ".json", ".txt", ".qml", ".cpp", ".h", ".rs", ".yml", ".toml"):
             self.assertGreater(result.text_by_kind.get(kind, 0), 0, kind)
         print('\nline-ending scan: %d tracked, %d text, skipped %s' % (len(result.tracked), result.text_total, dict(sorted(result.skipped_by_kind.items())))); print('text files by kind: %s' % dict(sorted(result.text_by_kind.items())))
-    def _check_test_real_gitattributes_declares_the_sh_rule(self):
+    def test_real_gitattributes_declares_the_sh_rule(self):
         eqs(self, (lambda: self.attribute_errors, lambda: [])); ins(self, (lambda: '.sh', lambda: self.covered)); tru(self, lambda: (ROOT / '.gitattributes').is_file()); ins(self, (lambda: REQUIRED_RULE, lambda: (ROOT / '.gitattributes').read_text(encoding='utf-8')))
-    def _check_test_real_unruled_kinds_are_reported(self):
+    def test_real_unruled_kinds_are_reported(self):
         gaps = frozenset(set(self.result.text_by_kind) - self.covered); notin(self, (lambda: '.sh', lambda: gaps)); print('\ntext kinds with no eol=lf rule: %s' % sorted(gaps)); eqs3(self, (lambda: gaps, lambda: EXPECTED_UNRULED_KINDS, lambda: "A text kind's eol coverage changed. Add the rule to .gitattributes and shrink EXPECTED_UNRULED_KINDS, or extend it because a new unruled kind appeared."))
-    def _check_test_real_tree_has_no_new_crlf(self):
+    def test_real_tree_has_no_new_crlf(self):
         gate_errors, notes = audit(self.result, self.covered)
         for note in notes:
             if note.startswith("prunable"):
@@ -238,18 +234,14 @@ class RealTreeContractTests(unittest.TestCase):
         if gate_errors:
             print('\nCRLF files in the real tree:\n  ' + '\n  '.join(sorted((v.describe() for v in self.result.violations))))
         eqs3(self, (lambda: gate_errors, lambda: [], lambda: 'Committed CRLF text files. Fix the file or, for pre-gate debt, lower its LEGACY_CRLF_DEBT row: ' + ' | '.join(gate_errors)))
-    def _check_test_real_tree_scripts_are_lf(self):
+    def test_real_tree_scripts_are_lf(self):
         scripts = [v for v in self.result.violations if v.kind == '.sh']; eqs(self, (lambda: scripts, lambda: [])); gt(self, (lambda: self.result.text_by_kind.get('.sh', 0), lambda: 0))
-    def _check_test_real_allowlist_entries_exist(self):
+    def test_real_allowlist_entries_exist(self):
         for path, reason in ALLOWLIST:
             self.assertTrue(reason.strip(), path); self.assertIn(path, set(self.result.tracked))
-    def _check_test_real_bom_inventory_is_reported(self):
+    def test_real_bom_inventory_is_reported(self):
         print("\nUTF-8 BOM files (reported, not failed): %s" % list(self.result.bom))
         for path in self.result.bom:
             data = read_index_blobs(ROOT, [path])[path]; self.assertTrue(data.startswith(UTF8_BOM)); self.assertNotIn(b'\r\n', data, path)
-    def test_all_reclaimed_checks(self):
-        for name in ('test_every_tracked_file_is_classified', 'test_real_gitattributes_declares_the_sh_rule', 'test_real_unruled_kinds_are_reported', 'test_real_tree_has_no_new_crlf', 'test_real_tree_scripts_are_lf', 'test_real_allowlist_entries_exist', 'test_real_bom_inventory_is_reported'):
-            with self.subTest(check=name):
-                getattr(self, '_check_' + name)()
 if __name__ == "__main__":
     unittest.main(verbosity=2)

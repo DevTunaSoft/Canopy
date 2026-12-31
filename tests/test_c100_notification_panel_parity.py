@@ -610,7 +610,8 @@ class StateNameParityTests(unittest.TestCase):
             'visible: notificationCenter.notificationState === "has-items"',
             QML)
         self.assertIn(
-            'visible: notificationCenter.notificationState !== "empty"', QML)
+            'visible: notificationCenter.notificationState === "has-items"',
+            QML)
         # One line per state: caption, empty box, all-dismissed box.
         self.assertEqual(QML.count("text: notificationCenter.stateText"), 3)
         empty_box = element_block(QML, "canopyNotificationEmptyState")
@@ -829,13 +830,15 @@ class PurityParityTests(unittest.TestCase):
         # Retired: test_model_carries_exactly_the_six_caller_fields.  Six
         # caller fields became seven published row fields; the point is that
         # the surface is exact and no ordering/dismissal flag leaks back in.
+        # arrival is the bounded epoch-second the transport supplied (or None);
+        # it is display metadata, not an ordering or dismissal key.
         self.assertEqual(set(PanelRow.__dataclass_fields__),
                          {"identity", "app", "summary", "body", "topic",
-                          "dismiss_available", "reason"})
+                          "arrival", "dismiss_available", "reason"})
         self.assertEqual(set(PanelView.__dataclass_fields__),
                          {"rows", "status", "status_line", "degraded",
                           "truncated"})
-        self.assertEqual(len(PanelRow.__dataclass_fields__), 7)
+        self.assertEqual(len(PanelRow.__dataclass_fields__), 8)
         for retired in ("timestamp", "dismissed"):
             with self.subTest(retired=retired):
                 self.assertNotIn(retired, PanelRow.__dataclass_fields__)
@@ -975,7 +978,7 @@ class EmptyHonestyParityTests(unittest.TestCase):
         self.assertIn('visible: text !== ""', QML)
         caption = element_block(QML, "canopyNotificationCaption")
         self.assertIn(
-            'visible: notificationCenter.notificationState !== "empty"',
+            'visible: notificationCenter.notificationState === "has-items"',
             caption)
         self.assertIn("return emptyStateMessage",
                       balanced_body(QML, "function emptyStateLine() {"))
@@ -987,7 +990,7 @@ class EmptyHonestyParityTests(unittest.TestCase):
         # checked the initial bindings of the model-driven panel.
         self.assertIn("property var panelRows: []", QML)
         self.assertIn("property int deliveredCount: 0", QML)
-        self.assertIn('property string panelStatus: "unavailable"', QML)
+        self.assertIn('property string panelStatusLine: ""', QML)
         self.assertIn('property string reason: "no-host-notification-source"',
                       QML)
         self.assertNotIn("notificationModel", QML)
@@ -1083,9 +1086,12 @@ class ControlWiringParityTests(unittest.TestCase):
         # Retired: test_each_control_calls_its_mutation.  The clear-dismissed
         # control is deliberately gone; the other two plus Refresh are pinned.
         dismiss = element_block(QML, "canopyNotificationDismissButton")
-        self.assertIn("onClicked: notificationCenter.dismissNotification(",
+        # The row delegates to dismissRow(identity, index) so keyboard focus
+        # can be restored to the replacement row after the model re-renders.
+        self.assertIn("onClicked: notificationCenter.dismissRow(",
                       dismiss)
         self.assertIn("notificationRow.modelData.identity", dismiss)
+        self.assertIn("index", dismiss)
         dismiss_all = element_block(QML, "canopyNotificationDismissAllButton")
         self.assertIn("onClicked: notificationCenter."
                       "dismissAllNotifications()", dismiss_all)

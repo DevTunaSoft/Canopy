@@ -18,13 +18,12 @@ Two rules are separated on purpose:
   *accepted* by ``validate_record`` and *refused* by ``record_problems`` below.
   That gap is asserted, not hidden.
 
-Everything that can be read at this head is read from it: the four producers
-that exist under ``tools/qa/`` are parsed for the flags, exit codes and markers
+Everything that can be read at this head is read from it: the five producers
+that exist under ``tools/`` are parsed for the flags, exit codes and markers
 they are credited with, and the suite fails if one of them stops emitting what
-this contract claims. ``tools/doctor.py`` is named by the record but is not at
-this head (it lives on ``feat/doctor-20261203``), so ``host_doctor`` can cite
-only a saved stdout -- that absence is asserted too, and is why its citable
-artifact is ``doctor.log`` here and ``doctor.json`` only once the tool lands.
+this contract claims. ``tools/doctor.py`` is present at this head and
+``host_doctor`` cites its ``--json`` artifact (``doctor.json``); the saved
+table (``doctor.log``) remains the fallback an operator can cite.
 
 No guest, VM, SSH, Qt binary or network is touched. Fixtures are written under a
 temporary directory.
@@ -48,7 +47,7 @@ from tools.qa import acceptance_bundle, acceptance_record, vm_preflight
 
 ROOT = Path(__file__).resolve().parents[1]
 GATES = acceptance_record.GATE_NAMES
-SHA = "0cd706fcef8a936d44538da3b0217d2f2c582b9c"
+SHA = "25fe10d790dd7b667d6d0b2fd42a2167d3074ce4"
 
 #: Sentinel: the field must be present, any value.
 PRESENT = object()
@@ -198,9 +197,9 @@ ARTIFACTS = {
 def citable_filename(gate):
     """The artifact name an operator can actually save at this head.
 
-    The doctor is unmerged, so its ``--json`` form cannot be produced here; the
-    saved table is what an operator has. Every other producer is present and
-    emits its document.
+    Every producer is present at this head, so each gate cites its own
+    document; the doctor's saved table (doctor.log) stays available as a
+    fallback when only stdout was captured.
     """
     artifact = ARTIFACTS[gate]
     if artifact.fallback is not None and not (ROOT / artifact.producer).is_file():
@@ -406,13 +405,20 @@ def honest_artifacts():
         for index in range(1, CAPTURE_STATES + 1)
     ]
     return {
-        "doctor.log": (
-            "Canopy doctor - 13 checks - C:/work/canopy\n"
-            "CHECK    STAT  DETAIL\n"
-            "python   PASS  Python 3.14 at C:/Python/python.exe\n"
-            "\n"
-            "VERDICT: PASS (13 checks, 0 warnings) - environment ready\n"
-            "exit 0\n"
+        "doctor.json": json.dumps(
+            {
+                "tool": "canopy-doctor",
+                "repo_root": "C:/work/canopy",
+                "verdict": "PASS",
+                "summary": "PASS (13 checks, 0 warnings) - environment ready",
+                "counts": {"PASS": 13, "WARN": 0, "FAIL": 0},
+                "checks": [
+                    {"check": "python", "status": "PASS", "detail": "Python 3.14 at C:/Python/python.exe"}
+                ],
+                "gates": [],
+            },
+            indent=2,
+            sort_keys=True,
         ),
         "preflight.json": json.dumps(
             {
@@ -586,17 +592,18 @@ class ProducersAtThisHead(unittest.TestCase):
             if (ROOT / ARTIFACTS[name].producer).is_file()
         }
 
-    def test_four_of_the_five_producers_are_at_this_head(self):
-        self.assertEqual(sorted(self.sources), ["bundle", "capture", "launch", "vm_preflight"])
+    def test_all_five_producers_are_at_this_head(self):
+        self.assertEqual(
+            sorted(self.sources),
+            ["bundle", "capture", "host_doctor", "launch", "vm_preflight"],
+        )
 
-    def test_the_doctor_is_named_by_the_record_but_absent_at_this_head(self):
-        # host_doctor cannot cite doctor --json here: the tool is unmerged, so
-        # the only honest artifact is a saved stdout (doctor.log).
-        self.assertFalse((ROOT / "tools" / "doctor.py").exists())
-        fallback = ARTIFACTS["host_doctor"].fallback
-        assert fallback is not None
-        self.assertEqual(fallback[0], "doctor.log")
-        self.assertEqual(citable_filename("host_doctor"), "doctor.log")
+    def test_the_doctor_is_named_by_the_record_and_present_at_this_head(self):
+        # host_doctor can cite doctor --json here: the tool has landed, so the
+        # citable artifact is doctor.json. The saved-table fallback remains for
+        # an operator who only captured stdout.
+        self.assertTrue((ROOT / "tools" / "doctor.py").exists())
+        self.assertEqual(citable_filename("host_doctor"), "doctor.json")
 
     def test_the_record_names_the_same_producer_for_each_gate(self):
         record_source = (ROOT / "tools" / "qa" / "acceptance_record.py").read_text(
@@ -737,6 +744,7 @@ class RecordRuleAgreement(unittest.TestCase):
         document = {
             "schema": acceptance_record.SCHEMA,
             "host_sha": SHA,
+            "built_from": "cmake --build build --target canopy-classic",
             "installed_from": [979, 987],
             "guest": {
                 "name": "Canopy-Test-Plasma6",
@@ -816,6 +824,7 @@ class RecordRuleAgreement(unittest.TestCase):
         argv = [
             "--write", str(target),
             "--host-sha", SHA,
+            "--built-from", "cmake --build build --target canopy-classic",
             "--pull", "979",
             "--guest-name", "Canopy-Test-Plasma6",
             "--guest-resolution", "1920x1080",

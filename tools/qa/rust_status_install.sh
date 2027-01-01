@@ -161,7 +161,7 @@ else
     printf 'building: %s/rust/canopy-status (cargo build --release)\n' "$ROOT"
     "$CARGO_BIN" build --release --manifest-path "$CARGO_MANIFEST" \
         || die 4 "cargo build failed"
-    SOURCE=$ROOT/rust/canopy-status/target/release/$BIN_NAME
+    SOURCE=$ROOT/rust/target/release/$BIN_NAME
     printf 'source: %s (built here)\n' "$SOURCE"
 fi
 

@@ -233,7 +233,7 @@ class ProvenanceVerdictTests(unittest.TestCase):
                 "[package]\nname = 'canopy-status'\n", encoding="utf-8")
             source = crate / "src" / "main.rs"
             source.write_text("fn main() {}\n", encoding="utf-8")
-            binary = crate / "target" / "debug" / status_probe.binary_name()
+            binary = crate.parent / "target" / "debug" / status_probe.binary_name()
             binary.parent.mkdir(parents=True)
             binary.write_bytes(b"built")
             old = source.stat().st_mtime - 60

@@ -281,10 +281,11 @@ the table below disagrees with the tool.
 
 | total | reachable | impossible | covered | missing | command |
 |---:|---:|---:|---:|---:|---|
-| 1280 | 524 | 756 | 2 | 522 | `python tools/qa/state_matrix_verify.py --claims tools/qa/state_claims.json` |
+| 1280 | 524 | 756 | 3 | 521 | `python tools/qa/state_matrix_verify.py --claims tools/qa/state_claims.json` |
 
-The two covered states are `settings/none/idle/overlays/unlocked/none` and
-`quick-controls/none/idle/overlays/unlocked/none`. The quick-controls claim was
+The three covered states are `launcher/none/idle/overlays/unlocked/none`,
+`notifications/none/idle/overlays/unlocked/none` and
+`settings/none/idle/overlays/unlocked/none`. The quick-controls claim was
 missing before #1009 because no test drove the transition; the claim now cites
 `tests/test_c100_state_claims_quick_controls.py::QuickControlsBridgeCompiledTests::test_bridge_open_transitions_the_real_overlay`,
 which extracts the real `QuickControlsBridge` from `prototype/classic/main.cpp`,

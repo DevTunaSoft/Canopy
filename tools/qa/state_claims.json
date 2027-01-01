@@ -1,7 +1,8 @@
 {
   "schema": 1,
   "claims": {
-    "quick-controls/none/idle/overlays/unlocked/none": "test=tests/test_c100_state_claims_quick_controls.py::QuickControlsBridgeCompiledTests::test_bridge_open_transitions_the_real_overlay | drives=QuickControlsBridge | assert=BRIDGE_OPENED 1 | verified=2026-12-04",
+    "launcher/none/idle/overlays/unlocked/none": "test=tests/test_classic_launcher_apps.py::ClassicLauncherAppsTests::test_qml_catalogue_and_empty_state | drives=run_qml | assert=SURFACE_VISIBLE | verified=2026-12-04",
+    "notifications/none/idle/overlays/unlocked/none": "test=tests/test_classic_launcher_grid.py::LauncherGridCompiledTests::test_compiled_grid_arithmetic_geometry_and_status_line | drives=NOTIFICATIONS | assert=GRID_ALL_PASS | verified=2026-12-04",
     "settings/none/idle/overlays/unlocked/none": "test=tests/test_classic_settings_reachability.py::CompiledFixtureTests::test_compiled_settings_shortcut_and_dock_paths | drives=--self-test-settings | assert=SETTINGS_SHORTCUT_FIXTURE_PASS | verified=2026-12-04"
   }
 }

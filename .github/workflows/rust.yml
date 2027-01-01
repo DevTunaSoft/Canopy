@@ -85,7 +85,11 @@ jobs:
           )
           if not members:
               sys.exit("workspace members list is empty")
-          on_disk = sorted(path.parent.name for path in pathlib.Path(".").glob("*/Cargo.toml"))
+          on_disk = sorted(
+              path.parent.name
+              for path in pathlib.Path(".").glob("*/Cargo.toml")
+              if "[workspace]" not in path.read_text(encoding="utf-8")
+          )
           unmembered = [crate for crate in on_disk if crate not in members]
           missing = [crate for crate in members if crate not in on_disk]
           if unmembered:

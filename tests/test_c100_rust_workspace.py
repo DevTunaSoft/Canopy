@@ -40,7 +40,7 @@ WORKFLOW = ROOT / ".github" / "workflows" / "rust.yml"
 STATUS = RUST / "canopy-status"
 STATUS_MANIFEST = STATUS / "Cargo.toml"
 
-CRATES = ["canopy-contracts", "canopy-core", "canopy-status"]
+CRATES = ["canopy-contracts", "canopy-core", "canopy-evidence", "canopy-shellpack", "canopy-status"]
 BASH = shutil.which("bash")
 PYTHON3 = shutil.which("python3")
 CARGO = shutil.which("cargo")
@@ -308,7 +308,7 @@ class RustWorkspaceMembership(unittest.TestCase):
 
     def test_tree_census_names_all_three_crates(self):
         script = self._census()
-        expected = 'expected="canopy-contracts canopy-core canopy-status"'
+        expected = 'expected="canopy-contracts canopy-core canopy-evidence canopy-shellpack canopy-status"'
         self.assertIn(expected, script)
         self.assertIn("cargo tree --workspace --locked --edges normal --prefix none", script)
 
@@ -322,7 +322,7 @@ class RustWorkspaceMembership(unittest.TestCase):
 
     def test_tree_census_fails_on_an_unexpected_package(self):
         result = self._census_result(
-            "canopy-contracts v0.1.0\ncanopy-core v0.1.0\ncanopy-status v0.1.0\nserde v1.0.0\n"
+            "canopy-contracts v0.1.0\ncanopy-core v0.1.0\ncanopy-evidence v0.1.0\ncanopy-shellpack v0.1.0\ncanopy-status v0.1.0\nserde v1.0.0\n"
         )
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("workspace tree is", result.stderr)
@@ -337,10 +337,12 @@ class RustWorkspaceMembership(unittest.TestCase):
         result = self._census_result(
             "canopy-contracts v0.1.0 (/rust/canopy-contracts)\n\n"
             "canopy-core v0.1.0 (/rust/canopy-core)\n\n"
+            "canopy-evidence v0.1.0 (/rust/canopy-evidence)\n\n"
+            "canopy-shellpack v0.1.0 (/rust/canopy-shellpack)\n\n"
             "canopy-status v0.1.0 (/rust/canopy-status)\n"
         )
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("workspace tree: canopy-contracts canopy-core canopy-status", result.stdout)
+        self.assertIn("workspace tree: canopy-contracts canopy-core canopy-evidence canopy-shellpack canopy-status", result.stdout)
 
     def _census_result(self, tree_output):
         script = self._census()
@@ -372,7 +374,7 @@ class RustWorkspaceMembership(unittest.TestCase):
         text = _workflow_text()
         self.assertNotIn("canopy-(core|contracts)", text)
         self.assertNotIn("grep -Ev", text)
-        self.assertIn('expected="canopy-contracts canopy-core canopy-status"', text)
+        self.assertIn('expected="canopy-contracts canopy-core canopy-evidence canopy-shellpack canopy-status"', text)
 
     def test_workflow_runs_on_rust_changes(self):
         text = _workflow_text()

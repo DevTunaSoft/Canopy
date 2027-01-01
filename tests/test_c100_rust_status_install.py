@@ -109,7 +109,7 @@ class VersionContractTests(unittest.TestCase):
         if built.returncode != 0:
             raise AssertionError(
                 "cargo build failed:\n" + built.stdout + built.stderr)
-        binary = CRATE / "target" / "debug" / (
+        binary = CRATE.parent / "target" / "debug" / (
             "canopy-status.exe" if os.name == "nt" else "canopy-status")
         if not binary.is_file():
             raise AssertionError("cargo did not produce " + str(binary))

@@ -161,7 +161,7 @@ def resolve(
     crate = crate_path(root)
     if not (crate / "Cargo.toml").is_file():
         return ProbeBinary(
-            crate / "target" / "debug" / binary_name(),
+            crate.parent / "target" / "debug" / binary_name(),
             "crate-absent",
             f"the crate this contract pins is absent: {crate}/Cargo.toml does not exist; "
             "the status contract measures a binary that nobody can build",
@@ -186,7 +186,7 @@ def resolve(
 
     cargo = find_cargo(env)
     for profile in ("debug", "release"):
-        candidate = crate / "target" / profile / binary_name()
+        candidate = crate.parent / "target" / profile / binary_name()
         if not candidate.is_file():
             continue
         newest = _stale(candidate, sources)
@@ -202,7 +202,7 @@ def resolve(
             )
         return ProbeBinary(candidate, profile, f"canopy-status {profile} binary: {candidate}", cargo)
 
-    default = crate / "target" / "debug" / binary_name()
+    default = crate.parent / "target" / "debug" / binary_name()
     if cargo is None:
         return ProbeBinary(
             default,

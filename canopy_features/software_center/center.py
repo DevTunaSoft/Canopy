@@ -115,13 +115,13 @@ _CARD_FIELDS = frozenset((
     "signature_schemes", "signature_status", "isolation", "core_mutation",
     "probe_status", "guest_acceptance",
 ))
-_SOURCE_HASH_FIELDS = frozenset(("capability_manifest.py", "source_probe.py"))
+_SOURCE_HASH_FIELDS = frozenset(("canopy_features/software_sources/capability_manifest.py", "source_probe.py"))
 _REQUIRED_LABELS = frozenset(("STATIC SOURCE ONLY", "SYNTHETIC"))
 _FORBIDDEN_LABELS = frozenset(("NATIVE RUNTIME", "GUEST ACCEPTED", "VERIFIED"))
 _PR753_HEAD = "616ce171a7b71f69f19060122f53c97ada346662"
 _PR753_BASE = "ec910d7a7275296ecbc8b5e5c459d356205165d1"
 _SOURCE_HASH_PINS = {
-    "capability_manifest.py": "91ca6a8bd677c7a584b6c89ada7bb737b5c3a8bbe9da7b1c4cba21344df4d983",
+    "canopy_features/software_sources/capability_manifest.py": "91ca6a8bd677c7a584b6c89ada7bb737b5c3a8bbe9da7b1c4cba21344df4d983",
     "source_probe.py": "66685a317e745cddaf33f7c6d92b7d4fe195bc83716b43c55683ac292d981ade",
 }
 
